@@ -580,6 +580,74 @@ class ProcurementServiceTest {
         assertEquals(2, procurement.searchSupplierCatalog(admin, 1, "", supplierOne, 0, 100).total());
     }
 
+    /** PROC-REC-239: supplier selections include eligible CRM accounts beyond the first page. */
+    @Test
+    void procurementHomePagesSupplierSelectionsAndEligibilityAcrossCrmPages() throws Exception {
+        long mergeTarget = 0;
+        for (int index = 0; index < 100; index++) {
+            long customer = crm.createAccount(admin, 1, "PAGE-CUSTOMER-%03d".formatted(index),
+                    "A CRM customer %03d".formatted(index), AccountType.ORGANIZATION,
+                    null, "PAGE-CUSTOMER-%03d".formatted(index), null);
+            if (index == 0) {
+                mergeTarget = customer;
+            }
+        }
+        long mergedSupplier = crm.createAccount(admin, 1, "PAGE-MERGED-SUPPLIER", "Merged CRM Supplier",
+                AccountType.ORGANIZATION, null, null, "PAGE-MERGED-SUPPLIER");
+        crm.mergeAccounts(admin, 1, mergedSupplier, mergeTarget);
+        long lateSupplier = crm.createAccount(admin, 1, "PAGE-LATE-SUPPLIER", "Z Supplier Beyond First Page",
+                AccountType.ORGANIZATION, null, null, "PAGE-LATE-SUPPLIER");
+        procurement.setSupplierBlocked(admin, 1, supplierTwo, true, "Temporary supplier hold");
+
+        platform.createLegalEntity(admin, "PROC-OTHER-ENTITY", "Other procurement entity", "EUR");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("PROC-OTHER-ENTITY")).findFirst().orElseThrow().id();
+        long otherSupplier = crm.createAccount(admin, otherEntity, "PROC-OTHER-SUPPLIER", "Other Entity Supplier",
+                AccountType.ORGANIZATION, null, null, "PROC-OTHER-SUPPLIER");
+
+        platform.createLegalEntity(admin, "PROC-EMPTY-ENTITY", "Empty procurement entity", "EUR");
+        long emptyEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("PROC-EMPTY-ENTITY")).findFirst().orElseThrow().id();
+
+        String primaryPage = renderProcurementPage(1);
+        String contractSuppliers = selectMarkup(primaryPage, "contractSupplier");
+        String catalogSuppliers = selectMarkup(primaryPage, "catalogSupplier");
+        String lateOption = "value=\"" + lateSupplier
+                + "\">PAGE-LATE-SUPPLIER — Z Supplier Beyond First Page</option>";
+        assertTrue(contractSuppliers.contains(lateOption));
+        assertTrue(catalogSuppliers.contains(lateOption));
+        assertTrue(contractSuppliers.contains("value=\"" + supplierOne + "\">"));
+        assertTrue(contractSuppliers.contains("value=\"" + supplierTwo + "\">"));
+        assertTrue(primaryPage.contains("BLOCKED"));
+        assertFalse(primaryPage.contains("Merged CRM Supplier"));
+        assertFalse(primaryPage.contains("Other Entity Supplier"));
+
+        String otherEntityPage = renderProcurementPage(otherEntity);
+        assertTrue(selectMarkup(otherEntityPage, "contractSupplier")
+                .contains("value=\"" + otherSupplier
+                        + "\">PROC-OTHER-SUPPLIER — Other Entity Supplier</option>"));
+        assertFalse(selectMarkup(otherEntityPage, "contractSupplier").contains(lateOption));
+
+        String emptyEntityPage = renderProcurementPage(emptyEntity);
+        assertFalse(selectMarkup(emptyEntityPage, "contractSupplier").contains("<option"));
+    }
+
+    private String renderProcurementPage(long entityId) throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "admin");
+        session.setAttribute("entityId", entityId);
+        return mvc.perform(get("/procurement").session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private static String selectMarkup(String html, String selectId) {
+        String openingTag = "<select id=\"" + selectId + "\"";
+        int start = html.indexOf(openingTag);
+        int end = html.indexOf("</select>", start);
+        assertTrue(start >= 0 && end >= 0, "Could not find select " + selectId);
+        return html.substring(start, end + "</select>".length());
+    }
+
     /** Creates a second independently catalogued active SKU for supplier-code scope checks. */
     private long secondActiveSku() {
         long id = catalog.createProduct(admin, 1, "PROC-SKU-2", "Second procurement item", "PROC",

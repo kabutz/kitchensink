@@ -5,10 +5,12 @@ package org.kitchensink.erp.procurement.web;
 import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -65,9 +67,7 @@ public class ProcurementController {
             model.addAttribute("orderStatus", orderStatus);
             model.addAttribute("page", page);
             model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
-            var suppliers = crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
-                    .filter(account -> account.supplierIdentifier() != null && account.mergedIntoAccountId() == null)
-                    .toList();
+            var suppliers = supplierAccounts(actor, entityId);
             model.addAttribute("suppliers", suppliers);
             model.addAttribute("blockedSupplierIds", suppliers.stream()
                     .filter(account -> procurement.supplierBlocked(actor, entityId, account.id()))
@@ -99,6 +99,20 @@ public class ProcurementController {
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         }
+    }
+
+    private List<CrmAccount> supplierAccounts(Actor actor, long entityId) {
+        List<CrmAccount> suppliers = new ArrayList<>();
+        int crmPage = 0;
+        boolean hasNext;
+        do {
+            var accountPage = crm.searchAccounts(actor, entityId, "", crmPage++, 100);
+            accountPage.entries().stream()
+                    .filter(account -> account.supplierIdentifier() != null && account.mergedIntoAccountId() == null)
+                    .forEach(suppliers::add);
+            hasNext = accountPage.hasNext();
+        } while (hasNext);
+        return List.copyOf(suppliers);
     }
 
     /** Reads one requisition and its immutable lifecycle history. */
