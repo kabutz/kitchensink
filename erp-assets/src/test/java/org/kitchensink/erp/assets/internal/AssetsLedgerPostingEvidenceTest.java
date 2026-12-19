@@ -23,6 +23,7 @@ import org.kitchensink.erp.assets.api.AssetLedgerPostingRequest;
 import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.api.DepreciationMethod;
+import org.kitchensink.erp.assets.api.DepreciationPreviewStatus;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -114,6 +115,127 @@ class AssetsLedgerPostingEvidenceTest {
     }
 
     @Test
+    void recordsAndReplaysApprovedDepreciationEvidence() {
+        ApprovedEvent event = approvedEvent(AssetLedgerPostingEventType.DEPRECIATION);
+        long journalId = postCharge(event, chargeLines(event));
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                event.sourceReference(), nextId(), journalId);
+
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), request);
+
+        assertEquals(AssetLedgerPostingEventType.DEPRECIATION, evidence.eventType());
+        assertEquals(event.sourceType(), evidence.eventSourceType());
+        assertEquals(event.sourceReference(), evidence.eventSourceReference());
+        assertEquals(event.amount(), evidence.eventAmount());
+        assertEquals(event.effectiveOn(), evidence.effectiveOn());
+        assertEquals(event.sourceType(), evidence.accountingSourceType());
+        assertEquals(event.sourceReference(), evidence.accountingSourceReference());
+        assertEquals(evidence, assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), request));
+        assertEquals(evidence, assets.ledgerPosting(ADMIN, event.entityId(), event.assetId(), event.eventType(),
+                event.sourceType(), event.sourceReference()).orElseThrow());
+        assertEquals(2, assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).size());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, event.entityId(), event.assetId()).ledgerStatus());
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.depreciationPreviews(ADMIN, event.entityId(), event.assetId()).getFirst().status());
+        assertEquals(2, evidenceHistoryCount(event.entityId(), event.assetId()));
+        assertThrows(IllegalArgumentException.class, () -> assets.recordLedgerPosting(ADMIN, newEntity(),
+                event.assetId(), request));
+        AssetLedgerPostingRequest changedRetry = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                event.sourceReference(), request.workflowPostingId() + 1, request.journalId());
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), changedRetry));
+        assertEquals(2, assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).size());
+        assertEquals(2, evidenceHistoryCount(event.entityId(), event.assetId()));
+    }
+
+    @Test
+    void recordsAndReplaysApprovedImpairmentEvidence() {
+        ApprovedEvent event = approvedEvent(AssetLedgerPostingEventType.IMPAIRMENT);
+        long journalId = postCharge(event, chargeLines(event));
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                event.sourceReference(), nextId(), journalId);
+
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), request);
+
+        assertEquals(AssetLedgerPostingEventType.IMPAIRMENT, evidence.eventType());
+        assertEquals(event.sourceType(), evidence.eventSourceType());
+        assertEquals(event.sourceReference(), evidence.eventSourceReference());
+        assertEquals(event.amount(), evidence.eventAmount());
+        assertEquals(event.effectiveOn(), evidence.effectiveOn());
+        assertEquals(event.sourceType(), evidence.accountingSourceType());
+        assertEquals(event.sourceReference(), evidence.accountingSourceReference());
+        assertEquals(evidence, assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), request));
+        assertEquals(evidence, assets.ledgerPosting(ADMIN, event.entityId(), event.assetId(), event.eventType(),
+                event.sourceType(), event.sourceReference()).orElseThrow());
+        assertEquals(2, assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).size());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, event.entityId(), event.assetId()).ledgerStatus());
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.impairmentPreviews(ADMIN, event.entityId(), event.assetId()).getFirst().status());
+        assertEquals(2, evidenceHistoryCount(event.entityId(), event.assetId()));
+        assertThrows(IllegalArgumentException.class, () -> assets.recordLedgerPosting(ADMIN, newEntity(),
+                event.assetId(), request));
+        AssetLedgerPostingRequest changedRetry = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                event.sourceReference(), request.workflowPostingId() + 1, request.journalId());
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), changedRetry));
+        assertEquals(2, assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).size());
+        assertEquals(2, evidenceHistoryCount(event.entityId(), event.assetId()));
+    }
+
+    @Test
+    void rejectsDepreciationAndImpairmentJournalsWithWrongAmountDateOrMappedRoles() {
+        for (AssetLedgerPostingEventType eventType : List.of(
+                AssetLedgerPostingEventType.DEPRECIATION, AssetLedgerPostingEventType.IMPAIRMENT)) {
+            assertRejectedApprovedCharge(eventType, ChargeMismatch.AMOUNT);
+            assertRejectedApprovedCharge(eventType, ChargeMismatch.DATE);
+            assertRejectedApprovedCharge(eventType, ChargeMismatch.ROLES);
+        }
+    }
+
+    @Test
+    void requiresActiveCapitalizationEvidenceForDependentChargeEvents() {
+        for (AssetLedgerPostingEventType eventType : List.of(
+                AssetLedgerPostingEventType.DEPRECIATION, AssetLedgerPostingEventType.IMPAIRMENT)) {
+            ApprovedEvent event = approvedEvent(eventType, false);
+            long journalId = postCharge(event, chargeLines(event));
+            AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                    event.sourceReference(), nextId(), journalId);
+
+            assertThrows(IllegalStateException.class,
+                    () -> assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), request));
+
+            assertTrue(assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).isEmpty());
+            assertEquals(AssetLedgerStatus.NOT_POSTED,
+                    assets.asset(ADMIN, event.entityId(), event.assetId()).ledgerStatus());
+            assertEquals(0, evidenceHistoryCount(event.entityId(), event.assetId()));
+        }
+    }
+
+    @Test
+    void exactConcurrentDepreciationRequestsSerializeOnTheAssetRow() throws Exception {
+        ApprovedEvent event = approvedEvent(AssetLedgerPostingEventType.DEPRECIATION);
+        long journalId = postCharge(event, chargeLines(event));
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                event.sourceReference(), nextId(), journalId);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> recordAfterStart(event.entityId(), event.assetId(), request, ready, start));
+            var second = executor.submit(() -> recordAfterStart(event.entityId(), event.assetId(), request, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            AssetLedgerPosting firstResult = first.get(10, TimeUnit.SECONDS);
+            AssetLedgerPosting secondResult = second.get(10, TimeUnit.SECONDS);
+            assertEquals(firstResult, secondResult);
+        }
+
+        assertEquals(2, assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).size());
+        assertEquals(2, evidenceHistoryCount(event.entityId(), event.assetId()));
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, event.entityId(), event.assetId()).ledgerStatus());
+    }
+
+    @Test
     void rejectsUnsupportedAndMismatchedJournalsWithoutEvidenceOrSuccessHistory() {
         long entityId = newEntity();
         Chart chart = chart(entityId);
@@ -147,8 +269,8 @@ class AssetsLedgerPostingEvidenceTest {
                 request(wrongRolesSource, nextId(), wrongRolesJournal)));
 
         AssetLedgerPostingRequest unsupported = new AssetLedgerPostingRequest(
-                AssetLedgerPostingEventType.DEPRECIATION, "FA-DEPRECIATION",
-                "ASSET:" + assetId + ":PERIOD:2028-01", nextId(), nextId());
+                AssetLedgerPostingEventType.DISPOSAL, "FA-DISPOSAL",
+                "ASSET:" + assetId + ":DISPOSAL:" + nextId(), nextId(), nextId());
         assertThrows(IllegalArgumentException.class,
                 () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, unsupported));
         assertThrows(IllegalArgumentException.class, () -> assets.recordLedgerPosting(ADMIN, entityId, assetId,
@@ -309,6 +431,69 @@ class AssetsLedgerPostingEvidenceTest {
                 request(sourceReference, nextId(), journalId));
     }
 
+    private ApprovedEvent approvedEvent(AssetLedgerPostingEventType eventType) {
+        return approvedEvent(eventType, true);
+    }
+
+    private ApprovedEvent approvedEvent(AssetLedgerPostingEventType eventType, boolean recordCapitalization) {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        if (recordCapitalization) {
+            capitalizationEvidence(entityId, chart, assetId);
+        }
+        if (eventType == AssetLedgerPostingEventType.DEPRECIATION) {
+            var preview = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                    JOURNAL_DATE, "ledger-depreciation-" + UUID.randomUUID());
+            assets.approveDepreciationPreview(ADMIN, entityId, preview.id());
+            return new ApprovedEvent(entityId, assetId, eventType, "FA-DEPRECIATION",
+                    "ASSET:" + assetId + ":PERIOD:2028-01", preview.depreciationAmount(), preview.periodEndsOn(),
+                    chart.depreciationExpenseId(), chart.accumulatedDepreciationId(), chart.expenseId());
+        }
+        var preview = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                new BigDecimal("60.00"), reference("IMP"), "Fictional approved impairment",
+                "ledger-impairment-" + UUID.randomUUID());
+        preview = assets.approveImpairmentPreview(ADMIN, entityId, preview.id());
+        return new ApprovedEvent(entityId, assetId, eventType, "FA-IMPAIRMENT",
+                "ASSET:" + assetId + ":IMPAIRMENT:" + preview.id(), preview.amount(), preview.effectiveOn(),
+                chart.impairmentLossId(), chart.accumulatedImpairmentId(), chart.expenseId());
+    }
+
+    private void assertRejectedApprovedCharge(AssetLedgerPostingEventType eventType, ChargeMismatch mismatch) {
+        ApprovedEvent event = approvedEvent(eventType);
+        BigDecimal amount = mismatch == ChargeMismatch.AMOUNT
+                ? event.amount().add(new BigDecimal("0.01")) : event.amount();
+        long expenseAccountId = mismatch == ChargeMismatch.ROLES ? event.otherExpenseAccountId()
+                : event.expenseAccountId();
+        LocalDate journalDate = mismatch == ChargeMismatch.DATE ? event.effectiveOn().minusDays(1)
+                : event.effectiveOn();
+        long journalId = accounting.postBalanced(ADMIN, event.entityId(), reference("JRN"), event.sourceType(),
+                event.sourceReference(), journalDate, "Fictional mismatched fixed-asset charge",
+                List.of(new JournalLineRequest(expenseAccountId, amount, ZERO, null, "Charge debit"),
+                        new JournalLineRequest(event.contraAccountId(), ZERO, amount, null, "Charge credit")));
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(event.eventType(), event.sourceType(),
+                event.sourceReference(), nextId(), journalId);
+
+        assertThrows(IllegalStateException.class,
+                () -> assets.recordLedgerPosting(ADMIN, event.entityId(), event.assetId(), request));
+
+        assertEquals(1, assets.ledgerPostings(ADMIN, event.entityId(), event.assetId()).size());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, event.entityId(), event.assetId()).ledgerStatus());
+        assertEquals(1, evidenceHistoryCount(event.entityId(), event.assetId()));
+    }
+
+    private long postCharge(ApprovedEvent event, List<JournalLineRequest> lines) {
+        return accounting.postBalanced(ADMIN, event.entityId(), reference("JRN"), event.sourceType(),
+                event.sourceReference(), event.effectiveOn(), "Fictional approved fixed-asset charge", lines);
+    }
+
+    private List<JournalLineRequest> chargeLines(ApprovedEvent event) {
+        return List.of(new JournalLineRequest(event.expenseAccountId(), event.amount(), ZERO, null,
+                        "Approved fixed-asset charge"),
+                new JournalLineRequest(event.contraAccountId(), ZERO, event.amount(), null,
+                        "Accumulated fixed-asset amount"));
+    }
+
     private void assertBlockedReversal(long entityId, long assetId, AssetLedgerPosting evidence) {
         IllegalStateException failure = assertThrows(IllegalStateException.class,
                 () -> assets.recordCapitalizationReversal(ADMIN, entityId, assetId, evidence.id(), Long.MAX_VALUE,
@@ -340,9 +525,22 @@ class AssetsLedgerPostingEvidenceTest {
                 "Fictional fixed-asset cost", AccountType.ASSET, null);
         long expense = accounting.createAccount(ADMIN, entityId, "FAE-" + suffix,
                 "Fictional fixed-asset expense", AccountType.EXPENSE, null);
+        long depreciationExpense = accounting.createAccount(ADMIN, entityId, "FAD-" + suffix,
+                "Fictional depreciation expense", AccountType.EXPENSE, null);
+        long accumulatedDepreciation = accounting.createAccount(ADMIN, entityId, "FADC-" + suffix,
+                "Fictional accumulated depreciation", AccountType.ASSET, null);
+        long impairmentLoss = accounting.createAccount(ADMIN, entityId, "FAI-" + suffix,
+                "Fictional impairment loss", AccountType.EXPENSE, null);
+        long accumulatedImpairment = accounting.createAccount(ADMIN, entityId, "FAIC-" + suffix,
+                "Fictional accumulated impairment", AccountType.ASSET, null);
         accounting.mapAccount(ADMIN, entityId, AccountRole.FIXED_ASSET_COST, fixedAssetCost);
         accounting.mapAccount(ADMIN, entityId, AccountRole.EXPENSE, expense);
-        return new Chart(fixedAssetCost, expense);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.DEPRECIATION_EXPENSE, depreciationExpense);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ACCUMULATED_DEPRECIATION, accumulatedDepreciation);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.IMPAIRMENT_LOSS, impairmentLoss);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ACCUMULATED_IMPAIRMENT, accumulatedImpairment);
+        return new Chart(fixedAssetCost, expense, depreciationExpense, accumulatedDepreciation,
+                impairmentLoss, accumulatedImpairment);
     }
 
     private long asset(long entityId, boolean activate) {
@@ -405,7 +603,17 @@ class AssetsLedgerPostingEvidenceTest {
         return UUID.randomUUID().toString().substring(0, 8).toUpperCase();
     }
 
-    private record Chart(long fixedAssetCostId, long expenseId) {}
+    private enum ChargeMismatch {
+        AMOUNT, DATE, ROLES
+    }
+
+    private record ApprovedEvent(long entityId, long assetId, AssetLedgerPostingEventType eventType,
+                                 String sourceType, String sourceReference, BigDecimal amount,
+                                 LocalDate effectiveOn, long expenseAccountId, long contraAccountId,
+                                 long otherExpenseAccountId) {}
+
+    private record Chart(long fixedAssetCostId, long expenseId, long depreciationExpenseId,
+                         long accumulatedDepreciationId, long impairmentLossId, long accumulatedImpairmentId) {}
 
     private static final String CAPITALIZATION_SOURCE_TYPE = "FA-CAPITALIZATION";
     private static final String CAPITALIZATION_REVERSAL_SOURCE_TYPE = "FA-POSTING-REVERSAL";

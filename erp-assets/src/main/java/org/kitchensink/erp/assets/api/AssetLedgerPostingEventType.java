@@ -6,9 +6,9 @@ package org.kitchensink.erp.assets.api;
 public enum AssetLedgerPostingEventType {
     /** Capitalization of an approved AP line allocation. */
     CAPITALIZATION,
-    /** Depreciation; not recordable by the current Assets evidence slice. */
+    /** Posted journal evidence for an approved depreciation preview. */
     DEPRECIATION,
-    /** Impairment; not recordable by the current Assets evidence slice. */
+    /** Posted journal evidence for an approved impairment preview. */
     IMPAIRMENT,
     /** Disposal; not recordable by the current Assets evidence slice. */
     DISPOSAL,
