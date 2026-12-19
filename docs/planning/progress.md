@@ -398,3 +398,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Full reactor with failures ignored: only `ServiceAppointmentWorkflowTest` fails (missing `ManufacturingConfiguration` import after #762/#758 merge order). erp-app 97/97, acceptance 27/27, licenses 0 errors.
 - Published #$n [KS-REC-210] (Integration, P0) as native blocker of #310. Last used: KS-REC-210.
+
+## #643 second round — 2026-12-19 (master f7a72122)
+
+- Core #760 and Integration #761 REVISE blob `3b2ea79a`; prior four findings resolved. Remaining: Workflow positive-proceeds inputs, stale "no disposal-id read" vs `postingSource`, explicit `legal_entity` lock boundary. Published #$n [KS-REC-211] (Finance, docs-only). Last used: KS-REC-211.
+- #765 (KS-REC-210) awaiting Integration; #310/#311 blocked on it.
