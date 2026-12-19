@@ -5,6 +5,7 @@ module org.kitchensink.erp.workflow {
     requires java.sql;
     requires org.kitchensink.erp.accounting;
     requires org.kitchensink.erp.fulfillment;
+    requires org.kitchensink.erp.inventory;
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.platform;
     requires org.kitchensink.erp.pricing;
@@ -17,6 +18,7 @@ module org.kitchensink.erp.workflow {
     requires spring.jdbc;
     requires spring.tx;
     requires transitive org.kitchensink.erp.foundation;
+    requires transitive org.kitchensink.erp.manufacturing;
     requires transitive org.kitchensink.erp.receivables;
     requires transitive org.kitchensink.erp.service;
     requires transitive org.kitchensink.erp.subscriptions;
