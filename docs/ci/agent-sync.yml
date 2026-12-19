@@ -1,0 +1,43 @@
+# SPDX-License-Identifier: AGPL-3.0-or-later
+# INSTALL: copy to .github/workflows/ (the agent token cannot push workflow files). Action versions reviewed 2026-12-19 (#863).
+# AI-generated educational example. Not production software.
+name: Agent synchronization scripts
+on:
+  pull_request:
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/agent-sync.yml'
+      - 'AGENTS.md'
+      - 'specs/agents/**'
+      - 'specs/qa/**'
+      - 'docs/planning/**'
+  push:
+    branches: [master]
+    paths:
+      - 'scripts/**'
+      - '.github/workflows/agent-sync.yml'
+      - 'AGENTS.md'
+      - 'specs/agents/**'
+      - 'specs/qa/**'
+      - 'docs/planning/**'
+permissions:
+  contents: read
+jobs:
+  sync-scenarios:
+    strategy:
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Check Bash syntax
+        run: /bin/bash -n scripts/sync-worktrees.sh scripts/fast-forward.sh scripts/assign-issue.sh scripts/launch-junie-agents.sh
+      - name: Exercise isolated Git scenarios
+        run: python3 -B -m unittest discover -s scripts -p 'test_sync_worktrees.py'
+      - name: Exercise canonical roles and dispatch safety
+        run: python3 -B -m unittest discover -s scripts -p 'test_agent_roles.py'
+      - name: Check planning publication and reconciliation
+        run: |
+          python3 -B -m unittest discover -s docs/planning -p 'test_*.py'
+          python3 -B docs/planning/publish.py --check-all
+          python3 -B docs/planning/reconcile.py
