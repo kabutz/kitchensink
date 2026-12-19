@@ -409,3 +409,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Integration's sixth audit at `1a4c0a0d` was the first clean run: 1,093 tests, 0 failures; 64/64 third-party JARs match inventory, hashes and licenses; check-licenses 0 errors; manifest hash `45b6f7b4…`. Owner closed #310. Publication hold remains; legal items stay with the owner.
 - Owner directed #311 (final independent release verification) to QA. Relabelled `agent:qa`, pinned to the exact candidate, promoted.
 - #766 (Finance) and #764 (Operations) are ready; #32 waits on #764.
+
+## Owner decision: H2 accepted — 2026-12-19
+
+- Heinz accepted the H2 contributor-licensing-history risk (educational project); H2 remains the file-based database, no migration to HSQLDB/Derby. Recorded on #311 for QA.
+- Still open for the owner: source-offer URL; acceptance of Logback, Jakarta Annotations, Tomcat schemas, Normalize.css.
