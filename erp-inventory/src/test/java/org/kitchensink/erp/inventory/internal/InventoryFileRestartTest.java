@@ -140,6 +140,87 @@ class InventoryFileRestartTest {
         }
     }
 
+    /** INV-IDEM-03: material memo aggregates survive restart and reject changed attribution. */
+    @Test
+    void fileRestartPreservesMaterialLineIdentityForIssueRetries(@TempDir Path temporaryDirectory) {
+        Path database = temporaryDirectory.resolve("inventory-material-retry");
+        long entityId;
+        long skuId;
+        long warehouseId;
+        long binId;
+        InventoryMovement sourceMovement;
+        InventoryBalance sourceBalance;
+        BigDecimal sourceValue;
+        List<StockItemRequest> originalLines;
+
+        try (ConfigurableApplicationContext source = start(database)) {
+            InventoryService inventory = source.getBean(InventoryService.class);
+            CatalogService catalog = source.getBean(CatalogService.class);
+            PlatformService platform = source.getBean(PlatformService.class);
+            platform.createLegalEntity(ADMIN, "RESTART-MATERIAL", "Material replay entity", "USD");
+            entityId = platform.legalEntities(ADMIN).stream()
+                    .filter(row -> row.code().equals("RESTART-MATERIAL")).findFirst().orElseThrow().id();
+            platform.setViewerEntityAccess(ADMIN, entityId, true);
+            catalog.createUnit(ADMIN, entityId, "EA", "Each", "COUNT", BigDecimal.ONE);
+            catalog.createFamily(ADMIN, entityId, "MAT-FAMILY", "Material replay family");
+            catalog.createCategory(ADMIN, entityId, "MAT-CATEGORY", "Material replay category", null);
+            skuId = catalog.createProduct(ADMIN, entityId, "MAT-SKU", "Material replay SKU",
+                    "MAT-FAMILY", "MAT-CATEGORY", "EA", TrackingPolicy.BULK,
+                    null, null, null, null, null, Map.of());
+            catalog.changeLifecycle(ADMIN, entityId, skuId, CatalogLifecycle.ACTIVE);
+            warehouseId = inventory.createWarehouse(ADMIN, entityId, "MAT-WH", "Material replay warehouse", null);
+            binId = inventory.createBin(ADMIN, entityId, warehouseId, "MAT-BIN", "Material replay bin");
+            long receiptId = inventory.createReceipt(ADMIN, entityId, "MAT-RCV", binId, DATE,
+                    "Material replay source", List.of(new StockItemRequest(skuId, new BigDecimal("12"), "EA",
+                            new BigDecimal("4.50"), null, null, List.of(), "Opening material stock")));
+            inventory.postReceipt(ADMIN, entityId, receiptId);
+            originalLines = List.of(materialLine(skuId, "2", "Work-order material line 11"),
+                    materialLine(skuId, "5", "Work-order material line 27"));
+            sourceMovement = inventory.issue(ADMIN, entityId, "MAT-ISSUE", binId, DATE.plusDays(1),
+                    "Production material issue", originalLines);
+            assertEquals(2, sourceMovement.lines().size());
+            assertEquals("Work-order material line 11", sourceMovement.lines().get(0).memo());
+            assertEquals(new BigDecimal("2.000000"), sourceMovement.lines().get(0).quantity());
+            assertEquals("Work-order material line 27", sourceMovement.lines().get(1).memo());
+            assertEquals(new BigDecimal("5.000000"), sourceMovement.lines().get(1).quantity());
+            assertEquals(new BigDecimal("31.50"), sourceMovement.lines().stream()
+                    .map(line -> line.extendedCost()).reduce(BigDecimal.ZERO, BigDecimal::add));
+            sourceBalance = inventory.searchStock(VIEWER, entityId, "MAT-SKU", warehouseId, binId, 0, 10)
+                    .entries().getFirst();
+            sourceValue = inventory.valuation(VIEWER, entityId, warehouseId).totalValue();
+            assertEquals(new BigDecimal("5.000000"), sourceBalance.onHand());
+            assertEquals(new BigDecimal("22.50"), sourceValue);
+        }
+
+        try (ConfigurableApplicationContext target = start(database)) {
+            InventoryService inventory = target.getBean(InventoryService.class);
+            List<StockItemRequest> reorderedAndSplit = List.of(
+                    materialLine(skuId, "5", "Work-order material line 27"),
+                    materialLine(skuId, "1", "Work-order material line 11"),
+                    materialLine(skuId, "1", "Work-order material line 11"));
+            assertEquals(sourceMovement, inventory.issue(ADMIN, entityId, "MAT-ISSUE", binId,
+                    DATE.plusDays(1), "Production material issue", reorderedAndSplit));
+
+            assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId, "MAT-ISSUE", binId,
+                    DATE.plusDays(1), "Production material issue", List.of(
+                            materialLine(skuId, "2", "Work-order material line 12"),
+                            materialLine(skuId, "5", "Work-order material line 27"))));
+            assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId, "MAT-ISSUE", binId,
+                    DATE.plusDays(1), "Production material issue", List.of(
+                            materialLine(skuId, "5", "Work-order material line 11"),
+                            materialLine(skuId, "2", "Work-order material line 27"))));
+            assertThrows(IllegalArgumentException.class, () -> inventory.issue(ADMIN, entityId, "MAT-ISSUE", binId,
+                    DATE.plusDays(1), "Changed production description", originalLines));
+
+            assertEquals(sourceMovement, inventory.movement(VIEWER, entityId, sourceMovement.id()));
+            assertEquals(1, inventory.searchMovements(VIEWER, entityId, "MAT-ISSUE", 0, 10).entries().size());
+            InventoryBalance afterBalance = inventory.searchStock(VIEWER, entityId, "MAT-SKU", warehouseId,
+                    binId, 0, 10).entries().getFirst();
+            assertEquals(sourceBalance, afterBalance);
+            assertEquals(sourceValue, inventory.valuation(VIEWER, entityId, warehouseId).totalValue());
+        }
+    }
+
     private static ConfigurableApplicationContext start(Path database) {
         List<String> properties = new ArrayList<>(List.of(
                 "spring.datasource.url=jdbc:h2:file:" + database.toAbsolutePath().normalize()
@@ -187,6 +268,12 @@ class InventoryFileRestartTest {
     private static List<StockItemRequest> issueLines(long skuId, BigDecimal quantity) {
         return List.of(new StockItemRequest(skuId, quantity, "EA", BigDecimal.ZERO,
                 null, null, List.of(), "Restart issue line"));
+    }
+
+    /** Creates one bulk issue request with the stable material-line memo under test. */
+    private static StockItemRequest materialLine(long skuId, String quantity, String memo) {
+        return new StockItemRequest(skuId, new BigDecimal(quantity), "EA", BigDecimal.ZERO,
+                null, null, List.of(), memo);
     }
 
     private static List<MigrationHistory> migrationHistory(JdbcTemplate jdbc) {
