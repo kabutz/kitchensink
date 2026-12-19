@@ -254,3 +254,4 @@ local teaching identities, not production authentication.
 - `V11008__receivables_subscription_invoice_source.sql` — additive `SUBSCRIPTION` invoice source type
 - `V11009__receivables_service_source.sql` — add the Service invoice source type without removing `SUBSCRIPTION`
 - `V11010__receivables_tax_rule_snapshot.sql` — preserve Pricing rule IDs on invoice lines
+- `V11011__receivables_asset_disposal_source.sql` — `ASSET_DISPOSAL` invoice source and immutable buyer-obligation assertion per confirmed disposal
