@@ -251,6 +251,23 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 - `NO_SKILLED_TECHNICIAN` means no supplied snapshot has all required skills; `NO_AVAILABLE_TECHNICIAN` means at least one skilled snapshot exists but each overlaps a booking; `ASSIGNABLE` carries the selected ID. Technicians with no skill codes are valid snapshots but cannot satisfy a non-empty requirement.
 - Roster/skill/booking snapshots are caller-provided, bounded, and defensively copied. The calculation does not verify the ticket, entity ownership, technician employment or skills, roster completeness, booking freshness, business hours, travel time or qualifications against Workforce. It has no controller or persistence, does not reserve a time slot, and is not an authoritative dispatch; availability can change immediately after preview.
 
+## Workflow-coordinated technician appointments (`SRV-APPT-01`–`SRV-APPT-04`)
+
+Actual booking is owned by Workflow (`ServiceAppointmentWorkflowService`, #398) under the accepted Workforce appointment contract (`docs/agents/operations/workforce-appointment-contract.md`). Service has no Workforce edge and keeps no calendar of its own.
+
+- **SRV-APPT-01 booking.** Workflow books a real Workforce appointment for a same-entity `OPEN`/`IN_PROGRESS` ticket with a `RESOLVED` skill snapshot. Required skills come only from that snapshot; Workforce validates the employee, shift containment, leave and skills. Workflow-owned `V23003` persists the ticket-appointment relationship and append-only history.
+- **SRV-APPT-02 transition guard.** `ServiceTicketTransitionGuard` is an optional Service port, checked before any Service lock. While an appointment is active, every command that would make the ticket unbookable (waiting for parts, completion with or without parts, billable completion evidence, cancellation) fails with `ServiceTicketTransitionConflictException`; the ticket page shows it as an error. `START_WORK`, `RESUME_WORK` and `REOPEN` are unaffected.
+- **SRV-APPT-03 retries and rollback.** Create and cancel keys are canonicalized once; exact replays return the stored relationship without revalidation; changed reuse is rejected. A failure in any participant rolls back the Workforce appointment, relationship, history and audit together.
+- **SRV-APPT-04 entity and permission.** Only administrators book or cancel; viewers read. Every lookup is entity-scoped.
+
+| Rule | Regression evidence |
+| --- | --- |
+| Lifecycle transitions | `ServiceTicketLifecycleTest`, `ServiceTicketContractTest` |
+| Booking, replay, ineligible tickets, permissions | Workflow `ServiceAppointmentWorkflowTest` |
+| Guard on transition, part completion and billable completion | Workflow `ServiceAppointmentWorkflowTest`; Service `ServiceTicketTransitionConflictWebTest` |
+| Rollback, races and file-database reload | Workflow `ServiceAppointmentWorkflowTest` |
+| Workforce shift, leave, skill and DST rules | Workforce `WorkforceServiceAppointmentTest`, `WorkforceAppointmentMigrationUpgradeTest` |
+
 ## Preventive maintenance (`SRV-PM-01`–`SRV-PM-10`)
 
 - `MaintenancePlanService` persists entity-owned recurrence plans for registered Service assets. Creation verifies the asset through `InstalledAssetService` and stores immutable serial and Catalog SKU snapshots, the plan reference, source evidence, interval and initial due date. Migration `V16004` is Service-owned.
@@ -264,4 +281,4 @@ Example: with Europe/Berlin hours 09:00–17:00 Monday–Friday, a ticket opened
 
 ## Blocked integrations
 
-Authoritative technician roster/skill management and persisted dispatch, repair work orders, persisted estimates, and correction workflows remain unimplemented. The dispatch and estimate previews do not replace these workflows. Service billing stays API-only: Workflow coordinates Receivables invoice creation/posting and records the immutable source-to-invoice or no-charge outcome through Service's public link API. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket, maintenance and RMA pages, while no ticket-parts or billing route is claimed.
+Technician appointments are booked through Workflow (see above); no booking UI or automatic technician selection exists. Repair work orders, persisted estimates, and correction workflows remain unimplemented. The dispatch and estimate previews do not replace these workflows. Service billing stays API-only: Workflow coordinates Receivables invoice creation/posting and records the immutable source-to-invoice or no-charge outcome through Service's public link API. The module is registered in the root reactor and canonical application; `ServiceConfiguration` exposes the asset, ticket, maintenance and RMA pages, while no ticket-parts or billing route is claimed.
