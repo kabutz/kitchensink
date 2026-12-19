@@ -197,6 +197,36 @@ class UiWebTest {
         assertBinary("/kitchensink/img/kitchen-banner.webp", "RIFF");
     }
 
+    @Test
+    void spriteGivesEveryNavigationEntryItsOwnIconAndTheGalleryListsThem() throws Exception {
+        String sprite = get("/kitchensink/icons/sprite.svg").body();
+        String gallery = get("/ui-gallery").body();
+        java.util.regex.Matcher symbols = java.util.regex.Pattern
+                .compile("<symbol id=\"([^\"]+)\"[^>]*>(.*?)</symbol>").matcher(sprite);
+        java.util.Map<String, String> bodies = new java.util.HashMap<>();
+        while (symbols.find()) {
+            assertEquals(null, bodies.put(symbols.group(1), symbols.group(2)), "duplicate id " + symbols.group(1));
+        }
+        assertEquals(bodies.size(), new java.util.HashSet<>(bodies.values()).size(), "two icons share a drawing");
+
+        // One icon per section 5 entry, including Manufacturing, Quality, Service and Reports.
+        String[] entries = {"dashboard", "tasks", "crm", "catalog", "pricing", "quotations", "sales-orders",
+                "orders", "subscriptions", "inventory", "procurement", "fulfillment", "manufacturing", "quality",
+                "service", "receivables", "payables", "ledger", "treasury", "assets", "workforce", "projects",
+                "risk", "workflow", "reports", "settings", "personas", "entity", "audit", "about"};
+        assertEquals(entries.length, new java.util.HashSet<>(java.util.Arrays.asList(entries)).size());
+        for (String id : entries) {
+            assertTrue(bodies.containsKey(id), "sprite symbol " + id);
+            assertTrue(gallery.contains("sprite.svg#" + id + "\""), "gallery lists " + id);
+        }
+        java.util.regex.Matcher used = java.util.regex.Pattern.compile("sprite\\.svg#([\\w-]+)").matcher(gallery);
+        while (used.find()) {
+            assertTrue(bodies.containsKey(used.group(1)), "gallery references missing symbol " + used.group(1));
+        }
+        assertTrue(gallery.contains("ks-icon-tile"));
+        assertTrue(gallery.contains("Icon set"));
+    }
+
     private void assertBinary(String path, String magic) throws Exception {
         HttpURLConnection connection =
                 (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
