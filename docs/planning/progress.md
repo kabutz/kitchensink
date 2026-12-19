@@ -486,3 +486,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - #774 cost-source contract (blob `ca38beb4`) ACCEPTED by Finance, Integration, Core. Published Manufacturing leaves #839 (A rates, ready), #840 (B1 operation freeze, ready), #841 (B2 confirmation, blocked on A and B1), #842 (C reversal, mark, completion gate input, blocked on B2); #742 blocked on #842. KS-REC 231..234; last used 234.
 - #800 shell contract (blob `ca3ecbc8`): UI #812 and Integration #813 REVISE; reactivated #800 for Core with one combined correction (interceptor mechanism, error view, one assembler, visibility, inventory test, sidebar cut-over, print marker).
 - Open PRs awaiting owner: #820 (#33), #824 (#801 correction), #827 (#791), #833 (#821), #834 (#796), #835 (#832), #837 (#822).
+
+## Verification speed and nightly CI delivered — 2026-12-19 (master 7b4f967e)
+
+- Merged: #843 (#836 measurements and scripts/test-module.sh), #844 (#838 nightly workflow delivered as docs/ci/nightly-verify.yml because the agent token lacks the workflow scope; the owner copies it to .github/workflows/ and enables Actions), plus #820 (#33), #824, #827, #833, #834, #835, #837.
+- Measured: full verify 16:06 min (surefire 555 s, failsafe 382 s of which DistributionIT 338 s, demo-data 195 s); Flyway and context cost about 3 percent (Planning's earlier guess was wrong). Leaf-module focused run 55.9 s to 10.0 s. Full verify unchanged.
+- One pre-existing failure on master: DistributionIT disposal-review wording after #784. Published #845 [KS-REC-235] (Integration, p0). Last used KS-REC: 235.
