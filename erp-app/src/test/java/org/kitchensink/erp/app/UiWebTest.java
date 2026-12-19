@@ -102,7 +102,9 @@ class UiWebTest {
         Response license = get("/license");
         assertEquals(200, about.statusCode());
         assertTrue(about.body().contains("GNU AGPL v3 or later"));
-        assertTrue(about.body().contains("Corresponding source for this deployment has not been configured"));
+        assertTrue(about.body().contains(
+                "<a href=\"https://github.com/kabutz/kitchensink\">Corresponding source for this deployment</a>"));
+        assertFalse(about.body().contains("has not been configured"));
         assertTrue(about.body().contains("https://github.com/kabutz/kitchensink"));
         assertEquals(200, license.statusCode());
         assertTrue(license.contentType().contains("text/plain"));
