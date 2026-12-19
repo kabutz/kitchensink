@@ -239,8 +239,8 @@ created or registered by this issue.
 - The evidence API, `V19002`, posted-status behavior and Workflow/Accounting
   posting path remain **PROPOSED**, not `AVAILABLE`. No application code,
   migration, registration, tests or UI changes are included here.
-- The PR handoff must request exact-blob reviews from Integration and Core via
-  issue #764 and cite the reviewed document SHA. Keep this proposal
-  `PROPOSED` until those decisions and the separately owned implementation
-  gates are satisfied; the reviews do not make any API, edge, migration or
-  posting behavior available.
+- After this PR is merged, Operations must request exact-blob reviews from
+  Integration and Core via issue #764 and cite the reviewed document SHA. Keep
+  this proposal `PROPOSED` until those decisions and the separately owned
+  implementation gates are satisfied; the reviews do not make any API, edge,
+  migration or posting behavior available.
