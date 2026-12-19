@@ -116,7 +116,8 @@ class AgentRoleTest(unittest.TestCase):
         self.assertFalse((self.repo / '.git/kitchensink-issue-dispatch.lock').exists())
 
     def test_old_and_invalid_role_rejected_before_github_or_lock(self):
-        for role, message in [('junie-qa', 'renamed to qa'), ('unknown', 'Unknown role')]:
+        for role, message in [('junie-qa', 'renamed to qa'), ('unknown', 'Unknown role'),
+                              ('architect', 'Unknown role')]:
             with self.subTest(role=role):
                 out = self.run_script('assign-issue.sh', role, '--next', '--dry-run', code=1)
                 self.assertIn(message, out)

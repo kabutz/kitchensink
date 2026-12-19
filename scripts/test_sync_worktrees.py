@@ -199,6 +199,15 @@ class SyncWorktreesTest(unittest.TestCase):
         self.assertEqual("unfinished\n", (repo / "draft.md").read_text())
         self.assertEqual(self.initial, self.git(repo, "rev-parse", "origin/master"))
 
+    def test_architect_home_advances_but_working_branch_is_untouched(self):
+        home = self.clone("home", "feature/architect")
+        working = self.clone("working", "architecture/new-requirement")
+        integrated = self.advance()
+        self.assertIn("UPDATED", self.sync(home, "--current"))
+        self.assert_head(home, integrated)
+        self.assertIn("SKIP", self.sync(working, "--current"))
+        self.assert_head(working, self.initial)
+
     def test_detached_and_unknown_branches_are_skipped(self):
         for branch in ("feature/custom", "master", "detached"):
             with self.subTest(branch=branch):

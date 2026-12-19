@@ -9,7 +9,7 @@ Before beginning work, read `specs/agents/00-shared-contract.md`, the role speci
 
 GitHub Issues are the authoritative source of implementation assignments. The original functional specifications define business requirements, not permission to implement entire subsystems autonomously.
 
-The project owner authorizes automatic assignment through `scripts/assign-issue.sh`. A successful dispatcher claim is explicit authorization for that individual issue. This policy supersedes conflicting older scheduling, assignment and branch rules. The planning agent has the separate standing mandate in section 11.
+The project owner authorizes automatic assignment through `scripts/assign-issue.sh`. A successful dispatcher claim is explicit authorization for that individual issue. This policy supersedes conflicting older scheduling, assignment and branch rules. The planning agent and the Architect have the separate standing mandates in section 11.
 
 ## 2. Automatic issue-driven development
 
@@ -61,7 +61,7 @@ Each implementation agent operates in its own permanent linked Git worktree (mac
 
 `issue/<number>-<short-description>`
 
-For example, `issue/134-stock-reservation-expiry`. Resume the existing branch when returning to an issue. Do not reuse the previous issue branch or base a new issue on an outstanding PR. Preserve any existing unique home-branch commits until the owner reconciles them with the backlog; skip divergent/ahead homes without resetting or merging them. Planning uses its dedicated `feature/planning` branch for planning documents and tools; review-only checkouts need not create an implementation branch.
+For example, `issue/134-stock-reservation-expiry`. Resume the existing branch when returning to an issue. Do not reuse the previous issue branch or base a new issue on an outstanding PR. Preserve any existing unique home-branch commits until the owner reconciles them with the backlog; skip divergent/ahead homes without resetting or merging them. Planning uses its dedicated `feature/planning` branch for planning documents and tools; the Architect parks on `feature/architect` and works on `architecture/<short-slug>` branches; review-only checkouts need not create an implementation branch.
 
 Before switching branches, committing, merging or pushing, verify the repository, role, worktree, current branch and target. Before dispatching or switching, preserve all previous work, ensure its PR or checkpoint is published when applicable, stop builds or processes that edit the checkout, and ensure the worktree is clean. Do not discard work to satisfy this condition.
 
@@ -191,6 +191,8 @@ The planning agent has a permanent owner-authorized assignment to maintain the b
 
 Planning keeps five to ten independent ready issues per implementation role where possible. Do not mark an issue ready until actual prerequisites are integrated and foreseeable overlapping work is resolved. Preserve current in-progress and review claims. Pending PRs are not integrated dependencies. Planning should inspect pending PRs before marking overlapping work ready. The dispatcher safely handles an author's review-correction transition; Planning does not grant permission for that routine lifecycle change. Coordinate other dispatch-sensitive mutations and do not overwrite active claims.
 
+The Architect has a permanent owner-authorized assignment to turn the owner's new overall requirements into approved specifications, following `specs/agents/00-architect.md`. It works in `kitchensink-architect` and may edit `specs/requirements/`, the functional and architectural specifications and `docs/decisions/`, and publish PRs for its `architecture/*` branches. The owner accepts a requirement by merging its PR; the Architect then opens one handoff issue, and Planning decomposes it into work packages. The Architect must not implement application code, create implementation issues, change readiness or merge master. It does not use the dispatcher, and the one-active-implementation-issue rule does not apply to it.
+
 Implementation agents claim work only through `scripts/assign-issue.sh`; the planner does not need to manually distribute every issue. QA and Integration may receive bounded review assignments through owner-approved coordination. The owner alone merges into master.
 
 ## 12. Instruction precedence
@@ -231,7 +233,7 @@ An eligible correction is available work even if no issue is labeled `status:rea
 
 For each new issue, fetch origin and create `issue/<number>-<description>` directly from the latest verified `origin/master`, regardless of the home branch tip. For active work or a review correction, inspect assignment comments, linked PR state, local/remote refs and recorded PR heads. Reuse an open PR branch, recover a closed-unmerged PR head, or create a history-preserving correction branch from latest master for merged/unrecoverable work as authorized by `--resume`; never create a second issue or duplicate open PR. An existing in-progress assignment takes precedence over a new claim. If ownership or recovery is uncertain, preserve everything and do not transition the issue; use `--next` for unrelated ready work when a correction remains blocked.
 
-Synchronization never merges agent work into master, creates merge commits, force-pushes, hard-resets or switches branches. It skips dirty worktrees, active issue branches, detached/unrecognized branches and divergent/ahead homes. `origin/master` is the authoritative integrated branch. Planning's independent `feature/planning` branch and unpublished work are always excluded; synchronize planning only by a safe fast-forward at a clean checkpoint, otherwise preserve it for owner coordination without a merge or history rewrite.
+Synchronization never merges agent work into master, creates merge commits, force-pushes, hard-resets or switches branches. It skips dirty worktrees, active issue branches, detached/unrecognized branches and divergent/ahead homes. `origin/master` is the authoritative integrated branch. Planning's independent `feature/planning` branch and unpublished work are always excluded; synchronize planning only by a safe fast-forward at a clean checkpoint, otherwise preserve it for owner coordination without a merge or history rewrite. The Architect's `feature/architect` home synchronizes like an implementation home; its `architecture/*` working branches are skipped.
 
 With no arguments, synchronization discovers registered linked worktrees rather than assuming sibling names. Independent Linux/Docker clones use `--current` or explicit checkout paths. Dispatch remains serialized through the shared Git-directory lock: independent clones must use one owner-controlled dispatcher or a shared dispatcher checkout; clone-local locks do not prevent competing claims across containers.
 

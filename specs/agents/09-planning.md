@@ -46,6 +46,12 @@ Inspect integrated source, tests, migrations, module wiring or history only when
 
 Before a correction or new review task, check the exact issue state, comments, linked PRs and recoverable branches. Reuse existing work; do not create duplicate author or reviewer tasks.
 
+## Requirements from the Architect
+
+New overall requirements reach Planning as `[REQ-nnnn]` handoff issues opened by the Architect (`00-architect.md`). At each session, check for new or changed ones. Confirm that the requirement document is on `origin/master`; an unmerged one is only a proposal. Use the handoff issue as the parent epic, decompose it into work packages under the rules below, and trace each work package to the requirement's numbered rules.
+
+Planning owns decomposition, estimates, dependencies and readiness. If a requirement is ambiguous, contradictory or cannot be split safely, ask on the handoff issue rather than reinterpret it, and continue with its unaffected parts.
+
 ## Work decomposition
 
 Maintain an evidence-backed completion classification for every original functional specification:
@@ -193,7 +199,7 @@ after the one-time licensing baseline established by issue #304. Run
 
 ## Canonical QA role and publication cutover
 
-Maintain exactly eight roles, with role 03 named `qa`, label `agent:qa`, spec
+Maintain exactly eight implementation roles, with role 03 named `qa`, label `agent:qa`, spec
 `03-qa.md`, worktree `kitchensink-qa` and home `feature/qa`. Do not recreate the
 old ownership label or a second queue. Dated audit snapshots retain their
 historical role spelling; the reconciler canonicalizes that historical input
