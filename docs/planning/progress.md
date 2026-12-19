@@ -415,3 +415,4 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Heinz accepted the H2 contributor-licensing-history risk (educational project); H2 remains the file-based database, no migration to HSQLDB/Derby. Recorded on #311 for QA.
 - Still open for the owner: source-offer URL; acceptance of Logback, Jakarta Annotations, Tomcat schemas, Normalize.css.
 - Heinz also accepted Logback, Jakarta Annotations, Tomcat schemas and Normalize.css (recorded on #311). Only the source-offer URL remains open.
+- Source-offer URL decided: https://github.com/kabutz/kitchensink (public). All six owner items resolved; recorded on #311. Publication hold remains until the owner lifts it.
