@@ -1,0 +1,200 @@
+{
+  "license": "AGPL-3.0-or-later",
+  "master": "afd7fbada2b3d99fa4991aef1501718a925805e9",
+  "cursor": "2026-12-19T20:38:45Z",
+  "packages": {
+    "KS-REC-258": 923,
+    "KS-REC-259": 924,
+    "KS-REC-260": 925,
+    "KS-REC-261": 927,
+    "KS-REC-262": 928,
+    "KS-REC-263": 929,
+    "KS-REC-264": 930,
+    "KS-REC-265": 931,
+    "KS-REQ0002-14": 922,
+    "KS-REQ0002-15": 934
+  },
+  "reviews": {
+    "fbf8f96c242065ad44b492f57315e3bb7b256e5b": [
+      923,
+      924,
+      925
+    ]
+  },
+  "evidence": {
+    "#922": "#889 changed generated products and parties under v10 and reused master part keys. Old completed and partial loads must be isolated.",
+    "#828": "Early historical orders need dated stock before reservation. #830 is downstream.",
+    "#927": "InventoryService.issue Javadoc and distinct material memo replay after restart.",
+    "#742": "Manufacturing rollup. Labor source chosen. #902 supplies confirmations. Verify #842, accepted producer decisions and implementation before dispatch.",
+    "#154": "Component issues and operation costs exist. Output, genealogy and variance remain.",
+    "#229": "Reporting and shipment APIs exist. Stage 1 excludes supplier invoices for POs and shipment cost under R13. Full verification still needs receipt posting.",
+    "#209": "#918 closed #896. Technical review only. Owner decision on variance and posting scope pending.",
+    "#819": "Projects PRJ-009 needs approved budget cut through zero variance, sign and preserved baseline."
+  },
+  "production_inputs": {
+    "5553c6880e030c14bf50b2d67dd76658bb96ff49": [
+      928,
+      929,
+      930,
+      931
+    ],
+    "ca38beb4658b6db02119d17fb48c28ccc15a5d30": [
+      928,
+      929,
+      930,
+      931
+    ]
+  },
+  "closure_candidates": [
+    899
+  ],
+  "ready": {
+    "operations": [
+      934
+    ],
+    "logistics": [
+      931,
+      929,
+      927,
+      912
+    ],
+    "manufacturing": [
+      930
+    ],
+    "finance": [
+      928
+    ],
+    "integration": [
+      925,
+      922,
+      914,
+      886,
+      882,
+      881,
+      869,
+      826,
+      823
+    ],
+    "core": [
+      924
+    ],
+    "qa": [
+      907,
+      906,
+      905,
+      904
+    ]
+  },
+  "active": [
+    799,
+    842,
+    860,
+    903,
+    913,
+    923
+  ],
+  "review": [
+    798,
+    801,
+    899,
+    901,
+    909,
+    910,
+    911,
+    915
+  ],
+  "open_blockers": {
+    "831": [
+      830
+    ],
+    "830": [
+      829
+    ],
+    "829": [
+      828
+    ],
+    "828": [
+      826
+    ],
+    "803": [
+      798
+    ],
+    "802": [
+      799,
+      801
+    ],
+    "742": [
+      842,
+      928,
+      929,
+      930,
+      931
+    ],
+    "532": [
+      531
+    ],
+    "406": [
+      208,
+      209,
+      898
+    ],
+    "381": [
+      210,
+      406,
+      903,
+      904
+    ],
+    "380": [
+      742
+    ],
+    "367": [
+      208,
+      209,
+      905
+    ],
+    "265": [
+      263
+    ],
+    "254": [
+      802
+    ],
+    "235": [
+      162,
+      209,
+      906
+    ],
+    "229": [
+      209
+    ],
+    "209": [
+      742,
+      913,
+      914,
+      923,
+      924,
+      925
+    ],
+    "208": [
+      209
+    ],
+    "162": [
+      380
+    ],
+    "154": [
+      380,
+      742
+    ],
+    "210": [
+      886
+    ],
+    "898": [
+      886
+    ],
+    "263": [
+      916
+    ],
+    "916": [
+      881
+    ]
+  }
+}
