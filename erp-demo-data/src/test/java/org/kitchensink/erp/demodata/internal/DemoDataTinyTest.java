@@ -32,7 +32,8 @@ class DemoDataTinyTest {
             "inventory_movement", "quotation_quote", "sales_order", "projects_project", "projects_task",
             "workforce_employee", "demo_seed_scenario", "demo_load_part");
 
-    private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses) {}
+    private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
+                            List<String> content) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -48,7 +49,17 @@ class DemoDataTinyTest {
             LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
-            return new Snapshot(run, counts, last, statuses);
+            List<String> content = new java.util.ArrayList<>();
+            content.addAll(jdbc.queryForList("SELECT 'ACCOUNT ' || name FROM crm_account ORDER BY id", String.class));
+            content.addAll(jdbc.queryForList("SELECT 'SKU ' || p.name || ' / ' || c.code || ' / ' || u.code "
+                    + "FROM catalog_sku s JOIN catalog_product p ON p.entity_id = s.entity_id AND p.id = s.product_id "
+                    + "JOIN catalog_category c ON c.entity_id = p.entity_id AND c.id = p.category_id "
+                    + "JOIN catalog_unit u ON u.entity_id = s.entity_id AND u.id = s.unit_id ORDER BY s.id", String.class));
+            content.addAll(jdbc.queryForList("SELECT 'EMPLOYEE ' || display_name FROM workforce_employee ORDER BY id",
+                    String.class));
+            content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
+            content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
+            return new Snapshot(run, counts, last, statuses, content);
         }
     }
 
@@ -59,6 +70,7 @@ class DemoDataTinyTest {
         Snapshot second = load("tiny-determinism-b");
         assertEquals(first.run(), second.run());
         assertEquals(first.counts(), second.counts());
+        assertEquals(first.content(), second.content());
         assertEquals(first.partStatuses(), second.partStatuses());
         assertEquals(66, first.counts().get("catalog_sku"));
         assertEquals(26, first.run().scenarios().size());
@@ -83,5 +95,24 @@ class DemoDataTinyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, context.getBean(JdbcTemplate.class).queryForObject("SELECT COUNT(*) FROM demo_load", Integer.class));
         }
+    }
+
+    /** REQ-0002-R6, R8, R15: believable names, six categories per company, suitable units, no filler, no real addresses. */
+    @Test
+    void firstPagesShowBelievableContentInEveryCompany() {
+        List<String> content = load("tiny-content").content();
+        List<String> accounts = content.stream().filter(c -> c.startsWith("ACCOUNT ")).toList();
+        List<String> skus = content.stream().filter(c -> c.startsWith("SKU ")).toList();
+        List<String> employees = content.stream().filter(c -> c.startsWith("EMPLOYEE ")).toList();
+        assertEquals(36, accounts.size());
+        assertEquals(66, skus.size());
+        assertTrue(accounts.stream().noneMatch(a -> a.matches(".*\\d.*") || a.contains("Fictional")), accounts.toString());
+        assertTrue(skus.stream().noneMatch(a -> a.contains("model ") || a.contains("Fictional")), skus.toString());
+        assertTrue(employees.stream().noneMatch(a -> a.contains("Fictional employee")), employees.toString());
+        assertTrue(employees.stream().allMatch(a -> a.contains(" — ")), employees.toString());
+        assertEquals(18, Integer.parseInt(content.stream().filter(c -> c.startsWith("CATEGORIES ")).findFirst()
+                .orElseThrow().substring("CATEGORIES ".length())));
+        assertEquals(66, skus.stream().map(c -> c.substring(0, c.indexOf(" / "))).distinct().count());
+        assertTrue(content.stream().filter(c -> c.startsWith("EMAIL ")).allMatch(c -> c.endsWith(".example.invalid")));
     }
 }

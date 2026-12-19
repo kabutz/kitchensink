@@ -34,6 +34,10 @@ public class MasterDataPart implements DemoPart {
     private static final String[] NAMES = {"Everything But the Kitchen Sink Ltd — Manufacturing",
             "Everything But the Kitchen Sink Ltd — Wholesale", "Everything But the Kitchen Sink Ltd — Retail"};
     private static final String[] CURRENCIES = {"EUR", "GBP", "USD"};
+    private static final String[] STREETS = {"Harbour Lane", "Mill Street", "Station Road", "Foundry Way", "Orchard Close",
+            "Canal Wharf", "Market Square", "Kiln Road", "Chandlers Row", "Quarry Hill"};
+    private static final String[] TOWNS = {"Aldmouth", "Brackenfold", "Carrowby", "Dunmere", "Eastvale", "Fernhollow",
+            "Glenmarsh", "Hartlow"};
 
     private final int index;
     private final PlatformService platform;
@@ -90,39 +94,42 @@ public class MasterDataPart implements DemoPart {
         LocalDate minimumQuoteValidity = LocalDate.now(context.clock()).plusDays(30);
         return populateEntity(actor, demoApprover(actor), index, context.profile().targets(),
                 context.profile() == DemoProfile.SMALL, context.endDate(), minimumQuoteValidity,
-                context.scenarioSink());
+                context.scenarioSink(), context);
     }
 
     /** Creates correlated master records and physical-only examples in this part's company. */
     private DemoCounts populateEntity(Actor actor, Actor procurementApprover, int index, DemoTargets targets,
                                       boolean small, LocalDate date, LocalDate minimumQuoteValidity,
-                                      Consumer<DemoScenario> scenarios) {
+                                      Consumer<DemoScenario> scenarios, DemoLoadContext context) {
         int productCount = DemoTargets.share(targets.products(), index);
-        int spareEnd = productCount * 67 / 400;
-        int assemblyEnd = productCount * 84 / 400;
-        int sampleAssembly = productCount * 70 / 400;
-                                platform.createLegalEntity(actor, CODES[index], NAMES[index], CURRENCIES[index]);
+        List<DemoProductContent.Product> productContent = DemoProductContent.products(index, productCount,
+                context.random(key() + ":products"));
+        List<DemoProductContent.Category> categoryContent = DemoProductContent.categories(index);
+        platform.createLegalEntity(actor, CODES[index], NAMES[index], CURRENCIES[index]);
         long entity = platform.legalEntities(actor).stream().filter(e -> e.code().equals(CODES[index]))
                 .findFirst().orElseThrow().id();
         long operationsTeam = workforce.createTeam(actor, entity, "DEMO-TEAM-OPERATIONS",
                 "Fictional Kitchen Operations");
         int employeeCount = DemoTargets.share(targets.employees(), index);
+        List<DemoPartyContent.Employee> staff = DemoPartyContent.employees(index, employeeCount,
+                context.random(key() + ":employees"));
         for (int n = 0; n < employeeCount; n++) {
             String employeeSuffix = String.format(java.util.Locale.ROOT, "%05d", n + 1);
             workforce.createEmployee(actor, entity, operationsTeam, "DEMO-EMP-" + employeeSuffix,
-                    "Fictional employee " + employeeSuffix,
-                    BigDecimal.valueOf(18L + n % 7).setScale(4), 25);
+                    staff.get(n).displayName(), BigDecimal.valueOf(18L + n % 7).setScale(4), 25);
         }
-        if (catalog.searchUnits(actor, entity, "EA", 0, 100).entries().stream().noneMatch(u -> u.code().equals("EA"))) {
-            catalog.createUnit(actor, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        for (DemoProductContent.Unit unit : DemoProductContent.UNITS) {
+            if (catalog.searchUnits(actor, entity, unit.code(), 0, 100).entries().stream()
+                    .noneMatch(u -> u.code().equals(unit.code()))) {
+                catalog.createUnit(actor, entity, unit.code(), unit.name(), unit.dimension(), unit.factor());
+            }
         }
-        catalog.createFamily(actor, entity, "DEMO-KITCHEN", "Kitchen fixtures and repair parts");
-        catalog.createCategory(actor, entity, "DEMO-SPARES", "Replacement valves, seals and fittings", null);
-        catalog.createCategory(actor, entity, "DEMO-ASSEMBLIES", "Manufactured sink assemblies", null);
-        catalog.createCategory(actor, entity, "DEMO-FIXTURES", "Sinks, taps and accessories", null);
+        long family = catalog.createFamily(actor, entity, "DEMO-KITCHEN", "Kitchen fixtures and repair parts");
+        catalog.createAttributeDefinition(actor, entity, family, "DESCRIPTION", "Description", false, null);
+        for (DemoProductContent.Category category : categoryContent) {
+            catalog.createCategory(actor, entity, category.code(), category.name(), null);
+        }
         List<Long> skus = new ArrayList<>();
-        String[] products = {"Brushed steel sink", "Mixer tap", "Drain assembly", "Valve cartridge", "Silicone seal kit",
-                "Waste trap", "Mounting bracket", "Flexible connector", "Ceramic basin", "Filter housing"};
         pricing.createTaxCategory(actor, entity, "DEMO-STANDARD", "Illustrative standard tax");
         pricing.createTaxRule(actor, entity, "DEMO-STANDARD", new BigDecimal("20"), false, date.minusYears(2), date.plusYears(5));
         pricing.setShippingRule(actor, entity, PricingChannel.WHOLESALE, "GB", CURRENCIES[index],
@@ -133,16 +140,18 @@ public class MasterDataPart implements DemoPart {
                 PricingChannel.B2C, CURRENCIES[index], null, BigDecimal.ZERO);
         long publication = catalog.createPublication(actor, entity, "DEMO-SHOP", "Fictional kitchen shop", CatalogChannel.B2C);
         for (int n = 0; n < productCount; n++) {
-            String category = n < spareEnd ? "DEMO-SPARES" : n < assemblyEnd ? "DEMO-ASSEMBLIES" : "DEMO-FIXTURES";
+            DemoProductContent.Product product = productContent.get(n);
+            String category = categoryContent.get(product.category()).code();
             TrackingPolicy tracking = n == 1 ? TrackingPolicy.LOT : n == 2 ? TrackingPolicy.SERIAL : TrackingPolicy.BULK;
             long sku = catalog.createProduct(actor, entity, "DEMO-SKU-" + String.format(java.util.Locale.ROOT, "%05d", n + 1),
-                    products[n % products.length] + " — model " + (n + 1), "DEMO-KITCHEN", category,
-                    "EA", tracking, null, null, null, null, null, Map.of());
-            boolean channelSku = n < 400 || n == spareEnd || n == assemblyEnd;
+                    product.name(), "DEMO-KITCHEN", category, product.unit(), tracking, null, null, null, null, null,
+                    Map.of("DESCRIPTION", product.description()));
+            boolean channelSku = n < 400;
             if (channelSku) {
                 catalog.changeLifecycle(actor, entity, sku, CatalogLifecycle.ACTIVE);
-                pricing.setBookItem(actor, entity, book, sku, BigDecimal.valueOf(25L + n % 175), "DEMO-STANDARD");
-                pricing.setBookItem(actor, entity, retailBook, sku, BigDecimal.valueOf(35L + n % 175), "DEMO-STANDARD");
+                pricing.setBookItem(actor, entity, book, sku, product.tradePrice(), "DEMO-STANDARD");
+                pricing.setBookItem(actor, entity, retailBook, sku, product.tradePrice().multiply(new BigDecimal("1.35"))
+                        .setScale(2, java.math.RoundingMode.HALF_UP), "DEMO-STANDARD");
                 catalog.includeSku(actor, entity, publication, sku);
             }
             skus.add(sku);
@@ -155,18 +164,24 @@ public class MasterDataPart implements DemoPart {
         int projectCount = DemoTargets.share(targets.projects(), index);
         List<Long> projectCustomers = new ArrayList<>(projectCount);
         long firstCustomer = 0;
+        List<DemoPartyContent.Party> customerContent = DemoPartyContent.customers(index, customers,
+                context.random(key() + ":customers"));
         for (int n = 0; n < customers; n++) {
-            long account = crm.createAccount(actor, entity, "DEMO-CUST-" + (n + 1),
-                    "Fictional " + new String[]{"Copperbrook", "Willowhaven", "Alderquay", "Cobalt Vale"}[n % 4]
-                            + " Kitchens " + (n + 1), AccountType.ORGANIZATION, null, "DEMO-C-" + (n + 1), null);
+            DemoPartyContent.Party party = customerContent.get(n);
+            long account = crm.createAccount(actor, entity, "DEMO-CUST-" + (n + 1), party.name(), party.type(), null,
+                    "DEMO-C-" + (n + 1), null);
             if (n == 0) firstCustomer = account;
             if (projectCustomers.size() < projectCount) projectCustomers.add(account);
             if (n < customersWithDetails) {
-                crm.createContact(actor, entity, account, "Demo buyer " + (n + 1), "Fictional purchasing contact",
-                        "buyer" + (n + 1) + "@example.invalid", "", false);
-                crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n + 1) + " Example Lane", "",
-                        "Fictional Harbour", "", "DEMO1", "GB");
+                crm.createContact(actor, entity, account, party.contactName(), party.contactTitle(), party.email(), "",
+                        false);
+                crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n % 97 + 1) + " "
+                        + STREETS[n % STREETS.length], "", TOWNS[n % TOWNS.length], "", "DEMO1", "GB");
             }
+        }
+        int sampleAssembly = 0;
+        for (int n = DemoProductContent.CORE_PRODUCTS; n < productCount && sampleAssembly == 0; n++) {
+            if (productContent.get(n).category() == 1) sampleAssembly = n;
         }
         LocalDate quoteValidity = date.plusDays(30);
         if (quoteValidity.isBefore(minimumQuoteValidity)) quoteValidity = minimumQuoteValidity;
@@ -188,7 +203,7 @@ public class MasterDataPart implements DemoPart {
             String projectSuffix = String.format(java.util.Locale.ROOT, "%03d", n + 1);
             LocalDate projectStart = date.plusDays(n % 30);
             long project = projects.createProject(actor, entity, "DEMO-PROJECT-" + projectSuffix,
-                    "Fictional kitchen showroom planning " + (n + 1), projectCustomers.get(n), projectStart,
+                    "Showroom fit-out for " + customerContent.get(n).name(), projectCustomers.get(n), projectStart,
                     projectStart.plusDays(60), new BigDecimal("1500.00"), "DEMO-PROJECT-SEED-" + projectSuffix);
             if (n == 0) scenarioProject = project;
             projects.addTask(actor, entity, project, "DEMO-PROJECT-TASK-" + projectSuffix + "-01",
@@ -200,13 +215,16 @@ public class MasterDataPart implements DemoPart {
         }
         long supplier = 0;
         int supplierCount = DemoTargets.share(targets.suppliers(), index);
+        List<DemoPartyContent.Party> supplierContent = DemoPartyContent.suppliers(index, supplierCount,
+                context.random(key() + ":suppliers"));
         for (int n = 0; n < supplierCount; n++) {
-            long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
-                    "Fictional Foundry Supply " + (n + 1), AccountType.ORGANIZATION, null, null, "DEMO-S-" + (n + 1));
+            DemoPartyContent.Party party = supplierContent.get(n);
+            long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1), party.name(), party.type(), null,
+                    null, "DEMO-S-" + (n + 1));
             if (n == 0) supplier = account;
             if (n < 20) {
-                crm.createContact(actor, entity, account, "Demo supplier desk " + (n + 1), "Order desk",
-                        "supplier" + (n + 1) + "@example.invalid", "", false);
+                crm.createContact(actor, entity, account, party.contactName(), party.contactTitle(), party.email(), "",
+                        false);
             }
         }
         for (int n = 0; n < (index < 2 ? 2 : 0); n++) {
@@ -254,7 +272,9 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Branch goods in transit", "Four valve cartridges dispatched; destination not on hand.", "/inventory/transfers/" + transfer);
             scenario(scenarios, entity, "Open cycle count", "Opening stock snapshot captured; count is not posted.", "/inventory/counts/" + count);
             scenario(scenarios, entity, "Partial supplier delivery", "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.", "/procurement/orders/" + po);
-            scenario(scenarios, entity, "Customer quotation draft", "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 60.00 in this entity currency. No order, reservation, or posting.", "/quotations/" + quote);
+            scenario(scenarios, entity, "Customer quotation draft", "DEMO-QUOTE-001 is a DRAFT for two sinks; gross " + productContent.getFirst().tradePrice()
+                    .multiply(new BigDecimal("2.4")).setScale(2, java.math.RoundingMode.HALF_UP)
+                    + " in this entity currency. No order, reservation, or posting.", "/quotations/" + quote);
             scenario(scenarios, entity, "Customer quotation awaiting review", "DEMO-QUOTE-REVIEW-001 is SUBMITTED for administrator review; no order, reservation, or posting.", "/quotations/" + reviewQuote);
             scenario(scenarios, entity, "Customer sales-order draft", "DEMO-SO-001 is a priced one-sink DRAFT; it is not submitted, reserved, fulfilled, invoiced, or posted.", "/sales/orders/" + salesOrder);
             scenario(scenarios, entity, "Sales order awaiting credit review", "DEMO-SO-CREDIT-001 is ON_HOLD because CRM credit is UNASSESSED; it has no reservation or posting.", "/sales/orders/" + creditReviewOrder);

@@ -25,7 +25,7 @@ final class DemoScenarioManifestAssertions {
                         "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.",
                         "/procurement/orders/[1-9][0-9]*"),
                 new ExpectedScenario("Customer quotation draft",
-                        "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 60.00 in this entity currency. "
+                        "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 453.60 in this entity currency. "
                                 + "No order, reservation, or posting.",
                         "/quotations/[1-9][0-9]*"),
                 new ExpectedScenario("Customer quotation awaiting review",

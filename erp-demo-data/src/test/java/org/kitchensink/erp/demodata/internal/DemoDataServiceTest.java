@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -53,7 +54,7 @@ class DemoDataServiceTest {
 
     /** Exercises the same public APIs an operator invokes; no full seed loads into unrelated unit tests. */
     @Test
-    void seedRollbackRecoveryConcurrentRetryAndRealPages() throws Exception {
+    void seedRollbackRecoveryConcurrentRetryAndRealPages(TestReporter reporter) throws Exception {
         assertTrue(demo.current(ADMIN).isEmpty());
         assertThrows(SecurityException.class, () -> demo.seed(VIEWER, DemoProfile.SMALL, DATE));
         assertThrows(SecurityException.class, () -> demo.current(new Actor("viewer", Actor.Role.ADMIN)));
@@ -93,6 +94,25 @@ class DemoDataServiceTest {
         assertEquals(60, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
         assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee", Integer.class));
+        var productCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_sku");
+        var customerCounts = DemoDataTestAssertions.accountCountsByCompany(jdbc, true);
+        var supplierCounts = DemoDataTestAssertions.accountCountsByCompany(jdbc, false);
+        var employeeCounts = DemoDataTestAssertions.countsByCompany(jdbc, "workforce_employee");
+        var categoryCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_category");
+        assertEquals(java.util.Map.of("DEMO-MFG", 400, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 267, "DEMO-WHOLESALE", 267, "DEMO-RETAIL", 266), customerCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 20, "DEMO-WHOLESALE", 20, "DEMO-RETAIL", 20), supplierCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 10, "DEMO-WHOLESALE", 10, "DEMO-RETAIL", 10), employeeCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 6, "DEMO-WHOLESALE", 6, "DEMO-RETAIL", 6), categoryCounts);
+        assertEquals(categoryCounts, DemoDataTestAssertions.populatedCategoriesByCompany(jdbc));
+        reporter.publishEntry("small-master-counts-by-company", "SKUs " + productCounts + "; customers "
+                + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
+                + "; categories " + categoryCounts);
+        for (var company : platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
+                .sorted(java.util.Comparator.comparing(e -> e.code())).toList()) {
+            reporter.publishEntry("small-first-pages-" + company.code(),
+                    DemoDataTestAssertions.reviewFirstPages(mvc, company.code(), company.id()));
+        }
         long entity = run.scenarios().getFirst().entityId();
         var balance = inventory.searchStock(ADMIN, entity, "DEMO-SKU-00001", null, null, 0, 10).entries().getFirst();
         assertEquals(new BigDecimal("20.000000"), balance.onHand());
@@ -106,11 +126,11 @@ class DemoDataServiceTest {
         var quote = quotes.entries().getFirst();
         var revision = quotations.revision(ADMIN, entity, quote.id(), quote.currentRevision());
         assertEquals(QuotationStatus.DRAFT, revision.status());
-        assertEquals(new BigDecimal("60.00"), revision.requiredTotal());
+        assertEquals(new BigDecimal("453.60"), revision.requiredTotal());
         var quoteLine = quotations.lines(ADMIN, entity, quote.id(), quote.currentRevision()).getFirst();
         assertEquals(0, new BigDecimal("2").compareTo(quoteLine.quantity()));
-        assertEquals(new BigDecimal("50.00"), quoteLine.subtotal());
-        assertEquals(new BigDecimal("10.00"), quoteLine.taxAmount());
+        assertEquals(new BigDecimal("378.00"), quoteLine.subtotal());
+        assertEquals(new BigDecimal("75.60"), quoteLine.taxAmount());
         var submittedQuotes = quotations.searchQuotes(ADMIN, entity, "DEMO-QUOTE-REVIEW-001", null, 0, 10);
         assertEquals(1, submittedQuotes.total());
         var submittedQuote = submittedQuotes.entries().getFirst();
@@ -122,7 +142,7 @@ class DemoDataServiceTest {
         assertEquals(1, draftOrders.total());
         var draftOrder = draftOrders.entries().getFirst();
         assertEquals(SalesOrderStatus.DRAFT, draftOrder.status());
-        assertEquals(new BigDecimal("30.00"), draftOrder.grossAmount());
+        assertEquals(new BigDecimal("226.80"), draftOrder.grossAmount());
         assertEquals(0, draftOrder.lines().getFirst().reservedQuantity().compareTo(BigDecimal.ZERO));
         assertTrue(sales.reservations(ADMIN, entity, draftOrder.id()).isEmpty());
         var heldOrders = sales.searchOrders(ADMIN, entity, "DEMO-SO-CREDIT-001", null, 0, 10);
