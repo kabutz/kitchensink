@@ -480,3 +480,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Owner reported tasks run too long because of testing. Read-only evidence: no CI runs tests (only agent-sync.yml); agents use `-pl X -am` (rebuilds upstream), `verify javadoc:javadoc` and JaCoCo on every run; 148 SpringBootTest classes with file-H2 and Flyway per context, 23 DirtiesContext, no slow tags. Published #836 [KS-INFRA-004] (Integration, M): measure first, then focused-module script, fast profile, context sharing only where proven, documentation; GitHub Actions left as an owner decision. Last used KS-INFRA: 004.
 - Owner decided on nightly CI that runs only when the repository changed. Published #838 [KS-INFRA-005] (Integration, S): scheduled workflow with a change gate against the last successful run's head SHA, full verify plus licenses, one triage issue on failure (status:backlog only), least privilege, official actions pinned by SHA. Owner merges the workflow and enables Actions. Last used KS-INFRA: 005.
 - #838 amended per owner: only code changes (build inputs, plus the non-code files tests read) trigger the nightly run; docs/planning/specs-only nights skip.
+
+## #742 split; shell contract second round — 2026-12-19 (master 8da8e2ab)
+
+- #774 cost-source contract (blob `ca38beb4`) ACCEPTED by Finance, Integration, Core. Published Manufacturing leaves #839 (A rates, ready), #840 (B1 operation freeze, ready), #841 (B2 confirmation, blocked on A and B1), #842 (C reversal, mark, completion gate input, blocked on B2); #742 blocked on #842. KS-REC 231..234; last used 234.
+- #800 shell contract (blob `ca3ecbc8`): UI #812 and Integration #813 REVISE; reactivated #800 for Core with one combined correction (interceptor mechanism, error view, one assembler, visibility, inventory test, sidebar cut-over, print marker).
+- Open PRs awaiting owner: #820 (#33), #824 (#801 correction), #827 (#791), #833 (#821), #834 (#796), #835 (#832), #837 (#822).
