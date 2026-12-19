@@ -375,3 +375,13 @@ Integrated source: `origin/master` `ff76aafb5ca59f09a4180293e74ee2343c046ced`. L
 - Split #898 from #406. StorefrontService.checkoutSource and SalesService.createOrderFromCheckout support reservation alone under the accepted checkout handoff. Sequence after #886 for WorkflowConfiguration and migration ordering. Preserve shipment, payment and refund acceptance on #406.
 - #894 merged the proposed second constraint correction. #899 Core and unclaimed #881 Integration review blob 805410ca. #263 stays blocked. #895 integrated Risk severity 100 recovery coverage.
 - Ten ready at observation, six Integration and one each Core, UI, Finance and Logistics. #798, #841 and #860 active. Native blocker counts match the updated acyclic graph.
+
+## Acceptance and reporting reconciliation at d0661931 on 2026-12-19
+
+- All 16 earlier closure candidates closed. Core delivered the exact 805410ca disposal review on #791, so #899 can close. Keep #801 open for D2, D6 and severity test corrections. No active or review assignment was changed.
+- #901 is Core's test-only fix for the JAR resource failure reported on #860. PlatformFlywayRegistrationTest still assumed an exploded directory. The long build remains outside this local pass.
+- #902 supplied confirmOperation and costAllocations. Released #842 after checking contract ca38beb4 and the confirmation tests. #742 still needs consumption and reversal. Manufacturing claimed #842.
+- Five QA slices use distinct test files. #903 and #904 exercise invoice and asset postings beyond the preview journeys. #905 checks partial shipment costs, failure recovery and receivables. #906 joins Service parts and appointments to billing. #907 verifies combined Workforce postings across close and restart. Corrected #367 and #381 to acceptance tests and removed production ownership from #235. Full scenario acceptance remains open.
+- #909 covers immutable approved-time costs and reversal after #752 delivered expenses only. Under #218, #910–#912 and #915 address utilization, quote conversion, delivery performance and the cash conversion cycle. These proposals leave report implementation gated on verified sources and definitions.
+- #908 integrated the Finance proposal. #913 and #914 review bcb2c3b3. The owner decision on #209 covers the €112 receipt accrual versus a €120 net invoice, variance allocation and posting rules. #916 separates disposal evidence from #263 and awaits Integration #881 and verified contract acceptance.
+- Observed 17 ready and seven active. Integration had seven ready, QA four, Logistics two, Core, Finance, Operations and UI one each. Manufacturing was active with none ready. #531 still needs owner-controlled publication of Integration's existing workflow change. No automatic home recovery.
