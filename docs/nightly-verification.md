@@ -22,6 +22,20 @@ The owner merges the workflow and enables GitHub Actions for the repository (the
 runners are free). Start a run any time from *Actions > Nightly verification > Run workflow*. Inputs: `force` skips the gate;
 `ref` verifies another branch (use a PR branch to test the workflow itself).
 
+## Action versions
+
+Last review of action versions: **2026-12-19** (#863). Both workflows use only official `actions/*` actions pinned to full commit SHAs
+with the version in a comment: `checkout` v7.0.1 (`3d3c42e5`), `setup-java` v6.3.0 (`d1374f8a`; Temurin 25 and `cache: maven` are
+unchanged inputs) and `upload-artifact` v7.0.2 (`cf430e03`); all run on Node.js 24. Updated copies are
+[`ci/nightly-verify.yml`](ci/nightly-verify.yml) and [`ci/agent-sync.yml`](ci/agent-sync.yml): the owner copies each unchanged over
+the file of the same name in `.github/workflows/` (the agent token cannot push workflow files).
+
+To review versions periodically, look up the newest release of each used action
+(`gh api repos/actions/<name>/releases/latest`, then `gh api repos/actions/<name>/git/ref/tags/<tag>`, dereferencing an annotated tag
+with `git/tags/<sha>`), check `action.yml` for `runs.using`, and update the SHA and comment. Optionally the owner can enable Dependabot
+version updates for `github-actions` (a `.github/dependabot.yml` with `package-ecosystem: github-actions`), which opens PRs for pinned SHAs;
+it is not added here.
+
 ## Change gate
 
 The first job finds the head SHA of the most recent successful run of this workflow and lists the files changed between
