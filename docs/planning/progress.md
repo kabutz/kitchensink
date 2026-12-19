@@ -457,3 +457,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Architect handed off REQ-0001 (#794, visual design; merged #793, new Architect role #792). Published sub-issues KS-REQ0001-01..09: #795 foundations (UI, ready), #796 icons, #797 components I, #798 components II, #799 charts (chain on #795), #800 shell-information contract (Core, docs, ready), #801 dashboard metric inventory/contracts (Integration, docs, ready), #802 dashboard layout (UI, blocked on #797/#799/#800/#801), #803 Sales worked example (Core, blocked on #797/#798/#800).
 - #254 blocked on #802; #247/#249 unchanged. Next waves after prerequisites: shell-information implementation, metric read contracts and cards, other modules' pages (138 templates / 20 modules), QA per group. Work-package series KS-REQ0001-NN. Last used KS-REC: 227.
+
+## #774 third round; REQ-0001 first PRs — 2026-12-19 (master a1e76cc7)
+
+- #774 blob `216ecb45`: Finance #787, Integration #788, Core #789 all REVISE on one blocker (zero-total completion branch permits no-routing completion). #774 reactivated for Manufacturing with the narrow correction plus two non-blocking notes. #742 stays blocked.
+- Open PRs awaiting owner: #804 (#790 Assets depreciation/impairment evidence), #805 (#801 dashboard metric inventory), #806 (#795 REQ-0001 foundations). #791 self-blocked on #804.
