@@ -28,9 +28,12 @@ import org.flywaydb.core.api.MigrationState;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
@@ -47,6 +50,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class WorkflowServiceRegistrationTest {
     private static final String WORKFLOW_LOCATION = "classpath:META-INF/kitchensink/workflow/db/migration";
     private static final String WORKFLOW_SCRIPT = "V23001__shipment_cost_posting.sql";
+    private static final String FIXED_ASSET_SCRIPT = "V23005__fixed_asset_capitalization.sql";
 
     @TempDir
     Path temporary;
@@ -68,6 +72,7 @@ class WorkflowServiceRegistrationTest {
 
         assertNotNull(context.getBean(ShipmentPostingWorkflowService.class));
         assertNotNull(context.getBean(WorkforcePostingWorkflowService.class));
+        assertNotNull(context.getBean(FixedAssetPostingWorkflowService.class));
         Module workflowModule = ShipmentPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
         assertEquals("org.kitchensink.erp.workflow", workflowModule.getName());
@@ -75,18 +80,25 @@ class WorkflowServiceRegistrationTest {
         assertTrue(workflowModule.canRead(FulfillmentService.class.getModule()));
         assertTrue(workflowModule.canRead(AccountingService.class.getModule()));
         assertTrue(workflowModule.canRead(WorkforceService.class.getModule()));
+        assertTrue(workflowModule.canRead(AssetService.class.getModule()));
+        assertTrue(workflowModule.canRead(PayablesService.class.getModule()));
+        assertFalse(AssetService.class.getModule().canRead(workflowModule));
         assertTrue(workflowModule.canRead(Actor.class.getModule()));
         assertFalse(workflowModule.canRead(KitchenSinkApplication.class.getModule()));
         assertEquals(MigrationState.SUCCESS, workflowMigration(appFlyway).getState());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_SHIPMENT_COST_POSTING_RUN', 'WORKFLOW_SHIPMENT_COST_POSTING_LINE')", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
+                + "('WORKFLOW_FA_LINE_CAPACITY', 'WORKFLOW_FA_CAPITALIZATION')", Integer.class));
 
         Path freshDatabase = temporary.resolve("fresh/kitchensink");
         Files.createDirectories(freshDatabase.getParent());
         Flyway freshFlyway = flyway(freshDatabase, settings.locations(), settings);
         freshFlyway.migrate();
         assertEquals(MigrationState.SUCCESS, workflowMigration(freshFlyway).getState());
+        assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_SCRIPT).getState());
 
         Path baselineDatabase = temporary.resolve("v25001-baseline/kitchensink");
         Files.createDirectories(baselineDatabase.getParent());
@@ -105,6 +117,7 @@ class WorkflowServiceRegistrationTest {
         upgradedFlyway.migrate();
         upgradedFlyway.validate();
         assertEquals(MigrationState.OUT_OF_ORDER, workflowMigration(upgradedFlyway).getState());
+        assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
         baselineChecksums.forEach((script, checksum) -> assertEquals(checksum, upgradedChecksums.get(script), script));
         assertEquals(workflowSchema(freshDatabase), workflowSchema(baselineDatabase));
@@ -140,10 +153,14 @@ class WorkflowServiceRegistrationTest {
     }
 
     private static MigrationInfo workflowMigration(Flyway flyway) {
+        return migration(flyway, WORKFLOW_SCRIPT);
+    }
+
+    private static MigrationInfo migration(Flyway flyway, String script) {
         return Arrays.stream(flyway.info().applied())
-                .filter(migration -> migration.getScript().equals(WORKFLOW_SCRIPT))
+                .filter(migration -> migration.getScript().equals(script))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Workflow V23001 was not applied"));
+                .orElseThrow(() -> new IllegalStateException("Workflow " + script + " was not applied"));
     }
 
     private static Map<String, Integer> checksums(Flyway flyway) {
@@ -163,7 +180,8 @@ class WorkflowServiceRegistrationTest {
              ResultSet result = statement.executeQuery("SCRIPT NODATA")) {
             while (result.next()) {
                 String ddl = result.getString(1).trim();
-                if (!ddl.startsWith("--") && ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_SHIPMENT_COST_")) {
+                if (!ddl.startsWith("--") && (ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_SHIPMENT_COST_")
+                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_FA_"))) {
                     statements.add(ddl.replaceAll("\\\"PUBLIC\\\"\\.\\\"CONSTRAINT_[A-F0-9_]+\\\"",
                             "\"PUBLIC\".\"GENERATED_CONSTRAINT\""));
                 }
