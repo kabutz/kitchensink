@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
 # AI-generated educational example. Not production software.
 # Nightly full verification of master, only when a build input changed since the last success.
+# INSTALL: copy this file to .github/workflows/nightly-verify.yml (the agent token cannot push workflow files).
 # Runs at 03:17 UTC: night in Europe and the Americas, off the busy top of the hour. See docs/nightly-verification.md.
 name: Nightly verification
 on:
