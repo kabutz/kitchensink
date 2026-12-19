@@ -86,3 +86,25 @@ Required verification when implemented:
 - `erp-demo-data/src/main/java/org/kitchensink/erp/demodata/api/DemoDataService.java` and `internal/JdbcDemoDataService.java`
 - `erp-demo-data/src/main/java/module-info.java` and `erp-quotations/src/main/java/module-info.java`
 - `docs/module-dependencies.md`
+
+## Correction after Integration review (KS-REQ0002-12 / issue #870)
+
+This append-only correction resolves the Integration `REVISE` decision on issue #832 for the original contract blob `182e14e45b1657f7d717457bbb610d532b8c6fa6`, reviewed against `origin/master` `b3a7198c89ea71a0dee550ec8980c08090a429c6`. It supersedes any conflicting loader date or expiry wording above. This remains a proposed contract; no loader API or application behavior is implemented by this document.
+
+### Loader business-date rules
+
+- The loader creates a quote with `createdOn` and revises it with `businessDate`. On create, `validThrough >= createdOn`; on revise, `validThrough >= businessDate`. Both comparisons are inclusive. These rules allow a historical quote to have a validity date before today's date without weakening ordinary `QuotationService` creation and revision behavior.
+- Price every initial or revised alternative as of the quote's business date: use `createdOn` for `createQuoteAsOf` and `businessDate` for `reviseQuoteAsOf`. This date selects the effective price book, tax rule and FX inputs and is reflected in the stored line snapshots; do not substitute `LocalDate.now(clock)`. Include a past-dated quote whose tax rule changed after its business date and verify that the historical rule and resulting snapshots are used.
+- The date list covers create, revise, submit, approve, reject, accept and expire. Each status operation evaluates its date-dependent rules against its supplied `businessDate`, and records that date on the corresponding history event. The quotation service rejects a supplied `createdOn` or loader `businessDate` later than `LocalDate.now(clock)`; the Demo Data loader separately enforces that quote creation, revision and status dates do not exceed the run's `referenceDate`. The service does not receive the run end date. `validThrough` may be later than `referenceDate`, as allowed by REQ-0002-R2.
+- Business dates begin on or after `createdOn` and are nondecreasing in history order. A previous history row with `business_date IS NULL` (created before `V08003`) supplies no lower bound; otherwise the next event cannot predate that row's business date.
+
+### One expiry path
+
+Do not add `expireRevisionAsOf` to `QuotationLoaderService`. The loader uses the existing `QuotationService.expireRevision(actor, entityId, quoteId, revisionNumber, businessDate)` operation, which already accepts the explicit date, requires the current APPROVED revision and a date after `validThrough`, and has no separate `LocalDate.now(clock)` check today. The shared expiry operation must enforce the service-level upper bound `businessDate <= LocalDate.now(clock)` and persist the supplied date as the expiry history row's `business_date`. The loader and ordinary callers therefore share one expiry path and one date rule; do not create a second variant.
+
+### Compatibility and required verification
+
+- Adding `createdOn` to `Quotation` and `businessDate` to `QuotationHistory` changes two record-construction call sites, both in `JdbcQuotationService`; update those calls and the public record Javadocs when implementing the proposal.
+- `created_at`, `changed_at` and Platform audit `occurred_at` use database `CURRENT_TIMESTAMP`, not the injected business-date `Clock`. Tests capture real start/end `Instant`s around the operation and assert those persisted instants fall within that window; with deliberately historical inputs, also verify the timestamps are not backdated to the business dates. Do not assert equality with the injected `Clock`.
+- Tests cover past-dated create and revise with the inclusive `validThrough` bounds, effective historical pricing (including a tax-rule change after the quote date), and the persisted selected alternative and line snapshots. Exercise submit, approve, reject, accept and expire with explicit business dates; verify each history date, ordered-date validation including a pre-`V08003` `NULL`, the `LocalDate.now(clock)` service bound, and the loader's separate `referenceDate` bound.
+- Loader tests prove actor-role, entity and customer checks plus reference normalization/uniqueness match `createQuote`; compare `selectedAlternative` and line-request behavior with the ordinary create/revise path. Keep the existing no-side-effect authorization, repeat-load/rollback, ordinary API and controller regression checks.
