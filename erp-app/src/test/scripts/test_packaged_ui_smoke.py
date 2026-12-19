@@ -6,7 +6,7 @@ from unittest.mock import patch
 from urllib.error import HTTPError
 from urllib.request import Request
 
-from packaged_ui_smoke import ROOT, LocalRedirects, Resources, Sweep, check_contrast
+from packaged_ui_smoke import ROOT, LocalRedirects, Resources, Sweep, check_contrast, check_foundations
 
 
 class PackagedUiSmokeTest(unittest.TestCase):
@@ -70,6 +70,27 @@ class PackagedUiSmokeTest(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, 'hover: badge edge'):
             check_contrast(theme, old.replace('background: var(--ks-danger);',
                                               'background: #c62828;'))
+
+    def test_foundation_tokens_pass_and_a_weakened_caption_fails(self):
+        theme = (ROOT / 'erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css').read_text()
+        check_foundations(theme)
+        weak = theme.replace('--ks-caption: #c4ccd8;', '--ks-caption: #5a6472;')
+        self.assertNotEqual(theme, weak)
+        with self.assertRaisesRegex(AssertionError, 'caption on teal KPI card'):
+            check_foundations(weak)
+
+    def test_binary_resource_with_wrong_content_is_rejected(self):
+        class Response:
+            status = 200
+            url = 'http://127.0.0.1:1/kitchensink/fonts/x.woff2'
+            headers = type('H', (), {'get_content_type': lambda self: 'font/woff2'})()
+            def read(self): return b'<html>not a font</html>' * 100
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+        sweep = Sweep('http://127.0.0.1:1')
+        with patch.object(sweep.opener, 'open', return_value=Response()):
+            with self.assertRaisesRegex(AssertionError, 'not a valid font/woff2'):
+                sweep.get(Response.url, 'font/woff2')
 
 
 if __name__ == '__main__':

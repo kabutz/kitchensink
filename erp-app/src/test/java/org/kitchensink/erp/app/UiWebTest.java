@@ -97,6 +97,21 @@ class UiWebTest {
     }
 
     @Test
+    void galleryShowsTokensTypeScaleSurfacesAndColorMeaningsAsExamples() throws Exception {
+        String body = get("/ui-gallery").body();
+
+        assertTrue(body.contains("Design tokens"));
+        assertTrue(body.contains("<code>--ks-primary</code>"));
+        assertTrue(body.contains("Type scale"));
+        assertTrue(body.contains("Surfaces and depth"));
+        assertTrue(body.contains("Meaning of color"));
+        for (String tone : new String[] {"teal", "blue", "green", "amber", "red", "purple", "neutral"}) {
+            assertTrue(body.contains("ks-metric-" + tone), tone + " KPI tone");
+        }
+        assertTrue(body.contains("tone · example"));
+    }
+
+    @Test
     void licenseAndSourceInformationAreAvailable() throws Exception {
         Response about = get("/about");
         Response license = get("/license");
@@ -168,6 +183,31 @@ class UiWebTest {
         assertEquals(200, logo.statusCode());
         assertTrue(logo.contentType().contains("image/svg+xml"));
         assertTrue(logo.body().contains("<svg"));
+        assertTrue(css.body().contains("../fonts/inter-latin-variable.woff2"));
+        assertTrue(css.body().contains("font-display: swap"));
+        assertFalse(css.body().contains("https://"));
+    }
+
+    @Test
+    void localFontsAndArtworkAreServedAsBinaryResources() throws Exception {
+        assertBinary("/kitchensink/fonts/inter-latin-variable.woff2", "wOF2");
+        assertBinary("/kitchensink/fonts/inter-latin-ext-variable.woff2", "wOF2");
+        assertBinary("/kitchensink/img/kitchensink-logo.webp", "RIFF");
+        assertBinary("/kitchensink/img/kitchensink-duck.webp", "RIFF");
+        assertBinary("/kitchensink/img/kitchen-banner.webp", "RIFF");
+    }
+
+    private void assertBinary(String path, String magic) throws Exception {
+        HttpURLConnection connection =
+                (HttpURLConnection) URI.create("http://127.0.0.1:" + port + path).toURL().openConnection();
+        try {
+            assertEquals(200, connection.getResponseCode(), path);
+            byte[] bytes = connection.getInputStream().readAllBytes();
+            assertTrue(bytes.length > 1000, path);
+            assertEquals(magic, new String(bytes, 0, 4, StandardCharsets.ISO_8859_1), path);
+        } finally {
+            connection.disconnect();
+        }
     }
 
     private Response get(String path) throws Exception {

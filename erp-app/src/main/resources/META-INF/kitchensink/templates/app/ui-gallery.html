@@ -10,6 +10,74 @@
   <header th:replace="~{platform/fragments/components :: pageHeader('UI Component Gallery', 'Reusable controls and presentation patterns for the local educational application.', 'Design system')}"></header>
 
   <div class="ks-dashboard-layout">
+    <section class="ks-panel ks-span-12" aria-labelledby="token-title">
+      <div class="ks-panel-heading"><div><h2 id="token-title">Design tokens</h2><p>Example swatches of the canonical colors (specification 30, section 4.1). Components use these tokens, never arbitrary colors.</p></div></div>
+      <ul class="ks-swatch-grid">
+        <li class="ks-swatch" style="--swatch: var(--ks-bg);"><strong>Page background</strong><code>--ks-bg</code><code>#0b1220</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-surface);"><strong>Surface</strong><code>--ks-surface</code><code>#111827</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-surface-raised);"><strong>Raised surface</strong><code>--ks-surface-raised</code><code>#162235</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-surface-hover);"><strong>Hover surface</strong><code>--ks-surface-hover</code><code>#1d2b3d</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-border);"><strong>Hairline border</strong><code>--ks-border</code><code>#233047</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-border-control);"><strong>Control border (3:1)</strong><code>--ks-border-control</code><code>#62748b</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-primary); --swatch-ink: var(--ks-on-primary);"><strong>Primary / brand / current location</strong><code>--ks-primary</code><code>#24e0c8</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-blue); --swatch-ink: var(--ks-on-primary);"><strong>Blue: links, in progress</strong><code>--ks-blue</code><code>#3ba7ff</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-success); --swatch-ink: var(--ks-on-primary);"><strong>Success</strong><code>--ks-success</code><code>#22c55e</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-warning); --swatch-ink: var(--ks-on-primary);"><strong>Warning</strong><code>--ks-warning</code><code>#f59e0b</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-danger); --swatch-ink: var(--ks-on-primary);"><strong>Danger</strong><code>--ks-danger</code><code>#ef4444</code></li>
+        <li class="ks-swatch" style="--swatch: var(--ks-purple); --swatch-ink: var(--ks-on-primary);"><strong>Purple tone</strong><code>--ks-purple</code><code>#a855f7</code></li>
+      </ul>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="type-title">
+      <div class="ks-panel-heading"><div><h2 id="type-title">Type scale</h2><p>Inter, bundled locally; sample text only (section 4.2).</p></div></div>
+      <dl class="ks-type-scale">
+        <div><dt>Page title 28/36 · 600</dt><dd style="font-size: 1.75rem; line-height: 2.25rem; font-weight: 600; letter-spacing: -0.02em;">Page title example</dd></div>
+        <div><dt>Section heading 20/28 · 600</dt><dd style="font-size: 1.25rem; line-height: 1.75rem; font-weight: 600;">Section heading example</dd></div>
+        <div><dt>Card heading 16/22 · 600</dt><dd style="font-size: 1rem; line-height: 1.375rem; font-weight: 600;">Card heading example</dd></div>
+        <div><dt>Body 14/21 · 400</dt><dd style="font-size: 0.875rem; line-height: 1.3125rem;">Body text example, 1,234,567.89 EUR</dd></div>
+        <div><dt>Helper 12/18 · 400</dt><dd style="font-size: 0.75rem; line-height: 1.125rem;">Helper text example</dd></div>
+        <div><dt>KPI value 24–32 · 700</dt><dd style="font-size: 1.75rem; line-height: 2.25rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums;">EUR 12,480.00</dd></div>
+      </dl>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="surface-title">
+      <div class="ks-panel-heading"><div><h2 id="surface-title">Surfaces and depth</h2><p>Layered navy surfaces, a top-edge hairline and one soft shadow (section 4.3).</p></div></div>
+      <div class="d-grid gap-2">
+        <div class="ks-surface-sample ks-surface-sidebar">Sidebar gradient · example</div>
+        <div class="ks-surface-sample ks-surface-topbar">Top bar at 92% · example</div>
+        <div class="ks-surface-sample ks-panel">Panel gradient, edge light and shadow · example</div>
+        <div class="ks-surface-sample ks-nav-link is-active">Active navigation entry · example</div>
+        <div class="d-flex flex-wrap gap-2">
+          <button class="btn btn-primary" type="button" disabled>Primary · example</button>
+          <button class="btn btn-secondary" type="button" disabled>Secondary · example</button>
+          <button class="btn btn-danger" type="button" disabled>Destructive · example</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="ks-panel ks-span-12" aria-labelledby="color-meaning-title">
+      <div class="ks-panel-heading"><div><h2 id="color-meaning-title">Meaning of color</h2><p>Teal is the brand, the primary action and the current location. Links and the current page are blue. Green, amber and red carry status meanings. A KPI card's tint identifies the metric and is not a status. Color never stands alone; every pill carries a text label (section 4.4).</p></div></div>
+      <p class="d-flex flex-wrap gap-2">
+        <span th:replace="~{platform/fragments/components :: statusBadge('Success · example', 'success')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Warning · example', 'warning')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Danger · example', 'danger')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('In progress · example', 'info')}"></span>
+        <span th:replace="~{platform/fragments/components :: statusBadge('Neutral · example', 'neutral')}"></span>
+      </p>
+      <p><a href="#color-meaning-title">Link color example</a> · <span class="ks-icon-sample" aria-hidden="true"><svg class="ks-icon"><use href="/kitchensink/icons/sprite.svg#dashboard"></use></svg></span> icon tile example</p>
+      <div class="ks-metric-grid">
+        <div th:replace="~{platform/fragments/components :: metricCard('Teal tone · example', 'EUR 1,000.00', 'Example only · identifies a metric, not a status', 'teal')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Blue tone · example', '24', 'Example only · identifies a metric, not a status', 'blue')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Green tone · example', 'EUR 2,500.00', 'Example only · identifies a metric, not a status', 'green')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Amber tone · example', '18', 'Example only · identifies a metric, not a status', 'amber')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Red tone · example', 'EUR 640.00', 'Example only · identifies a metric, not a status', 'red')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Purple tone · example', '7', 'Example only · identifies a metric, not a status', 'purple')}"></div>
+        <div th:replace="~{platform/fragments/components :: metricCard('Neutral tone · example', '12', 'Example only · identifies a metric, not a status', 'neutral')}"></div>
+      </div>
+    </section>
+  </div>
+
+  <div class="ks-dashboard-layout">
     <section class="ks-panel ks-span-6" aria-labelledby="status-examples">
       <div class="ks-panel-heading"><h2 id="status-examples">Status and actions</h2></div>
       <p class="d-flex flex-wrap gap-2">

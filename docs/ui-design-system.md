@@ -13,14 +13,39 @@ The default page theme is dark (`data-bs-theme="dark"`). CSS variables in
 `erp-platform/src/main/resources/static/kitchensink/css/ks-theme.css` are the
 canonical color, radius, spacing and layout tokens. Components should consume
 these variables rather than introduce arbitrary colors. Bootstrap 5.3.8 remains
-the only UI framework and is served from the existing local WebJar. System
-fonts are used; no fonts, scripts, analytics or images are loaded from a CDN.
+the only UI framework and is served from the existing local WebJar. No fonts,
+scripts, analytics or images are loaded from a CDN.
 
-The supplied `kitchensink-mark.svg`, `kitchensink-icon.svg`,
-`kitchensink-monochrome.svg` and `kitchensink-duck.svg` are copied unchanged
-from `specs/ui-assets/` to the platform's local static image directory. Keep
-their provenance and SVG format when using them. The external SVG sprite at
-`/kitchensink/icons/sprite.svg` contains the small set of local outline icons.
+**Typeface.** Inter 4.1 (SIL OFL-1.1) is bundled as two variable WOFF2 subsets,
+Latin and Latin Extended, in `static/kitchensink/fonts/`. `ks-theme.css`
+declares them with `font-display: swap`; system fonts remain the fallback. The
+license text is `third-party/licenses/Inter-4.1-OFL-1.1.txt`, and the
+component is listed in `THIRD-PARTY-NOTICES.md`.
+
+**Tokens and surfaces.** `ks-theme.css` carries the full section 4.1 token set,
+including the tone channels (`--ks-tone-teal` and so on, used as
+`rgb(var(--ks-tone-teal) / 16%)`), the readable `-text` colors and the depth
+tokens. The section 4.3 surface recipes live once in the shared stylesheets:
+page glows (theme), sidebar, top bar and active entry (shell), and panels, KPI
+cards (`ks-metric-<tone>`, tone teal, blue, green, amber, red, purple or
+neutral) and status pills (components). A KPI tint identifies the metric and
+is never a status. `/ui-gallery` shows every token, the type scale, the
+surfaces and the color meanings, labeled as examples.
+
+**Artwork.** The owner-supplied `kitchensink-logo.webp` (168 x 99 in the
+sidebar), `kitchensink-duck.webp` (96px wide in empty states) and
+`kitchen-banner.webp` (dashboard banner) are copied from `specs/ui-assets/` to
+the platform's static image directory. The compact `kitchensink-icon.svg`
+(shown when the sidebar is collapsed and as favicon) and the single-color
+`kitchensink-monochrome.svg` remain SVG. The wordmark is HTML text. The
+external SVG sprite at `/kitchensink/icons/sprite.svg` contains the local
+outline icons; the symbols carry geometry only, so every place that uses them
+must set `fill: none` and a visible `stroke` (as `.ks-nav-link svg`,
+`.ks-module-links svg` and `.ks-icon` do). Unstyled, they render black on navy.
+
+Contrast is verified from the served CSS by `check_foundations` in
+`erp-app/src/test/scripts/packaged_ui_smoke.py` (4.5:1 text, 3:1 icons and
+control borders, at the strongest point of each tint).
 
 The notification count uses `--ks-on-notification: #0b1220` on the existing
 `--ks-danger: #ef4444` fill. This badge-specific foreground provides 4.975:1

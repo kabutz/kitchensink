@@ -44,14 +44,14 @@
         th:text="${label}">Status</span>
 
   <article th:fragment="metricCard(title, value, description, tone)" class="ks-metric-card"
-           th:classappend="${tone == 'teal' ? ' ks-metric-teal' : tone == 'blue' ? ' ks-metric-blue' : tone == 'amber' ? ' ks-metric-amber' : tone == 'red' ? ' ks-metric-red' : tone == 'purple' ? ' ks-metric-purple' : ''}">
+           th:classappend="${tone == 'teal' ? ' ks-metric-teal' : tone == 'blue' ? ' ks-metric-blue' : tone == 'green' ? ' ks-metric-green' : tone == 'neutral' ? ' ks-metric-neutral' : tone == 'amber' ? ' ks-metric-amber' : tone == 'red' ? ' ks-metric-red' : tone == 'purple' ? ' ks-metric-purple' : ''}">
     <p class="ks-metric-title" th:text="${title}">Metric</p>
     <p class="ks-metric-value" th:text="${value}">Not available</p>
     <p class="ks-metric-description" th:text="${description}">No reporting data connected.</p>
   </article>
 
   <section th:fragment="emptyState(title, message, actionUrl, actionLabel)" class="ks-empty-state">
-    <img src="/kitchensink/img/kitchensink-icon.svg" width="36" height="36" alt="">
+    <img src="/kitchensink/img/kitchensink-duck.webp" width="96" height="112" alt="">
     <h3 th:text="${title}">Nothing to show</h3>
     <p th:text="${message}">There is no data to display.</p>
     <a class="btn btn-outline-primary btn-sm" th:if="${actionUrl != null and actionLabel != null}"
