@@ -523,3 +523,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Merged proposals #875, #873 and #872 require fresh decisions on #880–#885. Core claimed #880. Owner D2 includes ON_HOLD. Pricing and Storefront still need to decide D6 on #883.
 - Ten ready at observation. Core, Finance, Logistics, Manufacturing and Operations had one each, Integration five, QA and UI zero. #876 would release #841 toward #842 and #742, upstream of QA. #878 would release #798 and #799. #877 supplies fiscal years only after integration.
 - Keep #823 separate from active #825 until the shared JdbcDemoDataService change settles. Existing demo controls and progress are present but DemoRun lacks elapsed time. #531 still needs coordinated home recovery. No review or active claim changed by Planning.
+
+## Follow-up at 8fc646fc on 2026-12-19
+
+- Released #826 after #889. PlatformService.createFiscalPeriod and AccountingService.postOpeningBalances are integrated. Spec 00 allows the demo Accounting dependency. #828 still needs opening balances and the applicable historical quotation boundary. #823 owns demo progress and page gaps separately.
+- Released #798 and #799 after #878 with separate gallery sections and tests. Released #841 after #876 verified frozen operations. UI claimed #798 and Manufacturing claimed #841.
+- Core identified a second V19003 constraint that rejects disposal. #891 corrects the proposal before implementation. #892 covers Risk severity 100 and closure through the existing API. #801 remains in review with three REVISE decisions. #877 supplied fiscal years and #890 delivered asset reconciliation.
+- Nine ready at observation, six Integration and one each UI, QA and Operations. #860, #798 and #841 active. No open PRs at the initial check. Open blocker counts agree with the updated acyclic graph.
