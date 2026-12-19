@@ -193,3 +193,76 @@ Exact-value tests against a deterministic fixture for each metric; a true zero v
 ## 8. Review request
 
 After merge, Planning requests exact-blob reviews from Finance (D1, D3), Sales (D2, R1), Inventory (R3b), Procurement (R6), Risk (R9), Service (R5), Receivables (R4, D5), Accounting (R2, D5), Core (R0) and Storefront (R7), and publishes one implementation package per row in section 4. Open items are the decisions in section 6.
+
+## 9. Correction after exact-blob reviews of `bf45ecba` (PROPOSED, append-only)
+
+Finance (#816) returned ACCEPT; Core (#814), Logistics (#815) and Manufacturing (#817) returned REVISE on blob `bf45ecbae2e1d282b2dead8b4a81c4d027f091e9`. Sections 1 to 8 stay as merged. Where this section conflicts with them, **this section supersedes them**; the superseded points are listed in 9.7. Everything remains **PROPOSED**; nothing is `AVAILABLE`; no code, migration or registration is added. Source was re-read at `origin/master` `8da8e2ab`.
+
+### 9.1 Service Tickets: a new Service aggregate is needed (blocking, #817)
+
+Section 3.6 and verdict row 6 were wrong: `ServiceTicketPage` is `(entries, page, size, hasNext)` and has **no `total`** (`hasNext` comes from reading `size + 1` ids), so a count cannot be taken from one `size = 1` call. Rule 5 of section 1 ("counts derived from `Page.total`") applies to Sales (`SalesPage.total` exists) but **not** to Service. The "one-row calls" and "three calls per load" text is withdrawn.
+
+**Verdict:** Service Tickets **needs a new Service-owned aggregate**; the card is "not yet reported" until it exists. PROPOSED, owned by Service:
+
+```java
+public record ServiceTicketStateCount(ServiceTicketState state, long count) {}
+// ServiceTicketService (PROPOSED): List<ServiceTicketStateCount> ticketCountsByState(Actor actor, long entityId);
+```
+
+The list contains **every** `ServiceTicketState` in enum order, with `0` for an empty state, so a true zero is distinguishable from an absent source. Entity access is required and the read is read-only. The dashboard value is the sum of `OPEN`, `IN_PROGRESS` and `WAITING_FOR_PARTS`. **`COMPLETED_NO_PARTS` and `COMPLETED_WITH_PARTS` are excluded from the nonterminal sum, as is `CANCELLED`**, even though `COMPLETED_NO_PARTS` may later reopen to `OPEN`; the card counts the current state only. No comparator until Service defines one. In section 4, package R5 becomes "Service `ticketCountsByState` (Service), then the card (Integration)", blocked by R0 only.
+
+### 9.2 Online store: price and currency are required (blocking, #814)
+
+`specs/30-ui-design.md` section 6 requires price and currency on every product card. Section 3.11 and section 5 wrongly said the panel could ship without a price; that is withdrawn. **The Online Store panel is "not yet reported" in full until a price context exists**; products and stock alone do not satisfy the panel.
+
+Source facts: `StorefrontItem` has no price. `PricingService.bookItems(actor, entityId, priceBookId)` returns `PricingBookItem(skuId, sku, name, unitPrice, taxCategoryCode, tiers)`. `PricingPriceBook` carries `currency`, `channel`, `status` and an optional `customerAccountId`. `searchPriceBooks(..., PricingChannel, PricingStatus, page, size)` can filter to B2C and ACTIVE, but the schema permits several books and **no default Storefront book is defined**. `StorefrontService.previewCart` needs an explicit book, target currency and cart, so it cannot supply a general card price.
+
+**D6 (Pricing and Storefront), PROPOSED rule for decision:** the dashboard price context is the entity's single `ACTIVE` B2C price book with no `customerAccountId`. If there is none, or more than one, the panel is `NOT_YET_REPORTED` (no guessing). The displayed price is `PricingBookItem.unitPrice` (the base price, tiers ignored) in that book's `currency`, labeled as tax-exclusive. This uses a **direct `reporting -> pricing` edge** in addition to `reporting -> storefront` and `reporting -> catalog` (image through `CatalogService.image`); Pricing does not depend on Reporting, so the graph stays acyclic and Core owns the `module-info`, Maven and `docs/module-dependencies.md` change inside R0. Stock stays an **informational, non-reserving snapshot** (`StorefrontItem.available`) and is labeled so. No ratings. In section 4, package R7 is blocked by D6 as well as R0.
+
+### 9.3 Inventory by category: value share, not quantity share (blocking, #815)
+
+`InventoryCategoryValue.quantityShare` is meaningless across SKUs with different base units. The record is replaced by:
+
+```java
+public record InventoryCategoryValue(String categoryCode, String categoryName, BigDecimal value, BigDecimal valueShare) {}
+// valueShare = category FIFO value / total FIFO value, scale 4, HALF_UP; absent (not zero) when the total is 0.00
+```
+
+Shares are of **FIFO carrying value** only; quantity is not reported per category. Category values still sum exactly to `valuation(...).totalValue`. A zero total returns the empty list and the chart shows its empty state, never a full ring. Displayed percentages use the consistent rounding of spec section 6; because shares are rounded for display, the exact `value` column is the reconciling figure.
+
+### 9.4 Decisions recorded as PROPOSED positions
+
+| # | Position (not yet a final decision unless stated) | Source of the position |
+| --- | --- | --- |
+| D1 | Revenue YTD stays `NOT_YET_REPORTED`. `FiscalPeriod` is `(name, startsOn, endsOn, closed)` with no fiscal-year membership. Do not infer a start from a name, a `startsOn` or the calendar year. Core publishes an explicit boundary rule or an annual-period guarantee; then R2 proceeds | Finance #816, Core #814 |
+| D2 | Count `ON_HOLD` as open: submitted and nonterminal, with reservation prohibited until credit review. Counted statuses: `ON_HOLD`, `OPEN`, `PARTIALLY_RESERVED`, `READY_TO_FULFILL`, `PARTIALLY_FULFILLED`. Core recommends; Core decides for Sales and has not objected | Core #814 |
+| D3 | Net, tax-exclusive PO line price (`unitPrice x outstandingQuantity`), no tax and no landed-cost estimate, **exclude `SUBMITTED`**, count `APPROVED`, `ACKNOWLEDGED` and `PARTIALLY_RECEIVED` only while a line's outstanding quantity is positive, totals per PO currency. The current PO model has no tax amount | Logistics #815 (**Finance concurrence still required**) |
+| D4 | An alert is an `OPEN` operational `RiskIncident` (not a register item or entity score). Incident severity is `0-100`; labels reuse the `RiskBand` cutoffs as a proposed display rule: `LOW` 0-29, `MEDIUM` 30-59, `HIGH` 60-79, `CRITICAL` 80-100. `searchIncidents` has no total, so the metric stays unreported until a bounded count-by-severity read exists in Risk | Finance #816 |
+| D5 | Filter groups from posting source type. Sales: `CUSTOMER-INVOICE`, `CUSTOMER-CREDIT`, `CUSTOMER-DEBIT`. Purchases: `SUPPLIER-INVOICE`, `SUPPLIER-EXPENSE`, `SUPPLIER-CREDIT`. Payments: `CUSTOMER-PAYMENT`, `CUSTOMER-REFUND`, `SUPPLIER-PAYMENT`. More: `ASSET-DISPOSAL-AR`, `CUSTOMER-WRITEOFF`, reversals and every other or unknown type. Counterparty names come only from Receivables `accountName` and Payables `supplierName` snapshots through owner reads. `JournalEntry` has no counterparty, so the feed stays unreported until a bounded owner-linked read exists | Finance #816 |
+| D6 | See 9.2 | Core #814 |
+
+Finance is asked explicitly in the re-review to concur with D3.
+
+### 9.5 Accepted without change
+
+Revenue series from date-bounded `profitAndLoss` and revenue-account selection; Aging Receivables card and chart from `ReceivablesService.aging` with **no historical aging claim and no comparator** (`asOf` only moves bucket boundaries; open balances are current); Inventory Value as current FIFO carrying cost with no ledger-reconciliation claim; the Inventory-owned category aggregate itself; `orderCountByDay` as the order series source.
+
+### 9.6 Effect on implementation order and the "not yet reported" list
+
+| Package | Change |
+| --- | --- |
+| R5 | Service aggregate `ticketCountsByState` first, then the card. No longer buildable from existing reads |
+| R7 | Blocked by D6 and R0; the whole panel is unreported until then |
+| R3b | Uses `valueShare` |
+| R2 | Blocked by D1 (Core rule) |
+| R6, R9, R8 | Positions D3, D4 and D5 recorded above; each still needs its owner aggregate or bounded read |
+
+"Not yet reported" now additionally lists: **Service Tickets** and the **Online Store panel** (in full). The buildable-from-existing-contracts set is reduced to Aging Receivables (card and chart), Inventory Value and the Open Orders count; Revenue YTD waits for D1.
+
+### 9.7 Superseded points and added tests
+
+Superseded: verdict rows 6 and 13 and the two lines of section 2 that describe them; section 3.6 (all of it); section 3.11; the `quantityShare` field of section 3.3; the section 1 rule 5 wording as applied to Service; section 4 rows R5 and R7; the sentences in section 5 that treat the store panel and Service Tickets as buildable; and the "Open Orders value" and "store price" remarks that imply the panel is partly available. Retained: everything else.
+
+Added to section 7: `ticketCountsByState` returns every state including zeros and the dashboard sums exactly `OPEN + IN_PROGRESS + WAITING_FOR_PARTS`; a completed or cancelled ticket never counts; the store panel is `NOT_YET_REPORTED` with zero or two active B2C books and shows price and currency with exactly one; the price shown equals `bookItems.unitPrice` in the book currency; category `valueShare` values are computed from value only, are absent for a zero total, and the category values sum to the valuation total; Open Orders counts `ON_HOLD`.
+
+After merge, Planning publishes new exact-blob reviews for Finance, Core, Logistics and Manufacturing.
