@@ -507,3 +507,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - UiWebTest.localThemeAndBrandAssetsAreServed:183 got 404: #806 deleted kitchensink-mark.svg but the test still requests it; incremental target/classes masked it. Published #862 [KS-REQ0001-24] (UI, p0). After it, DistributionIT's stale disposal assertion (#845) will surface.
 - Deprecation warnings: Node.js 20 actions and setup-java v4. Published #863 [KS-INFRA-007] (Integration, S); the owner copies updated docs/ci workflow files because the agent token has no workflow scope. Last used: KS-REQ0001 24, KS-INFRA 007.
+
+## Assignment pass — 2026-12-19 (master b3a7198c)
+
+- Merged: #858 (#839 rates), #861 (#845), #864 (shell correction), #865 (#859 TINY), #866 (#862), #867 (#863). Promoted #860 (DistributionIT speed), #825 (master data), #840 (operation freeze; was self-blocked on #858).
+- Reviews: shell contract re-reviews #868 (UI), #869 (Integration) on blob `1831280f`. Fiscal-year contract (#821, blob `1227673e`) ACCEPTED by Finance and Integration. Quotation loader (#832, blob `182e14e4`): Integration REVISE, correction #870 (Core, KS-REQ0002-12). Assets disposal contract (#791, blob `14fc0575`): Integration ACCEPT, Core REVISE (stale edge sentence), correction #871 (Operations, KS-REC-238). Dashboard metrics (#801, blob `14d96787`): Logistics ACCEPT, Core and Finance REVISE (D2 ownership, D6 price); #801 reactivated; Manufacturing #855 pending. Last used: KS-REC 238, KS-REQ0001 26, KS-REQ0002 12.
