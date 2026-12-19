@@ -8,11 +8,13 @@ import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.MrpPlanService;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.internal.JdbcBomRevisionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcMrpPlanService;
 import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
+import org.kitchensink.erp.manufacturing.internal.JdbcWorkCenterRateService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -22,7 +24,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for persisted BOM, MRP, routing and work-order production use cases. */
+/** Explicit composition for persisted BOM, MRP, routing, work-center rates and production use cases. */
 @Configuration(proxyBeanMethods = false)
 public class ManufacturingConfiguration {
     /** Creates manufacturing configuration. */
@@ -60,6 +62,19 @@ public class ManufacturingConfiguration {
     @Bean
     public RoutingService routingService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog) {
         return new JdbcRoutingService(jdbc, platform, catalog);
+    }
+
+    /**
+     * Creates the entity-scoped effective-dated work-center rate service.
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit operations
+     * @param clock deterministic UTC timestamp source
+     * @return immutable work-center rate commands and queries
+     */
+    @Bean
+    public WorkCenterRateService workCenterRateService(JdbcTemplate jdbc, PlatformService platform,
+                                                       @Qualifier("manufacturingClock") Clock clock) {
+        return new JdbcWorkCenterRateService(jdbc, platform, clock);
     }
 
     /**
