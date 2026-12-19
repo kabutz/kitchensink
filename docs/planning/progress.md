@@ -393,3 +393,10 @@ Integrated source: `origin/master` `ff76aafb5ca59f09a4180293e74ee2343c046ced`. L
 - Corrected #742 to Manufacturing and replaced the superseded labor decision. #842 and each of #928–#931 have 11 transitive dependents. Finance covers WIP and scrap accounts, Logistics shared material disposition and exact serialized output value, Manufacturing output and genealogy evidence. These are proposed boundaries only. #927 independently tests Inventory retry with distinct material memos. Updated #154 to retain output, genealogy and variance.
 - #922 addresses unchanged v10 recipe identity across #889, including interrupted loads. #828 needs stock before its first sale. Updated #229 to distinguish stage 1 checks from full receipt reconciliation. #934 verifies the #819 overrun story when an approved budget cut moves a project from zero variance to positive variance.
 - #209 still needs the owner’s decision on the €8 invoice variance, functional currency and open-period scope. #819 awaits clarification of historical Service ownership. #531 needs owner publication of the preserved workflow change. Open PRs #919, #920, #921, #926, #932 and #933 were excluded from the integration baseline. Only planning checks ran.
+
+## Review follow-up at aff3a54c on 2026-12-19
+
+- Completed bounded reviews #913, #923 and #924 can close. The REVISE decisions require author corrections to #896 after active #927. No assignment was changed.
+- Published #939 Finance and #940 Core reviews of the integrated approved-time proposal. Observed 17 ready issues. Operations claimed #934 and QA moved to another journey.
+- #921 supplies fragments but does not release #803 alone. Its cross-module shell still needs #869 acceptance and implementation. Added the missing native review dependency. Earlier merge guidance was incomplete.
+- #904 remains in review with open PR #938. Production proposals remain proposals. No application tests run during this pass.
