@@ -178,6 +178,24 @@ Integration have not approved the required migration plan.
 pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh`
 (reported once for the working tree and once for the staged index); see issue
 #337. All new Service files carry the required license/provenance headers.
+### Service ticket lifecycle and technician scheduling — issue #168 — 2026-12-19
+
+Verification checkpoint for KS-16-002 at `origin/master` `186f0d89`. The Service
+ticket lifecycle is implemented, and actual technician scheduling is now
+available through Workflow: `ServiceAppointmentWorkflowService` (#398, PR #758)
+books and cancels real Workforce appointments (#397) for same-entity tickets
+using their resolved skill snapshots. Service's optional transition guard blocks
+commands that would make a booked ticket unbookable. No Service-to-Workforce
+edge, duplicate calendar or visit-proposal substitute was added. Documentation
+only; no application code changed.
+
+`./mvnw -B -pl erp-workflow -am test -Dtest='org.kitchensink.erp.service.**.*Test,*Appointment*Test,ServiceBillingWorkflowTest' -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true`
+passed: Service 100/100 (including `ServiceTicketLifecycleTest` and
+`ServiceTicketTransitionConflictWebTest`), Workforce 14/14
+(`WorkforceServiceAppointmentTest`, `WorkforceAppointmentMigrationUpgradeTest`),
+and Workflow 21/21 (`ServiceAppointmentWorkflowTest` 9, `ServiceBillingWorkflowTest` 12).
+No booking UI is claimed.
+
 ### Service RMA workbench — issue #544 — 2026-12-16
 
 `ServiceRmaController` and the `service/rmas` templates now provide
