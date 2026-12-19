@@ -372,3 +372,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Promoted #310 (re-audit after #743), #398 (after #733), #741 (slice 1b) and #380 (after #377 closed).
 - #643: Core (#748) and Integration (#749) both REVISE blob `43f3096e`. Reactivated for Finance with one combined correction brief (buyer obligation owner or admin assertion, Receivables credit-path rejection, disposal lookup key, lock order). New exact-blob reviews follow after the correction merges. #263 stays blocked.
 - Still waiting on the owner: finished-receipt cost source (gates #742, #209, #154); #168 waits on #398.
+
+## #380 re-blocked, #757 published — 2026-12-19 (master da65828d)
+
+- #380 (Manufacturing) correctly blocked itself: slice 1a persists issue-side evidence only, with no finished-receipt or output-lot facts. My promotion was wrong; native blocker added on #742.
+- #310 fifth audit stopped on stale `ManufacturingFlywayRegistrationTest` (14005, PR #753) and `ServiceFlywayRegistrationTest` (16010, PR #751). Published #757 [KS-REC-206] (Integration, P0, test-only) as a native blocker of #310. Last used: KS-REC-206.
+- Open PRs awaiting owner: #754 (#30), #755 (#31), #756 (#643 correction).
+- Process note: module PRs that add a migration should run the erp-app registration tests; they are not part of module builds.
