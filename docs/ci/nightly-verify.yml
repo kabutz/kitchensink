@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: AGPL-3.0-or-later
-# INSTALL: copy to .github/workflows/ (the agent token cannot push workflow files). Action versions reviewed 2026-12-19 (#863).
+# INSTALL: replaces .github/workflows/nightly-verify.yml (#859: adds -Pslow). The agent token cannot push workflow files.
 # AI-generated educational example. Not production software.
 # Nightly full verification of master, only when a build input changed since the last success.
 # INSTALL: copy this file to .github/workflows/nightly-verify.yml (the agent token cannot push workflow files).
@@ -72,8 +72,8 @@ jobs:
           distribution: temurin
           java-version: '25'
           cache: maven
-      - name: Maven verify, including the packaged-distribution acceptance tests
-        run: ./mvnw -B verify
+      - name: Maven verify with the slow demo-data tests (-Pslow), including the packaged-distribution acceptance tests
+        run: ./mvnw -B -Pslow verify
       - name: License check
         if: ${{ !cancelled() }}
         run: scripts/check-licenses.sh

@@ -17,6 +17,7 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -66,7 +67,9 @@ public class DemoDataConfiguration {
     /** Wires the load engine to every registered part, in order. */
     @Bean
     public DemoDataService demoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
-            PlatformService platform, ObjectProvider<DemoPart> parts, Clock clock) {
-        return new JdbcDemoDataService(jdbc, transactionManager, platform, parts.orderedStream().toList(), clock);
+            PlatformService platform, ObjectProvider<DemoPart> parts, Clock clock,
+            @Value("${kitchensink.demo.allow-tiny:false}") boolean allowTiny) {
+        return new JdbcDemoDataService(jdbc, transactionManager, platform, parts.orderedStream().toList(), clock,
+                allowTiny);
     }
 }

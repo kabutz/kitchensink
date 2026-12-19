@@ -20,6 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
+@org.junit.jupiter.api.Tag("slow")
 class DemoDataMediumProfileTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);

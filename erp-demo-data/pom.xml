@@ -21,4 +21,14 @@
 <dependency><groupId>com.h2database</groupId><artifactId>h2</artifactId><scope>runtime</scope></dependency>
 <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-test</artifactId><scope>test</scope></dependency>
 <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-starter-webmvc-test</artifactId><scope>test</scope></dependency>
-</dependencies></project>
+</dependencies>
+<properties><kitchensink.excludedGroups>slow</kitchensink.excludedGroups></properties>
+<build><plugins><plugin>
+<groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId>
+<configuration><excludedGroups>${kitchensink.excludedGroups}</excludedGroups></configuration>
+</plugin></plugins></build>
+<profiles><profile><id>slow</id>
+<!-- Runs the tests tagged "slow" (Small and larger demo sizes); the default build runs only the TINY size. -->
+<properties><kitchensink.excludedGroups></kitchensink.excludedGroups></properties>
+</profile></profiles>
+</project>

@@ -18,7 +18,7 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Measures the engine's own cost: the Small load framework with one trivial part (REQ-0002-R4 budget). */
+/** Slow set (-Pslow): measures the engine's own cost: the Small load framework with one trivial part (REQ-0002-R4 budget). */
 @SpringBootTest(classes = DemoDataTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:demo-timing-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
@@ -29,6 +29,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"})
+@org.junit.jupiter.api.Tag("slow")
 class DemoLoadTimingTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
@@ -43,7 +44,7 @@ class DemoLoadTimingTest {
             @Override public DemoCounts load(DemoLoadContext context) { return DemoCounts.NONE; }
         };
         Clock clock = Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC);
-        var engine = new JdbcDemoDataService(jdbc, transactions, platform, List.of(trivial), clock);
+        var engine = new JdbcDemoDataService(jdbc, transactions, platform, List.of(trivial), clock, false);
         long start = System.nanoTime();
         engine.seed(new Actor("admin", Actor.Role.ADMIN), DemoProfile.SMALL, LocalDate.of(2026, 6, 15));
         long millis = (System.nanoTime() - start) / 1_000_000;

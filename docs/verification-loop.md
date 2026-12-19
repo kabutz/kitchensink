@@ -17,4 +17,8 @@ root pom changed since `--prepare`. It never replaces `verify`: coverage, javado
 only run in `verify`. Proposed wording for `AGENTS.md` section 7 (owner decision): "Use `scripts/test-module.sh` for
 inner-loop runs; the PR evidence must come from `-am test` or `verify` as the table requires."
 
-A change that deletes or renames a resource, template or class must run the module tests after `clean`, because incremental builds keep stale files in `target/`.
+## Demo data
+
+The normal build, and so every row above, loads only the test-only TINY demo size. Tests that seed Small or Medium are tagged
+`slow`; run them with `./mvnw -B -Pslow ...` (the nightly run does). The `erp-demo-data` module's default test time fell from
+about 195 s to 17.6 s.

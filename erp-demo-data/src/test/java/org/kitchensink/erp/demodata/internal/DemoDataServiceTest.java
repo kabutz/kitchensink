@@ -34,6 +34,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
+@org.junit.jupiter.api.Tag("slow")
 class DemoDataServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);

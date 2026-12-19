@@ -9,15 +9,15 @@ AI-generated educational example. Not production software.
 | --- | --- | --- |
 | Agents | Focused tests of the changed module (`docs/verification-loop.md`, proposed in PR #843) | every issue |
 | `agent-sync.yml` | Synchronization scripts and planning checks | pushes and PRs touching those paths |
-| `nightly-verify.yml` (after installation) | Full `./mvnw -B verify` including the packaged-distribution acceptance tests, `scripts/check-licenses.sh`, Python unit tests | nightly at 03:17 UTC, **only if a build input changed since the last successful run** |
+| `nightly-verify.yml` (after installation) | Full `./mvnw -B -Pslow verify` (the `-Pslow` profile also runs the demo-data tests tagged `slow`: Small and Medium loads and their volume assertions) including the packaged-distribution acceptance tests, `scripts/check-licenses.sh`, Python unit tests | nightly at 03:17 UTC, **only if a build input changed since the last successful run** |
 | A person | Full `clean verify` by hand | release candidates only |
 
 03:17 UTC is night in Europe and the Americas and avoids the busy top of the hour, when scheduled runs are delayed.
 
 ## Owner setup
 
-The agent's token has no `workflow` scope, so the workflow is delivered as [`docs/ci/nightly-verify.yml`](ci/nightly-verify.yml).
-The owner copies it unchanged to `.github/workflows/nightly-verify.yml` (`git mv` on the PR branch or a follow-up commit).
+The agent's token has no `workflow` scope. The `-Pslow` change for the slow demo-data tests (#859) is therefore delivered as
+[`docs/ci/nightly-verify.yml`](ci/nightly-verify.yml): the owner copies it over `.github/workflows/nightly-verify.yml` (the only difference is `-Pslow`).
 The owner merges the workflow and enables GitHub Actions for the repository (the repository is public, so standard
 runners are free). Start a run any time from *Actions > Nightly verification > Run workflow*. Inputs: `force` skips the gate;
 `ref` verifies another branch (use a PR branch to test the workflow itself).
@@ -63,7 +63,7 @@ correct because nothing relevant changed.
 ## Verification job
 
 Checks out the exact SHA the gate resolved (clean tree, no stale JARs), Temurin 25 with the Maven repository cached,
-`./mvnw -B verify`, license check and Python tests; 75-minute timeout; at most one run at a time. Surefire, Failsafe and
+`./mvnw -B -Pslow verify`, license check and Python tests; 75-minute timeout; at most one run at a time. Surefire, Failsafe and
 JaCoCo reports are uploaded on every run, the packaged distribution on success, retention 14 days. Permissions are
 `contents: read`; only the report job has `issues: write`; no secrets; only official `actions/*` pinned to full SHAs.
 
