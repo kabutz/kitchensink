@@ -256,6 +256,23 @@ public interface AssetService {
     List<AssetTransfer> transfers(Actor actor, long entityId, long assetId);
 
     /**
+     * Reads stable facts for one approved depreciation/impairment preview or confirmed disposal.
+     * The result includes the historical cost center and a deterministic proposed Accounting source identity; it does
+     * not create a journal or establish positive disposal proceeds as a receivable.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @param eventType source event category
+     * @param eventId persisted entity-scoped source event identifier
+     * @return immutable financial source facts
+     * @throws IllegalArgumentException if the asset or event is not owned by the selected entity/asset
+     * @throws IllegalStateException if a preview is not approved or transfer history cannot establish the assignment
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    AssetPostingSource postingSource(Actor actor, long entityId, long assetId,
+                                     AssetPostingSourceType eventType, long eventId);
+
+    /**
      * Lists maintenance events in service-date/ID order.
      * @param actor administrator
      * @param entityId owning legal entity
