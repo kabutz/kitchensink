@@ -250,3 +250,31 @@ Superseded: `confirmOperation` and `costAllocations` keyed by `productionRunId`;
 Added to section 8: mark idempotent retry and different-reference rejection; reversal rejected after mark; reversal accepted before output; re-confirmation after reversal under the active-marker key (and after H2 reload); partial consumption across two reports; completion rejected with unconsumed allocations; lock-order test with a concurrent Workflow-style mark and reversal; freeze migration copies routing at release and later routing revisions do not change it.
 
 After merge, Planning publishes new exact-blob reviews for Finance, Integration and Core.
+
+## 11. Second correction after exact-blob review `216ecb45` (PROPOSED, append-only)
+
+Finance (#787), Integration (#788) and Core (#789) returned REVISE on blob `216ecb45` with one blocking finding and two non-blocking notes. Sections 1 to 10 stay as merged; this section supersedes them where stated. Everything remains **PROPOSED**; no code, migration, registration, account role or posting is added; nothing is `AVAILABLE`; #742 stays blocked.
+
+### 11.1 Completion gate item 3 (blocking), restated
+
+Section 10.1 item 3 ("at least one output report has consumed allocations, **or** total active labor plus overhead is `0.00`") is **replaced** by:
+
+> 3. the work order has **at least one frozen operation**, and at least one output report has consumed allocations through the mark of 10.2.
+
+The `0.00` branch is **deleted**. Consequences:
+
+- **A work order with no frozen operations cannot complete under this contract.** Items 1 and 2 are vacuously true for it, but item 3 fails, so `COMPLETE` is rejected with nothing written. This retains the section 3 sentence ("this contract does not allow a zero-cost completion for it"); how a no-routing order completes is decided by #742 and is not decided here. The same applies to orders released before the freeze migration (10.4).
+- **An output report is always required.** An order whose operations are all confirmed with `actualMinutes = 0` still creates both allocation rows at `0.00` (section 3 rule 6). Workflow consumes those rows through `markAllocationsPosted` like any others (a `0.00` amount is posted or skipped by Workflow and Accounting, which this contract does not specify), and that consumption satisfies item 3. Zero cost therefore no longer bypasses the output report.
+
+### 11.2 Lock ownership and ordering (non-blocking, folded in)
+
+- The `legal_entity` lock belongs to the **caller**. When Workflow calls `confirmOperation`, `reverseConfirmation` or `markAllocationsPosted` it already holds `legal_entity`. Manufacturing has no `legal_entity` access and **never takes a `legal_entity` lock itself**, in particular never after the work-order row. Standalone callers outside Workflow lock only the work-order row, as `JdbcWorkOrderProductionService` does today. This replaces the wording of 10.6 where it could be read as Manufacturing acquiring the entity lock.
+- `markAllocationsPosted` normalizes `allocationIds` to ascending order (a sorted, distinct set; a duplicate id is rejected per 10.2) and validates and marks them in that order **inside** the work-order lock, so the atomic reject names the same first offending id on every run.
+
+### 11.3 Superseded points and added tests
+
+Superseded: section 10.1 gate item 3 (above) and the 10.6 sentence on who takes the entity lock. Retained: the section 3 no-routing sentence.
+
+Added to section 8: no-routing work order, no output report, `COMPLETE` rejected with nothing written; a work order with no frozen operations and an output report is still rejected; all operations confirmed with zero minutes and no output report is rejected, and passes once the zero allocations are consumed; the lock-order test covers both a Workflow caller (entity lock then work order) and a standalone caller (work order only), and shows Manufacturing never acquires `legal_entity`; a `markAllocationsPosted` call with unsorted ids behaves identically to the sorted call and reports the lowest offending id.
+
+After merge, Planning publishes new exact-blob reviews for Finance, Integration and Core.
