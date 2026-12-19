@@ -1183,3 +1183,95 @@ credit guards, wiring, migrations, and posting behavior remain **PROPOSED**
 and unavailable. This documentation does not add application code, tests,
 migrations, account roles, or mappings, and positive-proceeds posting and #263
 remain blocked pending the required acceptance and integrated producers.
+
+## Append-only second-round correction: Workflow inputs, Assets lookup, and lock boundary
+
+This append responds to Core #760 and Integration #761 **REVISE** decisions on
+blob `3b2ea79a` of the #643 Receivables-owned asset-disposal proceeds proposal.
+It closes the remaining findings without changing earlier decision text and
+supersedes the earlier candidate Workflow input, choice of disposal lookup,
+and any interpretation that implementation must wait for a public Platform
+lock operation. The revised contract and all related behavior remain
+**PROPOSED** and unavailable.
+
+### Explicit positive-proceeds request and deterministic source identity
+
+The earlier proposed
+`FixedAssetPostingWorkflowService.postDisposal(actor, entityId, assetId,
+confirmedDisposalId)` has no inputs for the customer, buyer-obligation
+reference, tax category, or Receivables source identity. Keep that request-free
+operation for confirmed zero-proceeds disposals and add a request-bearing
+overload for positive proceeds:
+
+```java
+public record AssetDisposalProceedsRequest(
+        long crmAccountId,
+        String buyerObligationReference,
+        String taxCategoryCode) {}
+
+FixedAssetPostingResult postDisposal(
+        Actor actor, long entityId, long assetId, long confirmedDisposalId,
+        AssetDisposalProceedsRequest proceedsRequest);
+```
+
+The authorized administrator calling Workflow remains the asserting actor;
+the request does not accept a replacement actor, Receivables `reference`, or
+`sourceKey`. For a confirmed disposal with zero proceeds, use the request-free
+operation; supplying a proceeds request is rejected before any write. For
+positive confirmed proceeds, the request-bearing overload is required; the
+request-free operation rejects before any write. The request supplies exactly
+the CRM customer, administrator-entered `buyerObligationReference`, and
+`taxCategoryCode`; Workflow obtains the amount, effective date, and currency
+from the confirmed Assets source.
+
+Workflow derives the Receivables invoice `reference` and `sourceKey`
+deterministically from `(entityId, confirmedDisposalId)` and supplies those
+derived values to the proposed Receivables producer. A retry with the same
+entity, disposal, and request replays the saved evidence; a retry for that
+identity with a changed `crmAccountId`, `buyerObligationReference`, or
+`taxCategoryCode` rejects before any write. Existing rejection rules for
+changes to amount, currency, date, and other persisted payload remain in
+force. Receivables continues to persist the asserting actor and timestamp in
+its own audit/history. No caller-supplied reference or source key can redirect
+an exact retry or create a second receivable for the disposal.
+
+### Verify the confirmed disposal through `postingSource`
+
+Use the existing public Assets contract
+`AssetService.postingSource(actor, entityId, assetId,
+AssetPostingSourceType.DISPOSAL, confirmedDisposalId)` for Workflow's
+operational verification. It validates the event ID against the selected
+entity and asset and requires the asset to be disposed; the returned
+`AssetPostingSource` contains the confirmed event identity, effective date,
+proceeds, currency, carrying value, estimated gain/loss, confirmation status,
+and stable Accounting source identity. Workflow requires the returned entity,
+asset, event ID, and status to match the requested disposal, uses its effective
+date, proceeds, and currency for the Receivables evidence, and requires a
+positive-proceeds request exactly when those confirmed proceeds are positive.
+These checks must complete before creating or posting any Receivables evidence.
+
+This supersedes the earlier selection of
+`AssetService.disposalPreview(actor, entityId, assetId)` for this Workflow
+check and the statement that Assets has no read keyed by disposal ID.
+`disposalPreview` remains an existing entity/asset-keyed estimate query, but
+`postingSource` is the selected confirmed-event lookup. Workflow and
+Receivables must continue to use public APIs and must not query Assets tables.
+
+### Shared entity lock is the approved boundary
+
+Platform has no public entity-lock API. Do not wait for one or propose a new
+Platform operation: the owner-approved boundary is the shared-connection
+`SELECT id FROM legal_entity WHERE id = ? FOR UPDATE` entity-row lock, used by
+every integrated Workflow coordinator and Inventory. Workflow acquires this
+lock in the same `REQUIRED` transaction, after actor/entity authorization and
+before Assets event verification or other module reads/writes. This specific
+cross-module serialization boundary does not authorize direct reads or writes
+of Assets, Receivables, or Accounting tables; their evidence and effects
+remain behind their public service contracts. Retain the existing lock order
+and rollback requirements stated above.
+
+After this append is merged, request exact-blob decisions from Core and
+Integration; decisions on `3b2ea79a` do not transfer. The request record,
+Workflow overload, deterministic Receivables identities, selected Assets
+lookup, lock boundary, and posting behavior remain **PROPOSED**; no code,
+migration, or registration is added, and #263 remains blocked.
