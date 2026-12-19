@@ -266,6 +266,98 @@
     </section>
   </div>
 
+  <!-- Shared components II (REQ-0001-04). Every value below is illustrative; no business records or actions are created. -->
+  <div id="shared-components-two" class="ks-dashboard-layout mt-4">
+    <section class="ks-panel ks-span-12" aria-labelledby="sc2-title">
+      <div class="ks-panel-heading"><div><h2 id="sc2-title">Shared components II</h2><p>Workflow, record, form and product patterns. Values are examples; server-owned totals are displayed without recalculation.</p></div></div>
+      <div class="ks-form-grid">
+        <div class="ks-span-12">
+          <h3 class="h6">Workflow stepper · completed, current, pending and blocked</h3>
+          <div th:replace="~{platform/fragments/ui-components :: ksWorkflowStepper(${ {{'label':'Quoted','state':'completed','href':'/ui-gallery#shared-components-two','icon':'quotations'},{'label':'Confirmed','state':'current','href':'/ui-gallery#shared-components-two','icon':'orders'},{'label':'Fulfilment','state':'pending','href':'/ui-gallery#shared-components-two','icon':'fulfillment'},{'label':'Cancelled','state':'blocked','href':'/ui-gallery#shared-components-two','icon':'document'}} }, 'Example order stages')}"></div>
+        </div>
+
+        <div>
+          <h3 class="h6">Read-only audit timeline</h3>
+          <ol th:replace="~{platform/fragments/ui-components :: ksTimeline('Example order history', ${ {{'date':'09 Mar 2026','dateTime':'2026-03-09T14:00:00Z','actor':'Mira Keller · example','action':'Quote prepared','reference':'QT-1042','href':null,'note':'No audit event is written by this gallery.'},{'date':'10 Mar 2026','dateTime':'2026-03-10T09:30:00Z','actor':'Mira Keller · example','action':'Order confirmed','reference':'SO-1042','href':'/ui-gallery#shared-components-two','note':'Confirmation is sample text only.'}} })}"></ol>
+        </div>
+
+        <div>
+          <h3 class="h6">Server-authoritative summary</h3>
+          <section th:replace="~{platform/fragments/ui-components :: ksSummary('Example order total', ${ {{'label':'Line totals','value':'EUR 72,300.00','kind':'lines'},{'label':'Discount','value':'EUR 0.00','kind':'discount'},{'label':'Tax','value':'EUR 15,183.00','kind':'tax'},{'label':'Shipping','value':'EUR 0.00','kind':'shipping'},{'label':'Total','value':'EUR 87,483.00','kind':'total'}} })}"></section>
+        </div>
+
+        <div class="ks-span-12">
+          <h3 class="h6">Fieldset, retained value and error summary</h3>
+          <p class="form-text">An asterisk marks required fields. These controls are illustrative and do not submit.</p>
+          <section th:replace="~{platform/fragments/ui-components :: ksErrorSummary('Please correct the example fields', ${ {{'id':'gallery-reference','label':'Reference','message':'Example validation message'},{'id':'gallery-amount','label':'Amount','message':'Example validation message'}} })}"></section>
+          <fieldset th:replace="~{platform/fragments/ui-components :: ksFieldset('Example document details', 'The submitted value remains visible after validation.', ~{::#sc2-fields})}"></fieldset>
+        </div>
+
+        <div class="ks-span-12">
+          <h3 class="h6">Alerts · persistent errors and optional dismissal</h3>
+          <div class="d-grid gap-2">
+            <div th:replace="~{platform/fragments/ui-components :: ksAlert('success', 'Saved · example', 'A non-business confirmation message.', true)}"></div>
+            <div th:replace="~{platform/fragments/ui-components :: ksAlert('info', 'Information · example', 'This panel shows a locally rendered information alert.', false)}"></div>
+            <div th:replace="~{platform/fragments/ui-components :: ksAlert('warning', 'Review · example', 'Check the sample data before continuing.', true)}"></div>
+            <div th:replace="~{platform/fragments/ui-components :: ksAlert('error', 'Error · example', 'Critical errors remain visible until the page is corrected.', true)}"></div>
+          </div>
+        </div>
+
+        <div>
+          <h3 class="h6">Empty states · optional duck</h3>
+          <div class="ks-panel mb-3" th:replace="~{platform/fragments/ui-components :: ksEmptyState('No records yet', 'A neutral empty state does not imply a failed operation.', null, null, false)}"></div>
+          <div class="ks-panel" th:replace="~{platform/fragments/ui-components :: ksEmptyState('All clear', 'A friendly mascot is optional for benign states.', '/ui-gallery#shared-components-two', 'Review examples', true)}"></div>
+        </div>
+
+        <div>
+          <h3 class="h6">Keyboard-managed dialog and drawer</h3>
+          <p class="form-text">Open either example, tab within it, press Escape, and confirm focus returns to its trigger.</p>
+          <div class="d-flex flex-wrap gap-2">
+            <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#sc2-example-modal">Open example dialog</button>
+            <button type="button" class="btn btn-secondary" data-bs-toggle="offcanvas" data-bs-target="#sc2-example-drawer" aria-controls="sc2-example-drawer">Open read-only drawer</button>
+          </div>
+          <div th:replace="~{platform/fragments/ui-components :: ksModal('sc2-example-modal', 'Example confirmation', 'No business action is performed.', ~{::#sc2-modal-body}, ~{::#sc2-modal-footer})}"></div>
+          <aside th:replace="~{platform/fragments/ui-components :: ksDrawer('sc2-example-drawer', 'Example preview', 'Read-only content supplied by the page.', ~{::#sc2-drawer-body}, null)}"></aside>
+        </div>
+
+        <div class="ks-span-12">
+          <h3 class="h6">URL navigation tabs · independently loadable pages</h3>
+          <nav th:replace="~{platform/fragments/ui-components :: ksUrlTabs('Example page navigation', ${ {{'label':'UI gallery','href':'/ui-gallery'},{'label':'About KitchenSink','href':'/about'}} }, '/ui-gallery')}"></nav>
+        </div>
+
+        <div class="ks-span-12">
+          <h3 class="h6">In-page tabs · keyboard-operable panels</h3>
+          <div th:replace="~{platform/fragments/ui-components :: ksInPageTabs('Example order sections', ${ {{'id':'sc2-overview','label':'Overview'},{'id':'sc2-activity','label':'Activity'}} }, 'sc2-overview', ~{::#sc2-tab-panels})}"></div>
+        </div>
+
+        <div class="ks-span-12">
+          <h3 class="h6">Product card · local placeholder</h3>
+          <div class="ks-product-gallery">
+            <article th:replace="~{platform/fragments/ui-components :: ksProductCard('Stainless mixing valve', 'KS-302', null, 'EUR 25.00', 'Availability not connected · example', '/ui-gallery#sc2-product-details', null, null)}"></article>
+          </div>
+          <p id="sc2-product-details" class="form-text">Example destination only; no catalog record or add-to-cart action is connected.</p>
+        </div>
+      </div>
+    </section>
+  </div>
+  <div th:remove="all">
+    <div id="sc2-fields" class="ks-form-grid">
+      <div><div th:replace="~{platform/fragments/ui-components :: ksField('gallery-reference', 'reference', 'Reference', 'EX-1042', 'Use the fictional customer reference.', true, ${galleryFieldErrors})}"></div></div>
+      <div><div th:replace="~{platform/fragments/ui-components :: ksField('gallery-amount', 'amount', 'Amount', 'EUR 87,483.00', 'The server remains authoritative for totals.', false, ${galleryFieldErrors})}"></div></div>
+    </div>
+    <p id="sc2-modal-body">This dialog uses the application's bundled Bootstrap behavior. No order is posted or changed.</p>
+    <div id="sc2-modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Cancel</button></div>
+    <p id="sc2-drawer-body">This preview is read-only sample content. A full record page remains the fallback for independently addressable information.</p>
+    <div id="sc2-tab-panels" class="tab-content">
+      <section id="sc2-overview" class="tab-pane fade show active" role="tabpanel" aria-labelledby="sc2-overview-tab" tabindex="0">
+        <p>Example overview content; the URL-based component above navigates to real pages.</p>
+      </section>
+      <section id="sc2-activity" class="tab-pane fade" role="tabpanel" aria-labelledby="sc2-activity-tab" tabindex="0">
+        <p>Example activity content; no audit history is written by this gallery.</p>
+      </section>
+    </div>
+  </div>
+
   <!-- Shared components I (REQ-0001-03). Sample data only; no page adopts these yet. -->
   <div id="shared-components-one" class="ks-dashboard-layout">
     <section class="ks-panel ks-span-12" aria-labelledby="sc1-title">
