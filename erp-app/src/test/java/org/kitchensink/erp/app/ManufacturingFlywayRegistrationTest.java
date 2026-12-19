@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class ManufacturingFlywayRegistrationTest {
     private static final String MANUFACTURING_LOCATION =
             "classpath:META-INF/kitchensink/manufacturing/db/migration";
-    private static final Set<String> MANUFACTURING_VERSIONS = Set.of("14001", "14002", "14003", "14004");
+    private static final Set<String> MANUFACTURING_VERSIONS = Set.of("14001", "14002", "14003", "14004", "14005");
 
     @TempDir
     Path temporary;
