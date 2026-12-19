@@ -416,3 +416,7 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Still open for the owner: source-offer URL; acceptance of Logback, Jakarta Annotations, Tomcat schemas, Normalize.css.
 - Heinz also accepted Logback, Jakarta Annotations, Tomcat schemas and Normalize.css (recorded on #311). Only the source-offer URL remains open.
 - Source-offer URL decided: https://github.com/kabutz/kitchensink (public). All six owner items resolved; recorded on #311. Publication hold remains until the owner lifts it.
+
+## Owner decision: publication hold lifted — 2026-12-19
+
+- Heinz lifted the publication hold (basis: #310 audit pass at `1a4c0a0d`, six items accepted, source URL decided). Recorded on #311. Agents still do not publish, tag or announce releases; #311 verification continues as non-gating evidence.
