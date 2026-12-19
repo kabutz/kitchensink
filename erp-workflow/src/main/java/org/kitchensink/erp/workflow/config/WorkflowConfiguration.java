@@ -7,16 +7,19 @@ import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.service.api.ServiceBillableWorkService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
@@ -98,5 +101,18 @@ public class WorkflowConfiguration {
     public WorkflowService workflowService(JdbcTemplate jdbc, PlatformService platform,
                                            PayablesService payables, TreasuryService treasury) {
         return new WorkflowServiceImpl(jdbc, platform, payables, treasury);
+    }
+
+    /** Creates the approved Workforce expense-claim to Projects cost-snapshot import.
+     * @param jdbc transaction-aware JDBC access for the entity lock and the Workflow-owned import link
+     * @param platform entity authorization, functional currency and audit trail
+     * @param projects owner of project targets and immutable cost snapshots
+     * @param workforce authoritative source of approved expense claims
+     * @return public Projects cost-import workflow operations
+     */
+    @Bean
+    public ProjectCostImportWorkflowService projectCostImportWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, ProjectsService projects, WorkforceService workforce) {
+        return new ProjectCostImportWorkflowServiceImpl(jdbc, platform, projects, workforce);
     }
 }
