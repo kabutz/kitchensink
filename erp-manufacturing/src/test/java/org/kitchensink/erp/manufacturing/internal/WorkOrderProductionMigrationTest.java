@@ -3,6 +3,7 @@
 package org.kitchensink.erp.manufacturing.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
@@ -27,22 +28,23 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Verifies V14005 upgrades existing work-order drafts and cancellations without losing lineage or history. */
+/** Verifies production migrations preserve work-order lineage and do not backfill frozen operations. */
 class WorkOrderProductionMigrationTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final long ENTITY_ID = 1;
     private static final long BOM_REVISION_ID = 5010;
     private static final long DRAFT_ID = 5001;
     private static final long CANCELLED_ID = 5002;
+    private static final long RELEASED_ID = 5003;
     private static final Instant CREATED_AT = Instant.parse("2026-03-15T10:00:00Z");
     private static final LocalDate REQUIRED_ON = LocalDate.of(2026, 4, 5);
 
     @TempDir
     Path temporary;
 
-    /** Upgrades a populated V14004 database and reads both legacy states through the public work-order service. */
+    /** Upgrades a populated V14004 database and proves a pre-V14007 release is not backfilled. */
     @Test
-    void preservesLegacyDraftAndCancelledOrdersAcrossProductionMigration() {
+    void preservesLegacyWorkOrdersWithoutBackfillingReleasedOperations() {
         DriverManagerDataSource dataSource = new DriverManagerDataSource(
                 "jdbc:h2:file:" + temporary.resolve("work-order-production-upgrade").toAbsolutePath(), "sa", "");
         String[] locations = {"classpath:META-INF/kitchensink/db/migration",
@@ -56,6 +58,9 @@ class WorkOrderProductionMigrationTest {
         seedWorkOrder(jdbc, DRAFT_ID, "LEGACY-DRAFT", "WO-LEGACY-DRAFT", "DRAFT");
         seedWorkOrder(jdbc, CANCELLED_ID, "LEGACY-CANCELLED", "WO-LEGACY-CANCELLED", "CANCELLED");
 
+        Flyway.configure().dataSource(dataSource).locations(locations)
+                .target(MigrationVersion.fromVersion("14006")).load().migrate();
+        seedWorkOrder(jdbc, RELEASED_ID, "LEGACY-RELEASED", "WO-LEGACY-RELEASED", "RELEASED");
         Flyway.configure().dataSource(dataSource).locations(locations).load().migrate();
 
         PlatformService platform = mock(PlatformService.class);
@@ -65,6 +70,7 @@ class WorkOrderProductionMigrationTest {
                 mock(BomRevisionService.class), Clock.fixed(CREATED_AT, ZoneOffset.UTC));
         WorkOrder draft = workOrders.workOrder(ADMIN, ENTITY_ID, DRAFT_ID);
         WorkOrder cancelled = workOrders.workOrder(ADMIN, ENTITY_ID, CANCELLED_ID);
+        WorkOrder released = workOrders.workOrder(ADMIN, ENTITY_ID, RELEASED_ID);
 
         assertEquals(WorkOrderState.DRAFT, draft.state());
         assertEquals(1, draft.history().size());
@@ -72,6 +78,9 @@ class WorkOrderProductionMigrationTest {
         assertEquals(WorkOrderState.CANCELLED, cancelled.state());
         assertEquals(2, cancelled.history().size());
         assertEquals("Demand withdrawn", cancelled.history().getLast().reason());
+        assertEquals(WorkOrderState.RELEASED, released.state());
+        assertTrue(released.operations().isEmpty());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_work_order_operation", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run_line", Integer.class));
     }
@@ -107,11 +116,12 @@ class WorkOrderProductionMigrationTest {
                         + " (entity_id, work_order_id, event_number, from_state, to_state, reason, actor_id, occurred_at)"
                         + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 ENTITY_ID, id, 1, null, "DRAFT", null, "admin", CREATED_AT.toString());
-        if (state.equals("CANCELLED")) {
+        if (!state.equals("DRAFT")) {
+            String reason = state.equals("CANCELLED") ? "Demand withdrawn" : "Ready before operation freeze";
             jdbc.update("INSERT INTO manufacturing_work_order_event"
                             + " (entity_id, work_order_id, event_number, from_state, to_state, reason, actor_id, occurred_at)"
                             + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                    ENTITY_ID, id, 2, "DRAFT", "CANCELLED", "Demand withdrawn", "admin", CREATED_AT.toString());
+                    ENTITY_ID, id, 2, "DRAFT", state, reason, "admin", CREATED_AT.toString());
         }
     }
 }
