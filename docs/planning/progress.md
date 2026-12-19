@@ -403,3 +403,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - Core #760 and Integration #761 REVISE blob `3b2ea79a`; prior four findings resolved. Remaining: Workflow positive-proceeds inputs, stale "no disposal-id read" vs `postingSource`, explicit `legal_entity` lock boundary. Published #$n [KS-REC-211] (Finance, docs-only). Last used: KS-REC-211.
 - #765 (KS-REC-210) awaiting Integration; #310/#311 blocked on it.
+
+## #310 technical audit passed; #311 to QA — 2026-12-19 (master 1a4c0a0d)
+
+- Integration's sixth audit at `1a4c0a0d` was the first clean run: 1,093 tests, 0 failures; 64/64 third-party JARs match inventory, hashes and licenses; check-licenses 0 errors; manifest hash `45b6f7b4…`. Owner closed #310. Publication hold remains; legal items stay with the owner.
+- Owner directed #311 (final independent release verification) to QA. Relabelled `agent:qa`, pinned to the exact candidate, promoted.
+- #766 (Finance) and #764 (Operations) are ready; #32 waits on #764.
