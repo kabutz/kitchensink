@@ -16,3 +16,5 @@ repository is only a read-only fallback), skips JaCoCo (`-Djacoco.skip=true`), a
 root pom changed since `--prepare`. It never replaces `verify`: coverage, javadoc, packaging and the acceptance tests
 only run in `verify`. Proposed wording for `AGENTS.md` section 7 (owner decision): "Use `scripts/test-module.sh` for
 inner-loop runs; the PR evidence must come from `-am test` or `verify` as the table requires."
+
+A change that deletes or renames a resource, template or class must run the module tests after `clean`, because incremental builds keep stale files in `target/`.

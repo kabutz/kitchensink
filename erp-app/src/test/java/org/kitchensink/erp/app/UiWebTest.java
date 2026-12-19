@@ -167,7 +167,7 @@ class UiWebTest {
         Response css = get("/kitchensink/css/ks-theme.css");
         Response moduleCss = get("/kitchensink/css/ks-module-pages.css");
         Response shellJs = get("/kitchensink/js/shell.js");
-        Response logo = get("/kitchensink/img/kitchensink-mark.svg");
+        Response logo = get("/kitchensink/img/kitchensink-icon.svg");
 
         assertEquals(200, css.statusCode());
         assertTrue(css.contentType().contains("text/css"));
