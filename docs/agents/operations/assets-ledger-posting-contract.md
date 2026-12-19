@@ -246,22 +246,21 @@ the unique source/journal constraints are preserved; disposal remains excluded.
 - Assets already has the direct `org.kitchensink.erp.assets ->
   org.kitchensink.erp.accounting` JPMS/Maven edge needed to validate
   `AccountingService.journal(...)` through its public API.
-- A Workflow consumer needs the direct
-  `org.kitchensink.erp.workflow -> org.kitchensink.erp.assets` edge. The
-  architecture DAG permits it, but it is absent from the current Workflow
-  module descriptor and registered dependency table. Core/Integration must
-  coordinate and verify that edge in a separate authorized change; this
-  proposal does not add it.
+- Workflow already has direct Maven and JPMS edges to Assets and Receivables,
+  listed in the registered dependency table. Assets' direct business-module
+  dependencies are foundation, platform, catalog and accounting; it has no
+  edge to Workflow or Receivables. This proposal adds no module edge.
 - Assets never depends on Workflow and reads no Accounting/Workflow tables.
   No table-level foreign keys cross those module boundaries.
 - The capitalization evidence DTOs, service methods, reversal guard,
   `V19002`, derived `Asset.ledgerStatus` and behavioral tests are implemented by
   issue #780. Issue #790 adds approved depreciation/impairment evidence and
-  `V19003`; it does not make a Workflow posting path, Workflow-to-Assets edge,
-  disposal evidence or general-ledger reconciliation available.
+  `V19003`; it does not add Workflow disposal posting, disposal evidence or
+  general-ledger reconciliation.
 - Assets uses the already integrated direct Assets-to-Accounting public API
-  edge. No cross-module table reads/foreign keys or Workflow dependency were
-  added. Migration upgrade ordering remains a Core/Integration responsibility.
+  edge. No cross-module table reads or foreign keys were added, and Assets has
+  no Workflow dependency. Migration upgrade ordering remains a Core/Integration
+  responsibility.
 
 ## Append-only proposal: disposal ledger evidence (#791)
 
@@ -498,10 +497,9 @@ the `origin/master` baseline for this proposal, both
 `org.kitchensink.erp.workflow -> org.kitchensink.erp.assets` and
 `org.kitchensink.erp.workflow -> org.kitchensink.erp.receivables` already
 exist as direct Maven/JPMS edges; no new edge is proposed. This corrects the
-earlier statement in “Module boundaries and availability gates” that the
-Workflow-to-Assets edge was absent. It does not make the current
-capitalization-only Workflow service a disposal path, add a migration or
-registration, or change any applied migration.
+module boundaries stated above. It does not make the current capitalization-only
+Workflow service a disposal path, add a migration or registration, or change
+any applied migration.
 
 All signatures, `DISPOSAL_POSTED`, `V19004`, evidence snapshots, exact
 validation and coordinated posting above remain **PROPOSED** pending the
