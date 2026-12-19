@@ -97,11 +97,14 @@ certified for production use. Improvements and contributions back to the
 [original project](https://github.com/kabutz/kitchensink) are encouraged.
 See [LICENSE](LICENSE) for the complete license terms.
 
-Deployments can configure `erp.license.corresponding-source-url` to an
+The About page offers the corresponding source through
+`erp.license.corresponding-source-url`, which defaults to the project
+repository `https://github.com/kabutz/kitchensink` in
+`erp-app/src/main/resources/application.properties`. Deployments override
+it, for example with `--erp.license.corresponding-source-url=<URL>`, to an
 absolute HTTP(S) URL offering the source corresponding to the deployed
-version. The About page distinguishes it from the upstream repository and
-shows it as unconfigured by default; do not point modified deployments at
-an unrelated upstream revision. The application serves the full license at
+version; an explicitly blank value shows the offer as unconfigured. Do not
+leave modified deployments pointing at an unrelated upstream revision. The application serves the full license at
 `/license`. Under AGPL section 13, modified versions that support remote
 network interaction must offer their corresponding source to those users
 under the conditions of the license. A source archive must include the
