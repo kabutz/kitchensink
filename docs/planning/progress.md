@@ -468,3 +468,9 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Merged: #804 (#790 Assets depreciation/impairment evidence), #805 (#801 metric inventory, blob `bf45ecba`), #806 (#795 foundations), #807 (#774 zero-total fix, blob `ca38beb4`), #808 (#800 shell contract, blob `ca3ecbc8`).
 - Published reviews: #774 re-reviews #809/#810/#811 (Finance/Integration/Core, KS-REC-228..230); #800 shell contract #812 (UI), #813 (Integration), KS-REQ0001-10/11; #801 owner reviews #814 (Core), #815 (Logistics), #816 (Finance), #817 (Manufacturing), KS-REQ0001-12..15, including decisions D1 to D5. Last used KS-REC: 230.
 - Promoted #33 (Workflow depreciation/impairment) and #791 (Assets disposal evidence contract). #210 now also waits on #33. #796 waits on the owner closing #795.
+
+## Reviews routed; REQ-0002 wave 1 — 2026-12-19 (master 8da8e2ab)
+
+- #801 metric inventory: Finance ACCEPT; Core, Logistics, Manufacturing REVISE (Service counts need a new aggregate, online-store price context, valueShare not quantityShare). #801 reactivated for Integration with one combined brief and decisions D2 to D5 recorded as proposed positions; D1 split to #821 [KS-REQ0001-16] (Core, fiscal-year rule). #774: Core and Finance ACCEPT, Integration #810 pending. #800: UI REVISE (#812), Integration #813 pending. Promoted #796 (after #795 closed).
+- REQ-0002 (#819, realistic demo data, merged #818, handoff to Planning): published sub-issues KS-REQ0002-01..09 = #822 engine, #823 page, #825 master data, #826 periods and balances, #828 B2B sales, #829 online store, #830 purchasing and stock, #831 risks and approvals (all Integration, chained), #832 Core quotation as-of contract. Questions to the Architect on #819 (Service ownership, current tickets, #221/#224/#229).
+- Last used: KS-REC 230, KS-REQ0001 16, KS-REQ0002 09.
