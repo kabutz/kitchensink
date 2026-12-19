@@ -445,3 +445,10 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Merged: #782 (#779 source-URL default), #783 (#781 Receivables asset-disposal source, V11011), #784 (#780 Assets ledger evidence, V19002).
 - #774 production cost-source contract (blob `eb1a5c50`): Finance/Integration/Core all REVISE. One combined correction routed to Manufacturing (reactivated #774): run/work-order attachment and multi-run completion, Manufacturing-owned consumption mark for the reversal guard, uniqueness with retained reversals, operation-freeze migration in leaf B. New exact-blob reviews follow its merge; #742 stays blocked.
 - #32 promoted to ready (Workflow side; Assets evidence on master). #263 now needs #32 plus Assets disposal evidence.
+
+## #32 and #774 correction merged — 2026-12-19 (master 4c63a222)
+
+- Merged: #786 (#32 Workflow capitalization, V23005) and #785 (#774 corrected cost-source contract, blob `216ecb45`). Owner closed #21, #164, #748.
+- Published re-reviews #788/#789/#790 (Finance/Integration/Core) for #774; KS-REC-223..225 ... see issue numbers #788-#790. Last used: KS-REC-227.
+- #33/#210 re-checked: Assets rejects DEPRECIATION/IMPAIRMENT evidence, so published #787 [KS-REC-226] (Operations, M) as native blocker of #33 and #210. #264/#265 follow #33.
+- #263: Assets disposal evidence is unspecified; published #$n [KS-REC-227] (Operations, docs-only) as native blocker.
