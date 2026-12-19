@@ -515,3 +515,11 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Owner decision D2: ON_HOLD orders count as open (recorded on #801).
 - Published #874 [KS-REQ0001-27] (Core, S): implement Platform fiscal years per accepted blob `1227673e`. Unblocks the Revenue YTD card chain after the dashboard contracts are accepted.
 - Promoted #797 (UI components I): #795 and #796 merged, no native blockers, no overlapping open PR. #798/#799 follow it.
+
+## Reconciliation on 2026-12-19 at 258673c8
+
+- Released #264 to Operations. AssetService.ledgerPostings and AccountingService.journal/trialBalance support the as-of reconciliation for posted events. FixedAssetChargeWorkflowTest covers depreciation. Disposal remains unsupported in JdbcAssetService pending #880 and #881 and subsequent implementation.
+- Published #879 for Logistics after confirming ProcurementController filters only the first 100 CRM accounts (#825). Split #886 from #210 using the registered billPreview operation and SubscriptionBillingWorkflowTest. Asset jobs and operator screens remain on #210 pending Workflow configuration and migration sequencing.
+- Merged proposals #875, #873 and #872 require fresh decisions on #880–#885. Core claimed #880. Owner D2 includes ON_HOLD. Pricing and Storefront still need to decide D6 on #883.
+- Ten ready at observation. Core, Finance, Logistics, Manufacturing and Operations had one each, Integration five, QA and UI zero. #876 would release #841 toward #842 and #742, upstream of QA. #878 would release #798 and #799. #877 supplies fiscal years only after integration.
+- Keep #823 separate from active #825 until the shared JdbcDemoDataService change settles. Existing demo controls and progress are present but DemoRun lacks elapsed time. #531 still needs coordinated home recovery. No review or active claim changed by Planning.
