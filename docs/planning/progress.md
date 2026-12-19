@@ -492,3 +492,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Merged: #843 (#836 measurements and scripts/test-module.sh), #844 (#838 nightly workflow delivered as docs/ci/nightly-verify.yml because the agent token lacks the workflow scope; the owner copies it to .github/workflows/ and enables Actions), plus #820 (#33), #824, #827, #833, #834, #835, #837.
 - Measured: full verify 16:06 min (surefire 555 s, failsafe 382 s of which DistributionIT 338 s, demo-data 195 s); Flyway and context cost about 3 percent (Planning's earlier guess was wrong). Leaf-module focused run 55.9 s to 10.0 s. Full verify unchanged.
 - One pre-existing failure on master: DistributionIT disposal-review wording after #784. Published #845 [KS-REC-235] (Integration, p0). Last used KS-REC: 235.
+
+## Re-reviews and shell correction republished — 2026-12-19 (master 9122748e)
+
+- #800 had been closed before its REVISE correction was dispatchable; republished as #856 [KS-REQ0001-23] (Core, sub-issue of #794).
+- Exact-blob reviews published: #847 (Finance) and #848 (Integration) for the fiscal-year contract (#821, blob `1227673e`); #849 (Integration) for the quotation loader contract (#832, blob `182e14e4`); #850 (Integration) and #851 (Core) for the Assets disposal contract (#791, blob `14fc0575`); #852 to #855 (Core, Logistics, Finance, Manufacturing) for the corrected dashboard metric sources (#801, blob `14d96787`). Last used: KS-REC 237 (236 and 237 used), KS-REQ0001 23, KS-REQ0002 10.
