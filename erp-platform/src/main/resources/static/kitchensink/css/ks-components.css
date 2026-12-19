@@ -759,3 +759,131 @@
   color: var(--ks-caption);
   font-size: 0.72rem;
 }
+
+/* ---- Shared components I (REQ-0001; spec 30 sections 4.3, 7, 8). Fragments: platform/fragments/ui-components. ---- */
+
+/* Buttons: Bootstrap variants themed in ks-theme.css; these add icon, loading and disabled-link states. */
+.ks-btn { display: inline-flex; min-height: 40px; align-items: center; justify-content: center; gap: 0.5rem; }
+.ks-btn .ks-icon { width: 18px; height: 18px; }
+.ks-btn:focus-visible { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+.ks-btn.disabled { cursor: not-allowed; opacity: 1; pointer-events: none; }
+.ks-spinner {
+  width: 1em; height: 1em;
+  border: 2px solid currentcolor; border-right-color: transparent; border-radius: 50%;
+  animation: ks-spin 800ms linear infinite;
+}
+@keyframes ks-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ks-spinner { animation-duration: 3s; } }
+/* Gallery-only forced states, so hover and focus can be shown without interaction. */
+.btn.is-hover { filter: brightness(1.12); }
+.is-focus { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+
+/* Status pill: tone at 16%, border at 50%, 12px semibold, 8px radius. */
+.ks-pill {
+  --ks-pill-tone: var(--ks-tone-neutral);
+  display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.12rem 0.55rem;
+  color: var(--ks-neutral-text); font-size: 0.75rem; font-weight: 600; line-height: 1.5; white-space: nowrap;
+  background: rgb(var(--ks-pill-tone) / 16%); border: 1px solid rgb(var(--ks-pill-tone) / 50%); border-radius: var(--ks-radius-sm);
+}
+.ks-pill .ks-icon { width: 14px; height: 14px; }
+.ks-pill-teal { --ks-pill-tone: var(--ks-tone-teal); color: var(--ks-teal-text); }
+.ks-pill-blue { --ks-pill-tone: var(--ks-tone-blue); color: var(--ks-blue-text); }
+.ks-pill-green { --ks-pill-tone: var(--ks-tone-green); color: var(--ks-green-text); }
+.ks-pill-amber { --ks-pill-tone: var(--ks-tone-amber); color: var(--ks-amber-text); }
+.ks-pill-red { --ks-pill-tone: var(--ks-tone-red); color: var(--ks-red-text); }
+.ks-pill-purple { --ks-pill-tone: var(--ks-tone-purple); color: var(--ks-purple-text); }
+
+/* Page header */
+.ks-page-head { margin-bottom: 1.25rem; }
+.ks-breadcrumb ol { display: flex; flex-wrap: wrap; gap: 0.25rem; padding: 0; margin: 0 0 0.6rem; list-style: none; font-size: 0.8125rem; }
+.ks-breadcrumb li + li::before { margin-right: 0.25rem; color: var(--ks-caption); content: "/"; }
+.ks-breadcrumb li:last-child { color: var(--ks-caption); }
+.ks-page-head-main { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; }
+.ks-page-head-text { min-width: 0; flex: 1 1 18rem; }
+.ks-page-head h1 {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin: 0;
+  font-size: 1.75rem; font-weight: 600; line-height: 2.25rem; letter-spacing: -0.02em;
+}
+.ks-page-head-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; }
+.ks-menu { position: relative; }
+.ks-menu summary { list-style: none; cursor: pointer; }
+.ks-menu summary::-webkit-details-marker { display: none; }
+.ks-menu ul {
+  position: absolute; z-index: 20; right: 0; min-width: 12rem; padding: 0.35rem; margin: 0.25rem 0 0; list-style: none;
+  background: var(--ks-surface-raised); border: 1px solid var(--ks-border-control); border-radius: var(--ks-radius); box-shadow: var(--ks-shadow);
+}
+.ks-menu li a { display: block; padding: 0.45rem 0.7rem; color: var(--ks-text); border-radius: var(--ks-radius-sm); text-decoration: none; }
+.ks-menu li a:hover { background: var(--ks-surface-hover); }
+
+/* Panel / card */
+.ks-card .ks-panel-heading { align-items: center; justify-content: flex-start; }
+.ks-panel-icon { width: 26px; height: 26px; flex: 0 0 26px; color: var(--ks-primary); }
+.ks-card .ks-panel-heading h2 { font-size: 1rem; line-height: 1.375rem; font-weight: 600; }
+.ks-panel-footer { padding-top: 0.75rem; margin-top: 0.75rem; border-top: 1px solid var(--ks-border); color: var(--ks-caption); font-size: 0.8125rem; }
+
+/* KPI card: the tint identifies the metric and is not a status. */
+.ks-kpi {
+  --ks-card-tone: var(--ks-tone-teal);
+  position: relative; display: flex; min-width: 0; flex-direction: column; gap: 0.25rem; padding: 1rem;
+  background: radial-gradient(circle at 0% 0%, rgb(var(--ks-card-tone) / 26%), rgb(var(--ks-card-tone) / 7%) 70%), var(--ks-surface);
+  border: 1px solid rgb(var(--ks-card-tone) / 38%); border-radius: var(--ks-radius-lg); box-shadow: var(--ks-edge-light), var(--ks-shadow);
+}
+.ks-kpi-teal { --ks-card-tone: var(--ks-tone-teal); }
+.ks-kpi-blue { --ks-card-tone: var(--ks-tone-blue); }
+.ks-kpi-green { --ks-card-tone: var(--ks-tone-green); }
+.ks-kpi-amber { --ks-card-tone: var(--ks-tone-amber); }
+.ks-kpi-red { --ks-card-tone: var(--ks-tone-red); }
+.ks-kpi-purple { --ks-card-tone: var(--ks-tone-purple); }
+.ks-kpi-neutral { --ks-card-tone: var(--ks-tone-neutral); }
+.ks-kpi-head { display: flex; align-items: center; gap: 0.5rem; }
+.ks-kpi-head .ks-icon { width: 22px; height: 22px; flex: 0 0 22px; color: var(--ks-primary); }
+.ks-kpi-head h3 { margin: 0; color: var(--ks-text); font-size: 0.875rem; font-weight: 600; }
+.ks-kpi-value { margin: 0; overflow-wrap: anywhere; font-size: 1.75rem; font-weight: 700; line-height: 2.25rem; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.ks-kpi-unavailable { color: var(--ks-caption); }
+.ks-kpi-trend, .ks-kpi-note { margin: 0; font-size: 0.75rem; line-height: 1.125rem; color: var(--ks-caption); }
+.ks-kpi-trend { display: flex; gap: 0.3rem; font-weight: 600; }
+.ks-kpi-trend.is-up { color: var(--ks-green-text); }
+.ks-kpi-trend.is-down { color: var(--ks-red-text); }
+.ks-kpi-spark { min-height: 32px; margin-top: 0.25rem; }
+.ks-kpi-link { position: static; font-size: 0.75rem; }
+.ks-kpi:hover { border-color: rgb(var(--ks-card-tone) / 60%); }
+.ks-kpi:focus-within { outline: 3px solid var(--ks-focus); outline-offset: 3px; }
+
+/* Toolbar */
+.ks-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 0.75rem; padding-bottom: 0.75rem; }
+.ks-toolbar-search { min-width: min(100%, 16rem); flex: 1 1 16rem; }
+.ks-toolbar-filters, .ks-toolbar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.ks-toolbar-actions { margin-left: auto; }
+.ks-toolbar-count { margin: 0; color: var(--ks-caption); font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
+
+/* Table: edge to edge in its panel; sticky header only inside the labeled scroll region. */
+.ks-table-region { border-radius: var(--ks-radius); }
+.ks-table-sticky { max-height: 28rem; overflow: auto; }
+.ks-table-sticky thead th { position: sticky; top: 0; z-index: 1; }
+.ks-table { --bs-table-bg: transparent; --bs-table-color: var(--ks-text); margin: 0; font-size: 0.8125rem; line-height: 1.25rem; }
+.ks-table caption { padding: 0 0 0.5rem; color: var(--ks-caption); caption-side: top; font-size: 0.8125rem; }
+.ks-table thead th { background: rgb(29 43 61 / 100%); border-bottom: 1px solid var(--ks-border); color: var(--ks-caption); font-weight: 600; white-space: nowrap; }
+.ks-table thead th a { color: inherit; text-decoration: none; }
+.ks-table thead th a:hover { color: var(--ks-text); }
+.ks-table tbody th, .ks-table tbody td { border-bottom: 1px solid var(--ks-border); vertical-align: middle; }
+.ks-table tbody tr:hover > * { background: var(--ks-surface-hover); }
+.ks-table .ks-num { text-align: right; font-variant-numeric: tabular-nums; }
+.ks-row-link { color: var(--ks-link); font-weight: 600; }
+.ks-table tbody tr:focus-within > * { background: var(--ks-surface-hover); }
+.ks-table-state { padding: 2rem 1rem; color: var(--ks-caption); text-align: center; }
+.ks-table-state.is-error { color: var(--ks-red-text); }
+.ks-sort { margin-left: 0.25rem; font-size: 0.7rem; }
+
+/* Pagination: bounded numbers, range, total and page-size choices. */
+.ks-pager { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem; padding-top: 0.75rem; font-size: 0.8125rem; }
+.ks-pager p { margin: 0; color: var(--ks-caption); font-variant-numeric: tabular-nums; }
+.ks-pager ul { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; padding: 0; margin: 0; list-style: none; }
+.ks-pager-pages { margin-left: auto; }
+.ks-pager li > a, .ks-pager li > span:not(.ks-ellipsis) {
+  display: inline-flex; min-width: 2.25rem; min-height: 2.25rem; align-items: center; justify-content: center; padding: 0 0.6rem;
+  border: 1px solid var(--ks-border-control); border-radius: var(--ks-radius-sm); color: var(--ks-link); text-decoration: none; font-variant-numeric: tabular-nums;
+}
+.ks-pager li > a:hover { background: var(--ks-surface-hover); }
+.ks-pager .is-current { color: var(--ks-on-primary); background: var(--ks-blue); border-color: var(--ks-blue); font-weight: 700; }
+.ks-pager .is-disabled { color: var(--ks-caption); border-color: var(--ks-border); cursor: not-allowed; }
+.ks-ellipsis { padding: 0 0.25rem; color: var(--ks-caption); }

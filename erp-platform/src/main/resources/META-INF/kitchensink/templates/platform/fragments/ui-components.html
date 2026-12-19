@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<!--
+  Shared components I (REQ-0001, spec 30 sections 4.3, 7 and 8).
+  Call as ~{platform/fragments/ui-components :: ksName(arg, ...)}. Every argument is required; pass null for "absent".
+  Items (breadcrumbs, actions, columns) are any beans, records or maps exposing the named properties.
+  Tones are validated against a fixed allowlist: teal, blue, green, amber, red, purple, neutral
+  (aliases success, warning, danger, info); anything else renders neutral. All text uses th:text.
+  Icon names must exist in /kitchensink/icons/sprite.svg and match [a-z0-9-]+.
+-->
+<div xmlns:th="http://www.thymeleaf.org">
+
+  <!-- ksButton(label, href, variant, icon, state)
+       variant: primary | secondary | outline | link | danger (default secondary)
+       state: normal | disabled | loading (default normal). A null href renders a button element. -->
+  <th:block th:fragment="ksButton(label, href, variant, icon, state)"
+            th:with="vc=${variant == 'primary' ? 'btn-primary' : variant == 'outline' ? 'btn-outline-primary' : variant == 'link' ? 'btn-link' : variant == 'danger' ? 'btn-danger' : 'btn-secondary'},
+                     st=${state == 'disabled' or state == 'loading' ? state : 'normal'}">
+    <a th:if="${href != null and st == 'normal'}" class="btn ks-btn" th:classappend="${vc}" th:href="${href}">
+      <svg th:if="${icon != null and icon matches '[a-z0-9-]+'}" class="ks-icon" aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + icon}"></use></svg>
+      <span th:text="${label}">Label</span>
+    </a>
+    <span th:if="${href != null and st != 'normal'}" class="btn ks-btn disabled" th:classappend="${vc}"
+          role="link" aria-disabled="true" th:attr="aria-busy=${st == 'loading' ? 'true' : null}">
+      <span th:if="${st == 'loading'}" class="ks-spinner" aria-hidden="true"></span>
+      <span th:text="${label}">Label</span>
+    </span>
+    <button th:if="${href == null}" type="button" class="btn ks-btn" th:classappend="${vc}"
+            th:disabled="${st != 'normal'}" th:attr="aria-busy=${st == 'loading' ? 'true' : null}">
+      <span th:if="${st == 'loading'}" class="ks-spinner" aria-hidden="true"></span>
+      <svg th:if="${icon != null and st != 'loading' and icon matches '[a-z0-9-]+'}" class="ks-icon" aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + icon}"></use></svg>
+      <span th:text="${label}">Label</span>
+    </button>
+  </th:block>
+
+  <!-- ksStatusPill(label, tone, icon): text always visible; unknown tone falls back to neutral. Not clickable. -->
+  <span th:fragment="ksStatusPill(label, tone, icon)" class="ks-pill"
+        th:with="t=${tone == 'success' ? 'green' : tone == 'warning' ? 'amber' : tone == 'danger' ? 'red' : tone == 'info' ? 'blue' : tone}"
+        th:classappend="${'ks-pill-' + (t == 'teal' or t == 'blue' or t == 'green' or t == 'amber' or t == 'red' or t == 'purple' or t == 'neutral' ? t : 'neutral')}">
+    <svg th:if="${icon != null and icon matches '[a-z0-9-]+'}" class="ks-icon" aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + icon}"></use></svg>
+    <span th:text="${label}">Status</span>
+  </span>
+
+  <!-- ksStatus(status): maps an actual domain status label to a tone with the section 7 table; unknown labels are neutral. -->
+  <th:block th:fragment="ksStatus(status)"
+            th:with="key=${status != null ? #strings.toLowerCase(status) : ''},
+                     mapped=${key == 'draft' or key == 'cancelled' or key == 'canceled' ? 'neutral' : key == 'pending' or key == 'on hold' or key == 'needs review' ? 'amber' : key == 'approved' or key == 'completed' or key == 'paid' or key == 'received' ? 'green' : key == 'in progress' or key == 'sent' or key == 'shipped' ? 'blue' : key == 'failed' or key == 'blocked' or key == 'overdue' ? 'red' : 'neutral'}">
+    <span th:replace="~{this :: ksStatusPill(${status}, ${mapped}, null)}"></span>
+  </th:block>
+
+  <!-- ksPageHeader(title, subtitle, icon, breadcrumbs, statusLabel, statusTone, primary, secondary)
+       breadcrumbs: items with label and href (last item is the current page, rendered as text; href may be null)
+       primary: one item with label, href (optional icon); secondary: items with label, href, shown in a native menu -->
+  <header th:fragment="ksPageHeader(title, subtitle, icon, breadcrumbs, statusLabel, statusTone, primary, secondary)" class="ks-page-head">
+    <nav th:if="${breadcrumbs != null and !#lists.isEmpty(breadcrumbs)}" class="ks-breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li th:each="crumb, it : ${breadcrumbs}">
+          <a th:if="${!it.last and crumb.href != null}" th:href="${crumb.href}" th:text="${crumb.label}">Module</a>
+          <span th:unless="${!it.last and crumb.href != null}" th:text="${crumb.label}">Current</span>
+        </li>
+      </ol>
+    </nav>
+    <div class="ks-page-head-main">
+      <span th:if="${icon != null and icon matches '[a-z0-9-]+'}" class="ks-icon-tile" aria-hidden="true"><svg class="ks-icon"><use th:href="${'/kitchensink/icons/sprite.svg#' + icon}"></use></svg></span>
+      <div class="ks-page-head-text">
+        <h1><span th:text="${title}">Page title</span>
+          <th:block th:if="${statusLabel != null}"><span th:replace="~{this :: ksStatusPill(${statusLabel}, ${statusTone}, null)}"></span></th:block></h1>
+        <p class="ks-page-subtitle" th:if="${subtitle != null and !#strings.isEmpty(subtitle)}" th:text="${subtitle}">Description</p>
+      </div>
+      <div class="ks-page-head-actions" th:if="${primary != null or (secondary != null and !#lists.isEmpty(secondary))}">
+        <details class="ks-menu" th:if="${secondary != null and !#lists.isEmpty(secondary)}">
+          <summary class="btn btn-secondary ks-btn">More actions</summary>
+          <ul>
+            <li th:each="item : ${secondary}"><a th:href="${item.href}" th:text="${item.label}">Action</a></li>
+          </ul>
+        </details>
+        <th:block th:if="${primary != null}"><th:block th:replace="~{this :: ksButton(${primary.label}, ${primary.href}, 'primary', null, 'normal')}"></th:block></th:block>
+      </div>
+    </div>
+  </header>
+
+  <!-- ksPanel(title, description, icon, content, footer): content and footer are fragment expressions (~{::#id}); footer may be null. -->
+  <section th:fragment="ksPanel(title, description, icon, content, footer)" class="ks-panel ks-card">
+    <div class="ks-panel-heading">
+      <svg th:if="${icon != null and icon matches '[a-z0-9-]+'}" class="ks-icon ks-panel-icon" aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + icon}"></use></svg>
+      <div>
+        <h2 th:text="${title}">Panel title</h2>
+        <p th:if="${description != null and !#strings.isEmpty(description)}" th:text="${description}">Description</p>
+      </div>
+    </div>
+    <th:block th:if="${content != null}"><div class="ks-panel-body" th:replace="${content}"></div></th:block>
+    <th:block th:if="${footer != null}"><div class="ks-panel-footer" th:replace="${footer}"></div></th:block>
+  </section>
+
+  <!-- ksKpi(kpi, sparkline): kpi has title, icon, tone, value, trend, trendDirection (up|down|flat), comparator, href, unavailableReason.
+       A non-null unavailableReason replaces the value with "Not available" and the reason. sparkline is an optional fragment slot. -->
+  <article th:fragment="ksKpi(kpi, sparkline)" class="ks-kpi"
+           th:with="t=${kpi.tone == 'success' ? 'green' : kpi.tone == 'warning' ? 'amber' : kpi.tone == 'danger' ? 'red' : kpi.tone == 'info' ? 'blue' : kpi.tone}"
+           th:classappend="${'ks-kpi-' + (t == 'teal' or t == 'blue' or t == 'green' or t == 'amber' or t == 'red' or t == 'purple' or t == 'neutral' ? t : 'teal')}">
+    <header class="ks-kpi-head">
+      <svg th:if="${kpi.icon != null and kpi.icon matches '[a-z0-9-]+'}" class="ks-icon" aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + kpi.icon}"></use></svg>
+      <h3 th:text="${kpi.title}">Metric</h3>
+    </header>
+    <p class="ks-kpi-value" th:if="${kpi.unavailableReason == null}" th:text="${kpi.value}">0</p>
+    <p class="ks-kpi-value ks-kpi-unavailable" th:if="${kpi.unavailableReason != null}">Not available</p>
+    <p class="ks-kpi-note" th:if="${kpi.unavailableReason != null}" th:text="${kpi.unavailableReason}">Reason</p>
+    <p class="ks-kpi-trend" th:if="${kpi.unavailableReason == null and kpi.trend != null}"
+       th:classappend="${kpi.trendDirection == 'up' ? 'is-up' : kpi.trendDirection == 'down' ? 'is-down' : 'is-flat'}">
+      <span aria-hidden="true" th:text="${kpi.trendDirection == 'up' ? '▲' : kpi.trendDirection == 'down' ? '▼' : '■'}">▲</span>
+      <span th:text="${kpi.trend}">+4%</span>
+      <span class="visually-hidden" th:text="${kpi.trendDirection == 'up' ? '(up)' : kpi.trendDirection == 'down' ? '(down)' : '(unchanged)'}">(up)</span>
+    </p>
+    <p class="ks-kpi-note" th:if="${kpi.unavailableReason == null and kpi.comparator != null}" th:text="${kpi.comparator}">vs last period</p>
+    <th:block th:if="${sparkline != null and kpi.unavailableReason == null}"><div class="ks-kpi-spark" th:replace="${sparkline}"></div></th:block>
+    <a class="ks-kpi-link stretched-link" th:if="${kpi.href != null}" th:href="${kpi.href}">
+      <span th:text="${'View ' + kpi.title}">View metric</span></a>
+  </article>
+
+  <!-- ksToolbar(label, action, queryName, query, filters, clearUrl, resultCount, actions)
+       A GET form. filters and actions are optional fragment slots. clearUrl is shown only when a filter is active (query not empty or
+       hasFilters true is the caller's choice: pass null to hide). resultCount is a ready text such as "134 results" or null. -->
+  <form th:fragment="ksToolbar(label, action, queryName, query, filters, clearUrl, resultCount, actions)"
+        class="ks-toolbar" method="get" th:action="${action}" role="search" th:attr="aria-label=${label}">
+    <div class="ks-toolbar-search">
+      <label class="visually-hidden" th:for="${'ks-q-' + queryName}" th:text="${'Search ' + label}">Search</label>
+      <input class="form-control" type="search" th:id="${'ks-q-' + queryName}" th:name="${queryName}" th:value="${query}">
+    </div>
+    <th:block th:if="${filters != null}"><div class="ks-toolbar-filters" th:replace="${filters}"></div></th:block>
+    <button type="submit" class="btn btn-secondary ks-btn">Search</button>
+    <a class="btn btn-link ks-btn" th:if="${clearUrl != null}" th:href="${clearUrl}">Clear filters</a>
+    <p class="ks-toolbar-count" role="status" th:if="${resultCount != null}" th:text="${resultCount}">134 results</p>
+    <th:block th:if="${actions != null}"><div class="ks-toolbar-actions" th:replace="${actions}"></div></th:block>
+  </form>
+
+  <!-- ksTable(caption, scrollLabel, columns, body, sticky, state, stateMessage)
+       columns: items with label, numeric (boolean), sortDirection (null | ascending | descending), sortUrl (null for unsortable).
+       Only the one sorted column gets aria-sort. body is a fragment slot holding <tr> rows (use th scope="row" and class
+       ks-row-link on the primary link). sticky true pins the header inside the labeled scroll region only.
+       state: normal | empty | error; stateMessage is shown for empty and error instead of rows. -->
+  <div th:fragment="ksTable(caption, scrollLabel, columns, body, sticky, state, stateMessage)"
+       class="ks-table-region table-responsive" th:classappend="${sticky == true ? 'ks-table-sticky' : ''}"
+       role="region" tabindex="0" th:attr="aria-label=${scrollLabel}">
+    <table class="table ks-table">
+      <caption th:text="${caption}">Caption</caption>
+      <thead>
+        <tr>
+          <th th:each="col : ${columns}" scope="col" th:classappend="${col.numeric == true ? 'ks-num' : ''}"
+              th:attr="aria-sort=${col.sortDirection == 'ascending' or col.sortDirection == 'descending' ? col.sortDirection : null}">
+            <a th:if="${col.sortUrl != null}" th:href="${col.sortUrl}"
+               th:title="${col.sortDirection == 'ascending' ? 'Sort ' + col.label + ' descending' : 'Sort ' + col.label + ' ascending'}">
+              <span th:text="${col.label}">Column</span>
+              <span class="ks-sort" aria-hidden="true" th:text="${col.sortDirection == 'ascending' ? '▲' : col.sortDirection == 'descending' ? '▼' : '↕'}">↕</span></a>
+            <span th:if="${col.sortUrl == null}" th:text="${col.label}">Column</span>
+          </th>
+        </tr>
+      </thead>
+      <th:block th:if="${state != 'empty' and state != 'error' and body != null}"><tbody th:replace="${body}"></tbody></th:block>
+      <tbody th:if="${state == 'empty' or state == 'error'}">
+        <tr><td class="ks-table-state" th:classappend="${state == 'error' ? 'is-error' : ''}"
+                th:attr="colspan=${#lists.size(columns)}, role=${state == 'error' ? 'alert' : null}" th:text="${stateMessage}">Nothing here yet.</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <!-- ksPagination(number, size, totalItems, basePath, query)
+       number is the 1-based current page; size should be 10, 25, 50 or 100 (anything else is shown as 25);
+       totalItems is the filtered total; basePath and query (already URL-encoded, without page/size, may be empty) build the links.
+       Shows a bounded window of page numbers, the range and the total, and the page-size choices. -->
+  <nav th:fragment="ksPagination(number, size, totalItems, basePath, query)" class="ks-pager" aria-label="Pagination"
+       th:with="sz=${size == 10 or size == 50 or size == 100 ? size : 25},
+                pages=${totalItems > 0 ? (totalItems + (size == 10 or size == 50 or size == 100 ? size : 25) - 1) / (size == 10 or size == 50 or size == 100 ? size : 25) : 1},
+                cur=${number < 1 ? 1 : number},
+                q=${query != null and !#strings.isEmpty(query) ? query + '&amp;' : ''}">
+    <p class="ks-pager-range" th:with="c=${cur > pages ? pages : cur}"
+       th:text="${totalItems == 0 ? 'No results' : 'Showing ' + ((c - 1) * sz + 1) + '–' + (c * sz > totalItems ? totalItems : c * sz) + ' of ' + totalItems}">Showing 1–25 of 134</p>
+    <ul class="ks-pager-pages" th:with="c=${cur > pages ? pages : cur}, lo=${c - 2 < 1 ? 1 : c - 2}, hi=${lo + 4 > pages ? pages : lo + 4}">
+      <li><a th:if="${c > 1}" th:href="${basePath + '?' + q + 'page=' + (c - 1) + '&amp;size=' + sz}" rel="prev">Previous</a>
+          <span th:unless="${c > 1}" class="is-disabled" aria-disabled="true">Previous</span></li>
+      <li th:if="${lo > 1}"><a th:href="${basePath + '?' + q + 'page=1&amp;size=' + sz}">1</a></li>
+      <li th:if="${lo > 2}"><span class="ks-ellipsis" aria-hidden="true">…</span></li>
+      <li th:each="n : ${#numbers.sequence(lo, hi)}">
+        <a th:if="${n != c}" th:href="${basePath + '?' + q + 'page=' + n + '&amp;size=' + sz}" th:text="${n}" th:attr="aria-label=${'Page ' + n}">2</a>
+        <span th:if="${n == c}" class="is-current" aria-current="page" th:text="${n}" th:attr="aria-label=${'Page ' + n + ', current'}">1</span>
+      </li>
+      <li th:if="${hi < pages - 1}"><span class="ks-ellipsis" aria-hidden="true">…</span></li>
+      <li th:if="${hi < pages}"><a th:href="${basePath + '?' + q + 'page=' + pages + '&amp;size=' + sz}" th:text="${pages}" th:attr="aria-label=${'Page ' + pages}">9</a></li>
+      <li><a th:if="${c < pages}" th:href="${basePath + '?' + q + 'page=' + (c + 1) + '&amp;size=' + sz}" rel="next">Next</a>
+          <span th:unless="${c < pages}" class="is-disabled" aria-disabled="true">Next</span></li>
+    </ul>
+    <ul class="ks-pager-sizes" aria-label="Rows per page">
+      <li th:each="opt : ${T(java.util.List).of(10, 25, 50, 100)}">
+        <a th:if="${opt != sz}" th:href="${basePath + '?' + q + 'page=1&amp;size=' + opt}" th:text="${opt}" th:attr="aria-label=${'Show ' + opt + ' rows per page'}">10</a>
+        <span th:if="${opt == sz}" class="is-current"><span th:text="${opt}">25</span><span class="visually-hidden"> rows per page, selected</span></span>
+      </li>
+    </ul>
+  </nav>
+</div>

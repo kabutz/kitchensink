@@ -265,6 +265,81 @@
       <div th:replace="~{platform/fragments/components :: emptyState('Empty state example', 'Nothing down the drain yet. This sample message is not a live system state.', null, null)}"></div>
     </section>
   </div>
+
+  <!-- Shared components I (REQ-0001-03). Sample data only; no page adopts these yet. -->
+  <div id="shared-components-one" class="ks-dashboard-layout">
+    <section class="ks-panel ks-span-12" aria-labelledby="sc1-title">
+      <div class="ks-panel-heading"><div><h2 id="sc1-title">Shared components I</h2><p>Fragments in <code>platform/fragments/ui-components</code>. Hover and focus are forced with the <code>is-hover</code> and <code>is-focus</code> classes so the states are visible without interaction. All values are examples.</p></div></div>
+      <div th:replace="~{platform/fragments/ui-components :: ksPageHeader('Work orders', 'Example header with breadcrumb, icon tile, status and actions.', 'manufacturing', ${ {{'label':'Operations','href':'/ui-gallery'},{'label':'Work orders','href':null}} }, 'In progress', 'info', ${ {'label':'Create work order','href':'/ui-gallery'} }, ${ {{'label':'Export example','href':'/ui-gallery'},{'label':'Print example','href':'/ui-gallery'}} })}"></div>
+      <div th:replace="~{platform/fragments/ui-components :: ksPageHeader('Minimal header', null, null, null, null, null, null, null)}"></div>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="sc1-buttons">
+      <div class="ks-panel-heading"><div><h2 id="sc1-buttons">Buttons</h2><p>Primary, secondary, outline, link, danger: normal, hover, focus, disabled, loading.</p></div></div>
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        <span th:each="v : ${ {'primary','secondary','outline','link','danger'} }" th:replace="~{platform/fragments/ui-components :: ksButton(${#strings.capitalize(v)}, '/ui-gallery', ${v}, null, 'normal')}"></span>
+      </div>
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        <a class="btn btn-primary ks-btn is-hover" href="/ui-gallery">Primary hover</a>
+        <a class="btn btn-secondary ks-btn is-hover" href="/ui-gallery">Secondary hover</a>
+        <a class="btn btn-primary ks-btn is-focus" href="/ui-gallery">Primary focus</a>
+        <a class="btn btn-danger ks-btn is-focus" href="/ui-gallery">Danger focus</a>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <span th:replace="~{platform/fragments/ui-components :: ksButton('Disabled', null, 'primary', null, 'disabled')}"></span>
+        <span th:replace="~{platform/fragments/ui-components :: ksButton('Disabled link', '/ui-gallery', 'secondary', null, 'disabled')}"></span>
+        <span th:replace="~{platform/fragments/ui-components :: ksButton('Saving', null, 'primary', null, 'loading')}"></span>
+        <span th:replace="~{platform/fragments/ui-components :: ksButton('Add', null, 'secondary', 'search', 'normal')}"></span>
+      </div>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="sc1-status">
+      <div class="ks-panel-heading"><div><h2 id="sc1-status">Status pills</h2><p>Tone mapping by actual status label; unknown labels fall back to neutral. Text is always visible.</p></div></div>
+      <div class="d-flex flex-wrap gap-2 mb-2">
+        <span th:each="st : ${ {'Draft','Pending','Approved','In progress','Overdue','Reconciling (unknown)'} }" th:replace="~{platform/fragments/ui-components :: ksStatus(${st})}"></span>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <span th:each="t : ${ {'teal','blue','green','amber','red','purple','neutral','not-a-tone'} }" th:replace="~{platform/fragments/ui-components :: ksStatusPill(${t}, ${t}, null)}"></span>
+        <span th:replace="~{platform/fragments/ui-components :: ksStatusPill('With icon', 'green', 'quality')}"></span>
+      </div>
+    </section>
+
+    <section class="ks-span-12 d-grid gap-3" style="grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));" aria-label="KPI card examples">
+      <div th:replace="~{platform/fragments/ui-components :: ksKpi(${ {'title':'Open orders','icon':'orders','tone':'teal','value':'128','trend':'+4.2%','trendDirection':'up','comparator':'vs previous period (example)','href':'/ui-gallery','unavailableReason':null} }, ~{::#sc1-spark})}"></div>
+      <div th:replace="~{platform/fragments/ui-components :: ksKpi(${ {'title':'Overdue balance','icon':'receivables','tone':'red','value':'EUR 4,310.00','trend':'-1.1%','trendDirection':'down','comparator':'vs previous period (example)','href':null,'unavailableReason':null} }, null)}"></div>
+      <div th:replace="~{platform/fragments/ui-components :: ksKpi(${ {'title':'Margin','icon':'reports','tone':'purple','value':null,'trend':null,'trendDirection':null,'comparator':null,'href':null,'unavailableReason':'No reporting data connected.'} }, null)}"></div>
+    </section>
+    <div th:remove="all"><svg id="sc1-spark" width="120" height="32" role="img" aria-label="Example sparkline, rising"><polyline points="0,28 30,20 60,22 90,10 120,4" fill="none" stroke="currentColor" stroke-width="2"></polyline></svg></div>
+
+    <div class="ks-span-12"><section th:replace="~{platform/fragments/ui-components :: ksPanel('Work orders list', 'Toolbar, table and pagination share one panel (example data).', 'manufacturing', ~{::#sc1-panel}, ~{::#sc1-footer})}"></section></div>
+    <div th:remove="all">
+      <div id="sc1-panel">
+        <form th:replace="~{platform/fragments/ui-components :: ksToolbar('work orders', '/ui-gallery', 'q', 'bench', ~{::#sc1-filter}, '/ui-gallery', '134 results', ~{::#sc1-actions})}"></form>
+        <div th:replace="~{platform/fragments/ui-components :: ksTable('Example work orders', 'Work orders table, scrollable', ${ {{'label':'Order','numeric':false,'sortDirection':'ascending','sortUrl':'/ui-gallery'},{'label':'Status','numeric':false,'sortDirection':null,'sortUrl':'/ui-gallery'},{'label':'Quantity','numeric':true,'sortDirection':null,'sortUrl':null}} }, ~{::#sc1-rows}, false, 'normal', null)}"></div>
+        <nav th:replace="~{platform/fragments/ui-components :: ksPagination(3, 25, 134, '/ui-gallery', 'q=bench')}"></nav>
+      </div>
+      <div id="sc1-footer">Sample footer. Page totals are labeled as page totals.</div>
+      <select id="sc1-filter" class="form-select" aria-label="Status filter (example)"><option>All statuses</option></select>
+      <div id="sc1-actions"><span th:replace="~{platform/fragments/ui-components :: ksButton('Create', '/ui-gallery', 'primary', null, 'normal')}"></span></div>
+      <table><tbody id="sc1-rows">
+        <tr><th scope="row"><a class="ks-row-link" href="/ui-gallery">WO-1001</a></th><td><span th:replace="~{platform/fragments/ui-components :: ksStatus('Approved')}"></span></td><td class="ks-num">1,250.00</td></tr>
+        <tr><th scope="row"><a class="ks-row-link" href="/ui-gallery">WO-1002</a></th><td><span th:replace="~{platform/fragments/ui-components :: ksStatus('Pending')}"></span></td><td class="ks-num">40.00</td></tr>
+      </tbody></table>
+    </div>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="sc1-states">
+      <div class="ks-panel-heading"><div><h2 id="sc1-states">Table states</h2><p>Empty, error and sticky header inside a labeled scroll region.</p></div></div>
+      <div th:replace="~{platform/fragments/ui-components :: ksTable('Empty example', 'Empty table', ${ {{'label':'Order','numeric':false,'sortDirection':null,'sortUrl':null},{'label':'Total','numeric':true,'sortDirection':null,'sortUrl':null}} }, null, false, 'empty', 'No records yet. Create one to get started.')}"></div>
+      <div th:replace="~{platform/fragments/ui-components :: ksTable('Error example', 'Error table', ${ {{'label':'Order','numeric':false,'sortDirection':null,'sortUrl':null},{'label':'Total','numeric':true,'sortDirection':null,'sortUrl':null}} }, null, true, 'error', 'The list could not be loaded. Try again.')}"></div>
+    </section>
+
+    <section class="ks-panel ks-span-6" aria-labelledby="sc1-pager">
+      <div class="ks-panel-heading"><div><h2 id="sc1-pager">Pagination</h2><p>First page, middle page of many, and no results.</p></div></div>
+      <nav th:replace="~{platform/fragments/ui-components :: ksPagination(1, 10, 134, '/ui-gallery', null)}"></nav>
+      <nav th:replace="~{platform/fragments/ui-components :: ksPagination(7, 10, 134, '/ui-gallery', null)}"></nav>
+      <nav th:replace="~{platform/fragments/ui-components :: ksPagination(1, 25, 0, '/ui-gallery', null)}"></nav>
+    </section>
+  </div>
 </div>
 </body>
 </html>
