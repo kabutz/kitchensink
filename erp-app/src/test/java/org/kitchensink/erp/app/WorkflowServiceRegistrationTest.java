@@ -51,6 +51,7 @@ class WorkflowServiceRegistrationTest {
     private static final String WORKFLOW_LOCATION = "classpath:META-INF/kitchensink/workflow/db/migration";
     private static final String WORKFLOW_SCRIPT = "V23001__shipment_cost_posting.sql";
     private static final String FIXED_ASSET_SCRIPT = "V23005__fixed_asset_capitalization.sql";
+    private static final String FIXED_ASSET_CHARGE_SCRIPT = "V23006__fixed_asset_charge.sql";
 
     @TempDir
     Path temporary;
@@ -99,6 +100,7 @@ class WorkflowServiceRegistrationTest {
         freshFlyway.migrate();
         assertEquals(MigrationState.SUCCESS, workflowMigration(freshFlyway).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_SCRIPT).getState());
+        assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
 
         Path baselineDatabase = temporary.resolve("v25001-baseline/kitchensink");
         Files.createDirectories(baselineDatabase.getParent());
@@ -118,6 +120,7 @@ class WorkflowServiceRegistrationTest {
         upgradedFlyway.validate();
         assertEquals(MigrationState.OUT_OF_ORDER, workflowMigration(upgradedFlyway).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_SCRIPT).getState());
+        assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
         baselineChecksums.forEach((script, checksum) -> assertEquals(checksum, upgradedChecksums.get(script), script));
         assertEquals(workflowSchema(freshDatabase), workflowSchema(baselineDatabase));

@@ -11,7 +11,8 @@ import org.kitchensink.erp.foundation.api.Actor;
  * Each command runs in one {@code READ_COMMITTED} transaction: Workflow locks the legal entity and its persisted
  * AP-line capacity row, re-reads the invoice through Payables, posts an approved invoice once if needed, asks
  * Accounting for the net reclassification, and records Assets evidence. Any failure leaves no allocation, AP
- * posting, journal, evidence or success audit. Depreciation, impairment, disposal and reversal are not offered.
+ * posting, journal, evidence or success audit. Approved depreciation and impairment previews are posted by
+ * {@link #postDepreciation} and {@link #postImpairment} (KS-19-011); disposal and reversal are not offered.
  */
 public interface FixedAssetPostingWorkflowService {
     /**
@@ -51,4 +52,47 @@ public interface FixedAssetPostingWorkflowService {
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     FixedAssetPostingResult posting(Actor actor, long entityId, long postingId);
+
+    /**
+     * Posts one approved Assets depreciation preview exactly once. The amount and the month-end date are the
+     * preview's, unchanged and never recalculated. Accounting posts Dr {@code DEPRECIATION_EXPENSE} /
+     * Cr {@code ACCUMULATED_DEPRECIATION} with the asset's cost-center snapshot on both lines, and Assets records the
+     * evidence, in one {@code READ_COMMITTED} transaction. The asset must already have active capitalization evidence.
+     * An exact retry returns the stored result; a different approved preview for the same asset month is rejected.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId capitalized asset in the entity
+     * @param depreciationPreviewId approved depreciation preview of that asset
+     * @return the new or exactly replayed charge
+     * @throws IllegalArgumentException if a source, amount, mapping, period or retry is invalid
+     * @throws IllegalStateException if the preview is not approved or an owner rejects the coupled operation
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    FixedAssetChargeResult postDepreciation(Actor actor, long entityId, long assetId, long depreciationPreviewId);
+
+    /**
+     * Posts one approved Assets impairment preview exactly once, on its effective date and at its exact amount.
+     * Accounting posts Dr {@code IMPAIRMENT_LOSS} / Cr {@code ACCUMULATED_IMPAIRMENT}; the other rules match
+     * {@link #postDepreciation}.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId capitalized asset in the entity
+     * @param impairmentPreviewId approved impairment preview of that asset
+     * @return the new or exactly replayed charge
+     * @throws IllegalArgumentException if a source, amount, mapping, period or retry is invalid
+     * @throws IllegalStateException if the preview is not approved or an owner rejects the coupled operation
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    FixedAssetChargeResult postImpairment(Actor actor, long entityId, long assetId, long impairmentPreviewId);
+
+    /**
+     * Reads one stored depreciation or impairment charge.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param chargeId Workflow charge ID
+     * @return the stored charge
+     * @throws IllegalArgumentException if the charge does not exist in the entity
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    FixedAssetChargeResult charge(Actor actor, long entityId, long chargeId);
 }
