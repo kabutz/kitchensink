@@ -15,6 +15,7 @@ import org.kitchensink.erp.service.api.ServiceRmaService;
 import org.kitchensink.erp.service.api.ServicePartConsumptionService;
 import org.kitchensink.erp.service.api.ServiceSkillMappingService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
 import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
 import org.kitchensink.erp.service.internal.JdbcServiceBillingEvidenceService;
@@ -27,6 +28,7 @@ import org.kitchensink.erp.service.web.MaintenancePlanController;
 import org.kitchensink.erp.service.web.ServiceController;
 import org.kitchensink.erp.service.web.ServiceRmaController;
 import org.kitchensink.erp.service.web.ServiceTicketController;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -123,6 +125,7 @@ public class ServiceConfiguration {
      * @param skillMappings public Service classification read contract
      * @param entityWriteLock shared same-entity transaction lock
      * @param clock deterministic UTC timestamp source
+     * @param transitionGuards optional guard (for example Workflow appointments) checked before state changes
      * @return ticket commands, search, history and SLA queries
      */
     @Bean
@@ -130,8 +133,10 @@ public class ServiceConfiguration {
                                                      InstalledAssetService installedAssets,
                                                      ServiceSkillMappingService skillMappings,
                                                      ServiceEntityWriteLock entityWriteLock,
-                                                     @Qualifier("serviceClock") Clock clock) {
-        return new JdbcServiceTicketService(jdbc, platform, installedAssets, skillMappings, entityWriteLock, clock);
+                                                     @Qualifier("serviceClock") Clock clock,
+                                                     ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+        return new JdbcServiceTicketService(jdbc, platform, installedAssets, skillMappings, entityWriteLock, clock,
+                transitionGuards);
     }
 
     /**
@@ -184,14 +189,15 @@ public class ServiceConfiguration {
      * @param tickets public ticket snapshots and guarded completion
      * @param parts public Service-to-Inventory issue evidence
      * @param clock deterministic approval/completion time source
+     * @param transitionGuards optional guard checked before completion evidence is written
      * @return both Service billing-evidence contracts
      */
     @Bean
     public JdbcServiceBillingEvidenceService serviceBillingEvidenceService(
             JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock, PlatformService platform, CrmService crm,
             CatalogService catalog, ServiceTicketService tickets, ServicePartConsumptionService parts,
-            @Qualifier("serviceClock") Clock clock) {
+            @Qualifier("serviceClock") Clock clock, ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
         return new JdbcServiceBillingEvidenceService(jdbc, entityWriteLock, platform, crm, catalog, tickets,
-                parts, clock);
+                parts, clock, transitionGuards);
     }
 }

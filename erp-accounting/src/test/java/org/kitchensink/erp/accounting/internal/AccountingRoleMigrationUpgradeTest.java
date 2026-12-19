@@ -30,6 +30,15 @@ class AccountingRoleMigrationUpgradeTest {
             new RoleAccount("NET_PAYROLL_PAYABLE", "2310"),
             new RoleAccount("EMPLOYEE_REIMBURSEMENT_EXPENSE", "6110"),
             new RoleAccount("EMPLOYEE_REIMBURSEMENT_PAYABLE", "2320"));
+    private static final List<RoleAccount> ASSET_ROLE_ACCOUNTS = List.of(
+            new RoleAccount("FIXED_ASSET_COST", "1200"),
+            new RoleAccount("ACCUMULATED_DEPRECIATION", "1200"),
+            new RoleAccount("DEPRECIATION_EXPENSE", "6000"),
+            new RoleAccount("ACCUMULATED_IMPAIRMENT", "1200"),
+            new RoleAccount("IMPAIRMENT_LOSS", "6000"),
+            new RoleAccount("ASSET_DISPOSAL_CLEARING", "1200"),
+            new RoleAccount("ASSET_DISPOSAL_GAIN", "4000"),
+            new RoleAccount("ASSET_DISPOSAL_LOSS", "6000"));
 
     @Test
     void v05004WidensAndExtendsMappingsWithoutChangingExistingConfiguration() {
@@ -51,7 +60,8 @@ class AccountingRoleMigrationUpgradeTest {
         assertEquals(11, accountCount(jdbc));
         assertEquals(32, roleColumnLength(jdbc));
 
-        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("05004")).load();
         assertEquals(1, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
@@ -86,6 +96,61 @@ class AccountingRoleMigrationUpgradeTest {
         assertEquals(15, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping", Integer.class));
         long accountId = jdbc.queryForObject("SELECT id FROM accounting_account "
                 + "WHERE entity_id = 1 AND code = '2300'", Long.class);
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO accounting_account_mapping (entity_id, role, account_id, changed_by) "
+                        + "VALUES (1, 'UNKNOWN_ROLE', ?, 'migration-test')", accountId));
+    }
+
+    /** Proves V05005 preserves existing data and allows explicit asset-role mappings only. */
+    @Test
+    void v05005AddsAssetRolesWithoutChangingExistingConfiguration() {
+        String databasePath = directory.resolve("accounting-asset-role-upgrade").toAbsolutePath().toString();
+        DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:file:" + databasePath,
+                "sa", "");
+        Flyway beforeUpgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("05004")).load();
+        beforeUpgrade.migrate();
+        beforeUpgrade.validate();
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        List<MappingSnapshot> originalMappings = mappingSnapshots(jdbc);
+        List<JournalSnapshot> originalJournal = createAndReadJournal(jdbc);
+        int originalMigrationCount = beforeUpgrade.info().applied().length;
+        int originalJournalHistoryCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal_status_history", Integer.class);
+        assertEquals(10, originalMappings.size());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping "
+                + "WHERE role IN ('FIXED_ASSET_COST', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE', "
+                + "'ACCUMULATED_IMPAIRMENT', 'IMPAIRMENT_LOSS', 'ASSET_DISPOSAL_CLEARING', "
+                + "'ASSET_DISPOSAL_GAIN', 'ASSET_DISPOSAL_LOSS')", Integer.class));
+
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        assertEquals(1, upgrade.info().pending().length);
+        upgrade.migrate();
+        upgrade.validate();
+
+        assertEquals(0, upgrade.info().pending().length);
+        assertEquals(originalMigrationCount + 1, upgrade.info().applied().length);
+        assertEquals(originalMappings, mappingSnapshots(jdbc));
+        assertEquals(originalJournal, journalSnapshots(jdbc));
+        assertEquals(originalJournalHistoryCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal_status_history", Integer.class));
+        assertEquals(64, roleColumnLength(jdbc));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping "
+                + "WHERE role IN ('FIXED_ASSET_COST', 'ACCUMULATED_DEPRECIATION', 'DEPRECIATION_EXPENSE', "
+                + "'ACCUMULATED_IMPAIRMENT', 'IMPAIRMENT_LOSS', 'ASSET_DISPOSAL_CLEARING', "
+                + "'ASSET_DISPOSAL_GAIN', 'ASSET_DISPOSAL_LOSS')", Integer.class));
+
+        for (RoleAccount roleAccount : ASSET_ROLE_ACCOUNTS) {
+            long accountId = jdbc.queryForObject("SELECT id FROM accounting_account "
+                    + "WHERE entity_id = 1 AND code = ?", Long.class, roleAccount.accountCode());
+            assertEquals(1, jdbc.update("INSERT INTO accounting_account_mapping "
+                            + "(entity_id, role, account_id, changed_by) VALUES (1, ?, ?, 'migration-test')",
+                    roleAccount.role(), accountId));
+        }
+        assertEquals(18, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping", Integer.class));
+        long accountId = jdbc.queryForObject("SELECT id FROM accounting_account "
+                + "WHERE entity_id = 1 AND code = '1200'", Long.class);
         assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
                 "INSERT INTO accounting_account_mapping (entity_id, role, account_id, changed_by) "
                         + "VALUES (1, 'UNKNOWN_ROLE', ?, 'migration-test')", accountId));

@@ -9,6 +9,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.YearMonth;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.time.temporal.TemporalAdjusters;
@@ -27,6 +28,9 @@ import org.kitchensink.erp.assets.api.AssetImpairmentPreview;
 import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetMaintenanceRecord;
 import org.kitchensink.erp.assets.api.AssetPage;
+import org.kitchensink.erp.assets.api.AssetPostingSource;
+import org.kitchensink.erp.assets.api.AssetPostingSourceStatus;
+import org.kitchensink.erp.assets.api.AssetPostingSourceType;
 import org.kitchensink.erp.assets.api.AssetPeriodClose;
 import org.kitchensink.erp.assets.api.AssetRegisterSummary;
 import org.kitchensink.erp.assets.api.AssetService;
@@ -1068,6 +1072,61 @@ public class JdbcAssetService implements AssetService {
 
     @Override
     @Transactional(readOnly = true)
+    public AssetPostingSource postingSource(Actor actor, long entityId, long assetId,
+                                            AssetPostingSourceType eventType, long eventId) {
+        requireAdministrator(actor);
+        platform.legalEntity(actor, entityId);
+        if (eventType == null || eventId <= 0) {
+            throw new IllegalArgumentException("An asset event type and positive event ID are required.");
+        }
+        Asset asset = requireAsset(entityId, assetId);
+        return switch (eventType) {
+            case DEPRECIATION -> {
+                DepreciationPreview preview = requireDepreciation(entityId, eventId);
+                requireSourceAsset(preview.assetId(), assetId);
+                if (preview.status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+                    throw new IllegalStateException("Only an approved depreciation preview can supply posting facts.");
+                }
+                LocalDate effectiveOn = preview.periodEndsOn();
+                yield new AssetPostingSource(entityId, assetId, asset.acquisitionReference(),
+                        eventType, preview.id(), effectiveOn, preview.depreciationAmount(),
+                        preview.closingCarryingValue(), null, null, asset.currency(),
+                        effectiveCostCenter(entityId, asset, effectiveOn), AssetPostingSourceStatus.APPROVED_PREVIEW,
+                        "FA-DEPRECIATION", "ASSET:" + assetId + ":PERIOD:" + YearMonth.from(preview.periodStartsOn()));
+            }
+            case IMPAIRMENT -> {
+                AssetImpairmentPreview preview = requireImpairment(entityId, eventId);
+                requireSourceAsset(preview.assetId(), assetId);
+                if (preview.status() != DepreciationPreviewStatus.APPROVED_PREVIEW) {
+                    throw new IllegalStateException("Only an approved impairment preview can supply posting facts.");
+                }
+                LocalDate effectiveOn = preview.effectiveOn();
+                yield new AssetPostingSource(entityId, assetId, asset.acquisitionReference(),
+                        eventType, preview.id(), effectiveOn, preview.amount(), preview.carryingValueAfter(),
+                        null, null, asset.currency(), effectiveCostCenter(entityId, asset, effectiveOn),
+                        AssetPostingSourceStatus.APPROVED_PREVIEW, "FA-IMPAIRMENT",
+                        "ASSET:" + assetId + ":IMPAIRMENT:" + preview.id());
+            }
+            case DISPOSAL -> {
+                AssetDisposalPreview preview = requireDisposal(entityId, assetId);
+                if (preview.id() != eventId) {
+                    throw new IllegalArgumentException("Disposal source does not match the selected event ID.");
+                }
+                if (asset.status() != AssetStatus.DISPOSED) {
+                    throw new IllegalStateException("A disposal source must belong to a disposed asset.");
+                }
+                LocalDate effectiveOn = preview.disposedOn();
+                yield new AssetPostingSource(entityId, assetId, asset.acquisitionReference(),
+                        eventType, preview.id(), effectiveOn, null, preview.carryingValue(), preview.proceeds(),
+                        preview.estimatedGainLoss(), asset.currency(), effectiveCostCenter(entityId, asset, effectiveOn),
+                        AssetPostingSourceStatus.CONFIRMED_NOT_POSTED, "FA-DISPOSAL",
+                        "ASSET:" + assetId + ":DISPOSAL:" + preview.id());
+            }
+        };
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public List<AssetMaintenanceRecord> maintenanceRecords(Actor actor, long entityId, long assetId) {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
@@ -1268,6 +1327,36 @@ public class JdbcAssetService implements AssetService {
             return date == null ? null : date.toLocalDate();
         }, entityId, assetId);
         return latest.getFirst();
+    }
+
+    /** Resolves the historical assignment from the acquisition assignment and the immutable effective-date chain. */
+    private Long effectiveCostCenter(long entityId, Asset asset, LocalDate effectiveOn) {
+        List<AssetTransfer> transferHistory = jdbc.query("""
+                SELECT * FROM assets_transfer WHERE entity_id = ? AND asset_id = ? ORDER BY transferred_on, id
+                """, TRANSFER_ROW, entityId, asset.id());
+        Long initialAssignment = transferHistory.isEmpty()
+                ? asset.costCenterId() : transferHistory.getFirst().fromCostCenterId();
+        Long currentAssignment = initialAssignment;
+        Long assignmentAtEvent = initialAssignment;
+        for (AssetTransfer transfer : transferHistory) {
+            if (!Objects.equals(currentAssignment, transfer.fromCostCenterId())) {
+                throw new IllegalStateException("Asset transfer history cannot establish a continuous assignment.");
+            }
+            currentAssignment = transfer.toCostCenterId();
+            if (!transfer.transferredOn().isAfter(effectiveOn)) {
+                assignmentAtEvent = currentAssignment;
+            }
+        }
+        if (!Objects.equals(currentAssignment, asset.costCenterId())) {
+            throw new IllegalStateException("Asset transfer history does not match the current assignment.");
+        }
+        return assignmentAtEvent;
+    }
+
+    private void requireSourceAsset(long sourceAssetId, long requestedAssetId) {
+        if (sourceAssetId != requestedAssetId) {
+            throw new IllegalArgumentException("Asset event does not belong to the selected asset.");
+        }
     }
 
     private BigDecimal sum(String sql, Object... parameters) {
