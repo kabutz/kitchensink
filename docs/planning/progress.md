@@ -497,3 +497,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 
 - #800 had been closed before its REVISE correction was dispatchable; republished as #856 [KS-REQ0001-23] (Core, sub-issue of #794).
 - Exact-blob reviews published: #847 (Finance) and #848 (Integration) for the fiscal-year contract (#821, blob `1227673e`); #849 (Integration) for the quotation loader contract (#832, blob `182e14e4`); #850 (Integration) and #851 (Core) for the Assets disposal contract (#791, blob `14fc0575`); #852 to #855 (Core, Logistics, Finance, Manufacturing) for the corrected dashboard metric sources (#801, blob `14d96787`). Last used: KS-REC 237 (236 and 237 used), KS-REQ0001 23, KS-REQ0002 10.
+
+## Slow tests: DistributionIT and demo data — 2026-12-19 (master 9122748e)
+
+- DistributionIT: 22 methods, 43 packaged-application launches at about 8 s each (separate JVM, JaCoCo child agent, one fork, sequential). Published #860 [KS-INFRA-006] (Integration, blocked on #845): measure launch cost, parallel methods, fewer launches where assertions allow, JaCoCo off in a fast profile; target 338 s to 170 s or less.
+- Demo data: owner direction that it loads only on demand. Published #859 [KS-REQ0002-11] (Integration, p0): test-only TINY size, SMALL and larger tests tagged slow and run on demand and nightly; #825 natively blocked on it. Resolves REQ-0002 criterion 10 (recorded on #819). Last used: KS-REQ0002 11, KS-INFRA 006.
