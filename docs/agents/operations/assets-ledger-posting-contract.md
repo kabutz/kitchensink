@@ -507,3 +507,46 @@ required exact-blob owner reviews and separately authorized implementation.
 This documentation does not add application code, a migration, registration,
 account roles or mappings, and does not unblock issue #263 or make disposal
 posting available.
+
+### V19004 check correction and verification (#891)
+
+The source is [`V19003__assets_depreciation_impairment_evidence.sql`](../../../erp-assets/src/main/resources/META-INF/kitchensink/assets/db/migration/V19003__assets_depreciation_impairment_evidence.sql#L34-L44).
+It defines separate `ck_assets_ledger_event_type` and
+`ck_assets_ledger_reversal_fields` checks; extending only the event-type check
+would still reject a disposal row. Because `V19003` is applied and immutable,
+the proposed append-only `V19004` must replace both checks with these
+equivalent expressions. It must drop and recreate
+`ck_assets_ledger_event_type` with:
+
+```sql
+CHECK (event_type IN
+    ('CAPITALIZATION', 'DEPRECIATION', 'IMPAIRMENT', 'DISPOSAL', 'CAPITALIZATION_REVERSAL'))
+```
+
+and `ck_assets_ledger_reversal_fields` with:
+
+```sql
+CHECK (
+    (event_type IN ('CAPITALIZATION', 'DEPRECIATION', 'IMPAIRMENT', 'DISPOSAL')
+        AND reverses_evidence_id IS NULL AND reversed_journal_id IS NULL
+        AND reversal_reference IS NULL AND reversal_reason IS NULL)
+    OR (event_type = 'CAPITALIZATION_REVERSAL' AND reverses_evidence_id IS NOT NULL
+        AND reversed_journal_id IS NOT NULL AND reversal_reference IS NOT NULL
+        AND reversal_reason IS NOT NULL)
+)
+```
+
+Thus `DISPOSAL` is accepted only as a forward event with all four reversal
+fields null; only `CAPITALIZATION_REVERSAL` may carry them, and it still
+requires every field. Regression coverage must accept disposal with null
+reversal fields and reject it when any individual field is populated (exercise
+each field independently); retain the existing forward-event and complete
+capitalization-reversal cases, and reject a capitalization reversal missing
+any required field.
+
+Verify `V19004` on both a fresh install and an upgrade from the previous
+integrated baseline. Where higher-version migrations are already installed,
+assert the normal `OUT_OF_ORDER` application; compare the resulting two check
+constraints across both paths, not only migration success. Do not repair,
+baseline or edit `V19003`. This correction describes proposed persistence
+constraints only and does not claim disposal API or posting availability.
