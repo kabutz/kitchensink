@@ -2650,7 +2650,7 @@ class DistributionIT {
             assertTrue(review.body().contains("Estimated gain/loss"), review.body());
             assertTrue(review.body().contains("EUR 1018.33"), review.body());
             assertTrue(review.body().contains("EUR -893.33"), review.body());
-            assertTrue(review.body().contains("does not post to the ledger"), review.body());
+            assertTrue(review.body().contains("does not create an Accounting journal"), review.body());
             Matcher tokenMatcher = Pattern.compile("name=\"confirmationToken\"\\s+value=\"([^\"]+)\"")
                     .matcher(review.body());
             assertTrue(tokenMatcher.find(), review.body());
