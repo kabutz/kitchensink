@@ -33,6 +33,7 @@ import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
 import org.kitchensink.erp.manufacturing.api.CostKind;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
+import org.kitchensink.erp.manufacturing.api.OperationReversal;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -61,7 +62,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** JDBC persistence adapter for work-order release, verified issue runs and operation cost confirmations. */
+/** JDBC persistence adapter for work-order production, operation cost evidence and gated completion. */
 public class JdbcWorkOrderProductionService implements WorkOrderProductionService {
     private static final String RUN_COLUMNS = "id, entity_id, work_order_id, sequence_number, request_key, issue_date, "
             + "recorded_at, recorded_by";
@@ -78,11 +79,15 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                     rs.getInt("operation_sequence"), rs.getLong("work_center_id"), rs.getBigDecimal("actual_minutes"),
                     rs.getDate("confirmed_on").toLocalDate(), rs.getString("currency"),
                     rs.getBigDecimal("hourly_rate_applied"), rs.getBigDecimal("overhead_percent_applied"),
-                    Instant.parse(rs.getString("confirmed_at")), rs.getString("confirmed_by")),
+                    Instant.parse(rs.getString("confirmed_at")), rs.getString("confirmed_by"),
+                    rs.getString("reversal_request_key"), rs.getString("reversal_fingerprint"),
+                    Optional.ofNullable(rs.getString("reversed_at")).map(Instant::parse).orElse(null),
+                    rs.getString("reversed_by"), rs.getString("reversal_reason")),
             rs.getString("request_fingerprint"));
     private static final String CONFIRMATION_COLUMNS = "id, entity_id, work_order_id, operation_sequence, "
             + "work_center_id, request_key, request_fingerprint, actual_minutes, confirmed_on, currency, "
-            + "hourly_rate_applied, overhead_percent_applied, confirmed_at, confirmed_by";
+            + "hourly_rate_applied, overhead_percent_applied, confirmed_at, confirmed_by, reversal_request_key, "
+            + "reversal_fingerprint, reversed_at, reversed_by, reversal_reason";
     private static final RowMapper<ProductionCostAllocation> COST_ALLOCATION_MAPPER = (rs, row) -> {
         String workflowReference = rs.getString("workflow_reference");
         String postedAt = rs.getString("posted_at");
@@ -272,6 +277,172 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         } catch (DataIntegrityViolationException exception) {
             throw new IllegalArgumentException("Operation confirmation conflicts with existing evidence", exception);
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public OperationConfirmation reverseConfirmation(Actor actor, long entityId, long confirmationId,
+                                                     String requestKey, String reason) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        if (confirmationId < 1) {
+            throw new IllegalArgumentException("Confirmation identifier must be positive");
+        }
+        String normalizedKey = normalizeRequestKey(requestKey);
+        String normalizedReason = normalizeReversalReason(reason);
+        String fingerprint = reversalFingerprint(confirmationId, normalizedReason);
+        ConfirmationHeader initial = loadConfirmationHeader(entityId, confirmationId);
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, initial.workOrderId());
+
+        StoredConfirmation existing = findConfirmationByReversalRequestKey(entityId, normalizedKey);
+        if (existing != null) {
+            if (!fingerprint.equals(existing.header().reversalFingerprint())) {
+                throw new IllegalArgumentException("Operation reversal key was reused with different content");
+            }
+            return loadConfirmation(entityId, existing.header().id());
+        }
+        ConfirmationHeader confirmation = loadConfirmationHeader(entityId, confirmationId);
+        if (confirmation.reversalRequestKey() != null) {
+            throw new IllegalArgumentException("Operation confirmation has already been reversed");
+        }
+        if (workOrder.state() == WorkOrderState.COMPLETED) {
+            throw new IllegalStateException("A completed work order cannot reverse an operation confirmation");
+        }
+        Integer markedCount = jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_cost_allocation"
+                        + " WHERE entity_id = ? AND confirmation_id = ? AND workflow_reference IS NOT NULL",
+                Integer.class, entityId, confirmationId);
+        if (markedCount != null && markedCount > 0) {
+            throw new IllegalStateException("A consumed operation confirmation cannot be reversed");
+        }
+        Instant reversedAt = clock.instant();
+        try {
+            int changed = jdbc.update("UPDATE manufacturing_operation_confirmation SET active_marker = NULL,"
+                            + " reversal_request_key = ?, reversal_fingerprint = ?, reversed_at = ?, reversed_by = ?,"
+                            + " reversal_reason = ? WHERE entity_id = ? AND id = ? AND active_marker = 1"
+                            + " AND reversal_request_key IS NULL",
+                    normalizedKey, fingerprint, reversedAt.toString(), actor.id(), normalizedReason,
+                    entityId, confirmationId);
+            if (changed != 1) {
+                throw new IllegalStateException("Operation confirmation changed while reversing");
+            }
+            int allocationsChanged = jdbc.update("UPDATE manufacturing_operation_cost_allocation SET reversed = TRUE"
+                            + " WHERE entity_id = ? AND confirmation_id = ? AND reversed = FALSE"
+                            + " AND workflow_reference IS NULL",
+                    entityId, confirmationId);
+            if (allocationsChanged != 2) {
+                throw new IllegalStateException("Operation confirmation must retain two unconsumed allocations");
+            }
+            platform.recordAuditEvent(actor, "Manufacturing operation confirmation reversed entity " + entityId
+                    + " work order " + workOrder.id() + " confirmation " + confirmationId);
+            return loadConfirmation(entityId, confirmationId);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalArgumentException("Operation reversal conflicts with existing evidence", exception);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public List<ProductionCostAllocation> markAllocationsPosted(Actor actor, long entityId, long workOrderId,
+                                                                List<Long> allocationIds,
+                                                                String workflowReference) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(allocationIds, "allocationIds");
+        String reference = normalizeWorkflowReference(workflowReference);
+        if (allocationIds.isEmpty()) {
+            throw new IllegalArgumentException("At least one production cost allocation must be marked");
+        }
+        TreeSet<Long> sortedIds = new TreeSet<>();
+        for (Long allocationId : allocationIds) {
+            if (allocationId == null || allocationId < 1) {
+                throw new IllegalArgumentException("Production cost allocation identifiers must be positive");
+            }
+            if (!sortedIds.add(allocationId)) {
+                throw new IllegalArgumentException("Production cost allocation identifiers must be distinct");
+            }
+        }
+        lockWorkOrder(actor, entityId, workOrderId);
+        Instant postedAt = clock.instant();
+        boolean changedAny = false;
+        for (long allocationId : sortedIds) {
+            ProductionCostAllocation allocation = loadAllocation(entityId, workOrderId, allocationId);
+            if (allocation.reversed()) {
+                throw new IllegalArgumentException("Production cost allocation " + allocationId + " is reversed");
+            }
+            if (allocation.workflowReference().isPresent()) {
+                if (!allocation.workflowReference().orElseThrow().equals(reference)) {
+                    throw new IllegalArgumentException("Production cost allocation " + allocationId
+                            + " is already marked by another Workflow reference");
+                }
+                continue;
+            }
+            int updated = jdbc.update("UPDATE manufacturing_operation_cost_allocation SET workflow_reference = ?,"
+                            + " posted_at = ?, posted_by = ? WHERE entity_id = ? AND work_order_id = ? AND id = ?"
+                            + " AND reversed = FALSE AND workflow_reference IS NULL AND posted_at IS NULL"
+                            + " AND posted_by IS NULL",
+                    reference, postedAt.toString(), actor.id(), entityId, workOrderId, allocationId);
+            if (updated != 1) {
+                throw new IllegalStateException("Production cost allocation changed while marking " + allocationId);
+            }
+            changedAny = true;
+        }
+        if (changedAny) {
+            platform.recordAuditEvent(actor, "Manufacturing cost allocations consumed entity " + entityId
+                    + " work order " + workOrderId + " reference " + reference + " ids " + sortedIds);
+        }
+        return sortedIds.stream().map(id -> loadAllocation(entityId, workOrderId, id)).toList();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public WorkOrder complete(Actor actor, long entityId, long workOrderId) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
+        if (workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalStateException("Only an in-progress work order can be completed");
+        }
+        if (workOrder.operations().isEmpty()) {
+            throw new IllegalStateException("A work order without frozen operations cannot be completed");
+        }
+        Integer activeConfirmationCount = jdbc.queryForObject("SELECT COUNT(*)"
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND active_marker = 1",
+                Integer.class, entityId, workOrderId);
+        if (activeConfirmationCount == null || activeConfirmationCount != workOrder.operations().size()) {
+            throw new IllegalStateException("Every frozen operation must have an active confirmation");
+        }
+        Integer unconsumedCount = jdbc.queryForObject("SELECT COUNT(*)"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND reversed = FALSE AND workflow_reference IS NULL",
+                Integer.class, entityId, workOrderId);
+        if (unconsumedCount != null && unconsumedCount > 0) {
+            throw new IllegalStateException("Every active production cost allocation must be consumed");
+        }
+        Integer consumedCount = jdbc.queryForObject("SELECT COUNT(*)"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND reversed = FALSE AND workflow_reference IS NOT NULL",
+                Integer.class, entityId, workOrderId);
+        if (consumedCount == null || consumedCount < 1) {
+            throw new IllegalStateException("A completed work order requires a consumed output report");
+        }
+        int changed = jdbc.update("UPDATE manufacturing_work_order SET state = ? WHERE entity_id = ? AND id = ?"
+                        + " AND state = ?",
+                WorkOrderState.COMPLETED.name(), entityId, workOrderId, WorkOrderState.IN_PROGRESS.name());
+        if (changed != 1) {
+            throw new IllegalStateException("Work-order state changed while completing production");
+        }
+        Instant completedAt = clock.instant();
+        insertWorkOrderEvent(entityId, workOrderId, workOrder.history().size() + 1, WorkOrderState.IN_PROGRESS,
+                WorkOrderState.COMPLETED, null, actor.id(), completedAt);
+        platform.recordAuditEvent(actor, "Manufacturing work order completed entity " + entityId
+                + " work order " + workOrderId);
+        return workOrders.workOrder(actor, entityId, workOrderId);
     }
 
     /** {@inheritDoc} */
@@ -615,6 +786,25 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         return matches.isEmpty() ? null : matches.getFirst();
     }
 
+    /** Finds the immutable confirmation stored under an entity-local reversal key. */
+    private StoredConfirmation findConfirmationByReversalRequestKey(long entityId, String requestKey) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND reversal_request_key = ?",
+                CONFIRMATION_MAPPER, entityId, requestKey);
+        return matches.isEmpty() ? null : matches.getFirst();
+    }
+
+    /** Loads one entity-owned confirmation header before locking its work order. */
+    private ConfirmationHeader loadConfirmationHeader(long entityId, long confirmationId) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND id = ?",
+                CONFIRMATION_MAPPER, entityId, confirmationId);
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Operation confirmation does not exist for this legal entity");
+        }
+        return matches.getFirst().header();
+    }
+
     /** Inserts the confirmation header and returns its database-generated identifier. */
     private long insertConfirmation(long entityId, long workOrderId, WorkOrderOperation operation,
                                     OperationConfirmationRequest request, String fingerprint, WorkCenterRate rate,
@@ -693,10 +883,28 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         ProductionCostAllocation overhead = allocations.stream()
                 .filter(allocation -> allocation.kind() == CostKind.OVERHEAD)
                 .findFirst().orElseThrow(() -> new IllegalStateException("Overhead allocation is missing"));
+        Optional<OperationReversal> reversal = Optional.ofNullable(header.reversalRequestKey())
+                .map(requestKey -> new OperationReversal(requestKey, header.reversalReason(), header.reversedAt(),
+                        header.reversedBy()));
         return new OperationConfirmation(header.id(), header.entityId(), header.workOrderId(),
                 header.operationSequence(), header.workCenterId(), header.actualMinutes(), header.confirmedOn(),
                 header.currency(), header.hourlyRateApplied(), header.overheadPercentApplied(), labor.allocationId(),
-                labor.amount(), overhead.allocationId(), overhead.amount(), header.confirmedAt(), header.confirmedBy());
+                labor.amount(), overhead.allocationId(), overhead.amount(), header.confirmedAt(), header.confirmedBy(),
+                reversal);
+    }
+
+    /** Loads one entity/order-owned allocation so marking cannot cross order or entity boundaries. */
+    private ProductionCostAllocation loadAllocation(long entityId, long workOrderId, long allocationId) {
+        List<ProductionCostAllocation> matches = jdbc.query("SELECT id, entity_id, work_order_id, confirmation_id,"
+                        + " operation_sequence, kind, currency, amount, reversed, workflow_reference, posted_at"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND id = ?",
+                COST_ALLOCATION_MAPPER, entityId, workOrderId, allocationId);
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Production cost allocation " + allocationId
+                    + " does not exist for this work order and legal entity");
+        }
+        return matches.getFirst();
     }
 
     /** Reads all stored cost rows for a work order in stable allocation-id order. */
@@ -717,6 +925,49 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
+    }
+
+    /** Hashes canonical reversal content without including the replaying actor or request key. */
+    private String reversalFingerprint(long confirmationId, String reason) {
+        String content = confirmationId + "\n" + reason;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    /** Trims and validates an entity-local operation reversal key. */
+    private String normalizeRequestKey(String requestKey) {
+        Objects.requireNonNull(requestKey, "requestKey");
+        String normalized = requestKey.trim();
+        if (!normalized.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")) {
+            throw new IllegalArgumentException("Operation reversal key must contain 1–80 safe characters");
+        }
+        return normalized;
+    }
+
+    /** Trims and bounds an operator explanation for reversing a confirmation. */
+    private String normalizeReversalReason(String reason) {
+        Objects.requireNonNull(reason, "reason");
+        String normalized = reason.trim();
+        if (normalized.isBlank() || normalized.length() > 200
+                || normalized.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Operation reversal reason must contain 1–200 printable characters");
+        }
+        return normalized;
+    }
+
+    /** Trims and validates an opaque Workflow output-report reference. */
+    private String normalizeWorkflowReference(String workflowReference) {
+        Objects.requireNonNull(workflowReference, "workflowReference");
+        String normalized = workflowReference.trim();
+        if (normalized.isBlank() || normalized.length() > 100
+                || normalized.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Workflow reference must contain 1–100 printable characters");
+        }
+        return normalized;
     }
 
     /** Loads an entity-owned run and its immutable line snapshots. */
@@ -785,7 +1036,9 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     private record ConfirmationHeader(long id, long entityId, long workOrderId, int operationSequence,
                                       long workCenterId, BigDecimal actualMinutes, LocalDate confirmedOn,
                                       String currency, BigDecimal hourlyRateApplied, BigDecimal overheadPercentApplied,
-                                      Instant confirmedAt, String confirmedBy) {}
+                                      Instant confirmedAt, String confirmedBy, String reversalRequestKey,
+                                      String reversalFingerprint, Instant reversedAt, String reversedBy,
+                                      String reversalReason) {}
 
     /** Confirmation header paired with its canonical idempotency fingerprint. */
     private record StoredConfirmation(ConfirmationHeader header, String fingerprint) {}

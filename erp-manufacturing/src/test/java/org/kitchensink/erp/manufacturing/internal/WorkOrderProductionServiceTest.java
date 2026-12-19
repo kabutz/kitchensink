@@ -3,6 +3,7 @@
 package org.kitchensink.erp.manufacturing.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -45,6 +46,7 @@ import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
 import org.kitchensink.erp.manufacturing.api.CostKind;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
+import org.kitchensink.erp.manufacturing.api.OperationReversal;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -83,8 +85,10 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** Verifies work-order release, issue genealogy, operation-cost confirmation and file-backed persistence. */
+/** Verifies work-order release, issue genealogy, operation costs, reversals, consumption and completion. */
 @SpringBootTest(classes = WorkOrderProductionServiceTest.TestApplication.class, properties = {
         "spring.datasource.type=org.springframework.jdbc.datasource.DriverManagerDataSource",
         "spring.datasource.username=sa",
@@ -118,6 +122,7 @@ class WorkOrderProductionServiceTest {
     @Autowired JdbcTemplate jdbc;
     @Autowired MutableProductionIssueEvidence issueEvidence;
     @Autowired AuditFailureSwitch auditFailure;
+    @Autowired PlatformTransactionManager transactionManager;
 
     private int suffix;
     private String familyCode;
@@ -144,6 +149,9 @@ class WorkOrderProductionServiceTest {
         auditFailure.failReleaseAudit = false;
         auditFailure.failRunAudit = false;
         auditFailure.failConfirmationAudit = false;
+        auditFailure.failReversalAudit = false;
+        auditFailure.failMarkAudit = false;
+        auditFailure.failCompletionAudit = false;
         suffix = RUN.incrementAndGet();
         secondAdmin = new Actor("second-admin-" + suffix, Actor.Role.ADMIN);
         platform.createLocalPersona(ADMIN, secondAdmin.id(), "Second administrator " + suffix, Actor.Role.ADMIN);
@@ -339,6 +347,313 @@ class WorkOrderProductionServiceTest {
         assertEquals(4, production.costAllocations(VIEWER, ENTITY_ID, workOrderId).size());
     }
 
+    /** Retains reversal evidence, retries by key and permits a fresh confirmation with new allocation ids. */
+    @Test
+    void reversesUnconsumedConfirmationAndAllowsReconfirmation() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        OperationConfirmation original = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("REVERSAL-ORIGINAL", 10, new BigDecimal("90"), REQUIRED_ON));
+        long auditsBefore = auditCount();
+        assertThrows(IllegalArgumentException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                original.id(), "INVALID KEY", "Bad key"));
+        assertThrows(IllegalArgumentException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                original.id(), "REVERSAL-LONG-KEY", "x".repeat(201)));
+        assertThrows(IllegalArgumentException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                original.id(), "REVERSAL-CONTROL", "Invalid\nreason"));
+        assertThrows(IllegalArgumentException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                original.id(), "REVERSAL-BLANK", "\u2003"));
+        assertEquals(auditsBefore, auditCount());
+
+        OperationConfirmation reversed = production.reverseConfirmation(ADMIN, ENTITY_ID, original.id(),
+                "REVERSAL-PRIMARY", " Incorrect minutes ");
+
+        assertEquals(Optional.of(new OperationReversal("REVERSAL-PRIMARY", "Incorrect minutes", NOW, ADMIN.id())),
+                reversed.reversal());
+        assertEquals(reversed, production.confirmation(VIEWER, ENTITY_ID, original.id()));
+        assertTrue(production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .filter(allocation -> allocation.confirmationId() == original.id())
+                .allMatch(ProductionCostAllocation::reversed));
+        assertEquals(reversed, production.reverseConfirmation(secondAdmin, ENTITY_ID, original.id(),
+                "REVERSAL-PRIMARY", "Incorrect minutes"));
+        assertThrows(IllegalArgumentException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                original.id(), "REVERSAL-PRIMARY", "Changed reason"));
+        assertThrows(SecurityException.class, () -> production.reverseConfirmation(VIEWER, ENTITY_ID,
+                original.id(), "REVERSAL-VIEWER", "Not authorized"));
+        assertEquals(auditsBefore + 1, auditCount());
+
+        OperationConfirmation replacement = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("REVERSAL-RECONFIRM", 10, new BigDecimal("80"), REQUIRED_ON));
+        assertNotEquals(original.id(), replacement.id());
+        assertNotEquals(original.laborAllocationId(), replacement.laborAllocationId());
+        assertNotEquals(original.overheadAllocationId(), replacement.overheadAllocationId());
+        assertTrue(production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .filter(allocation -> allocation.confirmationId() == replacement.id())
+                .noneMatch(ProductionCostAllocation::reversed));
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(original.laborAllocationId()), "REVERSED-COST"));
+    }
+
+    /** Marks a partial allocation set, sorts ids, retries idempotently and rejects a conflicting reference atomically. */
+    @Test
+    void marksPartialAllocationSetsIdempotentlyAndRejectsDifferentReferences() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        for (int sequence : List.of(10, 20, 30)) {
+            production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                    confirmationRequest("MARK-OP-" + sequence, sequence, new BigDecimal("30"), REQUIRED_ON));
+        }
+        List<ProductionCostAllocation> allocations = production.costAllocations(VIEWER, ENTITY_ID, workOrderId);
+        List<Long> operationTen = allocations.stream().filter(row -> row.operationSequence() == 10)
+                .map(ProductionCostAllocation::allocationId).toList();
+        List<Long> operationTwenty = allocations.stream().filter(row -> row.operationSequence() == 20)
+                .map(ProductionCostAllocation::allocationId).toList();
+        List<Long> operationThirty = allocations.stream().filter(row -> row.operationSequence() == 30)
+                .map(ProductionCostAllocation::allocationId).toList();
+        List<Long> firstReport = List.of(operationTen.get(1), operationTwenty.get(0), operationTen.get(0));
+        List<Long> firstReportSorted = List.of(operationTen.get(0), operationTen.get(1), operationTwenty.get(0));
+        long auditsBefore = auditCount();
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(operationTen.get(0)), "  "));
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(operationTen.get(0)), "\u2003"));
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(operationTen.get(0)), "R".repeat(101)));
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(Long.MAX_VALUE), "OUTPUT-ONE"));
+        assertEquals(auditsBefore, auditCount());
+
+        List<ProductionCostAllocation> markedFirst = production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId,
+                firstReport, "OUTPUT-ONE");
+        assertEquals(firstReportSorted, markedFirst.stream().map(ProductionCostAllocation::allocationId).toList());
+        assertTrue(markedFirst.stream().allMatch(row -> row.workflowReference().equals(Optional.of("OUTPUT-ONE"))
+                && row.postedAt().equals(Optional.of(NOW))));
+        assertEquals(markedFirst, production.markAllocationsPosted(secondAdmin, ENTITY_ID, workOrderId,
+                List.of(operationTwenty.get(0), operationTen.get(0), operationTen.get(1)), "OUTPUT-ONE"));
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(), "OUTPUT-ONE"));
+        assertThrows(IllegalArgumentException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                workOrderId, List.of(operationTen.get(0), operationTen.get(0)), "OUTPUT-ONE"));
+
+        production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId,
+                List.of(operationThirty.get(0)), "OUTPUT-TWO");
+        IllegalArgumentException conflict = assertThrows(IllegalArgumentException.class,
+                () -> production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId,
+                        List.of(operationThirty.get(0), operationTwenty.get(1)), "OUTPUT-OTHER"));
+        assertTrue(conflict.getMessage().contains(operationThirty.get(0).toString()));
+        List<ProductionCostAllocation> afterConflict = production.costAllocations(VIEWER, ENTITY_ID, workOrderId);
+        assertTrue(afterConflict.stream().filter(row -> row.allocationId() == operationTwenty.get(1))
+                .allMatch(row -> row.workflowReference().isEmpty()));
+
+        List<ProductionCostAllocation> markedSecond = production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId,
+                List.of(operationTwenty.get(1), operationThirty.get(1)), "OUTPUT-TWO");
+        assertEquals(2, markedSecond.size());
+        assertEquals(auditsBefore + 3, auditCount());
+        assertTrue(production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .allMatch(row -> row.workflowReference().isPresent() && row.postedAt().isPresent()));
+        assertThrows(SecurityException.class, () -> production.markAllocationsPosted(VIEWER, ENTITY_ID, workOrderId,
+                List.of(operationTen.get(0)), "OUTPUT-ONE"));
+    }
+
+    /** A single consumed allocation prevents reversal, even when the confirmation's other allocation is unmarked. */
+    @Test
+    void refusesToReverseConfirmationAfterAnyAllocationIsConsumed() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        OperationConfirmation confirmation = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("MARKED-REVERSAL", 10, new BigDecimal("90"), REQUIRED_ON));
+        long auditsBefore = auditCount();
+        production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId,
+                List.of(confirmation.laborAllocationId()), "OUTPUT-PARTIAL");
+        long auditsAfterMark = auditCount();
+
+        assertThrows(IllegalStateException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                confirmation.id(), "REVERSE-MARKED", "Cannot reverse posted cost"));
+
+        assertTrue(production.confirmation(VIEWER, ENTITY_ID, confirmation.id()).reversal().isEmpty());
+        assertFalse(production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .anyMatch(ProductionCostAllocation::reversed));
+        assertEquals(auditsAfterMark, auditCount());
+        assertEquals(auditsBefore + 1, auditsAfterMark);
+    }
+
+    /** Requires frozen, confirmed operations and consumed output marks before writing a completion event. */
+    @Test
+    void completionRequiresRoutedConfirmedAndConsumedOutput() {
+        WorkOrderFixture noRoute = createWorkOrder("1");
+        production.release(ADMIN, ENTITY_ID, noRoute.order().id(), "Ready without a route");
+        long movementId = 950_000L + suffix;
+        issueEvidence.put(movementId, snapshot(noRoute, movementId, "MFGI-NOROUTE-1", ISSUE_DATE, "ISSUE", "POSTED",
+                List.of(issueLine(noRoute, 1, movementId, 9_500 + suffix, "NO-ROUTE-LOT", "1", "1", "1"))));
+        production.recordComponentIssueRun(ADMIN, ENTITY_ID, noRoute.order().id(),
+                runRequest("NOROUTE", ISSUE_DATE, new ComponentIssueSelection(1, movementId, 1)));
+        WorkOrder beforeNoRouteComplete = workOrders.workOrder(ADMIN, ENTITY_ID, noRoute.order().id());
+        long auditsBeforeNoRouteComplete = auditCount();
+
+        assertThrows(IllegalStateException.class,
+                () -> production.complete(ADMIN, ENTITY_ID, noRoute.order().id()));
+
+        assertEquals(WorkOrderState.IN_PROGRESS,
+                workOrders.workOrder(ADMIN, ENTITY_ID, noRoute.order().id()).state());
+        assertEquals(beforeNoRouteComplete.history(), workOrders.workOrder(ADMIN, ENTITY_ID, noRoute.order().id())
+                .history());
+        assertEquals(auditsBeforeNoRouteComplete, auditCount());
+
+        ConfirmationFixture routed = createConfirmableWorkOrder(BigDecimal.ZERO, BigDecimal.ZERO, true);
+        long routedWorkOrderId = routed.workOrder().order().id();
+        List<OperationConfirmation> confirmations = new ArrayList<>();
+        for (int sequence : List.of(10, 20, 30)) {
+            confirmations.add(production.confirmOperation(ADMIN, ENTITY_ID, routedWorkOrderId,
+                    confirmationRequest("ZERO-GATE-" + sequence, sequence, BigDecimal.ZERO, REQUIRED_ON)));
+        }
+        WorkOrder beforeNoOutputComplete = workOrders.workOrder(ADMIN, ENTITY_ID, routedWorkOrderId);
+        long auditsBeforeNoOutputComplete = auditCount();
+
+        assertThrows(IllegalStateException.class, () -> production.complete(ADMIN, ENTITY_ID, routedWorkOrderId));
+
+        assertEquals(beforeNoOutputComplete, workOrders.workOrder(ADMIN, ENTITY_ID, routedWorkOrderId));
+        assertEquals(auditsBeforeNoOutputComplete, auditCount());
+        List<Long> allocationIds = production.costAllocations(VIEWER, ENTITY_ID, routedWorkOrderId).stream()
+                .map(ProductionCostAllocation::allocationId).toList();
+        production.markAllocationsPosted(ADMIN, ENTITY_ID, routedWorkOrderId,
+                List.of(allocationIds.getFirst()), "ZERO-OUTPUT");
+        WorkOrder noRouteAfterOtherOrderOutput = workOrders.workOrder(ADMIN, ENTITY_ID, noRoute.order().id());
+        long auditsBeforeNoRouteRetry = auditCount();
+        assertThrows(IllegalStateException.class, () -> production.complete(ADMIN, ENTITY_ID, noRoute.order().id()));
+        assertEquals(noRouteAfterOtherOrderOutput, workOrders.workOrder(ADMIN, ENTITY_ID, noRoute.order().id()));
+        assertEquals(auditsBeforeNoRouteRetry, auditCount());
+        assertThrows(IllegalStateException.class, () -> production.complete(ADMIN, ENTITY_ID, routedWorkOrderId));
+        assertEquals(beforeNoOutputComplete, workOrders.workOrder(ADMIN, ENTITY_ID, routedWorkOrderId));
+
+        production.markAllocationsPosted(ADMIN, ENTITY_ID, routedWorkOrderId,
+                allocationIds.subList(1, allocationIds.size()), "ZERO-OUTPUT");
+        long auditsBeforeCompletion = auditCount();
+        WorkOrder completed = production.complete(ADMIN, ENTITY_ID, routedWorkOrderId);
+
+        assertEquals(WorkOrderState.COMPLETED, completed.state());
+        assertEquals(4, completed.history().size());
+        assertEquals(WorkOrderState.IN_PROGRESS, completed.history().getLast().fromState());
+        assertEquals(WorkOrderState.COMPLETED, completed.history().getLast().toState());
+        assertEquals(NOW, completed.history().getLast().occurredAt());
+        assertEquals(auditsBeforeCompletion + 1, auditCount());
+        assertTrue(workOrders.searchWorkOrders(VIEWER, ENTITY_ID, completed.reference(), "COMPLETED", 0, 10)
+                .entries().contains(completed));
+        assertThrows(IllegalStateException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                confirmations.getFirst().id(), "REVERSE-COMPLETED", "Order already completed"));
+    }
+
+    /** Confirms Workflow's entity-then-order lock and standalone reversals' order-only lock contract. */
+    @Test
+    void respectsCallerOwnedEntityLockForWorkflowAndStandaloneReversal() throws Exception {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        OperationConfirmation workflowConfirmation = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("LOCK-WORKFLOW", 10, new BigDecimal("90"), REQUIRED_ON));
+        OperationConfirmation standaloneConfirmation = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("LOCK-STANDALONE", 20, new BigDecimal("90"), REQUIRED_ON));
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+        transaction.executeWithoutResult(status -> {
+            jdbc.queryForObject("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE", Long.class, ENTITY_ID);
+            production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId,
+                    List.of(workflowConfirmation.laborAllocationId(), workflowConfirmation.overheadAllocationId()),
+                    "LOCK-OUTPUT");
+        });
+
+        CountDownLatch entityLocked = new CountDownLatch(1);
+        CountDownLatch reversalFinished = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<?> entityLockHolder = executor.submit(() -> transaction.executeWithoutResult(status -> {
+                jdbc.queryForObject("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE", Long.class, ENTITY_ID);
+                entityLocked.countDown();
+                try {
+                    if (!reversalFinished.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Standalone reversal attempted to acquire the entity lock");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Entity-lock test was interrupted", exception);
+                }
+            }));
+            Future<OperationConfirmation> reversal = executor.submit(() -> {
+                if (!entityLocked.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Workflow-style entity lock was not acquired");
+                }
+                try {
+                    return production.reverseConfirmation(ADMIN, ENTITY_ID, standaloneConfirmation.id(),
+                            "LOCK-REVERSAL", "Standalone correction");
+                } finally {
+                    reversalFinished.countDown();
+                }
+            });
+            assertTrue(entityLocked.await(10, TimeUnit.SECONDS));
+            assertTrue(reversal.get(10, TimeUnit.SECONDS).reversal().isPresent());
+            entityLockHolder.get(10, TimeUnit.SECONDS);
+        } finally {
+            reversalFinished.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    /** Rolls back each transactional command together with its audit event. */
+    @Test
+    void rollsBackReversalMarkAndCompletionWhenAuditFails() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long workOrderId = fixture.workOrder().order().id();
+        OperationConfirmation first = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                confirmationRequest("ROLLBACK-REVERSE", 10, new BigDecimal("90"), REQUIRED_ON));
+        long auditsBefore = auditCount();
+
+        auditFailure.failReversalAudit = true;
+        try {
+            assertThrows(IllegalStateException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                    first.id(), "ROLLBACK-REVERSE-KEY", "Audit must roll back reversal"));
+        } finally {
+            auditFailure.failReversalAudit = false;
+        }
+        assertTrue(production.confirmation(VIEWER, ENTITY_ID, first.id()).reversal().isEmpty());
+        assertTrue(production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .noneMatch(ProductionCostAllocation::reversed));
+        assertEquals(auditsBefore, auditCount());
+
+        List<OperationConfirmation> confirmations = new ArrayList<>(List.of(first));
+        for (int sequence : List.of(20, 30)) {
+            confirmations.add(production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
+                    confirmationRequest("ROLLBACK-COMPLETE-" + sequence, sequence, new BigDecimal("30"),
+                            REQUIRED_ON)));
+        }
+        List<Long> allocationIds = production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .map(ProductionCostAllocation::allocationId).toList();
+        auditFailure.failMarkAudit = true;
+        try {
+            assertThrows(IllegalStateException.class, () -> production.markAllocationsPosted(ADMIN, ENTITY_ID,
+                    workOrderId, allocationIds, "ROLLBACK-OUTPUT"));
+        } finally {
+            auditFailure.failMarkAudit = false;
+        }
+        assertTrue(production.costAllocations(VIEWER, ENTITY_ID, workOrderId).stream()
+                .allMatch(row -> row.workflowReference().isEmpty() && row.postedAt().isEmpty()));
+        assertEquals(auditsBefore + 2, auditCount());
+
+        production.markAllocationsPosted(ADMIN, ENTITY_ID, workOrderId, allocationIds, "ROLLBACK-OUTPUT");
+        WorkOrder beforeCompletion = workOrders.workOrder(ADMIN, ENTITY_ID, workOrderId);
+        long auditsBeforeCompletion = auditCount();
+        auditFailure.failCompletionAudit = true;
+        try {
+            assertThrows(IllegalStateException.class, () -> production.complete(ADMIN, ENTITY_ID, workOrderId));
+        } finally {
+            auditFailure.failCompletionAudit = false;
+        }
+        assertEquals(beforeCompletion, workOrders.workOrder(ADMIN, ENTITY_ID, workOrderId));
+        assertEquals(auditsBeforeCompletion, auditCount());
+        assertEquals(WorkOrderState.COMPLETED, production.complete(ADMIN, ENTITY_ID, workOrderId).state());
+    }
+
     /** Exercises the contract's ordinary, 7/10.5-minute, half-up tie and zero-minute examples. */
     @Test
     void appliesHalfUpRoundingAndPersistsZeroAllocations() {
@@ -498,7 +813,7 @@ class WorkOrderProductionServiceTest {
         }
     }
 
-    /** Retains simulated reversals and proves H2 marker uniqueness and re-confirmation survive file reload. */
+    /** Retains actual reversals and proves H2 marker uniqueness and re-confirmation survive file reload. */
     @Test
     void permitsReconfirmationAfterRetainedActiveMarkerRowsAcrossReload() {
         ConfirmationFixture fixture = createConfirmableWorkOrder(new BigDecimal("48.0000"),
@@ -506,10 +821,12 @@ class WorkOrderProductionServiceTest {
         long workOrderId = fixture.workOrder().order().id();
         OperationConfirmation first = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
                 confirmationRequest("MARKER-FIRST", 10, new BigDecimal("90"), REQUIRED_ON));
-        markAsReversedForMarkerTest(first);
+        first = production.reverseConfirmation(ADMIN, ENTITY_ID, first.id(), "MARKER-REVERSE-FIRST",
+                "Marker test reversal");
         OperationConfirmation second = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
                 confirmationRequest("MARKER-SECOND", 10, new BigDecimal("60"), REQUIRED_ON));
-        markAsReversedForMarkerTest(second);
+        second = production.reverseConfirmation(ADMIN, ENTITY_ID, second.id(), "MARKER-REVERSE-SECOND",
+                "Marker test reversal");
         OperationConfirmation third = production.confirmOperation(ADMIN, ENTITY_ID, workOrderId,
                 confirmationRequest("MARKER-THIRD", 10, new BigDecimal("30"), REQUIRED_ON));
 
@@ -886,15 +1203,6 @@ class WorkOrderProductionServiceTest {
         return new OperationConfirmationRequest(key, operationSequence, actualMinutes, confirmedOn);
     }
 
-    /** Marks retained rows as a simulated future reversal to exercise the active-marker migration in H2. */
-    private void markAsReversedForMarkerTest(OperationConfirmation confirmation) {
-        assertEquals(1, jdbc.update("UPDATE manufacturing_operation_confirmation SET active_marker = NULL"
-                        + " WHERE entity_id = ? AND id = ? AND active_marker = 1",
-                ENTITY_ID, confirmation.id()));
-        assertEquals(2, jdbc.update("UPDATE manufacturing_operation_cost_allocation SET reversed = TRUE"
-                        + " WHERE entity_id = ? AND confirmation_id = ?",
-                ENTITY_ID, confirmation.id()));
-    }
 
     /** Counts confirmations for one entity-owned work order. */
     private long confirmationCount(long workOrderId) {
@@ -1022,6 +1330,18 @@ class WorkOrderProductionServiceTest {
                                     && message.startsWith("Manufacturing operation confirmed")) {
                                 throw new IllegalStateException("Operation-confirmation audit unavailable");
                             }
+                            if (auditFailure.failReversalAudit
+                                    && message.startsWith("Manufacturing operation confirmation reversed")) {
+                                throw new IllegalStateException("Operation-reversal audit unavailable");
+                            }
+                            if (auditFailure.failMarkAudit
+                                    && message.startsWith("Manufacturing cost allocations consumed")) {
+                                throw new IllegalStateException("Allocation-mark audit unavailable");
+                            }
+                            if (auditFailure.failCompletionAudit
+                                    && message.startsWith("Manufacturing work order completed")) {
+                                throw new IllegalStateException("Work-order completion audit unavailable");
+                            }
                         }
                         return result;
                     });
@@ -1070,6 +1390,9 @@ class WorkOrderProductionServiceTest {
         volatile boolean failReleaseAudit;
         volatile boolean failRunAudit;
         volatile boolean failConfirmationAudit;
+        volatile boolean failReversalAudit;
+        volatile boolean failMarkAudit;
+        volatile boolean failCompletionAudit;
     }
 
     /** Deterministic UTC clock whose instant changes only when a test explicitly advances it. */
