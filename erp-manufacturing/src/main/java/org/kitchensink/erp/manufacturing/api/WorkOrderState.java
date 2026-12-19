@@ -2,7 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.manufacturing.api;
 
-/** Descriptive status for a future persisted production work order. */
+/** Work-order lifecycle states; the production-run slice persists through in-progress. */
 public enum WorkOrderState {
     /** Draft has not been released. */
     DRAFT,

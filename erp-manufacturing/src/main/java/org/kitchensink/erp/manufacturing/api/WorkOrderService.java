@@ -4,7 +4,7 @@ package org.kitchensink.erp.manufacturing.api;
 
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Entity-scoped persistence for draft production orders without stock or accounting effects. */
+/** Entity-scoped work-order creation, snapshot reads, search and cancellation without stock or accounting effects. */
 public interface WorkOrderService {
     /**
      * Creates a draft with the current effective BOM explosion frozen as material lineage.
