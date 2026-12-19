@@ -44,7 +44,9 @@ import org.kitchensink.erp.service.api.ServiceTicket;
 import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
@@ -105,6 +107,7 @@ public class JdbcServiceBillingEvidenceService
     private final ServiceTicketService tickets;
     private final ServicePartConsumptionService parts;
     private final Clock clock;
+    private final ObjectProvider<ServiceTicketTransitionGuard> transitionGuards;
 
     /** Creates the Service billing-evidence adapter over existing public contracts.
      * @param jdbc transaction-aware Service persistence
@@ -120,6 +123,19 @@ public class JdbcServiceBillingEvidenceService
                                              PlatformService platform, CrmService crm, CatalogService catalog,
                                              ServiceTicketService tickets, ServicePartConsumptionService parts,
                                              Clock clock) {
+        this(jdbc, entityWriteLock, platform, crm, catalog, tickets, parts, clock, null);
+    }
+
+    /**
+     * Creates the adapter with an optional ticket transition guard checked before completion evidence is written.
+     *
+     * @param transitionGuards optional guard provider; {@code null} or an empty provider keeps Service-only behavior
+     */
+    public JdbcServiceBillingEvidenceService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
+                                             PlatformService platform, CrmService crm, CatalogService catalog,
+                                             ServiceTicketService tickets, ServicePartConsumptionService parts,
+                                             Clock clock, ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+        this.transitionGuards = transitionGuards;
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.entityWriteLock = Objects.requireNonNull(entityWriteLock, "entityWriteLock");
         this.platform = Objects.requireNonNull(platform, "platform");
@@ -189,6 +205,11 @@ public class JdbcServiceBillingEvidenceService
         Objects.requireNonNull(request, "request");
         requireWrite(actor, entityId);
         requirePositive(ticketId, "Service ticket");
+        ServiceTicketCommand intendedCompletion = request.lines().stream()
+                .anyMatch(line -> line.servicePartConsumptionId() != null)
+                ? ServiceTicketCommand.COMPLETE_WITH_PARTS : ServiceTicketCommand.COMPLETE_NO_PARTS;
+        JdbcServiceTicketService.assertTransitionAllowed(transitionGuards, actor, entityId, ticketId,
+                intendedCompletion);
         entityWriteLock.lock(entityId);
 
         String fingerprint = workFingerprint(entityId, ticketId, request);
