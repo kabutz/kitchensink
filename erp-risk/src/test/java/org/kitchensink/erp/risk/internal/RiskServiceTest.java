@@ -354,6 +354,47 @@ class RiskServiceTest {
         assertIncidentScore(80, "CRITICAL");
     }
 
+    /** Maximum incident severity determines the score until closure and remains entity-scoped. */
+    @Test
+    void maximumIncidentSeverityControlsScoreUntilClosureAndIsEntityScoped() {
+        risk.configureWeights(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+        long lowerSeverityIncident = risk.createIncident(ADMIN, 1, null,
+                "Score lower severity " + suffix, "Lower-severity open incident", 55, DATE.minusDays(1));
+        long maximumSeverityIncident = risk.createIncident(ADMIN, 1, null,
+                "Score maximum severity " + suffix, "Maximum-severity open incident", 100, DATE);
+
+        var persistedMaximum = risk.incident(VIEWER, 1, maximumSeverityIncident);
+        assertEquals(100, persistedMaximum.severity());
+        assertEquals(DATE, persistedMaximum.occurredOn());
+        assertEquals("OPEN", persistedMaximum.status());
+        RiskScoreComponents maximumScore = risk.score(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("100.0000"), maximumScore.incidentComponent());
+        assertEquals(new BigDecimal("100.0000"), maximumScore.weightedScore());
+        assertEquals(RiskBand.CRITICAL, maximumScore.band());
+
+        String otherEntityCode = "RK-INC-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Incident score entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject(
+                "SELECT id FROM legal_entity WHERE code = ?", Long.class, otherEntityCode);
+        risk.configureWeights(ADMIN, otherEntityId, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+        risk.createIncident(ADMIN, otherEntityId, null, "Other entity score " + suffix,
+                "Independent entity incident", 90, DATE.minusDays(2));
+        RiskScoreComponents otherEntityScore = risk.score(VIEWER, otherEntityId, DATE);
+        assertEquals(new BigDecimal("90.0000"), otherEntityScore.incidentComponent());
+        assertEquals(new BigDecimal("90.0000"), otherEntityScore.weightedScore());
+
+        risk.closeIncident(ADMIN, 1, maximumSeverityIncident);
+        assertEquals("CLOSED", risk.incident(VIEWER, 1, maximumSeverityIncident).status());
+        assertEquals("OPEN", risk.incident(VIEWER, 1, lowerSeverityIncident).status());
+        RiskScoreComponents recoveredScore = risk.score(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("55.0000"), recoveredScore.incidentComponent());
+        assertEquals(new BigDecimal("55.0000"), recoveredScore.weightedScore());
+        assertEquals(RiskBand.MEDIUM, recoveredScore.band());
+        assertEquals(otherEntityScore, risk.score(VIEWER, otherEntityId, DATE));
+    }
+
     /** Risk items support draft/rejected edits, acceptance, mitigation and terminal closure. */
     @Test
     void riskItemLifecycleUpdatesSearchAndClosure() {
