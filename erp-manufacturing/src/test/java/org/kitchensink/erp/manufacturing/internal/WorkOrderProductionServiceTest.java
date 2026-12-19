@@ -3,6 +3,7 @@
 package org.kitchensink.erp.manufacturing.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
@@ -45,8 +46,15 @@ import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
 import org.kitchensink.erp.manufacturing.api.ProductionRunPage;
+import org.kitchensink.erp.manufacturing.api.RoutingOperation;
+import org.kitchensink.erp.manufacturing.api.RoutingRevision;
+import org.kitchensink.erp.manufacturing.api.RoutingRevisionRequest;
+import org.kitchensink.erp.manufacturing.api.RoutingService;
+import org.kitchensink.erp.manufacturing.api.WorkCenter;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRequest;
 import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderDraftRequest;
+import org.kitchensink.erp.manufacturing.api.WorkOrderOperation;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderState;
@@ -94,6 +102,7 @@ class WorkOrderProductionServiceTest {
     @Autowired PlatformService platform;
     @Autowired CatalogService catalog;
     @Autowired BomRevisionService bomRevisions;
+    @Autowired RoutingService routings;
     @Autowired WorkOrderService workOrders;
     @Autowired WorkOrderProductionService production;
     @Autowired JdbcTemplate jdbc;
@@ -109,6 +118,7 @@ class WorkOrderProductionServiceTest {
     /** Clears only Manufacturing transaction rows and prepares distinct Catalog fixture codes. */
     @BeforeEach
     void setUp() {
+        jdbc.update("DELETE FROM manufacturing_work_order_operation");
         jdbc.update("DELETE FROM manufacturing_production_run_line");
         jdbc.update("DELETE FROM manufacturing_production_run");
         jdbc.update("DELETE FROM manufacturing_work_order_event");
@@ -152,6 +162,7 @@ class WorkOrderProductionServiceTest {
         assertEquals(auditsBefore + 1, auditCount());
         assertEquals(released, production.release(ADMIN, ENTITY_ID, fixture.order().id(), "Ready for production"));
         assertEquals(auditsBefore + 1, auditCount());
+        assertTrue(released.operations().isEmpty());
         assertThrows(IllegalArgumentException.class,
                 () -> production.release(ADMIN, ENTITY_ID, fixture.order().id(), "Changed release reason"));
         assertThrows(SecurityException.class,
@@ -160,6 +171,73 @@ class WorkOrderProductionServiceTest {
                 () -> workOrders.cancelDraft(ADMIN, ENTITY_ID, fixture.order().id(), "Cannot cancel released order"));
         assertEquals(released, workOrders.searchWorkOrders(ADMIN, ENTITY_ID, released.reference(), "RELEASED", 0, 10)
                 .entries().getFirst());
+    }
+
+    /** Freezes the route effective at release and keeps its operation snapshot after a later revision takes effect. */
+    @Test
+    void freezesEffectiveRoutingOperationsAtRelease() {
+        WorkOrderFixture fixture = createWorkOrder("2");
+        WorkCenter assembly = createWorkCenter("ASSEMBLY", "Assembly center");
+        WorkCenter inspection = createWorkCenter("INSPECTION", "Final inspection center");
+        RoutingRevision releasedRevision = createRouting("RELEASE-ROUTE", fixture, "A", REQUIRED_ON, REQUIRED_ON,
+                new RoutingOperation(20, inspection.id(), BigDecimal.ZERO, BigDecimal.ONE),
+                new RoutingOperation(10, assembly.id(), BigDecimal.ZERO, BigDecimal.ONE));
+
+        WorkOrder released = production.release(ADMIN, ENTITY_ID, fixture.order().id(), "Ready for production");
+        List<WorkOrderOperation> frozen = released.operations();
+
+        assertEquals(List.of(10, 20), frozen.stream().map(WorkOrderOperation::operationSequence).toList());
+        assertEquals(List.of("Assembly center", "Final inspection center"),
+                frozen.stream().map(WorkOrderOperation::operationName).toList());
+        assertEquals(List.of(assembly.id(), inspection.id()),
+                frozen.stream().map(WorkOrderOperation::workCenterId).toList());
+        assertTrue(frozen.stream().allMatch(operation -> operation.routingRevisionId() == releasedRevision.id()));
+        assertEquals(2, operationCount(fixture.order().id()));
+
+        WorkCenter laterCenter = createWorkCenter("LATER", "Later work center");
+        createRouting("LATER-ROUTE", fixture, "B", REQUIRED_ON.plusDays(1), null,
+                new RoutingOperation(30, laterCenter.id(), BigDecimal.ZERO, BigDecimal.ONE));
+
+        WorkOrder reloaded = workOrders.workOrder(ADMIN, ENTITY_ID, fixture.order().id());
+        assertEquals(frozen, reloaded.operations());
+        assertEquals(frozen, production.release(ADMIN, ENTITY_ID, fixture.order().id(), "Ready for production")
+                .operations());
+        assertEquals(2, operationCount(fixture.order().id()));
+
+        issueEvidence.put(8701, snapshot(fixture, 8701, "MFGI-ROUTESTART1-1", ISSUE_DATE, "ISSUE", "POSTED",
+                List.of(issueLine(fixture, 1, 8701, 201, "LOT-A", "2", "1", "2"))));
+        production.recordComponentIssueRun(ADMIN, ENTITY_ID, fixture.order().id(),
+                runRequest("ROUTESTART1", ISSUE_DATE, new ComponentIssueSelection(1, 8701, 1)));
+        WorkOrder started = workOrders.workOrder(ADMIN, ENTITY_ID, fixture.order().id());
+        assertEquals(WorkOrderState.IN_PROGRESS, started.state());
+        assertEquals(frozen, started.operations());
+
+        long otherEntity = platform.createPlatformSample(ADMIN);
+        assertNotEquals(ENTITY_ID, otherEntity);
+        assertThrows(IllegalArgumentException.class,
+                () -> workOrders.workOrder(ADMIN, otherEntity, fixture.order().id()));
+    }
+
+    /** Removes frozen operations with the release state and audit when a later transaction step fails. */
+    @Test
+    void rollsBackFrozenOperationsWhenReleaseAuditFails() {
+        WorkOrderFixture fixture = createWorkOrder("1");
+        WorkCenter center = createWorkCenter("ROLLBACK", "Rollback center");
+        createRouting("ROLLBACK-ROUTE", fixture, "A", REQUIRED_ON, null,
+                new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE));
+        long auditsBefore = auditCount();
+        auditFailure.failReleaseAudit = true;
+
+        assertThrows(IllegalStateException.class,
+                () -> production.release(ADMIN, ENTITY_ID, fixture.order().id(), "Ready for production"));
+
+        auditFailure.failReleaseAudit = false;
+        WorkOrder unchanged = workOrders.workOrder(ADMIN, ENTITY_ID, fixture.order().id());
+        assertEquals(WorkOrderState.DRAFT, unchanged.state());
+        assertTrue(unchanged.operations().isEmpty());
+        assertEquals(0, operationCount(fixture.order().id()));
+        assertEquals(1, unchanged.history().size());
+        assertEquals(auditsBefore, auditCount());
     }
 
     /** Persists a FIFO-split partial issue, exact retry, a second partial run, search and file reload. */
@@ -403,6 +481,27 @@ class WorkOrderProductionServiceTest {
         WorkOrderDraftRequest request = new WorkOrderDraftRequest("PROD-ORDER-" + suffix + "-" + nextOrder,
                 "WO-PROD-" + suffix + "-" + nextOrder, finishedSku, new BigDecimal(outputQuantity), REQUIRED_ON);
         return new WorkOrderFixture(workOrders.createDraft(ADMIN, ENTITY_ID, request), componentSku);
+    }
+
+    /** Creates an entity-owned work center with a unique fixture reference. */
+    private WorkCenter createWorkCenter(String code, String name) {
+        return routings.createWorkCenter(ADMIN, ENTITY_ID,
+                new WorkCenterRequest("MFG-PROD-CENTER-" + suffix + "-" + code, name));
+    }
+
+    /** Persists an effective routing for one work-order SKU. */
+    private RoutingRevision createRouting(String key, WorkOrderFixture fixture, String revisionCode,
+                                          LocalDate effectiveFrom, LocalDate effectiveThrough,
+                                          RoutingOperation... operations) {
+        return routings.createRoutingRevision(ADMIN, ENTITY_ID,
+                new RoutingRevisionRequest("MFG-PROD-ROUTE-" + suffix + "-" + key,
+                        fixture.order().skuId(), revisionCode, effectiveFrom, effectiveThrough, List.of(operations)));
+    }
+
+    /** Counts the frozen operation rows for one work order. */
+    private long operationCount(long workOrderId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_work_order_operation"
+                + " WHERE entity_id = ? AND work_order_id = ?", Long.class, ENTITY_ID, workOrderId);
     }
 
     /** Creates one active Catalog SKU in the test entity. */

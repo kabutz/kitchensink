@@ -8,7 +8,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 
-/** Persisted entity-scoped work order and immutable Catalog/BOM snapshots.
+/** Persisted entity-scoped work order and immutable Catalog/BOM/routing snapshots.
  *
  * @param id stable work-order identifier
  * @param entityId owning legal entity
@@ -22,11 +22,12 @@ import java.util.Objects;
  * @param state current persisted state; completion remains outside the production-run slice
  * @param createdAt UTC creation timestamp
  * @param materials immutable path-level BOM explosion snapshot
+ * @param operations immutable routing operations frozen at release, or empty before release/without a route
  * @param history immutable creation, release, cancellation and production-start events
  */
 public record WorkOrder(long id, long entityId, String reference, long skuId, String skuCode, String skuName,
                         BigDecimal quantity, String unitCode, LocalDate requiredOn, WorkOrderState state,
-                        Instant createdAt, List<WorkOrderMaterial> materials,
+                        Instant createdAt, List<WorkOrderMaterial> materials, List<WorkOrderOperation> operations,
                         List<WorkOrderHistoryEntry> history) {
     /** Creates a validated immutable aggregate view. */
     public WorkOrder {
@@ -39,6 +40,7 @@ public record WorkOrder(long id, long entityId, String reference, long skuId, St
         Objects.requireNonNull(state, "state");
         Objects.requireNonNull(createdAt, "createdAt");
         Objects.requireNonNull(materials, "materials");
+        Objects.requireNonNull(operations, "operations");
         Objects.requireNonNull(history, "history");
         int expectedHistorySize = switch (state) {
             case DRAFT -> 1;
@@ -51,6 +53,7 @@ public record WorkOrder(long id, long entityId, String reference, long skuId, St
         }
         unitCode = BomComponent.normalizeUnitCode(unitCode);
         materials = List.copyOf(materials);
+        operations = List.copyOf(operations);
         history = List.copyOf(history);
         if (reference.isBlank() || skuCode.isBlank() || skuName.isBlank() || history.isEmpty()
                 || history.size() != expectedHistorySize) {
@@ -60,6 +63,14 @@ public record WorkOrder(long id, long entityId, String reference, long skuId, St
             if (materials.get(index).lineNumber() != index + 1) {
                 throw new IllegalArgumentException("Work-order material lines must be contiguous and ordered");
             }
+        }
+        int previousOperationSequence = 0;
+        for (WorkOrderOperation operation : operations) {
+            if (operation.entityId() != entityId || operation.workOrderId() != id
+                    || operation.operationSequence() <= previousOperationSequence) {
+                throw new IllegalArgumentException("Frozen work-order operations must be owned and ordered");
+            }
+            previousOperationSequence = operation.operationSequence();
         }
         for (int index = 0; index < history.size(); index++) {
             if (history.get(index).eventNumber() != index + 1) {

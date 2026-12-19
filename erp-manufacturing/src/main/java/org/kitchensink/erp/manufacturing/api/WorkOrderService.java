@@ -22,7 +22,7 @@ public interface WorkOrderService {
      * @param actor persona with access to the owning entity
      * @param entityId owning legal entity
      * @param workOrderId persisted order identifier
-     * @return immutable work-order, material and history snapshot
+     * @return immutable work-order, material, frozen-operation and history snapshot
      * @throws IllegalArgumentException if no entity-owned order has this identifier
      */
     WorkOrder workOrder(Actor actor, long entityId, long workOrderId);

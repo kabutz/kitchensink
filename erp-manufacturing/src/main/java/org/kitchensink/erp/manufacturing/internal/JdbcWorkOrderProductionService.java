@@ -9,6 +9,7 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -104,12 +105,15 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         }
 
         Instant occurredAt = clock.instant();
+        List<RouteOperationSnapshot> operations = effectiveRoutingOperations(entityId, current,
+                LocalDate.ofInstant(occurredAt, ZoneOffset.UTC));
         int changed = jdbc.update("UPDATE manufacturing_work_order SET state = ? WHERE entity_id = ? AND id = ?"
                         + " AND state = ?", WorkOrderState.RELEASED.name(), entityId, workOrderId,
                 WorkOrderState.DRAFT.name());
         if (changed != 1) {
             throw new IllegalStateException("Work-order state changed while releasing the draft");
         }
+        insertWorkOrderOperations(entityId, workOrderId, operations);
         insertWorkOrderEvent(entityId, workOrderId, current.history().size() + 1, WorkOrderState.DRAFT,
                 WorkOrderState.RELEASED, normalizedReason, actor.id(), occurredAt);
         platform.recordAuditEvent(actor, "Manufacturing work order released entity " + entityId
@@ -444,6 +448,46 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                 reason, actorId, occurredAt.toString());
     }
 
+    /** Selects and snapshots the unique route effective on the UTC release date; no route yields no operations. */
+    private List<RouteOperationSnapshot> effectiveRoutingOperations(long entityId, WorkOrder workOrder,
+                                                                     LocalDate releaseDate) {
+        List<Long> revisionIds = jdbc.query("SELECT id FROM manufacturing_routing_revision"
+                        + " WHERE entity_id = ? AND sku_id = ? AND effective_from <= ?"
+                        + " AND (effective_through IS NULL OR effective_through >= ?) ORDER BY id",
+                (rs, row) -> rs.getLong("id"), entityId, workOrder.skuId(), Date.valueOf(releaseDate),
+                Date.valueOf(releaseDate));
+        if (revisionIds.isEmpty()) {
+            return List.of();
+        }
+        if (revisionIds.size() != 1) {
+            throw new IllegalStateException("Work-order SKU has multiple effective routing revisions at release");
+        }
+        long revisionId = revisionIds.getFirst();
+        List<RouteOperationSnapshot> operations = jdbc.query("SELECT operation.sequence, operation.work_center_id,"
+                        + " center.name FROM manufacturing_routing_operation operation"
+                        + " JOIN manufacturing_work_center center ON center.id = operation.work_center_id"
+                        + " AND center.entity_id = operation.entity_id"
+                        + " WHERE operation.entity_id = ? AND operation.revision_id = ? ORDER BY operation.sequence",
+                (rs, row) -> new RouteOperationSnapshot(rs.getInt("sequence"), rs.getLong("work_center_id"),
+                        rs.getString("name"), revisionId), entityId, revisionId);
+        if (operations.isEmpty()) {
+            throw new IllegalStateException("Effective routing revision has no persisted operations");
+        }
+        return operations;
+    }
+
+    /** Copies selected route steps into the order within the release transaction. */
+    private void insertWorkOrderOperations(long entityId, long workOrderId,
+                                           List<RouteOperationSnapshot> operations) {
+        for (RouteOperationSnapshot operation : operations) {
+            jdbc.update("INSERT INTO manufacturing_work_order_operation"
+                            + " (entity_id, work_order_id, operation_sequence, work_center_id, operation_name,"
+                            + " routing_revision_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, workOrderId, operation.sequence(), operation.workCenterId(), operation.name(),
+                    operation.routingRevisionId());
+        }
+    }
+
     /** Loads an entity-owned run and its immutable line snapshots. */
     private ProductionRun loadRun(long entityId, long runId) {
         RunHeader header;
@@ -505,6 +549,9 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     /** Header values persisted once per production run. */
     private record RunHeader(long id, long entityId, long workOrderId, int sequenceNumber, String requestKey,
                              LocalDate issueDate, Instant recordedAt, String recordedBy) {}
+
+    /** Effective route step and its captured work-center display name before the database assigns an operation ID. */
+    private record RouteOperationSnapshot(int sequence, long workCenterId, String name, long routingRevisionId) {}
 
     /** A selected material line paired with its verified Inventory line. */
     private record ResolvedSelection(int materialLineNumber, long movementId, ProductionIssueLineSnapshot line) {}
