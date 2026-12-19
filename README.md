@@ -48,6 +48,11 @@ remains failed. See the [acceptance matrix](docs/acceptance-matrix.md). The
 local `package` command above is for launching the app, not a release
 verification.
 
+What runs when: agents run focused tests per issue; a nightly GitHub Actions run does the
+full `./mvnw -B verify` (plus license and Python checks) only when a build input changed
+since the last success; a manual full run is needed only for release candidates. See
+[Nightly verification](docs/nightly-verification.md).
+
 The app stores its H2 file in the repository's `data/` directory when run from
 the build; a separately relocated distribution stores it in its own `data/`
 directory. Ordinary startup does not seed demo data. For an explicit local
