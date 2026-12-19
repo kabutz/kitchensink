@@ -385,4 +385,4 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Merged: #754 (#30 asset account roles, V05005), #755 (#31 posting-source facts), #756 (#643 correction), #758 (#398), #759 (#757 registration tests).
 - Promoted #310 (re-audit) and #168 (after #398). No accounting/workflow registration test exists in `erp-app`, so V05005 and V23003 cannot stale it.
 - #32 stays blocked despite no open native blockers: master has no Workflow-to-Assets edge and no Payables expense-line source read, and the owned-file list omits Workflow. Needs a scoping/split pass before promotion.
-- #643: new exact-blob re-reviews to publish against blob `3b2ea79a` (Core, Integration).
+- #643: published #760 (Core, KS-REC-207) and #761 (Integration, KS-REC-208) for blob `3b2ea79a`. Last used: KS-REC-208.
