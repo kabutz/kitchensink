@@ -393,3 +393,8 @@ The first five ready issues per role are live in GitHub and can be selected with
 - Remaining blocked issues with no open native blockers are all owner/standing gates: #742 (cost source), #531, #254, #218; #380 follows #742.
 - #32: no Assets ledger-posting evidence contract exists. Published #764 [KS-REC-209] (Operations, docs-only) and made it a native blocker. Re-scope/split #32 after acceptance. Last used: KS-REC-209.
 - #643: #760 (Core) in review, #761 (Integration) ready.
+
+## #310 fifth audit — 2026-12-19 (master f7a72122)
+
+- Full reactor with failures ignored: only `ServiceAppointmentWorkflowTest` fails (missing `ManufacturingConfiguration` import after #762/#758 merge order). erp-app 97/97, acceptance 27/27, licenses 0 errors.
+- Published #$n [KS-REC-210] (Integration, P0) as native blocker of #310. Last used: KS-REC-210.
