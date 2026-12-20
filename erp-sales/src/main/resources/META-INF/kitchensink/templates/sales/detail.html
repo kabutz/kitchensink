@@ -9,13 +9,15 @@
       ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Sales orders','href':'/sales'},
           {'label':order.reference(),'href':null}} }, ${orderStatusLabel}, ${orderStatusTone},
       ${ {'label':'New order','href':'/sales/new','icon':'document'} },
-      ${ {{'label':'Backorders','href':'/sales/backlog'},{'label':'Billing candidates','href':'/sales/billing'},
+      ${ {{'label':'Back to Sales Orders','href':'/sales'},{'label':'Backorders','href':'/sales/backlog'},
+          {'label':'Billing candidates','href':'/sales/billing'},
           {'label':'Return authorizations','href':'/sales/returns'}} })}"></div>
   <p class="alert alert-danger" role="alert" th:if="${error}" th:text="${error}"></p>
   <p class="alert alert-success" role="status" th:if="${message}" th:text="${message}"></p>
 
   <section th:replace="~{platform/fragments/ui-components :: ksPanel(
-      'Order workflow', 'Current position from order entry through billing.', 'workflow', ~{::#workflow-content}, null)}"></section>
+      'Order workflow', 'Payment status is managed by Receivables and is not tracked by Sales.',
+      'workflow', ~{::#workflow-content}, null)}"></section>
   <div th:remove="all">
     <div id="workflow-content">
       <div th:replace="~{platform/fragments/ui-components :: ksWorkflowStepper(${workflowSteps}, 'Sales order workflow')}"></div>

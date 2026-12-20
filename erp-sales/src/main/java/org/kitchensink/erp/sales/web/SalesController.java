@@ -513,11 +513,13 @@ public class SalesController {
     }
 
     private List<Map<String, Object>> workflowSteps(SalesOrder order) {
-        String orderState = order.status() == SalesOrderStatus.ON_HOLD ? "blocked"
+        String quoteState = order.quotationId() == null ? "pending" : "completed";
+        String confirmationState = order.status() == SalesOrderStatus.ON_HOLD ? "blocked"
                 : order.status() == SalesOrderStatus.DRAFT ? "current" : "completed";
         String fulfillmentState = switch (order.status()) {
-            case DRAFT, CANCELLED -> "blocked";
+            case DRAFT -> "pending";
             case ON_HOLD -> "blocked";
+            case CANCELLED -> "blocked";
             case FULFILLED, PARTIALLY_CANCELLED -> "completed";
             case OPEN, PARTIALLY_RESERVED, READY_TO_FULFILL, PARTIALLY_FULFILLED -> "current";
         };
@@ -528,9 +530,11 @@ public class SalesController {
         String billingState = order.status() == SalesOrderStatus.CANCELLED ? "blocked"
                 : shipped.signum() == 0 ? "pending"
                 : invoiced.compareTo(shipped) >= 0 ? "completed" : invoiced.signum() > 0 ? "current" : "pending";
-        return List.of(Map.of("label", "Order", "state", orderState),
-                Map.of("label", "Fulfilment", "state", fulfillmentState),
-                Map.of("label", "Billing", "state", billingState));
+        return List.of(Map.of("label", "Quoted", "state", quoteState, "icon", "quotations"),
+                Map.of("label", "Confirmed", "state", confirmationState, "icon", "orders"),
+                Map.of("label", "Fulfilment", "state", fulfillmentState, "icon", "fulfillment"),
+                Map.of("label", "Invoiced", "state", billingState, "icon", "receivables"),
+                Map.of("label", "Paid", "state", "pending", "icon", "finance"));
     }
 
     private List<Map<String, Object>> timelineEvents(List<SalesHistory> history, String reference) {
