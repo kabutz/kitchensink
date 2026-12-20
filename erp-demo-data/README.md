@@ -21,7 +21,8 @@ The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6
 Receivables invoices and 37 payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
-property), `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
+property), `PurchaseHistoryBehaviorTest` (profile target, acknowledged and partial receipts),
+`DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
 Slow: `DemoDataServiceTest`, `DemoDataSeedSafetyTest` (same checks at Small, via `AbstractSeedSafetyTest`),
 `DemoDataMediumProfileTest`, `DemoDataDeterminismTest`, `DemoLoadTimingTest`. Content packages must test their part at TINY.
 
@@ -47,8 +48,8 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,542 | 7,446 |
-| Partially received purchase orders | 3 | 3 |
+| Physical inventory movement rows | 1,602 | 7,746 |
+| Purchase orders (all statuses) | 300 | 1,500 |
 | Sales orders (all statuses) | 1,500 | 7,500 |
 | Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
 | Allocated customer payments | date-dependent | date-dependent |
@@ -116,7 +117,14 @@ horizon, a small draft set and one posted invoice per completed shipment. Loadab
 profiles leave posted invoice balances in all five AR aging buckets, with 20% of open
 receivables overdue; TINY pays its invoices in full for the normal-build determinism
 fixture.
-No purchase invoices or stock-cost/COGS journals, Treasury bank accounts, assets,
+Purchase orders extend the original partial supplier-delivery example to the profile
+targets. They use active bulk SKUs across all six categories, date acknowledgments and
+partial deliveries inside the history window, and post received quantities to physical
+Inventory through its public API. Outstanding purchase value targets six weeks of the
+company's modeled cost of sales from its preceding twelve months; Small/Medium tests
+measure and verify the resulting four-to-eight-week open-order and two-to-four-month
+stock coverage. These physical receipts do not post to the ledger. No supplier invoices,
+stock-cost/COGS journals, Treasury bank accounts, assets,
 subscriptions, production orders or service tickets are seeded. Required Workflow,
 Quality, Service and Reporting orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
@@ -132,7 +140,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v13` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v14` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -160,15 +168,16 @@ a planned customer project, and the fictional employee directory. Their initial-
 text does not claim that later operator changes are reflected. Follow the scenario's
 entity context before opening the link.
 
-At the end of the master-data part, per entity opening layer value is 7,584.00. Issue 3 seal kits at 14 = 42.00;
-transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 7,490.00,
+At the end of the master-data part, per entity opening layer value is 673.00. Issue 3 seal kits at 14 = 42.00;
+transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 579.00,
 with 52.00 in transit. Reserved sink stock is 20 on hand / 5 reserved / 15 available.
 The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt does
 not also receive stock. The separate opening-balance entry is not derived from
-these stock or PO examples. B2B shipments consume only the separately received
-trade SKUs; Retail receives planned B2C stock and fulfills dated web orders. Their
-invoices and cash-in-hand payments post through Receivables, but the seed creates no
-Inventory/COGS journal or purchase invoice.
+these stock or PO examples. B2B shipments consume separately received trade SKUs;
+Retail receives planned B2C stock and fulfills dated web orders. Purchase history
+adds physical receipts across six categories without changing the reserved sink,
+transfer valve or FIFO seal-kit examples. Their invoices and cash-in-hand payments
+post through Receivables, but the seed creates no Inventory/COGS journal or purchase invoice.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

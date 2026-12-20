@@ -36,7 +36,7 @@ The load runs in named parts, each in its own transaction; an interrupted load i
 <span th:text="${run.warehouses()}"></span> warehouses, <span th:text="${run.storeLocations()}"></span> showroom locations,
 <span th:text="${run.skus()}"></span> SKUs, <span th:text="${run.customers()}"></span> customers,
 <span th:text="${run.suppliers()}"></span> suppliers, <span th:text="${run.movements()}"></span> physical movements,
-<span th:text="${run.purchaseOrders()}"></span> partially received purchase orders,
+<span th:text="${run.purchaseOrders()}"></span> purchase orders,
 <span th:text="${run.salesOrders()}"></span> Sales orders, <span th:text="${run.receivableInvoices()}"></span> posted Sales invoices,
 <span th:text="${run.receivablePayments()}"></span> allocated customer payments, and
 <span th:text="${run.scenarios().size()}"></span> guided scenarios.</dd>
@@ -47,7 +47,7 @@ The load runs in named parts, each in its own transaction; an interrupted load i
 <tbody><tr th:each="scenario : ${run.scenarios()}"><th scope="row"><a th:href="${scenario.path()}" th:text="${scenario.title()}"></a></th><td th:text="${scenario.entityId()}"></td><td th:text="${scenario.expected()}"></td></tr></tbody></table></div>
 <section class="alert alert-warning mt-3" aria-labelledby="unavailable-stories-title">
 <h3 id="unavailable-stories-title">Stage 1 data not yet available</h3>
-<p>B2B history is curated for Manufacturing and Wholesale; Retail includes Storefront-backed B2C pricing and fulfilled Sales orders with Receivables history. Pending Storefront checkout simulations are not consumed as orders; Workflow owns that handoff. Purchase-to-invoice-to-payment history, Risk alerts, production orders, inspections and service-ticket histories are not seeded. The stock and ledger limitation above remains in effect.</p>
+<p>B2B history is curated for Manufacturing and Wholesale; Retail includes Storefront-backed B2C pricing and fulfilled Sales orders with Receivables history. Purchase orders and partial physical receipts are seeded, but supplier invoices and payments are not. Pending Storefront checkout simulations are not consumed as orders; Workflow owns that handoff. Risk alerts, production orders, inspections and service-ticket histories are not seeded. The stock and ledger limitation above remains in effect.</p>
 <h4>Stories not yet seeded</h4>
 <ul><li>A supplier whose deliveries are getting later.</li>
 <li>A failed inspection and its consequences.</li>

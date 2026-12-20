@@ -7,11 +7,15 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -36,6 +40,8 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
+            "procurement_supplier_catalog", "procurement_purchase_order", "procurement_purchase_order_line",
+            "procurement_supplier_acknowledgment", "procurement_receipt", "procurement_receipt_line",
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
             "fulfillment_document_history", "projects_project", "projects_task",
@@ -44,7 +50,8 @@ class DemoDataDeterminismTest {
             "receivables_payment", "receivables_payment_allocation");
 
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
-                            List<String> openingSummary, List<String> salesOrderDateSummary) {}
+                            List<String> openingSummary, List<String> salesOrderDateSummary,
+                            PurchaseHistoryAssertions.Evidence purchaseHistory) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -56,6 +63,10 @@ class DemoDataDeterminismTest {
                     context.getBean(PlatformService.class), context.getBean(AccountingService.class));
             List<String> salesOrderDateSummary = DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(SalesService.class));
+            PurchaseHistoryAssertions.Evidence purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(CatalogService.class),
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(ReceivablesService.class));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
@@ -64,7 +75,7 @@ class DemoDataDeterminismTest {
             LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
-            return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary);
+            return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory);
         }
     }
 
@@ -78,6 +89,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.partStatuses(), second.partStatuses());
         assertEquals(first.openingSummary(), second.openingSummary());
         assertEquals(first.salesOrderDateSummary(), second.salesOrderDateSummary());
+        assertEquals(first.purchaseHistory(), second.purchaseHistory());
         assertEquals(1_200, first.counts().get("catalog_sku"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
@@ -85,7 +97,9 @@ class DemoDataDeterminismTest {
         assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
-                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE",
+                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 }

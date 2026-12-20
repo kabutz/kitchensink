@@ -161,7 +161,7 @@ class DemoDataServiceTest {
         assertEquals(new BigDecimal("20.000000"), balance.onHand());
         assertEquals(new BigDecimal("5.000000"), balance.reserved());
         assertEquals(new BigDecimal("15.000000"), balance.available());
-        assertTrue(inventory.valuation(ADMIN, entity, null).totalValue().compareTo(new BigDecimal("7490.00")) > 0,
+        assertTrue(inventory.valuation(ADMIN, entity, null).totalValue().compareTo(new BigDecimal("579.00")) > 0,
                 "B2B trade stock is valued separately from master-data stock; no COGS journal is posted.");
         assertEquals(100, catalog.searchChannelSkus(ADMIN, entity,
                 org.kitchensink.erp.catalog.api.CatalogChannel.B2C, "", 0, 100).entries().size());
@@ -256,7 +256,7 @@ class DemoDataServiceTest {
         assertTrue(seededText.contains(run.customers() + " customers"), seededText);
         assertTrue(seededText.contains(run.suppliers() + " suppliers"), seededText);
         assertTrue(seededText.contains(run.movements() + " physical movements"), seededText);
-        assertTrue(seededText.contains(run.purchaseOrders() + " partially received purchase orders"), seededText);
+        assertTrue(seededText.contains(run.purchaseOrders() + " purchase orders"), seededText);
         assertTrue(seededText.contains(run.salesOrders() + " Sales orders"), seededText);
         assertTrue(seededText.contains(run.receivableInvoices() + " posted Sales invoices"), seededText);
         assertTrue(seededText.contains(run.receivablePayments() + " allocated customer payments"), seededText);

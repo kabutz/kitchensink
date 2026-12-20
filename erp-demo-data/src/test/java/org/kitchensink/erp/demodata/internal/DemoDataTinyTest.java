@@ -39,6 +39,8 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
+            "procurement_supplier_catalog", "procurement_purchase_order", "procurement_purchase_order_line",
+            "procurement_supplier_acknowledgment", "procurement_receipt", "procurement_receipt_line",
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
             "fulfillment_document_history", "storefront_cart_line", "storefront_checkout", "storefront_checkout_line",
@@ -115,14 +117,15 @@ class DemoDataTinyTest {
         assertEquals(first.revenueByMonth(), second.revenueByMonth());
         assertEquals(first.retailHistory(), second.retailHistory());
         assertEquals(first.retailCatalog(), second.retailCatalog());
-        assertEquals("loader-engine-v13", first.run().version());
+        assertEquals("loader-engine-v14", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
         assertEquals(45, first.run().salesOrders());
         assertEquals(37, first.run().receivableInvoices());
         assertEquals(37, first.run().receivablePayments());
-        assertEquals(105, first.run().movements());
+        assertEquals(109, first.run().movements());
+        assertEquals(9, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices(), first.counts().get("receivables_invoice"));
         assertEquals(first.run().receivablePayments(), first.counts().get("receivables_payment"));
@@ -136,7 +139,9 @@ class DemoDataTinyTest {
         assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
-                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE",
+                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 

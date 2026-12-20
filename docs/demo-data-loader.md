@@ -3,7 +3,8 @@
 
 AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
-#826 and B2B Sales/Receivables parts from #828, with Retail history from #829.
+#826, B2B Sales/Receivables parts from #828, Retail history from #829, and purchase
+history from #830.
 
 ## Sizes and end date
 
@@ -40,7 +41,7 @@ The manifest (`demo_seed_run`) is written only after every part has committed.
 count, records loaded and the completed fraction; it is committed independently, so it can
 be read while a part is running.
 
-## Fiscal periods, opening balances and sales history
+## Fiscal periods, opening balances, sales and purchase history
 
 The three `MasterDataPart` beans run at orders 100–102; `FiscalOpeningPart` runs at
 orders 200–202, after all three demo entities exist. For each entity it creates one
@@ -82,16 +83,28 @@ Stock receipts cover planned Retail demand and a three-month reserve; these phys
 movements do not create Inventory/COGS journals. No Retail B2B, purchase invoices
 or COGS/stock-cost journals are created.
 
-| Seeded Sales records | Tiny | Small | Medium |
+`PurchaseHistoryPart` runs at orders 400–402 after all Sales history. Per entity it
+creates the profile's target count of approved, supplier-acknowledged orders from
+active bulk SKUs in all six categories. The 12-month Sales-invoice history estimates
+cost of sales using the seeded product-cost rates (65% for B2B, 48% for Retail); the
+outstanding order value targets six weeks of that estimate, including the original
+partially received example. One fifth of newly created orders are partly received
+through Procurement and posted as physical-only Inventory receipts. The Small and
+Medium integration tests report each company's stock-month and open-purchase-week
+ratios and verify two-to-four months of stock and four-to-eight weeks outstanding.
+The purchase receipts do not create supplier invoices, payments or ledger journals.
+
+| Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
 | Sales orders across all three entities | 45 | 1,500 | 7,500 |
 | Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
 | Allocated customer payments | 37 | date-dependent | date-dependent |
-| Physical inventory movement rows | 105 | 1,542 | 7,446 |
+| Purchase orders (all statuses) | 9 | 300 | 1,500 |
+| Physical inventory movement rows | 109 | 1,602 | 7,746 |
 
 Small/Medium payment totals vary with the chosen end date because current and
 overdue balances are intentionally retained; the recipe is deterministic for each
-end date. Recipe `loader-engine-v13` adds Retail's ordered part; earlier recipe rows are not
+end date. Recipe `loader-engine-v14` adds purchase history; earlier recipe rows are not
 upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism
@@ -107,9 +120,9 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 29.004 s |
-| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 57.726 s total |
-| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 54.195 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 99.750 s |
+| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 182.600 s total |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 336.100 s |
 
 Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
 container; they include the stated assertions and are not isolated seed-only timings.
