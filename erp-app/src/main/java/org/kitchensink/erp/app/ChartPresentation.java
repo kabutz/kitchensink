@@ -280,7 +280,7 @@ public final class ChartPresentation {
         boolean empty = source.isEmpty() || hasNegative || total.signum() <= 0;
         String emptyMessage = hasNegative
                 ? "Negative values cannot be represented by an aging donut; use a diverging bar chart."
-                : "No receivables are available for this period.";
+                : "No receivables are available in these aging buckets.";
         List<DonutSegment> segments = new ArrayList<>();
         List<AgingRow> rows = new ArrayList<>();
         BigDecimal cumulative = BigDecimal.ZERO;
