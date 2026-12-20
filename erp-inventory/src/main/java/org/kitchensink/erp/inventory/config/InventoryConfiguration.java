@@ -2,10 +2,16 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.inventory.config;
 
+import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.internal.JdbcInventoryService;
 import org.kitchensink.erp.inventory.web.InventoryController;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -29,5 +35,19 @@ public class InventoryConfiguration {
     @Bean
     public InventoryService inventoryService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog) {
         return new JdbcInventoryService(jdbc, platform, catalog);
+    }
+
+    /**
+     * Contributes the inventory landing page and its implemented page routes to the shared shell.
+     * @return inventory navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor inventoryNavigationContributor() {
+        return () -> List.of(new NavigationEntry("inventory", "inventory", NavigationGroup.OPERATIONS,
+                0, "Inventory", "/inventory", "inventory", List.of(
+                "/inventory", "/inventory/receipts/{id}", "/inventory/reservations",
+                "/inventory/reservations/{id}", "/inventory/transfers/{id}", "/inventory/counts/{id}",
+                "/inventory/trace", "/inventory/movements", "/inventory/lots", "/inventory/serials",
+                "/inventory/valuation"), Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
     }
 }
