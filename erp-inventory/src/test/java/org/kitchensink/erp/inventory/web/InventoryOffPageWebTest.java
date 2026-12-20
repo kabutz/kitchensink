@@ -80,7 +80,9 @@ class InventoryOffPageWebTest {
         }
         var session = session("admin");
         mvc.perform(get("/inventory").session(session))
-                .andExpect(status().isOk()).andExpect(content().string(containsString("skuPage=1")))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("Skip to main content")))
+                .andExpect(content().string(containsString("skuPage=1")))
                 .andExpect(content().string(not(containsString("OP-SKU -"))));
         mvc.perform(get("/inventory").session(session).param("skuPage", "1"))
                 .andExpect(status().isOk()).andExpect(content().string(containsString("OP-SKU -")));

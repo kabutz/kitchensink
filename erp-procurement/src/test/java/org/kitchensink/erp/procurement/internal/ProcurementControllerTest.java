@@ -36,6 +36,7 @@ class ProcurementControllerTest {
                 + "&rfqStatus=OPEN&orderStatus=ACKNOWLEDGED");
         assertEquals(200, response.getResponseCode());
         String page = new String(response.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(page.contains("Skip to main content"));
         assertTrue(page.contains("Requisition status"));
         assertTrue(page.contains("RFQ status"));
         assertTrue(page.contains("Purchase-order status"));

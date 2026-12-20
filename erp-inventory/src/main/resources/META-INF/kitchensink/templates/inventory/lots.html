@@ -1,15 +1,11 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Lot traceability | KitchenSink ERP</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Lot traceability', ~{::#page-content})}">
+<head><title>Lot traceability | KitchenSink ERP</title></head>
+<body>
+  <div id="page-content">
   <p><a th:href="@{/inventory}">Inventory dashboard</a></p><h1>Lot traceability</h1>
   <form method="get" th:action="@{/inventory/lots}">
     <label for="lotText">Search lot, SKU or product</label><input class="form-control" id="lotText" name="text" th:value="${text}">
@@ -24,4 +20,4 @@
   <nav aria-label="Lot pages"><a th:if="${page > 0}" th:href="@{/inventory/lots(text=${text},page=${page - 1})}">Previous</a>
     <span th:text="${'Page ' + (page + 1)}"></span>
     <a th:if="${lots.hasNext()}" th:href="@{/inventory/lots(text=${text},page=${page + 1})}">Next</a></nav>
-</main></body></html>
+</div></body></html>

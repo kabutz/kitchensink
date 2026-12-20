@@ -1,15 +1,11 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Packing slip</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Packing slip', ~{::#page-content})}">
+<head><title>Packing slip</title></head>
+<body>
+  <div id="page-content">
   <p><a th:href="@{/fulfillment/shipments/{id}(id=${shipment.id()})}">Shipment</a> · <a th:href="@{/fulfillment}">Fulfillment</a></p>
   <h1>Packing slip</h1>
   <h2 th:text="${shipment.reference()}"></h2>
@@ -26,4 +22,4 @@
     </div>
   </article>
   <p class="text-muted">Local packing document; it is not a carrier label or proof of delivery.</p>
-</main></body></html>
+</div></body></html>
