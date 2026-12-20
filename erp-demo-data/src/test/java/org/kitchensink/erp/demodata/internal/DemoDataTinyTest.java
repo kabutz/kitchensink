@@ -79,6 +79,9 @@ class DemoDataTinyTest {
         assertEquals(first.content(), second.content());
         assertEquals(first.partStatuses(), second.partStatuses());
         assertEquals(first.openingSummary(), second.openingSummary());
+        assertEquals("loader-engine-v11", first.run().version());
+        assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint(DemoProfile.TINY, END),
+                first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
         assertEquals(26, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
