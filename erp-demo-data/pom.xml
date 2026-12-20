@@ -6,6 +6,8 @@
 <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-foundation</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-platform</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-accounting</artifactId><version>${project.version}</version></dependency>
+<dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-fulfillment</artifactId><version>${project.version}</version></dependency>
+<dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-receivables</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-crm</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-catalog</artifactId><version>${project.version}</version></dependency>
 <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-pricing</artifactId><version>${project.version}</version></dependency>

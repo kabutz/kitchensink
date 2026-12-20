@@ -12,6 +12,8 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -27,17 +29,23 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
-            + "classpath:META-INF/kitchensink/procurement/db/migration,"
+            + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+            + "classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
-            "inventory_movement", "quotation_quote", "sales_order", "projects_project", "projects_task",
+            "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
+            "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
+            "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
+            "fulfillment_document_history", "projects_project", "projects_task",
             "workforce_employee", "demo_seed_scenario", "demo_load_part", "fiscal_period", "accounting_account",
-            "accounting_journal", "accounting_journal_line");
+            "accounting_journal", "accounting_journal_line", "receivables_invoice", "receivables_invoice_line",
+            "receivables_payment", "receivables_payment_allocation");
 
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
-                            List<String> content, List<String> openingSummary) {}
+                            List<String> content, List<String> openingSummary, List<String> agingSummary,
+                            List<String> revenueByMonth) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -48,10 +56,23 @@ class DemoDataTinyTest {
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(AccountingService.class));
+            PlatformService platform = context.getBean(PlatformService.class);
+            SalesService sales = context.getBean(SalesService.class);
+            ReceivablesService receivables = context.getBean(ReceivablesService.class);
+            List<String> agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables,
+                    context.getBean(AccountingService.class));
+            List<String> revenueByMonth = DemoDataTestAssertions.assertMonthlyB2bRevenue(ADMIN, run, platform, receivables);
+            assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()),
+                    DemoDataTestAssertions.salesOrderCountsByCompany(ADMIN, platform, sales));
+            DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
+            assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run),
+                    DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice"));
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
             }
+            assertEquals(run.receivablePayments(), counts.get("receivables_payment"));
+            assertEquals(run.receivableInvoices(), counts.get("sales_invoice_allocation"));
             LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
@@ -65,7 +86,7 @@ class DemoDataTinyTest {
                     String.class));
             content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
-            return new Snapshot(run, counts, last, statuses, content, openingSummary);
+            return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth);
         }
     }
 
@@ -79,10 +100,20 @@ class DemoDataTinyTest {
         assertEquals(first.content(), second.content());
         assertEquals(first.partStatuses(), second.partStatuses());
         assertEquals(first.openingSummary(), second.openingSummary());
-        assertEquals("loader-engine-v11", first.run().version());
-        assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint(DemoProfile.TINY, END),
+        assertEquals(first.agingSummary(), second.agingSummary());
+        assertEquals(first.revenueByMonth(), second.revenueByMonth());
+        assertEquals("loader-engine-v12", first.run().version());
+        assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
+        assertEquals(27, first.run().salesOrders());
+        assertEquals(19, first.run().receivableInvoices());
+        assertEquals(19, first.run().receivablePayments());
+        assertEquals(87, first.run().movements());
+        assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
+        assertEquals(first.run().receivableInvoices(), first.counts().get("receivables_invoice"));
+        assertEquals(first.run().receivablePayments(), first.counts().get("receivables_payment"));
+        assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
         assertEquals(26, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
         assertEquals(36, first.counts().get("crm_account"));
@@ -91,7 +122,8 @@ class DemoDataTinyTest {
         assertFalse(second.lastMovement().isAfter(END));
         assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
-                        + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE", first.partStatuses());
+                        + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
+                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE", first.partStatuses());
     }
 
     /** Without the test property the size is rejected, as in a packaged application, and nothing is created. */

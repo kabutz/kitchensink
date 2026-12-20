@@ -6,10 +6,21 @@ import java.util.List;
 /**
  * Immutable completed seed manifest; counts are records created, not current live balances.
  * {@code referenceDate} is the end date of the 24-month history.
+ * @param salesOrders direct Sales orders created by the recipe
+ * @param receivableInvoices posted Sales invoices created by the recipe
+ * @param receivablePayments posted Sales payments created by the recipe
  */
 public record DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                       int entities, int skus, int customers, int suppliers, int warehouses,
-                      int storeLocations, int movements, int purchaseOrders, List<DemoScenario> scenarios) {
+                      int storeLocations, int movements, int purchaseOrders, int salesOrders,
+                      int receivableInvoices, int receivablePayments, List<DemoScenario> scenarios) {
+    /** Retains the original constructor for manifest readers without transaction-count fields. */
+    public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
+                   int entities, int skus, int customers, int suppliers, int warehouses,
+                   int storeLocations, int movements, int purchaseOrders, List<DemoScenario> scenarios) {
+        this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
+                storeLocations, movements, purchaseOrders, 0, 0, 0, scenarios);
+    }
     /** Defensively captures the scenario list. */
     public DemoRun { scenarios = List.copyOf(scenarios); }
 

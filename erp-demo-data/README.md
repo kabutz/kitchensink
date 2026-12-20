@@ -17,8 +17,8 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 products, 30 customers, 6 suppliers; every kind of record the
-parts create). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 27 Sales orders, 19
+Receivables invoices and 19 payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
 property), `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -47,16 +47,37 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical stock movement documents | 66 | 66 |
+| Physical inventory movement rows | 868 | 4,072 |
 | Partially received purchase orders | 3 | 3 |
+| Sales orders (all statuses) | 827 | 4,127 |
+| Posted B2B receivable invoices | 798 | 4,002 |
+| Allocated customer payments | 636 | 3,223 |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
-| Opening ledger accounts | 6 | 6 |
+| Opening cash/equity accounts | 6 | 6 |
+| B2B receivables/VAT/revenue accounts | 6 | 6 |
 | Opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
-| Direct customer sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
+| Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
 | Discoverable guided scenarios | 26 | 26 |
+
+| Profile | Entity | Sales orders | Posted B2B invoices | Allocated payments |
+| --- | --- | ---: | ---: | ---: |
+| Tiny | Manufacturing | 7 | 4 | 4 |
+| Tiny | Wholesale | 18 | 15 | 15 |
+| Tiny | Retail | 2 | 0 | 0 |
+| Small | Manufacturing | 225 | 217 | 157 |
+| Small | Wholesale | 600 | 581 | 479 |
+| Small | Retail | 2 | 0 | 0 |
+| Medium | Manufacturing | 1,125 | 1,091 | 812 |
+| Medium | Wholesale | 3,000 | 2,911 | 2,411 |
+| Medium | Retail | 2 | 0 | 0 |
+
+Small and Medium additionally have one posted B2B invoice in each intersecting
+calendar-month bucket; the inclusive 24-month date window intersects 24 or 25
+calendar months depending on its boundary dates. Receivables balances and every
+month's posted net revenue are checked through the public services.
 
 Master-data volume follows spec 25; transactional history is curated, not the full
 full-volume history. Medium scales master data while
@@ -64,7 +85,7 @@ keeping the same curated transaction/scenario set. Each entity has one non-posti
 two-sink draft and one one-sink quote submitted for administrator review. Submission
 records quotation lifecycle history only; neither quote creates an order, reservation,
 or journal.
-Each entity also has two separate one-sink direct Sales orders with current Pricing
+Each entity also has two separate one-sink master-data Sales orders with current Pricing
 and tax snapshots. `DEMO-SO-001` remains a `DRAFT`; `DEMO-SO-CREDIT-001` is submitted
 against the customer's `UNASSESSED` CRM credit state and becomes `ON_HOLD` with
 append-only Sales history. The held order has no reservation, shipment, invoice, or
@@ -83,16 +104,22 @@ Small seeds 10 and Medium 33 or 34 fictional employees per entity
 labels and illustrative hourly rates contain no real personal, banking, or tax
 details. The directory is available at `/workforce`; no time entries, expenses,
 payroll run, or journal is created.
-Only the three opening-balance journals are posted. No sales or purchase invoices,
-payment journals, stock-cost journals, assets, subscriptions, production orders or
-service tickets are seeded. Required Workflow, Quality, Service and Reporting
-orchestration is absent. This is not completion of spec 25.
+The B2B history uses 15% of each profile's order target for Manufacturing and 40%
+for Wholesale; Retail keeps only its two master-data Sales examples. Each B2B company
+has a two-week open-order horizon, a small draft set and one posted invoice per
+completed shipment. The receipt quantity covers shipped orders, remaining reservations
+and three months of planned stock. Loadable profiles leave posted invoice balances in
+all five AR aging buckets, with 20% of open receivables overdue; TINY pays its invoices
+in full for the normal-build determinism fixture.
+No purchase invoices or stock-cost/COGS journals, Treasury bank accounts, assets,
+subscriptions, production orders or service tickets are seeded. Required Workflow,
+Quality, Service and Reporting orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
-The content so far needs no random numbers: versioned integer sequences fix
-references, names, units, prices and distribution. The loader still provides one
-seeded generator per part (`DemoLoadContext.random`) for later packages; it depends
-only on version, size, end date and part key, never on the wall clock. The SHA-256
+Part-specific seeded generators (`DemoLoadContext.random`) determine B2B customer,
+SKU and monthly quantity mixes repeatably; references use stable sequences. The
+generator depends only on version, size, end date and part key, never on the wall
+clock. The SHA-256
 fingerprint identifies recipe version, size and end date (not generated DB IDs). A
 changed recipe requires a new version.
 Medium keeps all target SKU and customer accounts, while keeping only 400 (+ up to two)
@@ -100,7 +127,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v11` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v12` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -128,38 +155,40 @@ a planned customer project, and the fictional employee directory. Their initial-
 text does not claim that later operator changes are reflected. Follow the scenario's
 entity context before opening the link.
 
-Per entity opening layer value is 7,584.00. Issue 3 seal kits at 14 = 42.00;
+At the end of the master-data part, per entity opening layer value is 7,584.00. Issue 3 seal kits at 14 = 42.00;
 transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 7,490.00,
 with 52.00 in transit. Reserved sink stock is 20 on hand / 5 reserved / 15 available.
 The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt does
-not also receive stock. These examples are physical/purchasing only, pending
-transactional accounting. The separate opening-balance entry is not derived from
-these stock or PO examples; no transaction journals or invoice results are fabricated
-to hit volume targets.
+not also receive stock. The separate opening-balance entry is not derived from
+these stock or PO examples. B2B shipments consume only the separately received
+trade SKUs; their invoices and cash-in-hand payments post through Receivables, but
+the seed creates no Inventory/COGS journal or purchase invoice.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration
 
-DEMO-01: seed-control row lock plus one REQUIRED transaction serializes concurrent
-attempts. A database lock timeout is retried in fresh transactions with bounded
-backoff for up to ten minutes, allowing an identical concurrent request to observe
-the completed manifest. All business writes call public services and participate in
-the same transaction; metadata is inserted only with success. Failure rolls back the
-entire load. Retry after correction is safe. DEMO-02: exact completed retries return their
-immutable manifest; changed profile/date rejects. DEMO-03: registered ADMIN only,
-including metadata reads, standard session/CSRF on the composed application's page.
-No foreign-table writes or new reverse dependencies. V25001 owns only the control,
-manifest and scenario tables; never change applied lower migrations or enable
-outOfOrder to conceal upgrade ordering problems. Lower-numbered modules arriving
-later still require Core/Integration migration coordination.
+DEMO-01: a seed-control row lock serializes concurrent attempts. A database lock
+timeout is retried in fresh transactions with bounded backoff for up to ten minutes,
+allowing an identical concurrent request to observe the completed manifest. Each
+ordered part runs in its own REQUIRED transaction with its `demo_load_part` status;
+business writes made through public owner APIs commit with that part only. A failed
+part rolls back, while earlier completed parts remain and are skipped on retry. The
+immutable manifest is inserted only after every part succeeds. DEMO-02: exact completed
+retries return the manifest; changed profile/date rejects. DEMO-03: registered ADMIN
+only, including metadata reads, with the composed application's standard session/CSRF
+protection. No foreign-table writes or new reverse dependencies. V25001 owns the
+control/manifest/scenario tables, V25002 owns per-part progress, and V25003 adds actual
+Sales-order/Receivables counts; never change applied migrations or enable out-of-order
+migrations to conceal upgrade-ordering problems.
 
 `DemoDataServiceTest` verifies a real database fresh seed, simultaneous retry
 under a one-second database lock timeout, exact counts/quantities/valuation, draft
 and submitted quotation lifecycle, Sales draft and credit-hold states without
 reservation, planned project/task records without cost or billing previews,
-fictional employee records without payroll, storefront publication, permission
-failures, changed parameters, rendered GET/POST routes and the size and end-date
-form. `DemoDataMediumProfileTest` checks the Medium size's configured scale.
+fictional employee records without payroll, storefront publication, B2B Sales and
+Receivables counts/statuses, five AR-aging buckets, invoice/payment records and
+monthly revenue coverage, permission failures, changed parameters, rendered GET/POST
+routes and the size and end-date form. `DemoDataMediumProfileTest` checks the Medium size's configured scale.
 `DemoLoadEngineTest` uses test parts to verify sizes, the end-date rules,
 persisted progress, resume without duplicates, repeat-is-a-no-op and
 deterministic randomness; `DemoDataDeterminismTest` loads Small into two fresh

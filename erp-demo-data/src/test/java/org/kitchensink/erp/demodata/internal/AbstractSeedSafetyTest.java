@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.crm.api.CrmService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -21,6 +22,8 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.sales.api.SalesService;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -34,6 +37,7 @@ abstract class AbstractSeedSafetyTest {
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+            + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
@@ -70,7 +74,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(6, demo.progress(ADMIN).partsCompleted());
+            assertEquals(8, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -84,6 +88,9 @@ abstract class AbstractSeedSafetyTest {
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                     context.getBean(AccountingService.class));
+            assertSalesHistory(run, platform, context.getBean(SalesService.class),
+                    context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
+                    context.getBean(CrmService.class), jdbc);
         }
     }
 
@@ -100,6 +107,8 @@ abstract class AbstractSeedSafetyTest {
             run = demo.seed(ADMIN, profile(), DATE);
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting);
+            assertSalesHistory(run, platform, initial.getBean(SalesService.class),
+                    initial.getBean(ReceivablesService.class), accounting, initial.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
 
@@ -118,6 +127,9 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, restarted.getBean(PlatformService.class),
                     restarted.getBean(AccountingService.class));
+            assertSalesHistory(run, restarted.getBean(PlatformService.class), restarted.getBean(SalesService.class),
+                    restarted.getBean(ReceivablesService.class), restarted.getBean(AccountingService.class),
+                    restarted.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
         }
@@ -150,11 +162,14 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                         context.getBean(AccountingService.class));
+                assertSalesHistory(run, platform, context.getBean(SalesService.class),
+                        context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
+                        context.getBean(CrmService.class), jdbc);
                 assertEquals(skus(), count(jdbc, "catalog_sku"));
                 assertEquals(accounts(), count(jdbc, "crm_account"));
-                assertEquals(66, count(jdbc, "inventory_movement"));
+                assertEquals(run.movements(), count(jdbc, "inventory_movement"));
                 assertEquals(6, count(jdbc, "quotation_quote"));
-                assertEquals(6, count(jdbc, "sales_order"));
+                assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
                 assertEquals(26, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));
             }
@@ -179,5 +194,25 @@ abstract class AbstractSeedSafetyTest {
 
     private static int count(JdbcTemplate jdbc, String table) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class);
+    }
+
+    private void assertSalesHistory(DemoRun run, PlatformService platform, SalesService sales,
+                                    ReceivablesService receivables, AccountingService accounting,
+                                    CrmService crm, JdbcTemplate jdbc) {
+        DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
+        var counts = DemoDataTestAssertions.salesOrderCountsByCompany(ADMIN, platform, sales);
+        assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()), counts);
+        int total = counts.values().stream().flatMap(map -> map.values().stream()).mapToInt(Integer::intValue).sum();
+        assertEquals(run.salesOrders(), total);
+        var invoices = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice");
+        var payments = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
+        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run), invoices);
+        assertEquals(run.receivableInvoices(), invoices.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(run.receivablePayments(), payments.values().stream().mapToInt(Integer::intValue).sum());
+        DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
+        DemoDataTestAssertions.assertMonthlyB2bRevenue(ADMIN, run, platform, receivables);
+        if (!run.profile().testOnly()) {
+            DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
+        }
     }
 }

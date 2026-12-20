@@ -7,6 +7,7 @@ import org.kitchensink.erp.demodata.internal.DemoPart;
 import org.kitchensink.erp.demodata.internal.FiscalOpeningPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
+import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
@@ -18,6 +19,8 @@ import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -85,6 +88,26 @@ public class DemoDataConfiguration {
     @Order(202)
     public DemoPart retailFiscalOpening(PlatformService platform, AccountingService accounting) {
         return new FiscalOpeningPart(platform, accounting, "DEMO-RETAIL");
+    }
+
+    /** Registers Manufacturing's date-bounded B2B Sales and Receivables history after its opening balances. */
+    @Bean
+    @Order(300)
+    public DemoPart manufacturingB2BSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
+            ReceivablesService receivables, AccountingService accounting) {
+        return new B2BSalesHistoryPart(0, "DEMO-MFG", "MFG", platform, crm, catalog, pricing, inventory, sales,
+                fulfillment, receivables, accounting);
+    }
+
+    /** Registers Wholesale's date-bounded B2B Sales and Receivables history after its opening balances. */
+    @Bean
+    @Order(301)
+    public DemoPart wholesaleB2BSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
+            ReceivablesService receivables, AccountingService accounting) {
+        return new B2BSalesHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory, sales,
+                fulfillment, receivables, accounting);
     }
 
     /** Wires the load engine to every registered part, in order. */
