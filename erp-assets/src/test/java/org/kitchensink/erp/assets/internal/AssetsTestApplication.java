@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Primary;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CatalogConfiguration.class, AccountingConfiguration.class,
-        AssetsConfiguration.class})
+        AssetsConfiguration.class, AssetsTestShellContextAdvice.class})
 public class AssetsTestApplication {
     /** Creates the integration-test application configuration. */
     public AssetsTestApplication() {}

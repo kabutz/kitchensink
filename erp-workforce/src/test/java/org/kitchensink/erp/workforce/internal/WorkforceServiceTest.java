@@ -221,9 +221,11 @@ class WorkforceServiceTest {
         long entityId = newEntity();
         employee(entityId, new BigDecimal("20.0000"), 20);
 
-        mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
+        String adminPage = mvc.perform(get("/workforce").sessionAttr("persona", "admin").sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
-                .andExpect(view().name("workforce/index"));
+                .andExpect(view().name("workforce/index"))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(adminPage.contains("ks-app-shell"));
         mvc.perform(get("/workforce").sessionAttr("persona", "viewer").sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
                 .andExpect(view().name("workforce/index"));

@@ -842,6 +842,7 @@ class ProjectsServiceTest {
     void portfolioRendersThroughThePublishedPlatformShell() throws Exception {
         mvc.perform(get("/projects").sessionAttr("persona", "admin").sessionAttr("entityId", 1L))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("ks-app-shell")))
                 .andExpect(view().name("projects/index"));
     }
 
@@ -867,6 +868,7 @@ class ProjectsServiceTest {
                         .sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects/detail"))
+                .andExpect(content().string(containsString("ks-app-shell")))
                 .andExpect(content().string(containsString("Task resource allocation")))
                 .andExpect(content().string(containsString("Project change requests")))
                 .andExpect(content().string(containsString("Billing eligibility snapshots")))
