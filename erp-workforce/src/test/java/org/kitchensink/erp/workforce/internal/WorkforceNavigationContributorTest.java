@@ -13,6 +13,7 @@ import org.kitchensink.erp.platform.api.NavigationEntry;
 import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.NavigationRegistry;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.web.bind.annotation.RequestMethod;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 })
 class WorkforceNavigationContributorTest {
     @Autowired
+    @Qualifier("workforceNavigationContributor")
     private ModuleNavigationContributor contributor;
 
     @Autowired
