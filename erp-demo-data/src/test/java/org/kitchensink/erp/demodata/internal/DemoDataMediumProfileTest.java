@@ -15,8 +15,10 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.storefront.api.StorefrontService;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
@@ -26,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
                 + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
+                + "classpath:META-INF/kitchensink/storefront/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
@@ -43,6 +46,8 @@ class DemoDataMediumProfileTest {
     @Autowired SalesService sales;
     @Autowired ReceivablesService receivables;
     @Autowired AccountingService accounting;
+    @Autowired PricingService pricing;
+    @Autowired StorefrontService storefront;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
 
@@ -53,18 +58,18 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
 
-        assertEquals("loader-engine-v12", run.version());
+        assertEquals("loader-engine-v13", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
         assertEquals(4_000, run.skus());
         assertEquals(2_500, run.customers());
         assertEquals(200, run.suppliers());
-        assertEquals(4_127, run.salesOrders());
-        assertEquals(4_002, run.receivableInvoices());
+        assertEquals(7_500, run.salesOrders());
+        assertEquals(7_375, run.receivableInvoices());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
-        assertEquals(4_072, run.movements());
+        assertEquals(7_446, run.movements());
         assertEquals(3, run.purchaseOrders());
         assertEquals(26, run.scenarios().size());
         assertEquals(4_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
@@ -81,6 +86,9 @@ class DemoDataMediumProfileTest {
         var paymentCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
         var agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
         var revenueByMonth = DemoDataTestAssertions.assertMonthlyB2bRevenue(ADMIN, run, platform, receivables);
+        var retailHistory = DemoDataTestAssertions.assertRetailSalesHistory(ADMIN, run, platform, sales, receivables);
+        var retailCatalog = DemoDataTestAssertions.assertRetailCatalogHasPricesAndStock(ADMIN, run, platform,
+                storefront, pricing);
         DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
         DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
         assertEquals(java.util.Map.of("DEMO-MFG", 1_334, "DEMO-WHOLESALE", 1_333, "DEMO-RETAIL", 1_333), productCounts);
@@ -95,9 +103,11 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
                 + "; categories " + categoryCounts);
-        reporter.publishEntry("medium-b2b-counts-by-company", "Sales orders " + salesOrderCounts
+        reporter.publishEntry("medium-sales-counts-by-company", "Sales orders " + salesOrderCounts
                 + "; invoices " + invoiceCounts + "; payments " + paymentCounts + "; aging " + agingSummary);
         reporter.publishEntry("medium-b2b-revenue-by-month", String.join("\n", revenueByMonth));
+        reporter.publishEntry("medium-retail-history", String.join("\n", retailHistory));
+        reporter.publishEntry("medium-retail-storefront-catalog", String.join("\n", retailCatalog));
         for (var company : platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .sorted(java.util.Comparator.comparing(e -> e.code())).toList()) {
             reporter.publishEntry("medium-first-pages-" + company.code(),
@@ -113,9 +123,9 @@ class DemoDataMediumProfileTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-001' AND status = 'DRAFT'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001' AND status = 'ON_HOLD'", Integer.class));
-        assertEquals(4_008, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
+        assertEquals(7_381, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
         assertEquals(run.receivableInvoices(), jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
-        assertEquals(4_002, jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
+        assertEquals(7_375, jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
         assertEquals(run.receivablePayments(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
         assertEquals(run.receivablePayments(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
         assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));

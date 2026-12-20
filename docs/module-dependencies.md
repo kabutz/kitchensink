@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, projects, workforce |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, projects, workforce, storefront |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -73,7 +73,10 @@ Finance module implementation and ownership evidence is recorded in
 `docs/agents/finance/handoff.md`. Demo Data is registered as an opt-in,
 fictional seed module; it writes through public module commands, including
 Accounting's opening-balance operation, in each ordered part transaction and
-owns only its seed manifest. Workflow coordinates shipment
+owns only its seed manifest. Retail's B2C history reads published products and
+uses non-posting Storefront price previews, then creates independent Sales orders
+through Sales and completes their fulfillment and Receivables history; it does
+not consume or promote Storefront checkout simulations. Workflow coordinates shipment
 confirmation and stock-cost posting with Fulfillment and Accounting, Service
 billing through Service, Pricing and Receivables, and approved payroll and
 reimbursement posting through Workforce and Accounting.

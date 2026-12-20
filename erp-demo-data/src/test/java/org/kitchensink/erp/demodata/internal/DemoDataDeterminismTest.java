@@ -28,6 +28,7 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
+            + "classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
@@ -84,6 +85,7 @@ class DemoDataDeterminismTest {
         assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
-                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE", first.partStatuses());
+                        + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE",
+                first.partStatuses());
     }
 }

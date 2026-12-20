@@ -25,6 +25,11 @@ import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingBookItem;
+import org.kitchensink.erp.pricing.api.PricingChannel;
+import org.kitchensink.erp.pricing.api.PricingPriceBook;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.AgingBucket;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
@@ -34,6 +39,8 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.storefront.api.StorefrontItem;
+import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -119,16 +126,16 @@ final class DemoDataTestAssertions {
                     .map(row -> row.debitTotal().subtract(row.creditTotal()))
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             assertEquals(0, open.compareTo(ledgerReceivables), entity.code() + " Receivables/ledger reconciliation");
-            if (entity.code().equals("DEMO-RETAIL") || run.profile().testOnly()) {
+            if (run.profile().testOnly()) {
                 assertTrue(buckets.values().stream().allMatch(bucket -> bucket.invoiceCount() == 0
-                        && bucket.amount().compareTo(BigDecimal.ZERO) == 0), entity.code() + " has no B2B receivables");
-                summary.add(entity.code() + ": no open B2B receivables");
+                        && bucket.amount().compareTo(BigDecimal.ZERO) == 0), entity.code() + " has no open receivables");
+                summary.add(entity.code() + ": no open receivables in the Tiny profile");
                 continue;
             }
 
             BigDecimal overdue = buckets.entrySet().stream().filter(entry -> entry.getKey() != AgingBucketCode.CURRENT)
                     .map(entry -> entry.getValue().amount()).reduce(BigDecimal.ZERO, BigDecimal::add);
-            assertTrue(open.signum() > 0, entity.code() + " has open B2B receivables");
+            assertTrue(open.signum() > 0, entity.code() + " has open Sales receivables");
             assertTrue(overdue.multiply(BigDecimal.valueOf(100)).compareTo(open.multiply(BigDecimal.TEN)) >= 0,
                     entity.code() + " minimum overdue share");
             assertTrue(overdue.multiply(BigDecimal.valueOf(100)).compareTo(open.multiply(BigDecimal.valueOf(30))) <= 0,
@@ -175,6 +182,131 @@ final class DemoDataTestAssertions {
                 assertTrue(revenue.signum() > 0, entity.code() + " has no posted B2B revenue in " + month);
             }
             summary.add(entity.code() + " B2B net revenue by month: " + monthlyRevenue);
+        }
+        return List.copyOf(summary);
+    }
+
+    /** Verifies Retail B2C Sales orders, posted invoices, calendar coverage and its pre-Christmas revenue peak. */
+    static List<String> assertRetailSalesHistory(Actor actor, DemoRun run, PlatformService platform,
+                                                SalesService sales, ReceivablesService receivables) {
+        LegalEntity retail = platform.legalEntities(actor).stream()
+                .filter(entity -> entity.code().equals("DEMO-RETAIL")).findFirst().orElseThrow();
+        List<SalesOrder> orders = new java.util.ArrayList<>();
+        for (int pageNumber = 0; ; pageNumber++) {
+            var page = sales.searchOrders(actor, retail.id(), "RETAIL-WEB-", null, pageNumber, 100);
+            orders.addAll(page.entries());
+            if (!page.hasNext()) break;
+        }
+        assertEquals(retailOrderTarget(run.profile()) - 2, orders.size(), "Retail B2C order count");
+        Map<Long, LocalDate> orderDates = new java.util.HashMap<>();
+        Map<YearMonth, Integer> ordersByMonth = new TreeMap<>();
+        int weekendOrders = 0;
+        int preChristmasOrders = 0;
+        for (SalesOrder order : orders) {
+            assertTrue(order.reference().startsWith("RETAIL-WEB-"));
+            assertEquals(org.kitchensink.erp.sales.api.SalesOrderStatus.FULFILLED, order.status(), order.reference());
+            assertFalse(order.orderDate().isBefore(run.historyStartsOn()), order.reference());
+            assertFalse(order.orderDate().isAfter(run.endDate()), order.reference());
+            orderDates.put(order.id(), order.orderDate());
+            ordersByMonth.merge(YearMonth.from(order.orderDate()), 1, Integer::sum);
+            if (order.orderDate().getDayOfWeek().getValue() > 5) weekendOrders++;
+            if (order.orderDate().getMonthValue() == 12 && order.orderDate().getDayOfMonth() <= 24) {
+                preChristmasOrders++;
+            }
+        }
+
+        List<ReceivableInvoice> invoices = new java.util.ArrayList<>();
+        for (int pageNumber = 0; ; pageNumber++) {
+            var page = receivables.searchInvoices(actor, retail.id(), "DEMO-RETAIL-INV-", null, pageNumber, 100);
+            invoices.addAll(page.entries());
+            if (!page.hasNext()) break;
+        }
+        assertEquals(orders.size(), invoices.size(), "Retail has one posted invoice per completed B2C order");
+        Map<YearMonth, BigDecimal> monthlyRevenue = new TreeMap<>();
+        for (ReceivableInvoice invoice : invoices) {
+            assertEquals(ReceivableInvoiceStatus.POSTED, invoice.status(), invoice.reference());
+            assertEquals(ReceivableInvoiceSourceType.SALES, invoice.sourceType(), invoice.reference());
+            assertNotNull(invoice.salesOrderId(), invoice.reference());
+            assertTrue(orderDates.containsKey(invoice.salesOrderId()), invoice.reference());
+            assertEquals(orderDates.get(invoice.salesOrderId()), invoice.invoiceDate(), invoice.reference());
+            assertTrue(invoice.netAmount().signum() > 0, invoice.reference());
+            monthlyRevenue.merge(YearMonth.from(invoice.invoiceDate()), invoice.netAmount(), BigDecimal::add);
+        }
+
+        if (!run.profile().testOnly()) {
+            assertTrue(weekendOrders > 0, "Retail B2C orders include weekend dates");
+            assertTrue(preChristmasOrders > 0, "Retail orders include pre-Christmas dates");
+            YearMonth firstMonth = YearMonth.from(run.historyStartsOn());
+            YearMonth lastMonth = YearMonth.from(run.endDate());
+            for (YearMonth month = firstMonth; !month.isAfter(lastMonth); month = month.plusMonths(1)) {
+                assertTrue(ordersByMonth.getOrDefault(month, 0) > 0, "Retail has no orders in " + month);
+                assertTrue(monthlyRevenue.getOrDefault(month, BigDecimal.ZERO).signum() > 0,
+                        "Retail has no posted net revenue in " + month);
+            }
+            BigDecimal decemberPeak = monthlyRevenue.entrySet().stream()
+                    .filter(entry -> entry.getKey().getMonthValue() == 12)
+                    .map(Map.Entry::getValue).max(BigDecimal::compareTo)
+                    .orElseThrow(() -> new AssertionError("Retail history has no December revenue."));
+            BigDecimal otherMonthRevenue = monthlyRevenue.entrySet().stream()
+                    .filter(entry -> entry.getKey().getMonthValue() != 12)
+                    .map(Map.Entry::getValue).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal otherMonthPeak = monthlyRevenue.entrySet().stream()
+                    .filter(entry -> entry.getKey().getMonthValue() != 12)
+                    .map(Map.Entry::getValue).max(BigDecimal::compareTo)
+                    .orElseThrow(() -> new AssertionError("Retail history has no non-December revenue."));
+            long otherMonthCount = monthlyRevenue.keySet().stream()
+                    .filter(month -> month.getMonthValue() != 12).count();
+            BigDecimal otherMonthAverage = otherMonthRevenue.divide(BigDecimal.valueOf(otherMonthCount), 2,
+                    java.math.RoundingMode.HALF_UP);
+            assertTrue(decemberPeak.compareTo(otherMonthAverage.multiply(new BigDecimal("1.6"))) > 0,
+                    "December net revenue is the visible pre-Christmas peak: " + monthlyRevenue);
+            assertTrue(decemberPeak.compareTo(otherMonthPeak) > 0,
+                    "December net revenue exceeds every non-December month: " + monthlyRevenue);
+        }
+        return List.of("DEMO-RETAIL: " + orders.size() + " fulfilled web orders, " + invoices.size()
+                + " posted invoices; " + weekendOrders + " weekend orders; " + preChristmasOrders
+                + " orders before Christmas; monthly net revenue " + monthlyRevenue);
+    }
+
+    /** Checks public Storefront visibility, positive B2C price quotes and available stock for three SKUs. */
+    static List<String> assertRetailCatalogHasPricesAndStock(Actor actor, DemoRun run, PlatformService platform,
+                                                              StorefrontService storefront, PricingService pricing) {
+        LegalEntity retail = platform.legalEntities(actor).stream()
+                .filter(entity -> entity.code().equals("DEMO-RETAIL")).findFirst().orElseThrow();
+        PricingPriceBook book = pricing.searchPriceBooks(actor, retail.id(), "DEMO-RETAIL", PricingChannel.B2C,
+                        PricingStatus.ACTIVE, 0, 10).entries().stream()
+                .filter(candidate -> candidate.code().equals("DEMO-RETAIL"))
+                .findFirst().orElseThrow(() -> new AssertionError("Retail B2C price book is not active."));
+        Map<Long, BigDecimal> prices = new java.util.HashMap<>();
+        for (PricingBookItem item : pricing.bookItems(actor, retail.id(), book.id())) {
+            prices.put(item.skuId(), item.unitPrice());
+        }
+        List<StorefrontItem> stocked = new java.util.ArrayList<>();
+        for (int pageNumber = 0; ; pageNumber++) {
+            var page = storefront.searchProducts(actor, retail.id(), "", pageNumber, 100);
+            for (StorefrontItem item : page.entries()) {
+                if (item.available().signum() > 0 && prices.getOrDefault(item.skuId(), BigDecimal.ZERO).signum() > 0) {
+                    stocked.add(item);
+                    if (stocked.size() == 3) break;
+                }
+            }
+            if (stocked.size() == 3 || !page.hasNext()) break;
+        }
+        assertEquals(3, stocked.size(), "At least three published products have price and stock");
+        List<String> summary = new java.util.ArrayList<>();
+        for (StorefrontItem item : stocked) {
+            storefront.setCartQuantity(actor, retail.id(), item.skuId(), BigDecimal.ONE);
+            try {
+                var quote = storefront.previewCart(actor, retail.id(), null, book.id(), "", retail.currency(), "GB",
+                        run.endDate());
+                assertEquals(1, quote.lines().size());
+                assertEquals(item.skuId(), quote.lines().getFirst().skuId());
+                assertTrue(quote.targetMerchandiseNet().signum() > 0, item.sku());
+            } finally {
+                storefront.removeCartLine(actor, retail.id(), item.skuId());
+            }
+            summary.add(item.sku() + ": price " + prices.get(item.skuId()) + " " + retail.currency()
+                    + ", available " + item.available());
         }
         return List.copyOf(summary);
     }
@@ -237,7 +369,7 @@ final class DemoDataTestAssertions {
         Map<String, Map<SalesOrderStatus, Integer>> expected = expectedSalesOrderCounts(run.profile());
         List<String> evidence = new java.util.ArrayList<>();
         for (LegalEntity entity : platform.legalEntities(actor).stream()
-                .filter(row -> row.code().startsWith("DEMO-"))
+                .filter(row -> row.code().equals("DEMO-MFG") || row.code().equals("DEMO-WHOLESALE"))
                 .sorted(java.util.Comparator.comparing(LegalEntity::code)).toList()) {
             int b2bOrders = 0;
             for (int pageNumber = 0; ; pageNumber++) {
@@ -263,15 +395,16 @@ final class DemoDataTestAssertions {
         Map<SalesOrderStatus, Integer> retail = emptySalesOrderCounts();
         retail.put(SalesOrderStatus.DRAFT, 1);
         retail.put(SalesOrderStatus.ON_HOLD, 1);
+        retail.put(SalesOrderStatus.FULFILLED, retailOrderTarget(profile) - 2);
         return Map.of("DEMO-MFG", expectedB2bSalesOrders(b2bOrderTarget(profile, 0)),
                 "DEMO-WHOLESALE", expectedB2bSalesOrders(b2bOrderTarget(profile, 1)),
                 "DEMO-RETAIL", java.util.Collections.unmodifiableMap(retail));
     }
 
-    /** Expected per-company posted B2B invoice counts for a generated manifest. */
+    /** Expected per-company posted Sales invoice counts for a generated manifest. */
     static Map<String, Integer> expectedReceivableInvoiceCounts(DemoRun run) {
         return Map.of("DEMO-MFG", completedB2bOrders(run, 0),
-                "DEMO-WHOLESALE", completedB2bOrders(run, 1), "DEMO-RETAIL", 0);
+                "DEMO-WHOLESALE", completedB2bOrders(run, 1), "DEMO-RETAIL", retailOrderTarget(run.profile()) - 2);
     }
 
 
@@ -285,6 +418,10 @@ final class DemoDataTestAssertions {
 
     private static int b2bOrderTarget(DemoProfile profile, int companyIndex) {
         return (int) Math.round(profile.targets().salesOrders() * (companyIndex == 0 ? 0.15 : 0.40));
+    }
+
+    private static int retailOrderTarget(DemoProfile profile) {
+        return (int) Math.round(profile.targets().salesOrders() * 0.45);
     }
 
     private static Map<SalesOrderStatus, Integer> expectedB2bSalesOrders(int target) {

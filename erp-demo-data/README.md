@@ -17,8 +17,8 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 27 Sales orders, 19
-Receivables invoices and 19 payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 45 Sales orders, 37
+Receivables invoices and 37 payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
 property), `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -47,14 +47,14 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 868 | 4,072 |
+| Physical inventory movement rows | 1,542 | 7,446 |
 | Partially received purchase orders | 3 | 3 |
-| Sales orders (all statuses) | 827 | 4,127 |
-| Posted B2B receivable invoices | 798 | 4,002 |
-| Allocated customer payments | 636 | 3,223 |
+| Sales orders (all statuses) | 1,500 | 7,500 |
+| Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
+| Allocated customer payments | date-dependent | date-dependent |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
 | Opening cash/equity accounts | 6 | 6 |
-| B2B receivables/VAT/revenue accounts | 6 | 6 |
+| Sales receivables/VAT/revenue accounts | 9 | 9 |
 | Opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
@@ -62,22 +62,26 @@ The first usable spec 25 slice includes:
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
 | Discoverable guided scenarios | 26 | 26 |
 
-| Profile | Entity | Sales orders | Posted B2B invoices | Allocated payments |
+| Profile | Entity | Sales orders | Posted Sales invoices | Allocated payments |
 | --- | --- | ---: | ---: | ---: |
 | Tiny | Manufacturing | 7 | 4 | 4 |
 | Tiny | Wholesale | 18 | 15 | 15 |
-| Tiny | Retail | 2 | 0 | 0 |
+| Tiny | Retail | 20 | 18 | 18 |
 | Small | Manufacturing | 225 | 217 | 157 |
 | Small | Wholesale | 600 | 581 | 479 |
-| Small | Retail | 2 | 0 | 0 |
+| Small | Retail | 675 | 673 | date-dependent |
 | Medium | Manufacturing | 1,125 | 1,091 | 812 |
 | Medium | Wholesale | 3,000 | 2,911 | 2,411 |
-| Medium | Retail | 2 | 0 | 0 |
+| Medium | Retail | 3,375 | 3,373 | date-dependent |
 
-Small and Medium additionally have one posted B2B invoice in each intersecting
+Small and Medium have posted B2B and Retail invoices in each intersecting
 calendar-month bucket; the inclusive 24-month date window intersects 24 or 25
-calendar months depending on its boundary dates. Receivables balances and every
-month's posted net revenue are checked through the public services.
+calendar months depending on its boundary dates. Retail has a visible December
+pre-Christmas sales peak, includes weekend order dates, and uses public Storefront
+catalog/quote plus Sales operations. Receivables balances and monthly net revenue
+are checked through the public services. Small/Medium payment totals vary with the
+selected end date because current and overdue invoice balances intentionally remain
+open; the generated totals are deterministic for a given end date.
 
 Master-data volume follows spec 25; transactional history is curated, not the full
 full-volume history. Medium scales master data while
@@ -105,19 +109,20 @@ labels and illustrative hourly rates contain no real personal, banking, or tax
 details. The directory is available at `/workforce`; no time entries, expenses,
 payroll run, or journal is created.
 The B2B history uses 15% of each profile's order target for Manufacturing and 40%
-for Wholesale; Retail keeps only its two master-data Sales examples. Each B2B company
-has a two-week open-order horizon, a small draft set and one posted invoice per
-completed shipment. The receipt quantity covers shipped orders, remaining reservations
-and three months of planned stock. Loadable profiles leave posted invoice balances in
-all five AR aging buckets, with 20% of open receivables overdue; TINY pays its invoices
-in full for the normal-build determinism fixture.
+for Wholesale. Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
+shipment and three months of planned stock; its public Storefront price previews do
+not consume pending checkout simulations. Each B2B company has a two-week open-order
+horizon, a small draft set and one posted invoice per completed shipment. Loadable
+profiles leave posted invoice balances in all five AR aging buckets, with 20% of open
+receivables overdue; TINY pays its invoices in full for the normal-build determinism
+fixture.
 No purchase invoices or stock-cost/COGS journals, Treasury bank accounts, assets,
 subscriptions, production orders or service tickets are seeded. Required Workflow,
 Quality, Service and Reporting orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
-Part-specific seeded generators (`DemoLoadContext.random`) determine B2B customer,
-SKU and monthly quantity mixes repeatably; references use stable sequences. The
+Part-specific seeded generators (`DemoLoadContext.random`) determine B2B/Retail
+customer, SKU and monthly quantity mixes repeatably; references use stable sequences. The
 generator depends only on version, size, end date and part key, never on the wall
 clock. The SHA-256
 fingerprint identifies recipe version, size and end date (not generated DB IDs). A
@@ -127,7 +132,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v12` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v13` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -161,8 +166,9 @@ with 52.00 in transit. Reserved sink stock is 20 on hand / 5 reserved / 15 avail
 The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt does
 not also receive stock. The separate opening-balance entry is not derived from
 these stock or PO examples. B2B shipments consume only the separately received
-trade SKUs; their invoices and cash-in-hand payments post through Receivables, but
-the seed creates no Inventory/COGS journal or purchase invoice.
+trade SKUs; Retail receives planned B2C stock and fulfills dated web orders. Their
+invoices and cash-in-hand payments post through Receivables, but the seed creates no
+Inventory/COGS journal or purchase invoice.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration
