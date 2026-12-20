@@ -303,12 +303,13 @@ The workflow module in prompt 23 is the planned orchestration boundary.
 
 Inventory owns the `inventory_*` warehouse, bin, SKU snapshot, batch, serial
 state, balance, FIFO layer, movement, receipt, reservation, transfer, count,
-reorder-point, return and document-history tables introduced by V06001. Every
-business row is constrained by legal entity and composite foreign keys keep
-document, bin, SKU and batch references in the same entity. Catalog is read
-through its public SKU and unit-conversion APIs; optional location references
-are validated through Platform. Inventory does not write Platform, Catalog or
-Accounting tables.
+reorder-point, return and document-history tables introduced by V06001, plus
+the WIP source-line provenance table introduced by V06003. Every business row
+is constrained by legal entity and composite foreign keys keep document, bin,
+SKU and batch references in the same entity. Catalog is read through its
+public SKU and unit-conversion APIs; optional location references are validated
+through Platform. Inventory does not write Platform, Catalog or Accounting
+tables.
 
 Receipt, transfer and count drafts retain line snapshots and append status
 history; posting and their inventory movements share one transaction with the
@@ -316,10 +317,16 @@ Platform audit event. Posted movement headers and lines are immutable through
 the service. Reservations hold exact batch/bin allocations and release or
 fulfillment updates availability transactionally. FIFO layers preserve their
 remaining value across partial consumption. Entity-row locking serializes
-mutations, including concurrent stock issues. A restockable return references
-an issue line, enforces the remaining returnable quantity and restores the
-captured cost in the same local transaction. No receipt-accrual or shipment
-journal is created yet; Workflow prompt 23 is responsible for coordinating
+mutations, including concurrent stock issues. New issue and fulfilled
+reservation lines record `VERIFIED_UNLINKED` provenance; a legacy line with no
+state row is `UNKNOWN`. Ordinary returns classify and lock the source line
+before retry lookup and proceed only for verified-unlinked lines. The optional
+Workflow verifier establishes exact WIP links in Inventory state; a prior
+ordinary return prevents linking, and linked/unknown lines fail closed. No
+WIP disposition events or linked-return command are included here. A
+restockable ordinary return enforces the remaining returnable quantity and
+restores captured cost in the same local transaction. No receipt-accrual or
+shipment journal is created yet; Workflow prompt 23 coordinates future
 cross-module physical and financial effects.
 
 Procurement owns its `procurement_*` supplier controls, contracts, catalogs,

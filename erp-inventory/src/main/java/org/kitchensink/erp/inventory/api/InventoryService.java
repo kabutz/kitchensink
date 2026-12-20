@@ -226,6 +226,19 @@ public interface InventoryService {
     long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId, int issueLineNumber,
                        long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
                        String reason);
+    /**
+     * Establishes the trusted Workflow link for one posted issue line. Inventory verifies the link and
+     * serializes it against ordinary returns; a source line with a committed return cannot be linked.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity
+     * @param issueMovementId posted Inventory issue movement
+     * @param issueLineNumber one-based source line within that movement
+     * @throws IllegalArgumentException if the line is missing, invalid, already returned, or not verifiably linked
+     * @throws IllegalStateException if the Workflow verifier is unavailable or fails
+     * @throws SecurityException if the actor cannot change inventory
+     */
+    void establishWipSourceLink(Actor actor, long entityId, long issueMovementId, int issueLineNumber);
 
     /**
      * Places a quality hold on unreserved, unheld stock of one bin/SKU/batch. {@code batchCode} is the

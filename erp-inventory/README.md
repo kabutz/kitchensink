@@ -30,8 +30,26 @@ per serial; a serial already posted for that SKU cannot be received again.
 Transfers move allocated FIFO costs into transit at dispatch and create
 destination layers at receipt. Both steps are local transactions. A return
 references an issued movement line and cannot exceed its remaining unreturned
-quantity; a restockable return restores the captured issue cost. Counts
-snapshot expected balances when opened and post only recorded variances.
+quantity; a restockable return restores the captured issue cost. Ordinary
+returns require a verified-unlinked source line; linked and unknown lines are
+rejected before even an exact return retry. Counts snapshot expected balances
+when opened and post only recorded variances.
+
+## WIP source-line provenance
+
+Each new `ISSUE` and fulfilled `RESERVATION` movement line has one Inventory-owned
+source-state row. New lines start `VERIFIED_UNLINKED`; `establishWipSourceLink`
+uses the optional `InventoryWipSourceVerifier` port to validate and persist the
+exact Workflow event and work-order/run/material-line identifiers. The source
+line lock serializes linking with ordinary returns, and a link is rejected if
+any ordinary return has already committed.
+
+An older issue line without a source-state row is `UNKNOWN`, not implicitly
+unlinked. `V06003` does not backfill legacy lines, and ordinary `receiveReturn`
+and `/inventory/returns` reject `LINKED` and `UNKNOWN` lines before saved-result
+lookup. This slice does not implement Workflow, WIP disposition events, or a
+WIP-linked return command; ordinary returns remain available for verified
+unlinked source lines only.
 
 Document transitions:
 
@@ -57,8 +75,9 @@ event shares a local transaction. Entity-row locking serializes balance
 mutations, including concurrent issue attempts. These local personas are a
 teaching convenience, not production authentication.
 
-The module migrations are `V06001__inventory_stock_control.sql` and the append-only
-`V06002__inventory_quality_hold.sql` (quality holds, see below). See
+The module migrations are `V06001__inventory_stock_control.sql`, the append-only
+`V06002__inventory_quality_hold.sql` (quality holds, see below), and
+`V06003__inventory_wip_disposition_state.sql`. See
 `docs/business-rules.md` for rule-to-test evidence,
 `docs/data-dictionary.md` for schema ownership,
 `docs/data-ownership.md` for transaction and integration boundaries, and

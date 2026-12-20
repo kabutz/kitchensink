@@ -358,6 +358,58 @@ class InventoryWebTest {
                         org.hamcrest.Matchers.containsString("returnedOn"))));
     }
 
+    /** INV-WIP-01: the ordinary return route rejects an unknown source before exact retry lookup. */
+    @Test
+    void returnRouteRejectsExactRetryForUnknownLegacySource() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "WEB-WIP-RET", "WIP return entity", "EUR");
+        long entity = platform.legalEntities(admin).stream().filter(row -> row.code().equals("WEB-WIP-RET"))
+                .findFirst().orElseThrow().id();
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(admin, entity, "WEB-WIP-F", "WIP return family");
+        catalog.createCategory(admin, entity, "WEB-WIP-C", "WIP return category", null);
+        long sku = catalog.createProduct(admin, entity, "WEB-WIP-SKU", "WIP return SKU", "WEB-WIP-F",
+                "WEB-WIP-C", "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "WEB-WIP-WH", "WIP return warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "WEB-WIP-BIN", "WIP return bin");
+        var date = java.time.LocalDate.of(2030, 6, 15);
+        long receipt = inventory.createReceipt(admin, entity, "WEB-WIP-RCV", bin, date, "WIP return stock",
+                java.util.List.of(new StockItemRequest(sku, BigDecimal.ONE, "EA", new BigDecimal("4"),
+                        null, null, java.util.List.of(), "WIP stock")));
+        inventory.postReceipt(admin, entity, receipt);
+        var issue = inventory.issue(admin, entity, "WEB-WIP-ISS", bin, date, "WIP return issue",
+                java.util.List.of(new StockItemRequest(sku, BigDecimal.ONE, "EA", BigDecimal.ZERO,
+                        null, null, java.util.List.of(), "WIP source")));
+        String reference = "WEB-WIP-RETURN";
+        long original = inventory.receiveReturn(admin, entity, reference, issue.id(), 1, bin,
+                BigDecimal.ONE, date.plusDays(1), true, "Legacy return replay");
+        jdbc.update("DELETE FROM inventory_wip_disposition_state WHERE entity_id = ? "
+                        + "AND issue_movement_id = ? AND issue_line_number = ?",
+                entity, issue.id(), 1);
+        int movementCount = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ?",
+                Integer.class, entity);
+        int auditCount = platform.audit(admin).size();
+        MockHttpSession session = session("admin");
+        session.setAttribute("entityId", entity);
+
+        mvc.perform(post("/inventory/returns").session(session).param("reference", reference)
+                        .param("issueMovementId", Long.toString(issue.id())).param("issueLineNumber", "1")
+                        .param("destinationBinId", Long.toString(bin)).param("quantity", "1")
+                        .param("date", date.plusDays(1).toString()).param("restockable", "true")
+                        .param("reason", "Legacy return replay"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString("verified unlinked")));
+
+        assertEquals(original, inventory.searchMovements(admin, entity, reference, 0, 10)
+                .entries().getFirst().id());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_return WHERE entity_id = ?",
+                Integer.class, entity));
+        assertEquals(movementCount, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ?",
+                Integer.class, entity));
+        assertEquals(auditCount, platform.audit(admin).size());
+    }
+
     /** INV-TRACE-02: real lot/serial links lead to exact mixed-document trace with currency and errors. */
     @Test
     void exactTracePageRendersMatchingLinesAndEntityErrors() throws Exception {

@@ -52,6 +52,9 @@ import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
 import org.kitchensink.erp.inventory.api.InventoryValuationRow;
 import org.kitchensink.erp.inventory.api.InventoryWarehouse;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceClassification;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceResolution;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.Location;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -92,12 +95,32 @@ public class JdbcInventoryService implements InventoryService {
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final CatalogService catalog;
+    private final InventoryWipSourceVerifier wipSourceVerifier;
 
-    /** Creates the inventory service with its public Platform and Catalog collaborators. */
+    /** Creates the inventory service without an optional Workflow verifier.
+     *
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit contract
+     * @param catalog public product identity and unit-conversion contract
+     */
     public JdbcInventoryService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog) {
+        this(jdbc, platform, catalog, null);
+    }
+
+    /**
+     * Creates the inventory service with its public Platform, Catalog and optional Workflow collaborators.
+     *
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit contract
+     * @param catalog public product identity and unit-conversion contract
+     * @param wipSourceVerifier optional trusted Workflow verifier; absent configuration fails closed for WIP links
+     */
+    public JdbcInventoryService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+                                InventoryWipSourceVerifier wipSourceVerifier) {
         this.jdbc = jdbc;
         this.platform = platform;
         this.catalog = catalog;
+        this.wipSourceVerifier = wipSourceVerifier;
     }
 
     @Override
@@ -396,9 +419,11 @@ public class JdbcInventoryService implements InventoryService {
                 CostResult cost = consumeBatch(entityId, allocation.binId(), item.sku().id(),
                         allocation.batchId(), allocation.quantity(), false);
                 BatchHeader batch = batch(entityId, item.sku().id(), allocation.batchId());
-                insertMovementLine(entityId, movementId, ++movementLine, item.sku(), item.sku().unitCode(),
+                int movementLineNumber = ++movementLine;
+                insertMovementLine(entityId, movementId, movementLineNumber, item.sku(), item.sku().unitCode(),
                         allocation.binId(), null, allocation.batchId(), batch.code(), batch.serialCode(),
                         allocation.quantity(), cost.unitCost(), cost.value(), item.memo(), null, null);
+                recordVerifiedUnlinkedWipSource(entityId, movementId, movementLineNumber, actor);
                 setSerialState(entityId, item.sku().id(), allocation.batchId(), batch.serialCode(),
                         "ISSUED", null, movementDate, ref);
             }
@@ -590,9 +615,11 @@ public class JdbcInventoryService implements InventoryService {
             long batchId = batchId(entityId, sku.id(), allocation.batchCode());
             CostResult cost = consumeBatch(entityId, allocation.binId(), sku.id(), batchId,
                     allocation.quantity(), true);
-            insertMovementLine(entityId, movementId, ++lineNumber, sku, sku.unitCode(),
+            int movementLineNumber = ++lineNumber;
+            insertMovementLine(entityId, movementId, movementLineNumber, sku, sku.unitCode(),
                     allocation.binId(), null, batchId, allocation.batchCode(), allocation.serialCode(),
                     allocation.quantity(), cost.unitCost(), cost.value(), "Reservation fulfilled", null, null);
+            recordVerifiedUnlinkedWipSource(entityId, movementId, movementLineNumber, actor);
             setSerialState(entityId, sku.id(), batchId, allocation.serialCode(),
                     "ISSUED", null, effectiveMovementDate, movementReference);
         }
@@ -1222,6 +1249,13 @@ public class JdbcInventoryService implements InventoryService {
         LocalDate returnDate = requiredDate(date, "return date");
         String note = required(reason, 240, "return reason");
         BigDecimal qty = positiveQuantity(quantity, "return quantity");
+        lockIssueMovementLine(entityId, issueMovementId, issueLineNumber);
+        ReturnSource source = returnSource(entityId, issueMovementId, issueLineNumber);
+        requireReturnableSource(source);
+        InventoryWipSourceResolution provenance = wipSourceResolution(entityId, issueMovementId, issueLineNumber);
+        if (provenance.classification() != InventoryWipSourceClassification.VERIFIED_UNLINKED) {
+            throw new IllegalArgumentException("Ordinary returns require a verified unlinked issue line.");
+        }
         List<ReturnRetry> previous = jdbc.query("SELECT id, issue_movement_id, issue_line_number, quantity, restockable "
                         + "FROM inventory_return WHERE entity_id = ? AND reference = ?",
                 (rs, row) -> new ReturnRetry(rs.getLong("id"), rs.getLong("issue_movement_id"),
@@ -1243,25 +1277,6 @@ public class JdbcInventoryService implements InventoryService {
             return prior.id();
         }
         bin(actor, entityId, destinationBinId, true);
-        ReturnSource source = jdbc.query("SELECT l.*, m.source_type, m.movement_date, s.tracking_policy, "
-                        + "b.expires_on FROM inventory_movement_line l JOIN inventory_movement m "
-                        + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
-                        + "JOIN inventory_batch b ON b.entity_id = l.entity_id AND b.sku_id = l.sku_id "
-                        + "AND b.id = l.batch_id JOIN inventory_sku_snapshot s "
-                        + "ON s.entity_id = l.entity_id AND s.sku_id = l.sku_id "
-                        + "WHERE l.entity_id = ? AND l.movement_id = ? AND l.line_number = ?",
-                (rs, row) -> new ReturnSource(rs.getLong("sku_id"), rs.getString("sku_code"),
-                        rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("batch_id"),
-                        rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
-                        rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"),
-                        rs.getString("source_type"), rs.getDate("movement_date").toLocalDate(),
-                        rs.getString("tracking_policy"), rs.getDate("expires_on") == null
-                                ? null : rs.getDate("expires_on").toLocalDate()),
-                entityId, issueMovementId, issueLineNumber).stream().findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("Issue line not found in this entity."));
-        if (!"ISSUE".equals(source.sourceType()) && !"RESERVATION".equals(source.sourceType())) {
-            throw new IllegalArgumentException("Returns must reference an earlier issued movement.");
-        }
         if (returnDate.isBefore(source.issueDate())) {
             throw new IllegalArgumentException("Return date cannot precede the original issue.");
         }
@@ -1315,6 +1330,65 @@ public class JdbcInventoryService implements InventoryService {
         return movementId;
     }
 
+    @Override
+    @Transactional
+    public void establishWipSourceLink(Actor actor, long entityId, long issueMovementId, int issueLineNumber) {
+        authorizeWrite(actor, entityId);
+        if (issueMovementId < 1 || issueLineNumber < 1) {
+            throw new IllegalArgumentException("A positive issue movement and line number are required.");
+        }
+        lockEntity(entityId);
+        lockIssueMovementLine(entityId, issueMovementId, issueLineNumber);
+        ReturnSource source = returnSource(entityId, issueMovementId, issueLineNumber);
+        requireReturnableSource(source);
+        InventoryWipSourceResolution current = wipSourceResolution(entityId, issueMovementId,
+                issueLineNumber, true);
+        int existingReturns = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_return WHERE entity_id = ? "
+                        + "AND issue_movement_id = ? AND issue_line_number = ?",
+                Integer.class, entityId, issueMovementId, issueLineNumber);
+        if (existingReturns > 0) {
+            throw new IllegalArgumentException("An issue line with a committed ordinary return cannot be linked to WIP.");
+        }
+        if (wipSourceVerifier == null) {
+            throw new IllegalStateException("Inventory WIP source verifier is not configured.");
+        }
+        InventoryWipSourceResolution resolved;
+        try {
+            resolved = wipSourceVerifier.resolveWipSourceLink(actor, entityId, issueMovementId, issueLineNumber);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("Inventory WIP source verification failed.", ex);
+        }
+        if (resolved == null) {
+            throw new IllegalStateException("Inventory WIP source verifier returned no evidence.");
+        }
+        if (resolved.classification() != InventoryWipSourceClassification.LINKED) {
+            throw new IllegalArgumentException("Workflow did not verify a linked WIP source for this issue line.");
+        }
+        if (current.classification() == InventoryWipSourceClassification.LINKED) {
+            if (current.equals(resolved)) {
+                return;
+            }
+            throw new IllegalArgumentException("Issue line already has a different WIP source link.");
+        }
+        int changed = jdbc.update("UPDATE inventory_wip_disposition_state SET source_classification = 'LINKED', "
+                        + "work_order_id = ?, production_run_id = ?, material_line_number = ?, workflow_event_id = ?, "
+                        + "updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE entity_id = ? "
+                        + "AND issue_movement_id = ? AND issue_line_number = ?",
+                resolved.workOrderId(), resolved.productionRunId(), resolved.materialLineNumber(),
+                resolved.workflowEventId(), actor.id(), entityId, issueMovementId, issueLineNumber);
+        if (changed == 0) {
+            jdbc.update("INSERT INTO inventory_wip_disposition_state (entity_id, issue_movement_id, "
+                            + "issue_line_number, source_classification, work_order_id, production_run_id, "
+                            + "material_line_number, workflow_event_id, created_by, updated_by) "
+                            + "VALUES (?, ?, ?, 'LINKED', ?, ?, ?, ?, ?, ?)",
+                    entityId, issueMovementId, issueLineNumber, resolved.workOrderId(), resolved.productionRunId(),
+                    resolved.materialLineNumber(), resolved.workflowEventId(), actor.id(), actor.id());
+        } else if (changed != 1) {
+            throw new IllegalStateException("WIP source state changed unexpectedly while linking the issue line.");
+        }
+        audit(actor, "Inventory WIP source link established: " + issueMovementId + ":" + issueLineNumber);
+    }
+
     /** Historical physical return key; date/bin/reason are immutable movement snapshots. */
     private record ReturnRetry(long id, long issueMovementId, int issueLineNumber, BigDecimal quantity,
                                boolean restockable) {}
@@ -1326,6 +1400,72 @@ public class JdbcInventoryService implements InventoryService {
                                 String batchCode, String serialCode, BigDecimal quantity, BigDecimal unitCost,
                                 BigDecimal value, String sourceType, LocalDate issueDate, String trackingPolicy,
                                 LocalDate expiresOn) {}
+
+    private void lockIssueMovementLine(long entityId, long issueMovementId, int issueLineNumber) {
+        if (issueMovementId < 1 || issueLineNumber < 1) {
+            throw new IllegalArgumentException("A positive issue movement and line number are required.");
+        }
+        List<Long> lines = jdbc.query("SELECT movement_id FROM inventory_movement_line WHERE entity_id = ? "
+                        + "AND movement_id = ? AND line_number = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, issueMovementId, issueLineNumber);
+        if (lines.isEmpty()) {
+            throw new IllegalArgumentException("Issue line not found in this entity.");
+        }
+    }
+
+    private ReturnSource returnSource(long entityId, long issueMovementId, int issueLineNumber) {
+        return jdbc.query("SELECT l.*, m.source_type, m.movement_date, s.tracking_policy, b.expires_on "
+                        + "FROM inventory_movement_line l JOIN inventory_movement m "
+                        + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                        + "JOIN inventory_batch b ON b.entity_id = l.entity_id AND b.sku_id = l.sku_id "
+                        + "AND b.id = l.batch_id JOIN inventory_sku_snapshot s "
+                        + "ON s.entity_id = l.entity_id AND s.sku_id = l.sku_id "
+                        + "WHERE l.entity_id = ? AND l.movement_id = ? AND l.line_number = ?",
+                (rs, row) -> new ReturnSource(rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("batch_id"),
+                        rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"),
+                        rs.getString("source_type"), rs.getDate("movement_date").toLocalDate(),
+                        rs.getString("tracking_policy"), rs.getDate("expires_on") == null
+                                ? null : rs.getDate("expires_on").toLocalDate()),
+                entityId, issueMovementId, issueLineNumber).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Issue line not found in this entity."));
+    }
+
+    private static void requireReturnableSource(ReturnSource source) {
+        if (!"ISSUE".equals(source.sourceType()) && !"RESERVATION".equals(source.sourceType())) {
+            throw new IllegalArgumentException("Returns must reference an earlier issued movement.");
+        }
+    }
+
+    private InventoryWipSourceResolution wipSourceResolution(long entityId, long issueMovementId,
+                                                              int issueLineNumber) {
+        return wipSourceResolution(entityId, issueMovementId, issueLineNumber, false);
+    }
+
+    private InventoryWipSourceResolution wipSourceResolution(long entityId, long issueMovementId,
+                                                              int issueLineNumber, boolean lock) {
+        String lockClause = lock ? " FOR UPDATE" : "";
+        return jdbc.query("SELECT source_classification, work_order_id, production_run_id, material_line_number, "
+                        + "workflow_event_id FROM inventory_wip_disposition_state WHERE entity_id = ? "
+                        + "AND issue_movement_id = ? AND issue_line_number = ?" + lockClause,
+                (rs, row) -> new InventoryWipSourceResolution(
+                        InventoryWipSourceClassification.valueOf(rs.getString("source_classification")),
+                        rs.getObject("work_order_id", Long.class), rs.getObject("production_run_id", Long.class),
+                        rs.getObject("material_line_number", Integer.class),
+                        rs.getObject("workflow_event_id", Long.class)),
+                entityId, issueMovementId, issueLineNumber).stream().findFirst()
+                .orElseGet(() -> new InventoryWipSourceResolution(
+                        InventoryWipSourceClassification.UNKNOWN, null, null, null, null));
+    }
+
+    private void recordVerifiedUnlinkedWipSource(long entityId, long issueMovementId, int issueLineNumber,
+                                                  Actor actor) {
+        jdbc.update("INSERT INTO inventory_wip_disposition_state (entity_id, issue_movement_id, issue_line_number, "
+                        + "source_classification, created_by, updated_by) "
+                        + "VALUES (?, ?, ?, 'VERIFIED_UNLINKED', ?, ?)",
+                entityId, issueMovementId, issueLineNumber, actor.id(), actor.id());
+    }
 
     @Override
     @Transactional

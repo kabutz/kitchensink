@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 
 This describes the schema after platform migrations V01001–V01026, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
-Accounting migration V05001, Inventory migration V06001, Procurement
+Accounting migration V05001, Inventory migrations V06001–V06003, Procurement
 migrations V07001–V07002 and Storefront migrations V21001–V21003. Each module
 owns and writes its listed tables; other modules must use published APIs
 rather than writing them. See
@@ -150,7 +150,9 @@ is the sole operation that rounds per-line results, to cents HALF_UP.
 
 Inventory tables are created by V06001 and owned by `erp-inventory`. V06002 appends
 `inventory_balance.quality_held` (check `reserved + quality_held <= on_hand`) and the
-`inventory_quality_hold` and append-only `inventory_quality_hold_event` tables:
+`inventory_quality_hold` and append-only `inventory_quality_hold_event` tables.
+V06003 adds WIP source-line provenance without backfilling existing issue lines;
+an absent provenance row is classified as `UNKNOWN`:
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
@@ -169,6 +171,7 @@ Inventory tables are created by V06001 and owned by `erp-inventory`. V06002 appe
 | `inventory_count`, `inventory_count_line` | Count header and per-SKU/batch expected and nullable counted quantities | Reference is unique per entity; one line per SKU/batch. States are DRAFT, POSTED or CANCELLED. |
 | `inventory_reorder_point` | `entity_id`, `bin_id`, `sku_id`, `threshold DECIMAL(19,6)`, actor and change time | Composite primary key per bin/SKU; threshold is nonnegative. |
 | `inventory_return` | `id`, `entity_id`, `reference`, issue movement/line, `quantity DECIMAL(19,6)`, `restockable`, creator and timestamp | Reference is unique per entity; composite FK requires an existing movement line. Returned totals are capped by the source issue in the service. |
+| `inventory_wip_disposition_state` | entity/issue movement/line key, `source_classification`, nullable work-order/run/material-line/Workflow-event IDs, `cumulative_quantity DECIMAL(19,6)`, `cumulative_source_cost DECIMAL(19,2)`, creator/updater and timestamps | Composite FK binds to the Inventory movement line. `LINKED` requires complete positive Workflow IDs; `VERIFIED_UNLINKED` and `UNKNOWN` carry none. New issue/fulfilled-reservation lines start verified-unlinked; no row means unknown. |
 | `inventory_document_history` | entity/document type/document ID/revision, nullable prior status, new status, actor, time and reason | Composite key per document/revision; types are RECEIPT, TRANSFER, COUNT or RESERVATION. |
 
 Inventory owns only these tables and calls public Platform and Catalog
