@@ -26,3 +26,31 @@ Tests must reproduce the cross-line duplicate, cover mixed bulk/serial lines,
 normalized codes, legacy malformed draft posting, rollback/no effects, cancellation
 and recovery, valid repeated SKU lines with distinct serials, stable post retry
 and different-SKU serial identity. This proposal is pending owner acceptance.
+
+## Persisted serial canonicalization
+
+Proposed Inventory-owner decision: choose (b), reject any noncanonical serial
+saved in a draft. A saved serial must already equal the value accepted by the
+existing receipt serial normalization and grammar (including removal of
+surrounding whitespace). Posting must validate the entire persisted draft for
+canonical values before duplicate and registered-serial checks; it must not
+silently normalize or rewrite saved line values. For canonical values, duplicate
+and existing-serial checks continue to use the entity + SKU + canonical serial
+identity.
+
+If any saved serial is noncanonical, reject posting and leave the receipt
+unchanged in DRAFT so the operator can cancel and recreate it through the
+supported receipt API. Rejection must produce no movement, FIFO layer, balance
+change, serial-state change, document-history entry or audit effect. This
+decision does not change successful post retries or authorize any new API,
+migration or posting capability; the proposal remains PROPOSED.
+
+Required persisted-draft regression cases for the implementing issue:
+
+- Same-SKU values `SN-1` and ` SN-1 ` across saved lines are rejected, with the
+  draft unchanged and no movement, FIFO layer, balance, serial-state or audit
+  effect.
+- An imported saved value ` SN-1 ` when canonical `SN-1` is already registered
+  for that entity and SKU is rejected with the same unchanged-draft and no-effect
+  assertions. A canonical saved value matching an existing serial remains an
+  existing-serial conflict and must also be rejected without effects.
