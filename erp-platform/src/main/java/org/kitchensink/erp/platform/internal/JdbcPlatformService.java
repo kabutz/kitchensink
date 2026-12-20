@@ -1122,6 +1122,14 @@ public class JdbcPlatformService implements PlatformService {
     }
 
     @Override
+    public long unreadNotificationCount(Actor actor, long entityId) {
+        legalEntity(actor, entityId);
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM local_notification "
+                + "WHERE entity_id = ? AND recipient = ? AND read_at IS NULL", Long.class, entityId, actor.id());
+        return count == null ? 0 : count;
+    }
+
+    @Override
     public NotificationPage searchNotifications(Actor actor, long entityId, String text, int page, int size) {
         return searchNotifications(actor, entityId, text, NotificationReadStatus.ALL, page, size);
     }
