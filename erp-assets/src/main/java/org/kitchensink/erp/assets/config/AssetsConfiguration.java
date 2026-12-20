@@ -3,8 +3,14 @@
 package org.kitchensink.erp.assets.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.internal.JdbcAssetService;
@@ -45,5 +51,16 @@ public class AssetsConfiguration {
     public AssetService assetService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
                                      AccountingService accounting, @Qualifier("assetsClock") Clock clock) {
         return new JdbcAssetService(jdbc, platform, catalog, accounting, clock);
+    }
+
+    /**
+     * Registers the implemented Fixed Assets page in the shared application navigation.
+     * @return the Fixed Assets navigation contributor
+     */
+    @Bean
+    public ModuleNavigationContributor assetsNavigationContributor() {
+        return () -> List.of(new NavigationEntry("assets", "assets", NavigationGroup.FINANCE, 6,
+                "Fixed Assets", "/assets", "entity", List.of("/assets"), Actor.Role.VIEWER,
+                NavigationAvailability.AVAILABLE));
     }
 }

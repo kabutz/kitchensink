@@ -3,7 +3,13 @@
 package org.kitchensink.erp.projects.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.projects.internal.JdbcProjectsService;
@@ -33,5 +39,16 @@ public class ProjectsConfiguration {
     public ProjectsService projectsService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
                                            @Qualifier("projectsClock") Clock clock) {
         return new JdbcProjectsService(jdbc, platform, crm, clock);
+    }
+
+    /**
+     * Registers the implemented Projects pages in the shared application navigation.
+     * @return the Projects navigation contributor
+     */
+    @Bean
+    public ModuleNavigationContributor projectsNavigationContributor() {
+        return () -> List.of(new NavigationEntry("projects", "projects", NavigationGroup.PEOPLE_PROJECTS, 2,
+                "Projects", "/projects", "document", List.of("/projects", "/projects/{projectId}"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
     }
 }
