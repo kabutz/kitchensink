@@ -295,3 +295,35 @@ Superseded: the last sentence of the D2 row in 9.4 ("Core recommends; Core decid
 Added to section 7: the Online Store panel is `NOT_YET_REPORTED` until the price contract (base-price label or an effective-price read) is decided; when the base-price label is chosen, the label states that markup, tiers and tax are not applied; the Open Orders status set is read from the recorded Sales decision, not hard-coded from the recommendation.
 
 After merge, Planning publishes new exact-blob reviews for Core, Finance and Manufacturing.
+
+## 11. Third correction after exact-blob reviews of `22770bb8` and integrated fiscal-year reads (PROPOSED, append-only)
+
+Core (#883), Finance (#884) and Manufacturing (#885) returned REVISE on blob `22770bb81f8a6a13f23e2bfe2e114cff096f34fc`; the owner also decided D2 on #801. Sections 1 to 10 remain as history; this section supersedes only the points listed in 11.6. Source was re-read at `origin/master` `3373479436853a31ce399a8419ba8ea29c1656fa`. Nothing here declares a Reporting contract `AVAILABLE`; no application code, migration or registration is added.
+
+### 11.1 D1: use the explicit Platform fiscal year (R2)
+
+Merged #877 provides `PlatformService.fiscalYearOn(actor, entityId, date)`, returning an optional `FiscalYear(id, name, startsOn, endsOn)`. Its inclusive boundaries are explicitly configured, independent of posting periods and never inferred from a name or calendar year. Use the `FiscalYear` containing `asOf` as the Revenue YTD boundary and call `AccountingService.profitAndLoss(actor, entityId, startsOn, asOf)`; if no configured year contains `asOf`, report Revenue YTD as `NOT_YET_REPORTED` rather than guessing. D1 is no longer an open decision or a blocker for R2 when the API returns a year. No other revenue definition or comparator rule changes.
+
+### 11.2 D2: owner decision includes `ON_HOLD` (R1)
+
+The owner decided **yes** on #801: `ON_HOLD` orders count as open orders. This is an owner decision, not a Core recommendation or a Sales decision still pending. The counted statuses are `ON_HOLD`, `OPEN`, `PARTIALLY_RESERVED`, `READY_TO_FULFILL` and `PARTIALLY_FULFILLED`; `DRAFT` and terminal states are excluded. R1 is no longer blocked by D2. Its reporting regression tests must include `ON_HOLD` and verify draft and terminal states do not contribute.
+
+### 11.3 D3: Finance concurrence received (R6)
+
+Finance (#884) concurs with the proposed net outstanding purchase-pipeline value: `unitPrice × outstandingQuantity`, excluding tax and landed-cost estimates, grouped by each purchase-order currency. Include `APPROVED`, `ACKNOWLEDGED` and `PARTIALLY_RECEIVED` lines only when outstanding quantity is positive; exclude `SUBMITTED` and zero-remaining lines. This records Finance concurrence, not a Procurement decision or an available aggregate; R6 remains proposed pending the Procurement owner and its bounded read. The future R6 exact-value fixture must cover all included and excluded statuses, zero outstanding quantity and separate currencies without conversion or cross-currency summing.
+
+### 11.4 R9 test boundary: include maximum severity
+
+The proposed Risk alert remains `NOT_YET_REPORTED` until Risk provides a bounded count-by-severity read; `searchIncidents` has no total, and no alert definition is claimed. When the dashboard aggregate is implemented, its exact-value tests must count `OPEN` incidents and exclude `CLOSED` incidents, include severity `100` in the proposed `CRITICAL` band (80–100), and verify entity isolation. Existing Risk API boundary coverage for severity 100 is tracked separately in #892; it does not replace the future dashboard-aggregate test.
+
+### 11.5 D6: base book price proposal and fail-closed missing-item rule (R7)
+
+Core (#883) selects the labelled base-book-price option rather than a new effective-price read; Finance (#884) confirms that no tax-exclusive or checkout-price claim is supported. This remains a proposal for Pricing and Storefront, not an `AVAILABLE` price contract. Keep the unique active B2C book with no customer account as the context and fail closed when there are zero or multiple matching books. Show `PricingBookItem.unitPrice` in that book's `PricingPriceBook.currency` only as **Base book price — markup, volume tiers and tax are not applied**. If any displayed Storefront SKU has no matching book item, keep the entire Online Store panel `NOT_YET_REPORTED`; a unique book does not guarantee a row for every displayed SKU. The panel remains `NOT_YET_REPORTED` until Pricing and Storefront accept the price rule and complete product coverage is available.
+
+The future R7 tests must cover zero and multiple eligible books, a displayed SKU with no book item, and the exact base `unitPrice`, currency and label for a book with markup, a volume tier and an inclusive-tax rule. The assertion that the displayed amount equals `bookItems.unitPrice` applies only to this labelled base-price option; do not substitute the tiered, marked-up or tax-calculated quote amount.
+
+### 11.6 Superseded points and added tests
+
+Superseded: the D1 deferral in 3.1, 6, 9.4 and 9.6; the R2 `D1` blocker in section 4 and its D1-only `NOT_YET_REPORTED` condition in section 5; the pending D2 statements in 3.2, 6, 9.4 and 10.1 and the R1 D2 blocker in section 4; the “Finance concurrence still required” phrase in 9.4 D3; the missing-severity-endpoint test plan for R9; and section 10.2–10.3's alternative-price decision and incomplete Storefront fallback. Retained: D1 has no calendar fallback; D3 remains proposed until Procurement provides its read; R9 remains unreported until its owner aggregate exists; R7 remains unreported until Pricing/Storefront accept the base-price rule and every displayed SKU can be priced.
+
+Add to the common test plan in section 7: use the explicit inclusive fiscal-year boundaries and return `NOT_YET_REPORTED` when `fiscalYearOn` is empty; verify the owner-decided `ON_HOLD` count and exclusion of draft/terminal orders; verify R6 exact values, excluded statuses, zero remaining quantity and currency separation; verify R9 open/closed counting and severity 100 in `CRITICAL`; and verify R7 zero/multiple books, missing item fail-closed behavior, exact raw base price/currency/label, and disclosure that markup, tiers and tax are not applied.
