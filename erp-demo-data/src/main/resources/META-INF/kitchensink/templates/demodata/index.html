@@ -14,7 +14,7 @@
 <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
 <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
 <p class="alert alert-warning">This profile includes real catalog, CRM, prices, warehouses, physical stock and purchasing examples.
-Stock fixtures and supplier receipts are pending accounting integration. No journals, invoices, manufacturing orders or service tickets are seeded.</p>
+Only a balanced opening cash-in-hand/equity journal is posted; stock fixtures and supplier receipts are not posted to the ledger, so stock differs from its ledger account and profit has no cost of sales (REQ-0002-R13). No business transaction journals, invoices, manufacturing orders or service tickets are seeded.</p>
 <section th:if="${progress.state() == 'IN_PROGRESS' or progress.state() == 'FAILED'}"><h2>Load progress</h2>
 <p>State <span th:text="${progress.state()}"></span>: <span th:text="${progress.partsCompleted()}"></span> of <span th:text="${progress.partCount()}"></span> parts complete; next: <span th:text="${progress.currentPart()}"></span>. <span th:text="${progress.failure()}"></span></p></section>
 <section th:if="${run == null}"><h2>Load a dataset</h2>

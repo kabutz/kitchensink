@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
-/** Repeatable fictional master data and guided physical-only scenarios. */
+/** Repeatable fictional master data, guided scenarios, fiscal periods and opening balances. */
 module org.kitchensink.erp.demodata {
 requires transitive org.kitchensink.erp.foundation;
 requires org.kitchensink.erp.platform;
+requires org.kitchensink.erp.accounting;
 requires org.kitchensink.erp.crm;
 requires org.kitchensink.erp.catalog;
 requires org.kitchensink.erp.pricing;

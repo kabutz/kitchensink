@@ -49,6 +49,9 @@ The first usable spec 25 slice includes:
 | Active B2C catalog publications | 3 | 3 |
 | Physical stock movement documents | 66 | 66 |
 | Partially received purchase orders | 3 | 3 |
+| Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
+| Opening ledger accounts | 6 | 6 |
+| Opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Direct customer sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
@@ -80,9 +83,10 @@ Small seeds 10 and Medium 33 or 34 fictional employees per entity
 labels and illustrative hourly rates contain no real personal, banking, or tax
 details. The directory is available at `/workforce`; no time entries, expenses,
 payroll run, or journal is created.
-No invoices/journals, assets, subscriptions,
-production orders or service tickets are seeded. Required Workflow, Quality,
-Service and Reporting orchestration is absent. This is not completion of spec 25.
+Only the three opening-balance journals are posted. No sales or purchase invoices,
+payment journals, stock-cost journals, assets, subscriptions, production orders or
+service tickets are seeded. Required Workflow, Quality, Service and Reporting
+orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
 The content so far needs no random numbers: versioned integer sequences fix
@@ -96,8 +100,23 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v10` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v11` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
+
+## Fiscal periods and opening balances
+
+Each new entity receives open, inclusive calendar-month posting periods covering the
+24-month history window. The first and last periods are clipped to the selected
+history dates; periods remain open for later demo parts. Platform creates every
+period through its public API.
+
+Accounting creates `1000 Cash in hand` and `3000 Opening equity` and posts one
+balanced, idempotent `OPENING` journal per entity on the first history date. Each entry is
+100,000.00 in that entity's functional currency and uses
+`AccountingService.postOpeningBalances`. This is a general-ledger opening only,
+for physical cash-in-hand rather than a Treasury bank account or business
+transaction. No receivable, payable or stock-cost balances are fabricated in
+this part; it asserts no bank balance.
 
 ## Physical and purchasing examples
 
@@ -114,7 +133,9 @@ transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 7,490.00,
 with 52.00 in transit. Reserved sink stock is 20 on hand / 5 reserved / 15 available.
 The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt does
 not also receive stock. These examples are physical/purchasing only, pending
-accounting. No journals or invoice results are fabricated to hit volume targets.
+transactional accounting. The separate opening-balance entry is not derived from
+these stock or PO examples; no transaction journals or invoice results are fabricated
+to hit volume targets.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

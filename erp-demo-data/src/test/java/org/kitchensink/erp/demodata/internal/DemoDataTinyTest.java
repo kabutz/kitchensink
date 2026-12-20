@@ -6,10 +6,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,7 +24,8 @@ class DemoDataTinyTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
     private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
@@ -30,10 +33,11 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "projects_project", "projects_task",
-            "workforce_employee", "demo_seed_scenario", "demo_load_part");
+            "workforce_employee", "demo_seed_scenario", "demo_load_part", "fiscal_period", "accounting_account",
+            "accounting_journal", "accounting_journal_line");
 
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
-                            List<String> content) {}
+                            List<String> content, List<String> openingSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -42,6 +46,8 @@ class DemoDataTinyTest {
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true").run()) {
             DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.TINY, END);
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
+            List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(AccountingService.class));
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
@@ -59,7 +65,7 @@ class DemoDataTinyTest {
                     String.class));
             content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
-            return new Snapshot(run, counts, last, statuses, content);
+            return new Snapshot(run, counts, last, statuses, content, openingSummary);
         }
     }
 
@@ -72,6 +78,7 @@ class DemoDataTinyTest {
         assertEquals(first.counts(), second.counts());
         assertEquals(first.content(), second.content());
         assertEquals(first.partStatuses(), second.partStatuses());
+        assertEquals(first.openingSummary(), second.openingSummary());
         assertEquals(66, first.counts().get("catalog_sku"));
         assertEquals(26, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
@@ -79,8 +86,9 @@ class DemoDataTinyTest {
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
         assertFalse(second.lastMovement().isAfter(END));
-        assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE",
-                first.partStatuses());
+        assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
+                        + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
+                        + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE", first.partStatuses());
     }
 
     /** Without the test property the size is rejected, as in a packaged application, and nothing is created. */

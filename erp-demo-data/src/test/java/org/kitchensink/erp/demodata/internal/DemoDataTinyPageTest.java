@@ -18,7 +18,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:demo-tiny-page;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
-        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
+                + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
                 + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
@@ -45,5 +46,8 @@ class DemoDataTinyPageTest {
         String done = mvc.perform(get("/demo-data").sessionAttr("persona", "admin")).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ");
         assertTrue(done.contains("26 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("Only a balanced opening cash-in-hand/equity journal is posted")
+                && done.contains("stock differs from its ledger account")
+                && done.contains("profit has no cost of sales"), done);
     }
 }

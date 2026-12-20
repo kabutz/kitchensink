@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -71,8 +71,9 @@ subledgers and single-module posting flows; Treasury coordinates public APIs
 from Accounting, Receivables and Payables; Risk consumes public read APIs only.
 Finance module implementation and ownership evidence is recorded in
 `docs/agents/finance/handoff.md`. Demo Data is registered as an opt-in,
-fictional seed module; it writes through public module commands in a shared
-transaction and owns only its seed manifest. Workflow coordinates shipment
+fictional seed module; it writes through public module commands, including
+Accounting's opening-balance operation, in each ordered part transaction and
+owns only its seed manifest. Workflow coordinates shipment
 confirmation and stock-cost posting with Fulfillment and Accounting, Service
 billing through Service, Pricing and Receivables, and approved payroll and
 reimbursement posting through Workforce and Accounting.
@@ -231,11 +232,11 @@ The shared APIs available in this checkout include:
   and does not post payment or reserve inventory.
 * `DemoDataService`: `DemoRun seed(Actor, DemoProfile, LocalDate)` and
   `Optional<DemoRun> current(Actor)`. It is administrator-only and global to the
-  local installation; the explicit SMALL/STANDARD profile and fixed reference
+  local installation; the explicit SMALL/MEDIUM profile and fixed reference
   date identify a versioned repeatable recipe. Exact retries return the
   immutable manifest; a changed profile/date is rejected. Seeding is opt-in,
-  uses public module commands in one transaction, and writes only Demo Data's
-  V25001 control/manifest/scenario tables.
+  uses public module commands in per-part transactions, and writes only Demo Data's
+  V25001 control/manifest/scenario and V25002 progress tables.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors export only each module's `api` package. Contract
