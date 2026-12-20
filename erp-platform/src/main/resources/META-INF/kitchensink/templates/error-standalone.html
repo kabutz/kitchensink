@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark" th:fragment="page(content)">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b1220">
+  <title>Request error · KitchenSink ERP</title>
+  <link rel="icon" type="image/svg+xml" href="/kitchensink/img/kitchensink-icon.svg">
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-print.css" media="print">
+</head>
+<body>
+  <header class="container py-4">
+    <a class="ks-brand-name text-decoration-none" href="/about">KitchenSink <strong>ERP</strong></a>
+  </header>
+  <main id="page-main" tabindex="-1">
+    <th:block th:replace="${content}"></th:block>
+  </main>
+  <footer class="ks-error-footer">
+    AI-generated educational example for design patterns exercises. Not production software.
+  </footer>
+</body>
+</html>

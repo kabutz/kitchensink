@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('Request error', ~{::#error-content})} : ~{error-standalone :: page(~{::#error-content})}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -15,8 +16,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-print.css" media="print">
 </head>
 <body>
-  <header th:replace="~{platform/fragments/module-header :: moduleHeader}"></header>
-  <main id="page-main" tabindex="-1" class="container ks-error-main">
+  <section id="error-content" class="container ks-error-main">
     <section class="card ks-error-panel" aria-labelledby="error-title">
       <div class="card-body p-4 p-md-5">
         <p class="ks-error-code" th:if="${status != null and status >= 400 and status < 600}"
@@ -33,12 +33,13 @@
           <span th:case="409">The record changed before this action completed. Reload the page and review the current values before trying again.</span>
           <span th:case="*">The application could not complete this request. Try again later. If the problem persists, contact the project maintainer.</span>
         </p>
-        <a class="btn btn-primary ks-error-action" th:href="@{/dashboard}">Return to dashboard</a>
+        <p class="small text-body-secondary" th:if="${originalRequestUri != null}">
+          Request <code th:text="${originalRequestUri}"></code>
+          <span th:if="${originalStatus != null}" th:text="| · HTTP ${originalStatus}|"></span>
+        </p>
+        <a class="btn btn-primary ks-error-action" href="/dashboard">Return to dashboard</a>
       </div>
     </section>
-  </main>
-  <footer class="ks-error-footer">
-    AI-generated educational example for design patterns exercises. Not production software.
-  </footer>
+  </section>
 </body>
 </html>

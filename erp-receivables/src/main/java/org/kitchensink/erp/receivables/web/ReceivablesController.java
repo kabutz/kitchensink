@@ -11,6 +11,7 @@ import java.util.List;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
@@ -181,6 +182,7 @@ public class ReceivablesController {
     }
 
     /** Read-only printable invoice layout. */
+    @StandalonePrintView
     @GetMapping("/receivables/invoices/{id}/print")
     public String printInvoice(@PathVariable long id, HttpSession session, Model model) {
         try {

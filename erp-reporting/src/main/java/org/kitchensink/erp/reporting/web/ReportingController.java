@@ -9,6 +9,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
@@ -86,6 +87,7 @@ public class ReportingController {
     }
 
     /** Shows a print-friendly rendering of the same Projects page and currency totals. */
+    @StandalonePrintView
     @GetMapping("/reporting/project-margin/print")
     public String printProjectMargin(@RequestParam(required = false) ProjectStatus status,
                                      @RequestParam(defaultValue = "0") int page,
@@ -140,6 +142,7 @@ public class ReportingController {
     }
 
     /** Shows a print-friendly rendering of the same authorized statement rows and totals. */
+    @StandalonePrintView
     @GetMapping("/reporting/financial-dashboard/print")
     public String printFinancialDashboard(@RequestParam(required = false) LocalDate startsOn,
                                           @RequestParam(required = false) LocalDate endsOn,
@@ -194,6 +197,7 @@ public class ReportingController {
     }
 
     /** Shows a print-friendly rendering of the same authorized assessment. */
+    @StandalonePrintView
     @GetMapping("/reporting/inventory-aging/print")
     public String printInventoryAging(@RequestParam(required = false) LocalDate asOf,
                                       @RequestParam(defaultValue = "180") int daysSinceLastMovement,
@@ -243,6 +247,7 @@ public class ReportingController {
     }
 
     /** Shows a print-friendly rendering of the same authorized overdue rows and totals. */
+    @StandalonePrintView
     @GetMapping("/reporting/overdue-balances/print")
     public String printOverdueBalances(@RequestParam(required = false) LocalDate asOf,
                                        HttpSession session, Model model) {

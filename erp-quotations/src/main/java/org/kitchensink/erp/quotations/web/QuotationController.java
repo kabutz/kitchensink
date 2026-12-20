@@ -15,6 +15,7 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.quotations.api.QuotationConversionLineRequest;
@@ -95,6 +96,7 @@ public class QuotationController {
     }
 
     /** Renders a printable, local HTML proposal without generating or sending a file. */
+    @StandalonePrintView
     @GetMapping("/quotations/{id}/proposal")
     public String proposal(@PathVariable long id, HttpSession session, Model model) {
         return detailView(id, session, model, "quotations/proposal");
