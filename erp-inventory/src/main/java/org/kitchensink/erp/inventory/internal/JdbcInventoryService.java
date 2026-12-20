@@ -11,15 +11,17 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import org.kitchensink.erp.catalog.api.CatalogCategory;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.CatalogSku;
@@ -27,6 +29,7 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryBalance;
 import org.kitchensink.erp.inventory.api.InventoryBin;
+import org.kitchensink.erp.inventory.api.InventoryCategoryValue;
 import org.kitchensink.erp.inventory.api.InventoryCount;
 import org.kitchensink.erp.inventory.api.InventoryCountLine;
 import org.kitchensink.erp.inventory.api.InventoryDocumentHistory;
@@ -63,6 +66,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -1729,6 +1733,54 @@ public class JdbcInventoryService implements InventoryService {
         BigDecimal total = rows.stream().map(InventoryValuationRow::value)
                 .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
         return new InventoryValuation(total, rows);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<InventoryCategoryValue> valuationByCategory(Actor actor, long entityId, Long warehouseId) {
+        InventoryValuation valuation = valuation(actor, entityId, warehouseId);
+        if (valuation.totalValue().signum() == 0) {
+            return List.of();
+        }
+
+        Map<String, CatalogCategory> categories = new HashMap<>();
+        for (CatalogCategory category : catalog.categories(actor, entityId)) {
+            categories.put(category.code(), category);
+        }
+        Map<Long, CatalogSku> skus = new HashMap<>();
+        Map<String, BigDecimal> valuesByCategory = new TreeMap<>();
+        Map<String, String> namesByCategory = new HashMap<>();
+        for (InventoryValuationRow row : valuation.rows()) {
+            CatalogSku sku = skus.computeIfAbsent(row.skuId(), skuId -> catalog.sku(actor, entityId, skuId));
+            String categoryCode = sku.categoryCode();
+            String categoryName;
+            if (categoryCode == null || categoryCode.isBlank()) {
+                categoryCode = "UNCATEGORIZED";
+                categoryName = "Uncategorized";
+            } else {
+                CatalogCategory category = categories.get(categoryCode);
+                if (category == null) {
+                    throw new IllegalStateException("Inventory SKU refers to a missing Catalog category.");
+                }
+                categoryName = category.name();
+            }
+            String previousName = namesByCategory.putIfAbsent(categoryCode, categoryName);
+            if (previousName != null && !previousName.equals(categoryName)) {
+                throw new IllegalStateException("Inventory category identity has conflicting Catalog names.");
+            }
+            valuesByCategory.merge(categoryCode, row.value(), BigDecimal::add);
+        }
+
+        BigDecimal categoryTotal = valuesByCategory.values().stream()
+                .reduce(BigDecimal.ZERO, BigDecimal::add).setScale(2, RoundingMode.HALF_UP);
+        if (categoryTotal.compareTo(valuation.totalValue()) != 0) {
+            throw new IllegalStateException("Inventory category values do not reconcile to FIFO valuation.");
+        }
+        return valuesByCategory.entrySet().stream()
+                .map(entry -> new InventoryCategoryValue(entry.getKey(), namesByCategory.get(entry.getKey()),
+                        entry.getValue().setScale(2, RoundingMode.HALF_UP),
+                        entry.getValue().divide(valuation.totalValue(), 4, RoundingMode.HALF_UP)))
+                .toList();
     }
 
     @Override
