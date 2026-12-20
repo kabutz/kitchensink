@@ -5,7 +5,7 @@ package org.kitchensink.erp.manufacturing.api;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Persists work-order release and verified component-issue runs without completing production or receiving output. */
+/** Persists work-order production commands, cost evidence and gated completion without receiving finished output. */
 public interface WorkOrderProductionService {
     /** Releases a draft work order and appends its state history and audit event.
      * An exact reason retry returns the prior released snapshot without another event or audit.
@@ -35,6 +35,8 @@ public interface WorkOrderProductionService {
 
     /** Confirms actual minutes for one frozen operation and persists its labor and overhead evidence atomically.
      * An exact retry returns the prior confirmation and allocation identifiers without another audit event.
+     * Workflow owns the legal-entity lock and acquires it before this service locks the work-order row;
+     * standalone callers lock only the work order, and Manufacturing never locks the legal entity.
      * @param actor administrator confirming the operation
      * @param entityId owning legal entity
      * @param workOrderId persisted work-order identifier
@@ -45,6 +47,23 @@ public interface WorkOrderProductionService {
      */
     OperationConfirmation confirmOperation(Actor actor, long entityId, long workOrderId,
                                            OperationConfirmationRequest request);
+
+    /** Reverses an unconsumed operation confirmation without deleting its original rows.
+     * An exact retry returns the prior reversal; a reversed or consumed confirmation cannot be reversed again.
+     * Workflow owns the legal-entity lock and acquires it before this service locks the work-order row;
+     * standalone callers lock only the work order, and Manufacturing never locks the legal entity.
+     * @param actor administrator reversing the confirmation
+     * @param entityId owning legal entity
+     * @param confirmationId persisted confirmation identifier
+     * @param requestKey stable entity-local retry key
+     * @param reason required operator explanation, from 1 through 200 printable characters
+     * @return the immutable confirmation with its reversal evidence
+     * @throws IllegalArgumentException for a missing confirmation, invalid input, or conflicting retry
+     * @throws IllegalStateException when the work order is completed or either allocation has been consumed
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    OperationConfirmation reverseConfirmation(Actor actor, long entityId, long confirmationId,
+                                               String requestKey, String reason);
 
     /** Reads one entity-owned confirmation, including the immutable applied rates and generated allocations.
      * @param actor persona with access to the entity
@@ -57,7 +76,7 @@ public interface WorkOrderProductionService {
     OperationConfirmation confirmation(Actor actor, long entityId, long confirmationId);
 
     /** Reads all labor and overhead allocation evidence for one work order in allocation-identifier order.
-     * Future reversal and Workflow-mark fields are included but are not changed by this service slice.
+     * Reversed rows are retained; Workflow marks are created atomically by {@link #markAllocationsPosted}.
      * @param actor persona with access to the entity
      * @param entityId owning legal entity
      * @param workOrderId persisted work-order identifier
@@ -66,6 +85,36 @@ public interface WorkOrderProductionService {
      * @throws SecurityException when the actor cannot access the entity
      */
     List<ProductionCostAllocation> costAllocations(Actor actor, long entityId, long workOrderId);
+
+    /** Marks authoritative allocations as consumed by one Workflow output report.
+     * Ids are validated and processed in ascending order; exact retries return the stored rows without another audit.
+     * Workflow owns the legal-entity lock and acquires it before this service locks the work-order row;
+     * standalone callers lock only the work order, and Manufacturing never locks the legal entity.
+     * @param actor administrator posting the allocations
+     * @param entityId owning legal entity
+     * @param workOrderId persisted work-order identifier
+     * @param allocationIds non-empty, distinct entity-unique allocation identifiers
+     * @param workflowReference non-blank output-report reference, at most 100 characters
+     * @return authoritative allocation snapshots ordered by allocation identifier
+     * @throws IllegalArgumentException for invalid, foreign, reversed, or differently marked allocations
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    List<ProductionCostAllocation> markAllocationsPosted(Actor actor, long entityId, long workOrderId,
+                                                          List<Long> allocationIds, String workflowReference);
+
+    /** Completes an in-progress work order only after all frozen operations are confirmed and all active costs are
+     * consumed by at least one Workflow output report. A no-routing order or an order with no consumed output
+     * report cannot complete, including when its active total cost is zero.
+     * Workflow owns the legal-entity lock and acquires it before this service locks the work-order row;
+     * standalone callers lock only the work order, and Manufacturing never locks the legal entity.
+     * @param actor administrator completing the order
+     * @param entityId owning legal entity
+     * @param workOrderId persisted work-order identifier
+     * @return completed immutable work-order snapshot
+     * @throws IllegalStateException when the order state or production-completion gate is invalid
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    WorkOrder complete(Actor actor, long entityId, long workOrderId);
 
     /** Reads one persisted run after checking same-entity authorization.
      * @param actor persona with access to the entity

@@ -6,6 +6,17 @@
   <modelVersion>4.0.0</modelVersion>
   <parent><groupId>org.kitchensink.erp</groupId><artifactId>erp-parent</artifactId><version>0.1.0</version></parent>
   <artifactId>erp-acceptance-tests</artifactId>
+  <properties>
+    <erp.distribution.child-jacoco>true</erp.distribution.child-jacoco>
+    <erp.distribution.app-cds>true</erp.distribution.app-cds>
+    <erp.distribution.startup-diagnostics>false</erp.distribution.startup-diagnostics>
+    <erp.distribution.child-jvm-args>-XX:ActiveProcessorCount=1 -XX:TieredStopAtLevel=1 -XX:+UseSerialGC -XX:CICompilerCount=1 -Xshare:auto</erp.distribution.child-jvm-args>
+    <junit.jupiter.execution.parallel.enabled>true</junit.jupiter.execution.parallel.enabled>
+    <junit.jupiter.execution.parallel.mode.default>same_thread</junit.jupiter.execution.parallel.mode.default>
+    <junit.jupiter.execution.parallel.config.strategy>fixed</junit.jupiter.execution.parallel.config.strategy>
+    <junit.jupiter.execution.parallel.config.fixed.parallelism>2</junit.jupiter.execution.parallel.config.fixed.parallelism>
+    <junit.jupiter.execution.parallel.config.fixed.max-pool-size>2</junit.jupiter.execution.parallel.config.fixed.max-pool-size>
+  </properties>
   <dependencies>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-app</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-platform</artifactId><version>${project.version}</version></dependency>
@@ -24,7 +35,30 @@
     <executions><execution><id>aggregate-report</id><phase>verify</phase><goals><goal>report-aggregate</goal></goals></execution></executions>
   </plugin><plugin>
     <groupId>org.apache.maven.plugins</groupId><artifactId>maven-failsafe-plugin</artifactId>
-    <configuration><systemPropertyVariables><erp.version>${project.version}</erp.version></systemPropertyVariables></configuration>
+    <configuration>
+      <systemPropertyVariables>
+        <erp.version>${project.version}</erp.version>
+        <erp.distribution.child-jacoco>${erp.distribution.child-jacoco}</erp.distribution.child-jacoco>
+        <erp.distribution.app-cds>${erp.distribution.app-cds}</erp.distribution.app-cds>
+        <erp.distribution.startup-diagnostics>${erp.distribution.startup-diagnostics}</erp.distribution.startup-diagnostics>
+        <erp.distribution.child-jvm-args>${erp.distribution.child-jvm-args}</erp.distribution.child-jvm-args>
+        <junit.jupiter.execution.parallel.enabled>${junit.jupiter.execution.parallel.enabled}</junit.jupiter.execution.parallel.enabled>
+        <junit.jupiter.execution.parallel.mode.default>${junit.jupiter.execution.parallel.mode.default}</junit.jupiter.execution.parallel.mode.default>
+        <junit.jupiter.execution.parallel.config.strategy>${junit.jupiter.execution.parallel.config.strategy}</junit.jupiter.execution.parallel.config.strategy>
+        <junit.jupiter.execution.parallel.config.fixed.parallelism>${junit.jupiter.execution.parallel.config.fixed.parallelism}</junit.jupiter.execution.parallel.config.fixed.parallelism>
+        <junit.jupiter.execution.parallel.config.fixed.max-pool-size>${junit.jupiter.execution.parallel.config.fixed.max-pool-size}</junit.jupiter.execution.parallel.config.fixed.max-pool-size>
+      </systemPropertyVariables>
+    </configuration>
     <executions><execution><goals><goal>integration-test</goal><goal>verify</goal></goals></execution></executions>
   </plugin></plugins></build>
+  <profiles>
+    <profile>
+      <id>distribution-fast</id>
+      <properties>
+        <erp.distribution.child-jacoco>false</erp.distribution.child-jacoco>
+        <junit.jupiter.execution.parallel.config.fixed.parallelism>2</junit.jupiter.execution.parallel.config.fixed.parallelism>
+        <junit.jupiter.execution.parallel.config.fixed.max-pool-size>2</junit.jupiter.execution.parallel.config.fixed.max-pool-size>
+      </properties>
+    </profile>
+  </profiles>
 </project>

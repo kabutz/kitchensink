@@ -2,7 +2,9 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.web;
 import jakarta.servlet.http.HttpSession;
+import java.time.Duration;
 import java.time.LocalDate;
+import java.util.Locale;
 import org.kitchensink.erp.demodata.api.*;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -23,13 +25,15 @@ public class DemoDataController {
     public DemoDataController(DemoDataService demo, PlatformService platform) {
         this.demo = demo; this.platform = platform;
     }
-    /** Displays the actual completed manifest and discoverable scenario fixtures. */
+    /** Displays the completed manifest, persisted progress timing and current seed limitations. */
     @GetMapping("/demo-data")
     public String home(HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
             model.addAttribute("run", demo.current(actor).orElse(null));
-            model.addAttribute("progress", demo.progress(actor));
+            DemoProgress progress = demo.progress(actor);
+            model.addAttribute("progress", progress);
+            model.addAttribute("elapsedTime", elapsedTime(progress.elapsed()));
             model.addAttribute("defaultEndDate", demo.defaultEndDate());
             return "demodata/index";
         } catch (SecurityException ex) { throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage()); }
@@ -51,5 +55,14 @@ public class DemoDataController {
     private Actor actor(HttpSession session) {
         Object persona = session.getAttribute("persona");
         return platform.localActor(persona instanceof String value ? value : "viewer");
+    }
+
+    /** Formats a nonnegative elapsed duration for the operator summary. */
+    private String elapsedTime(Duration elapsed) {
+        long millis = elapsed.toMillis();
+        long seconds = millis / 1_000;
+        long minutes = seconds / 60;
+        if (minutes == 0) return String.format(Locale.ROOT, "%d.%03d s", seconds, millis % 1_000);
+        return String.format(Locale.ROOT, "%d min %d.%03d s", minutes, seconds % 60, millis % 1_000);
     }
 }

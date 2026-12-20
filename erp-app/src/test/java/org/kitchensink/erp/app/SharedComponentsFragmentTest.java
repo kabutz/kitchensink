@@ -26,6 +26,13 @@ class SharedComponentsFragmentTest {
     record Column(String label, boolean numeric, String sortDirection, String sortUrl) {}
     record Kpi(String title, String icon, String tone, String value, String trend, String trendDirection,
                String comparator, String href, String unavailableReason) {}
+    record WorkflowStep(String label, String state, String href, String icon) {}
+    record TimelineEvent(String date, String dateTime, String actor, String action, String reference,
+                         String href, String note) {}
+    record SummaryLine(String label, String value, String kind) {}
+    record FormError(String id, String label, String message) {}
+    record UrlTab(String label, String href) {}
+    record InPageTab(String id, String label) {}
 
     @BeforeAll
     static void engine() {
@@ -214,5 +221,136 @@ class SharedComponentsFragmentTest {
                 && invalid.contains("25</span><span class=\"visually-hidden\"> rows per page, selected"));
         assertTrue(render("ksPagination(99, 10, 30, '/o', null)").contains("Showing 21–30 of 30"));
         assertTrue(render("ksPagination(0, 10, 30, '/o', null)").contains("Showing 1–10 of 30"));
+    }
+
+    @Test
+    void workflowStepperShowsEachStateAndOnlyLinksAvailableStages() {
+        String html = render("ksWorkflowStepper(${steps}, 'Order progress')", Map.of("steps", List.of(
+                new WorkflowStep("Quoted", "completed", "/quotes/1", "check"),
+                new WorkflowStep("Confirmed", "current", "/orders/1", "orders"),
+                new WorkflowStep("Fulfilment", "pending", "/shipments/1", "fulfillment"),
+                new WorkflowStep("Cancelled", "blocked", "/orders/blocked", "document"),
+                new WorkflowStep("Unknown state", "unknown", null, "bad\"><x"))));
+
+        assertTrue(html.contains("aria-label=\"Order progress\"") && html.contains("aria-current=\"step\""), html);
+        assertTrue(html.contains("Completed") && html.contains("Current") && html.contains("Pending")
+                && html.contains("Blocked"), html);
+        assertTrue(html.contains("Quoted") && html.contains("Confirmed") && html.contains("Fulfilment"), html);
+        assertFalse(html.contains("href=\"/orders/blocked\"") || html.contains("sprite.svg#bad"), html);
+    }
+
+    @Test
+    void timelineAndSummaryRenderEscapedReadOnlyServerValues() {
+        String timeline = render("ksTimeline('Audit history', ${events})", Map.of("events", List.of(
+                new TimelineEvent("2026-03-09", "2026-03-09T14:00:00Z", "Alex Example", "Quote created",
+                        "QT-1042", null, "Fictional audit note."),
+                new TimelineEvent("2026-03-10", "2026-03-10T09:30:00Z", "<script>bad</script>", "Order confirmed",
+                        "SO-1042", "/orders/1042", "Customer confirmed the example order."))));
+        assertTrue(timeline.contains("aria-label=\"Audit history\"") && timeline.contains("SO-1042")
+                && timeline.contains("href=\"/orders/1042\"") && timeline.contains("2026-03-10T09:30:00Z"), timeline);
+        assertTrue(timeline.indexOf("2026-03-09") < timeline.indexOf("2026-03-10"), timeline);
+        assertTrue(timeline.contains("&lt;script&gt;bad&lt;/script&gt;") && !timeline.contains("<script>bad"), timeline);
+
+        String summary = render("ksSummary('Order summary', ${lines})", Map.of("lines", List.of(
+                new SummaryLine("Line totals", "EUR 72,300.00", "lines"),
+                new SummaryLine("Discount", "−EUR 1,000.00", "discount"),
+                new SummaryLine("Tax", "EUR 15,183.00", "tax"),
+                new SummaryLine("Shipping", "EUR 0.00", "shipping"),
+                new SummaryLine("Total", "EUR 86,483.00", "total"))));
+        assertTrue(summary.contains("EUR 72,300.00") && summary.contains("−EUR 1,000.00")
+                && summary.contains("EUR 15,183.00") && summary.contains("EUR 0.00")
+                && summary.contains("EUR 86,483.00"), summary);
+        assertTrue(summary.contains("server") || summary.contains("Server"), summary);
+    }
+
+    @Test
+    void formFragmentsRetainValuesDescribeErrorsAndLinkTheSummary() {
+        String field = render("ksField('reference', 'reference', 'Reference', 'EX-1042', 'Use the customer reference.', true, ${errors})",
+                Map.of("errors", List.of("Reference is required.")));
+        assertTrue(field.contains("<label") && field.contains("for=\"reference\"")
+                && field.contains("Reference") && field.contains("required"), field);
+        assertTrue(field.contains("value=\"EX-1042\"") && field.contains("aria-invalid=\"true\"")
+                && field.contains("aria-describedby=\"reference-help reference-errors\""), field);
+        assertTrue(field.contains("Use the customer reference.") && field.contains("Reference is required."), field);
+
+        String summary = render("ksErrorSummary('Correct these fields', ${issues})", Map.of("issues", List.of(
+                new FormError("reference", "Reference", "Reference is required."),
+                new FormError("amount", "Amount", "Enter a valid amount."))));
+        assertTrue(summary.contains("role=\"alert\"") && summary.contains("href=\"#reference\"")
+                && summary.contains("href=\"#amount\"") && summary.contains("Enter a valid amount."), summary);
+
+        String fieldsetTemplate = "<fieldset th:replace=\"" + F
+                + "ksFieldset('Document details', 'Example only', ~{::#fieldset-content})}\"></fieldset>"
+                + "<div th:remove=\"all\"><div id=\"fieldset-content\"><p>Retained field content</p></div></div>";
+        String fieldset = engine.process(fieldsetTemplate, new Context());
+        assertTrue(fieldset.contains("<fieldset") && fieldset.contains("<legend")
+                && fieldset.contains("Document details") && fieldset.contains("Retained field content"), fieldset);
+    }
+
+    @Test
+    void alertAndEmptyStateFragmentsShowOptionalAndPersistentStates() {
+        String success = render("ksAlert('success', 'Saved', 'Example only.', true)");
+        assertTrue(success.contains("role=\"status\"") && success.contains("data-bs-dismiss=\"alert\"")
+                && success.contains("Saved"), success);
+        String error = render("ksAlert('error', 'Unable to save', 'Correct the highlighted fields.', true)");
+        assertTrue(error.contains("role=\"alert\"") && !error.contains("data-bs-dismiss=\"alert\"")
+                && error.contains("Correct the highlighted fields."), error);
+
+        String plain = render("ksEmptyState('No records', 'Nothing has been created.', null, null, false)");
+        assertTrue(plain.contains("No records") && !plain.contains("kitchensink-duck.webp"), plain);
+        String friendly = render("ksEmptyState('No activity', 'A friendly example.', '/ui-gallery#timeline', 'View timeline', true)");
+        assertTrue(friendly.contains("kitchensink-duck.webp") && friendly.contains("alt=\"\"")
+                && friendly.contains("href=\"/ui-gallery#timeline\"") && friendly.contains("View timeline"), friendly);
+    }
+
+    @Test
+    void modalDrawerAndTabsExposeDialogAndNavigationSemantics() {
+        String modalTemplate = "<section th:replace=\"" + F
+                + "ksModal('example-modal', 'Example confirmation', 'Review the example only.', ~{::#modal-body}, ~{::#modal-footer})}\"></section>"
+                + "<div th:remove=\"all\"><p id=\"modal-body\">Dialog body</p><div id=\"modal-footer\">"
+                + "<button type=\"button\" data-bs-dismiss=\"modal\">Cancel</button></div></div>";
+        String modal = engine.process(modalTemplate, new Context());
+        assertTrue(modal.contains("id=\"example-modal\"") && modal.contains("tabindex=\"-1\"")
+                && modal.contains("aria-labelledby=\"example-modal-title\"")
+                && modal.contains("data-bs-dismiss=\"modal\"") && modal.contains("Dialog body"), modal);
+
+        String drawerTemplate = "<aside th:replace=\"" + F
+                + "ksDrawer('example-drawer', 'Example details', 'Read-only preview.', ~{::#drawer-body}, null)}\"></aside>"
+                + "<div th:remove=\"all\"><p id=\"drawer-body\">Drawer body</p></div>";
+        String drawer = engine.process(drawerTemplate, new Context());
+        assertTrue(drawer.contains("offcanvas") && drawer.contains("id=\"example-drawer\"")
+                && drawer.contains("tabindex=\"-1\"") && drawer.contains("aria-labelledby=\"example-drawer-title\"")
+                && drawer.contains("data-bs-dismiss=\"offcanvas\"") && drawer.contains("Drawer body"), drawer);
+
+        String urlTabs = render("ksUrlTabs('Order sections', ${tabs}, '/orders/1/activity')", Map.of("tabs", List.of(
+                new UrlTab("Overview", "/orders/1"), new UrlTab("Activity", "/orders/1/activity"))));
+        assertTrue(urlTabs.contains("aria-label=\"Order sections\"") && urlTabs.contains("href=\"/orders/1\"")
+                && urlTabs.contains("aria-current=\"page\"") && !urlTabs.contains("role=\"tablist\""), urlTabs);
+
+        String tabsTemplate = "<nav th:replace=\"" + F
+                + "ksInPageTabs('Order detail sections', ${tabs}, 'overview', ~{::#tab-panels})}\"></nav>"
+                + "<div th:remove=\"all\"><div id=\"tab-panels\" class=\"tab-content\">"
+                + "<section id=\"overview\" class=\"tab-pane fade show active\" role=\"tabpanel\" aria-labelledby=\"overview-tab\" tabindex=\"0\">Overview body</section>"
+                + "<section id=\"activity\" class=\"tab-pane fade\" role=\"tabpanel\" aria-labelledby=\"activity-tab\" tabindex=\"0\">Activity body</section></div></div>";
+        Context tabsContext = new Context();
+        tabsContext.setVariable("tabs", List.of(
+                new InPageTab("overview", "Overview"), new InPageTab("activity", "Activity")));
+        String tabs = engine.process(tabsTemplate, tabsContext);
+        assertTrue(tabs.contains("role=\"tablist\"") && tabs.contains("aria-label=\"Order detail sections\"")
+                && tabs.contains("role=\"tab\"") && tabs.contains("aria-controls=\"overview\"")
+                && tabs.contains("aria-selected=\"true\"") && tabs.contains("Activity body"), tabs);
+    }
+
+    @Test
+    void productCardRendersLocalArtworkAndOptionalRealActions() {
+        String local = render("ksProductCard('Valve assembly', 'KS-302', '/kitchensink/img/kitchensink-duck.webp',"
+                        + " 'EUR 25.00', 'In stock', '/catalog/products/KS-302', '/cart/items', 'Add to cart')");
+        assertTrue(local.contains("Valve assembly") && local.contains("KS-302") && local.contains("EUR 25.00")
+                && local.contains("In stock") && local.contains("kitchensink-duck.webp")
+                && local.contains("href=\"/catalog/products/KS-302\"") && local.contains("Add to cart"), local);
+        String external = render("ksProductCard('Sample product', 'EX-1', 'https://example.invalid/image.png',"
+                + " 'EUR 1.00', 'Availability not connected', null, null, null)");
+        assertFalse(external.contains("https://example.invalid"), external);
+        assertTrue(external.contains("Sample product") && !external.contains("href=\"/catalog/products"), external);
     }
 }

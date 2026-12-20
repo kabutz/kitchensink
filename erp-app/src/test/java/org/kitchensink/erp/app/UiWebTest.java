@@ -225,6 +225,18 @@ class UiWebTest {
         }
         assertTrue(gallery.contains("ks-icon-tile"));
         assertTrue(gallery.contains("Icon set"));
+        assertTrue(gallery.contains("Shared components II") && gallery.contains("Example order stages"), gallery);
+        assertTrue(gallery.contains("Completed") && gallery.contains("Current") && gallery.contains("Pending")
+                && gallery.contains("Blocked"), gallery);
+        assertTrue(gallery.contains("EUR 72,300.00") && gallery.contains("EUR 15,183.00")
+                && gallery.contains("EUR 87,483.00"), gallery);
+        assertTrue(gallery.contains("aria-describedby=\"gallery-reference-help gallery-reference-errors\"")
+                && gallery.contains("href=\"#gallery-amount\""), gallery);
+        assertTrue(gallery.contains("data-bs-target=\"#sc2-example-modal\"")
+                && gallery.contains("data-bs-target=\"#sc2-example-drawer\""), gallery);
+        assertTrue(gallery.contains("role=\"tablist\"") && gallery.contains("aria-labelledby=\"sc2-activity-tab\"")
+                && gallery.contains("href=\"/about\""), gallery);
+        assertTrue(gallery.contains("class=\"ks-product-card\"") && gallery.contains("Availability not connected"), gallery);
     }
 
     private void assertBinary(String path, String magic) throws Exception {

@@ -4,7 +4,11 @@ package org.kitchensink.erp.acceptance;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.api.parallel.Execution;
+import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.jacoco.core.analysis.Analyzer;
 import org.jacoco.core.analysis.CoverageBuilder;
 import org.jacoco.core.analysis.ICounter;
@@ -31,6 +35,9 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -42,11 +49,72 @@ import java.util.regex.Pattern;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises the actual module-path distribution with a temporary file database. */
+@Execution(ExecutionMode.CONCURRENT)
 class DistributionIT {
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
+    private static final String CHILD_COVERAGE_INCLUDES = String.join(",",
+            "org/kitchensink/erp/app/*", "org/kitchensink/erp/platform/*", "org/kitchensink/erp/foundation/*",
+            "org/kitchensink/erp/crm/*", "org/kitchensink/erp/catalog/*", "org/kitchensink/erp/pricing/*",
+            "org/kitchensink/erp/accounting/*", "org/kitchensink/erp/sales/*",
+            "org/kitchensink/erp/subscriptions/*", "org/kitchensink/erp/storefront/*");
+    private static final Set<Integer> RESERVED_PORTS = ConcurrentHashMap.newKeySet();
+    private static final Object COVERAGE_MERGE_LOCK = new Object();
 
     @TempDir
     Path temporary;
+    private final List<Integer> allocatedPorts = new ArrayList<>();
+    private final Map<Process, Path> processLogs = new ConcurrentHashMap<>();
+    private final Map<Process, Long> processStartNanos = new ConcurrentHashMap<>();
+
+    @BeforeAll
+    static void resetChildCoverage() throws Exception {
+        Files.deleteIfExists(Path.of("target", "jacoco-it.exec"));
+        if (appCdsEnabled()) createAppCdsArchive();
+    }
+
+    @AfterAll
+    static void removeAppCdsArchive() throws IOException {
+        if (appCdsEnabled()) {
+            Files.deleteIfExists(appCdsArchive());
+            Files.deleteIfExists(Path.of("target", "distribution-app-cds-training.log"));
+        }
+    }
+
+    @AfterEach
+    void mergeChildCoverageAndReleasePorts() throws IOException {
+        try {
+            Path perTestCoverage = temporary.resolve("jacoco-it.exec");
+            if (childCoverageEnabled() && Files.isRegularFile(perTestCoverage)) {
+                Path mergedCoverage = Path.of("target", "jacoco-it.exec");
+                synchronized (COVERAGE_MERGE_LOCK) {
+                    ExecFileLoader merged = new ExecFileLoader();
+                    if (Files.isRegularFile(mergedCoverage)) merged.load(mergedCoverage.toFile());
+                    merged.load(perTestCoverage.toFile());
+                    merged.save(mergedCoverage.toFile(), false);
+                }
+            }
+        } finally {
+            synchronized (RESERVED_PORTS) {
+                allocatedPorts.forEach(RESERVED_PORTS::remove);
+            }
+        }
+    }
+
+    private int reservePort() throws IOException {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        synchronized (RESERVED_PORTS) {
+            for (int attempt = 0; attempt < 32; attempt++) {
+                try (ServerSocket socket = new ServerSocket(0, 1, loopback)) {
+                    int port = socket.getLocalPort();
+                    if (RESERVED_PORTS.add(port)) {
+                        allocatedPorts.add(port);
+                        return port;
+                    }
+                }
+            }
+        }
+        throw new IOException("Unable to reserve a unique loopback port for DistributionIT.");
+    }
 
     /**
      * Checks license and deployment source information in the actual named-module application.
@@ -54,10 +122,7 @@ class DistributionIT {
      */
     @Test
     void licenseAndCorrespondingSourceSurvivePackagedRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -116,10 +181,7 @@ class DistributionIT {
     /** A persisted Risk scenario and its exact scores remain readable after a packaged restart. */
     @Test
     void riskScenarioPersistsAcrossPackagedRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -166,11 +228,9 @@ class DistributionIT {
     @Test
     void notificationDoesNotContactConfiguredMailServer() throws Exception {
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
-        int port;
-        try (ServerSocket socket = new ServerSocket(0, 1, loopback)) {
-            port = socket.getLocalPort();
-        }
-        try (ServerSocket smtp = new ServerSocket(0, 5, loopback)) {
+        int port = reservePort();
+        int smtpPort = reservePort();
+        try (ServerSocket smtp = new ServerSocket(smtpPort, 5, loopback)) {
             smtp.setSoTimeout(750);
             try (Socket probe = new Socket(loopback, smtp.getLocalPort());
                  Socket accepted = smtp.accept()) {
@@ -211,10 +271,7 @@ class DistributionIT {
      */
     @Test
     void fulfillmentWorkbenchRunsFromNamedModuleDistribution() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -240,10 +297,7 @@ class DistributionIT {
      */
     @Test
     void fulfillmentShipmentHttpPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -581,10 +635,7 @@ class DistributionIT {
      */
     @Test
     void subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder()
                 .cookieHandler(new CookieManager())
@@ -809,10 +860,7 @@ class DistributionIT {
      */
     @Test
     void subscriptionTeachingPreviewIsEntityIsolatedAndRepeatableAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -1016,10 +1064,7 @@ class DistributionIT {
      */
     @Test
     void platformEntityIsolationPersistsAcrossRetryAndRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -1181,10 +1226,7 @@ class DistributionIT {
      */
     @Test
     void localWorkflowPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -2112,10 +2154,7 @@ class DistributionIT {
      */
     @Test
     void crmAccountsMergeAndPersistAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -2348,10 +2387,7 @@ class DistributionIT {
      */
     @Test
     void catalogPublicationPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -2443,10 +2479,7 @@ class DistributionIT {
      */
     @Test
     void pricingQuotePersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -2544,10 +2577,7 @@ class DistributionIT {
      */
     @Test
     void assetImpairmentApprovalAndDisposalRequireCsrfAndExplicitConfirmation() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -2677,10 +2707,7 @@ class DistributionIT {
      */
     @Test
     void inventoryReceiptPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -2774,10 +2801,7 @@ class DistributionIT {
      */
     @Test
     void inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3010,10 +3034,7 @@ class DistributionIT {
      */
     @Test
     void procurementReceiptPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3188,10 +3209,7 @@ class DistributionIT {
      */
     @Test
     void quotationAcceptanceAndEligibilityPersistAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3345,10 +3363,7 @@ class DistributionIT {
      */
     @Test
     void accountingJournalPostsAndPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3442,10 +3457,7 @@ class DistributionIT {
      */
     @Test
     void accountingBatchSourceKeysReplayExactlyAndRollbackAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3545,10 +3557,7 @@ class DistributionIT {
      */
     @Test
     void salesOrderPersistsAcrossRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3675,10 +3684,7 @@ class DistributionIT {
      */
     @Test
     void storefrontCheckoutPersistsWithoutPostingOrReserving() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -3830,6 +3836,7 @@ class DistributionIT {
     }
 
     private static void verifyCoverage() throws IOException {
+        if (!childCoverageEnabled()) return;
         ExecFileLoader data = new ExecFileLoader();
         data.load(Path.of("..", "erp-app", "target", "jacoco.exec").toFile());
         data.load(Path.of("target", "jacoco-it.exec").toFile());
@@ -3892,10 +3899,7 @@ class DistributionIT {
     /** A partially matched transfer and statement remain reconcilable after a packaged restart. */
     @Test
     void treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart() throws Exception {
-        int port;
-        try (ServerSocket socket = new ServerSocket(0)) {
-            port = socket.getLocalPort();
-        }
+        int port = reservePort();
         URI base = URI.create("http://127.0.0.1:" + port);
         HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
                 .connectTimeout(Duration.ofSeconds(2)).build();
@@ -4027,13 +4031,20 @@ class DistributionIT {
         Path lib = Path.of("..", "erp-app", "target", "distribution", "lib").toAbsolutePath().normalize();
         Path java = Path.of(System.getProperty("java.home"), "bin", "java");
         String database = "jdbc:h2:file:" + temporary.resolve("data/kitchensink").toAbsolutePath();
-        String agent = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
-                .filter(arg -> arg.startsWith("-javaagent:") && arg.contains("jacoco"))
-                .findFirst().orElseThrow(() -> new IllegalStateException("JaCoCo agent is required"));
-        String childAgent = agent.substring(0, agent.indexOf('=')) + "=destfile="
-                + Path.of("target", "jacoco-it.exec").toAbsolutePath() + ",append=true";
-        var command = new ArrayList<>(List.of(java.toString(), childAgent, "--add-modules", "ALL-MODULE-PATH",
-                "--module-path", lib.toString(), "--module",
+        var command = new ArrayList<String>();
+        command.add(java.toString());
+        command.addAll(childJvmArguments());
+        if (appCdsEnabled()) command.add("-XX:SharedArchiveFile=" + appCdsArchive().toAbsolutePath());
+        if (childCoverageEnabled()) {
+            String agent = ManagementFactory.getRuntimeMXBean().getInputArguments().stream()
+                    .filter(arg -> arg.startsWith("-javaagent:") && arg.contains("jacoco"))
+                    .findFirst().orElseThrow(() -> new IllegalStateException("JaCoCo agent is required"));
+            String childAgent = agent.substring(0, agent.indexOf('=')) + "=destfile="
+                    + temporary.resolve("jacoco-it.exec").toAbsolutePath()
+                    + ",append=true,includes=" + CHILD_COVERAGE_INCLUDES;
+            command.add(childAgent);
+        }
+        command.addAll(List.of("--add-modules", "ALL-MODULE-PATH", "--module-path", lib.toString(), "--module",
                 "org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication",
                 "--server.port=" + port, "--spring.datasource.url=" + database));
         if (smtpPort > 0) {
@@ -4043,7 +4054,83 @@ class DistributionIT {
         if (sourceUrl != null) {
             command.add("--erp.license.corresponding-source-url=" + sourceUrl);
         }
-        return new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        processLogs.put(process, log);
+        processStartNanos.put(process, System.nanoTime());
+        return process;
+    }
+
+    private static boolean childCoverageEnabled() {
+        return Boolean.parseBoolean(System.getProperty("erp.distribution.child-jacoco", "true"));
+    }
+
+    private static boolean appCdsEnabled() {
+        return Boolean.parseBoolean(System.getProperty("erp.distribution.app-cds", "false"));
+    }
+
+    private static Path appCdsArchive() {
+        return Path.of("target", "distribution-app-cds.jsa");
+    }
+
+    private static void createAppCdsArchive() throws Exception {
+        Path archive = appCdsArchive().toAbsolutePath();
+        Path log = Path.of("target", "distribution-app-cds-training.log").toAbsolutePath();
+        Files.deleteIfExists(archive);
+        Files.deleteIfExists(log);
+        int port;
+        try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
+            port = socket.getLocalPort();
+        }
+        Path java = Path.of(System.getProperty("java.home"), "bin", "java");
+        Path lib = Path.of("..", "erp-app", "target", "distribution", "lib").toAbsolutePath().normalize();
+        List<String> command = new ArrayList<>();
+        command.add(java.toString());
+        command.addAll(childJvmArguments());
+        command.add("-XX:ArchiveClassesAtExit=" + archive);
+        command.addAll(List.of("--add-modules", "ALL-MODULE-PATH", "--module-path", lib.toString(), "--module",
+                "org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication",
+                "--server.port=" + port, "--spring.datasource.url=jdbc:h2:mem:distribution-cds-training"));
+        Process process = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(log.toFile()).start();
+        boolean archiveCreated = false;
+        try {
+            HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(2)).build();
+            URI base = URI.create("http://127.0.0.1:" + port);
+            long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
+            boolean ready = false;
+            while (System.nanoTime() < deadline && process.isAlive()) {
+                try {
+                    get(client, base);
+                    ready = true;
+                    break;
+                } catch (IOException ignored) {
+                    Thread.sleep(100);
+                }
+            }
+            if (!ready) {
+                String details = Files.isRegularFile(log) ? Files.readString(log) : "No startup log available.";
+                int start = Math.max(0, details.length() - 8_000);
+                throw new IOException("AppCDS training application did not start.\n" + details.substring(start));
+            }
+        } finally {
+            process.destroy();
+            if (!process.waitFor(30, TimeUnit.SECONDS)) {
+                process.destroyForcibly();
+                if (!process.waitFor(10, TimeUnit.SECONDS)) {
+                    throw new IOException("AppCDS training application did not stop.");
+                }
+            }
+            archiveCreated = Files.isRegularFile(archive) && Files.size(archive) > 0;
+        }
+        if (!archiveCreated) {
+            String details = Files.isRegularFile(log) ? Files.readString(log) : "No startup log available.";
+            int start = Math.max(0, details.length() - 8_000);
+            throw new IOException("AppCDS training application produced no archive.\n" + details.substring(start));
+        }
+    }
+
+    private static List<String> childJvmArguments() {
+        String arguments = System.getProperty("erp.distribution.child-jvm-args", "").trim();
+        return arguments.isEmpty() ? List.of() : List.of(arguments.split("\\s+"));
     }
 
     private static void stop(Process server) throws InterruptedException {
@@ -4054,17 +4141,39 @@ class DistributionIT {
         }
     }
 
-    private static HttpResponse<String> awaitServer(HttpClient client, URI uri, Process process) throws Exception {
+    private HttpResponse<String> awaitServer(HttpClient client, URI uri, Process process) throws Exception {
         long deadline = System.nanoTime() + Duration.ofSeconds(30).toNanos();
         while (System.nanoTime() < deadline && process.isAlive()) {
             try {
-                return get(client, uri);
+                HttpResponse<String> response = get(client, uri);
+                if (Boolean.getBoolean("erp.distribution.startup-diagnostics")) {
+                    reportStartupDiagnostics(process);
+                }
+                return response;
             } catch (IOException ex) {
                 new CountDownLatch(1).await(100, TimeUnit.MILLISECONDS);
             }
         }
-        fail("Server did not start; process alive: " + process.isAlive());
+        Path log = processLogs.get(process);
+        String details = log != null && Files.isRegularFile(log) ? Files.readString(log) : "No startup log available.";
+        int start = Math.max(0, details.length() - 8_000);
+        fail("Server did not start; process alive: " + process.isAlive() + "; log: " + log
+                + System.lineSeparator() + details.substring(start));
         return null;
+    }
+
+    private void reportStartupDiagnostics(Process process) throws IOException {
+        Path log = processLogs.get(process);
+        String details = log != null && Files.isRegularFile(log) ? Files.readString(log) : "No startup log available.";
+        List<String> timingLines = details.lines().filter(line -> line.contains("[startuptime]")
+                || line.contains("[module,load]") || line.startsWith("root ") || line.contains(" requires ")
+                || line.contains("Starting KitchenSinkApplication") || line.contains("Started KitchenSinkApplication")
+                || line.contains("FlywayExecutor") || line.contains("Successfully validated")
+                || line.contains("Successfully applied") || line.contains("Migrating schema")).toList();
+        long startNanos = processStartNanos.getOrDefault(process, System.nanoTime());
+        System.out.println("DISTRIBUTION_STARTUP first-http-ms="
+                + TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+        timingLines.forEach(System.out::println);
     }
 
     private static HttpResponse<String> get(HttpClient client, URI uri) throws Exception {
