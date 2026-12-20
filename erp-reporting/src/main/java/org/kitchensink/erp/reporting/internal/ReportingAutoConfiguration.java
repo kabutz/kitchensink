@@ -2,7 +2,13 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.reporting.internal;
 
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.risk.api.RiskService;
@@ -27,5 +33,17 @@ public class ReportingAutoConfiguration {
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
                                              RiskService risk, ProjectsService projects) {
         return new ReportingServiceImpl(platform, accounting, risk, projects);
+    }
+
+    /** Registers the implemented Reporting pages in the Management group.
+     * @return the live, administrator-visible Reporting entry
+     */
+    @Bean
+    public ModuleNavigationContributor reportingNavigationContributor() {
+        return () -> List.of(new NavigationEntry("reporting", "reporting", NavigationGroup.MANAGEMENT,
+                2, "Reports", "/reporting/project-margin", "reports",
+                List.of("/reporting/project-margin", "/reporting/financial-dashboard",
+                        "/reporting/inventory-aging", "/reporting/overdue-balances"),
+                Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }
