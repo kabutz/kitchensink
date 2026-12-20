@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
@@ -512,6 +513,10 @@ public class SalesController {
         return currency + " " + format.format(amount);
     }
 
+    /** Builds the five Sales workflow stages without inventing invoice-settlement state.
+     * @param order order whose quotation, lifecycle and shipped/invoiced quantities define stage states
+     * @return ordered stepper presentation values
+     */
     private List<Map<String, Object>> workflowSteps(SalesOrder order) {
         String quoteState = order.quotationId() == null ? "pending" : "completed";
         String confirmationState = order.status() == SalesOrderStatus.ON_HOLD ? "blocked"
@@ -530,13 +535,33 @@ public class SalesController {
         String billingState = order.status() == SalesOrderStatus.CANCELLED ? "blocked"
                 : shipped.signum() == 0 ? "pending"
                 : invoiced.compareTo(shipped) >= 0 ? "completed" : invoiced.signum() > 0 ? "current" : "pending";
-        return List.of(Map.of("label", "Quoted", "state", quoteState, "icon", "quotations"),
-                Map.of("label", "Confirmed", "state", confirmationState, "icon", "orders"),
-                Map.of("label", "Fulfilment", "state", fulfillmentState, "icon", "fulfillment"),
-                Map.of("label", "Invoiced", "state", billingState, "icon", "receivables"),
-                Map.of("label", "Paid", "state", "pending", "icon", "finance"));
+        return List.of(workflowStep("Quoted", quoteState, "quotations"),
+                workflowStep("Confirmed", confirmationState, "orders"),
+                workflowStep("Fulfilment", fulfillmentState, "fulfillment"),
+                workflowStep("Invoiced", billingState, "receivables"),
+                workflowStep("Paid", "pending", "finance"));
     }
 
+    /** Creates one non-linked stepper entry compatible with the shared Thymeleaf fragment.
+     * @param label visible stage name
+     * @param state completed, current, pending or blocked state
+     * @param icon existing local icon identifier
+     * @return immutable stepper presentation values
+     */
+    private Map<String, Object> workflowStep(String label, String state, String icon) {
+        Map<String, Object> step = new HashMap<>();
+        step.put("label", label);
+        step.put("state", state);
+        step.put("icon", icon);
+        step.put("href", null);
+        return Collections.unmodifiableMap(step);
+    }
+
+    /** Formats append-only Sales events for the shared chronological timeline.
+     * @param history order or return lifecycle events
+     * @param reference public business reference shown with each event
+     * @return chronological timeline entries with an explicit non-linked target
+     */
     private List<Map<String, Object>> timelineEvents(List<SalesHistory> history, String reference) {
         DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("d MMM yyyy 'at' HH:mm 'UTC'", Locale.ENGLISH)
                 .withZone(ZoneOffset.UTC);
@@ -547,11 +572,12 @@ public class SalesController {
             Map<String, Object> item = new HashMap<>();
             item.put("date", dateFormat.format(event.changedAt()));
             item.put("dateTime", event.changedAt().toString());
-            item.put("actor", event.changedBy());
+            item.put("actor", event.changedBy() == null ? "System" : event.changedBy());
             item.put("action", action);
             item.put("reference", reference);
+            item.put("href", null);
             item.put("note", event.note() == null ? "" : event.note());
-            return Map.copyOf(item);
+            return Collections.unmodifiableMap(item);
         }).toList();
     }
 
