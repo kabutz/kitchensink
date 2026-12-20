@@ -44,6 +44,8 @@ are limited to the newest 100 messages on the dashboard. Search provides
 case-insensitive literal matching and bounded pages for the selected entity
 and recipient, with optional read/unread filtering. Messages are persisted locally, have an idempotent read
 transition, and are never delivered externally.
+`PlatformService.unreadNotificationCount` returns the exact unread total for an
+authorized persona and entity; it does not derive the count from the capped inbox.
 
 The entity display time zone defaults to UTC and can be changed by an
 administrator to an available Java time-zone region ID. Changes are audited;
@@ -156,3 +158,11 @@ The responsive navigation button controls `#ks-sidebar` and exposes an
 offcanvas state. The desktop collapsed preference is cosmetic and stored only
 in local storage. See `docs/ui-design-system.md` and `docs/ui-navigation.md` for
 fragment usage and the published route list.
+
+The framework-independent shell metadata contracts are `NavigationEntry`,
+`ModuleNavigationContributor` and `ShellContext`. `NavigationRegistry` combines
+contributions, checks entry IDs and route ownership, validates bundled icon IDs
+and concrete internal landing-route metadata, resolves exact page patterns, and
+applies `minimumRole` as a presentation visibility filter. These checks do not
+prove that a live MVC handler exists, and visibility does not replace route or
+service authorization; the MVC bridge and module providers are later work.

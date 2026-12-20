@@ -761,6 +761,17 @@ public interface PlatformService extends AuditTrail {
     List<Notification> inbox(Actor actor, long entityId);
 
     /**
+     * Counts all unread notifications for the current recipient in one accessible entity.
+     * This count is exact and is not limited by the 100-message inbox page.
+     * @param actor recognized local persona
+     * @param entityId existing entity accessible to the actor
+     * @return exact unread notification total for this actor and entity
+     * @throws IllegalArgumentException if the entity does not exist
+     * @throws SecurityException for an unrecognized actor or inaccessible entity
+     */
+    long unreadNotificationCount(Actor actor, long entityId);
+
+    /**
      * Searches the current recipient's notifications in one entity by literal message text.
      * Results are newest first; concurrent inserts can shift later pages.
      * @param actor recognized local persona
