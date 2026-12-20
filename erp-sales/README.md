@@ -25,6 +25,26 @@ otherwise submission records an ON_HOLD order. Releasing a hold checks current
 CRM credit again. No order changes CRM credit, creates a receivable or posts a
 ledger entry.
 
+## Accepted checkout-source import
+
+`createOrderFromCheckout` accepts a complete version-1 source snapshot without
+calling Pricing to recalculate its amounts. The source persona must be the
+calling administrator, the target and captured functional currencies must
+match the current entity currency, and the same-entity customer, source
+price-book currency, and current SKU code/base unit are checked through public
+APIs. Sales retains the source identity, address revisions, shipping/tax data,
+FX evidence, and source/target line amounts in its own immutable tables.
+
+The order follows normal credit policy: only an APPROVED CRM account proceeds
+to submission and stock reservation. Every line is reserved through Inventory
+inside the same transaction; an invalid source, credit hold or stock shortage
+leaves no partial order, source snapshot, reservation, history or audit. The
+entity/source-checkout identity and order reference bind exact retries to one
+payload; conflicting retries fail. Direct and accepted-quote order creation
+retain their original Pricing behavior. This public operation is intended for
+the future Workflow source mapping and is not wired into the current web or
+Storefront path. It creates no invoice, payment, refund or accounting posting.
+
 ## Quantities and lifecycle
 
 Each line tracks ordered, reserved, shipped, cancelled, returned and invoiced
@@ -93,7 +113,7 @@ All routes are local,
 entity-scoped and use the repository's persona model; personas are not
 production authentication.
 
-Migration V09001 owns the Sales schema. SA-001 through SA-011 in
+Migrations V09001 and V09002 own the Sales schema. SA-001 through SA-013 in
 `docs/business-rules.md` link the rules to service/database, MVC and packaged
 distribution tests. Schema and ownership are listed in
 `docs/data-dictionary.md` and `docs/data-ownership.md`; the integration

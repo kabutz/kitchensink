@@ -76,6 +76,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Rollback
 class RiskServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -102,6 +103,7 @@ class RiskServiceTest {
     /** Creates customer, supplier, tax, price book and fiscal fixtures. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         suffix = Integer.toString(RUN.incrementAndGet());
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1),
@@ -134,6 +136,14 @@ class RiskServiceTest {
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
         receivables.configurePaymentTerms(ADMIN, 1, 30);
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /** Partial invoice: exposure = open AR + remaining uninvoiced only (no double count). */
@@ -344,6 +354,47 @@ class RiskServiceTest {
         assertIncidentScore(80, "CRITICAL");
     }
 
+    /** Maximum incident severity determines the score until closure and remains entity-scoped. */
+    @Test
+    void maximumIncidentSeverityControlsScoreUntilClosureAndIsEntityScoped() {
+        risk.configureWeights(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+        long lowerSeverityIncident = risk.createIncident(ADMIN, 1, null,
+                "Score lower severity " + suffix, "Lower-severity open incident", 55, DATE.minusDays(1));
+        long maximumSeverityIncident = risk.createIncident(ADMIN, 1, null,
+                "Score maximum severity " + suffix, "Maximum-severity open incident", 100, DATE);
+
+        var persistedMaximum = risk.incident(VIEWER, 1, maximumSeverityIncident);
+        assertEquals(100, persistedMaximum.severity());
+        assertEquals(DATE, persistedMaximum.occurredOn());
+        assertEquals("OPEN", persistedMaximum.status());
+        RiskScoreComponents maximumScore = risk.score(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("100.0000"), maximumScore.incidentComponent());
+        assertEquals(new BigDecimal("100.0000"), maximumScore.weightedScore());
+        assertEquals(RiskBand.CRITICAL, maximumScore.band());
+
+        String otherEntityCode = "RK-INC-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Incident score entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject(
+                "SELECT id FROM legal_entity WHERE code = ?", Long.class, otherEntityCode);
+        risk.configureWeights(ADMIN, otherEntityId, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE);
+        risk.createIncident(ADMIN, otherEntityId, null, "Other entity score " + suffix,
+                "Independent entity incident", 90, DATE.minusDays(2));
+        RiskScoreComponents otherEntityScore = risk.score(VIEWER, otherEntityId, DATE);
+        assertEquals(new BigDecimal("90.0000"), otherEntityScore.incidentComponent());
+        assertEquals(new BigDecimal("90.0000"), otherEntityScore.weightedScore());
+
+        risk.closeIncident(ADMIN, 1, maximumSeverityIncident);
+        assertEquals("CLOSED", risk.incident(VIEWER, 1, maximumSeverityIncident).status());
+        assertEquals("OPEN", risk.incident(VIEWER, 1, lowerSeverityIncident).status());
+        RiskScoreComponents recoveredScore = risk.score(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("55.0000"), recoveredScore.incidentComponent());
+        assertEquals(new BigDecimal("55.0000"), recoveredScore.weightedScore());
+        assertEquals(RiskBand.MEDIUM, recoveredScore.band());
+        assertEquals(otherEntityScore, risk.score(VIEWER, otherEntityId, DATE));
+    }
+
     /** Risk items support draft/rejected edits, acceptance, mitigation and terminal closure. */
     @Test
     void riskItemLifecycleUpdatesSearchAndClosure() {
@@ -482,7 +533,7 @@ class RiskServiceTest {
                 "RK-USD-KEY-" + suffix, customerId, "USD", DATE, "US",
                 List.of(new org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest(
                         skuId, "USD line", BigDecimal.ONE, new BigDecimal("100.00"), taxCategory)));
-        receivables.postInvoice(ADMIN, 1, invoiceId);
+        postLegacyForeignInvoice(invoiceId, "USD");
         // Seed FX observations start 2024-01-01; as-of before that yields missingFx.
         LocalDate beforeRates = LocalDate.of(2023, 6, 1);
         CustomerCreditExposure exposure = risk.exposure(VIEWER, 1, customerId, beforeRates);
@@ -502,24 +553,27 @@ class RiskServiceTest {
         var savedMissingInputs = risk.scenarioInputs(VIEWER, 1, missingSnapshot.id());
         assertEquals(scoreWithoutRate.missingInputNote(), savedMissingInputs.baseMissingInputNote());
         pricing.setFxRate(ADMIN, 1, "USD", "EUR", LocalDate.of(2025, 1, 1), new BigDecimal("0.900000"));
-        long usdOrder = procurement.createPurchaseOrder(ADMIN, 1, "RK-USD-PO-" + suffix,
-                supplierId, "USD", DATE,
+        long eurOrder = procurement.createPurchaseOrder(ADMIN, 1, "RK-EUR-PO-" + suffix,
+                supplierId, "EUR", DATE,
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
-                        new BigDecimal("40.00"), "USD supplier line")));
-        procurement.submitPurchaseOrder(ADMIN, 1, usdOrder);
-        procurement.approvePurchaseOrder(ADMIN, 1, usdOrder, "Within supplier limit");
-        procurement.acknowledgePurchaseOrder(ADMIN, 1, usdOrder, "RK-USD-ACK-" + suffix, DATE);
-        procurement.recordReceipt(ADMIN, 1, usdOrder, "RK-USD-REC-" + suffix,
-                "RK-USD-REC-KEY-" + suffix, DATE,
+                        new BigDecimal("40.00"), "EUR supplier line")));
+        procurement.submitPurchaseOrder(ADMIN, 1, eurOrder);
+        procurement.approvePurchaseOrder(APPROVER, 1, eurOrder, "Within supplier limit");
+        procurement.acknowledgePurchaseOrder(ADMIN, 1, eurOrder, "RK-EUR-ACK-" + suffix, DATE);
+        procurement.recordReceipt(ADMIN, 1, eurOrder, "RK-EUR-REC-" + suffix,
+                "RK-EUR-REC-KEY-" + suffix, DATE,
                 List.of(new org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest(
                         1, BigDecimal.ONE, "EA", null, null)));
-        long usdApInvoice = payables.createSupplierInvoice(ADMIN, 1, "RK-USD-AP-" + suffix,
-                "RK-USD-AP-KEY-" + suffix, supplierId, usdOrder, DATE,
-                "RK-USD-AP-SUP-" + suffix,
+        long eurApInvoice = payables.createSupplierInvoice(ADMIN, 1, "RK-EUR-AP-" + suffix,
+                "RK-EUR-AP-KEY-" + suffix, supplierId, eurOrder, DATE,
+                "RK-EUR-AP-SUP-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
                         new BigDecimal("40.00"), taxCategory, null, null)));
-        payables.matchInvoice(ADMIN, 1, usdApInvoice);
-        payables.postInvoice(ADMIN, 1, usdApInvoice);
+        payables.matchInvoice(ADMIN, 1, eurApInvoice);
+        payables.postInvoice(ADMIN, 1, eurApInvoice);
+        // Model a pre-guard foreign-currency AP invoice as historical test data only.
+        jdbc.update("UPDATE payables_invoice SET currency = 'USD' WHERE entity_id = 1 AND id = ?",
+                eurApInvoice);
         var sensitivity = risk.fxSensitivity(VIEWER, 1, DATE, new BigDecimal("10"));
         assertFalse(sensitivity.missingFx());
         assertEquals(new BigDecimal("108.00"), sensitivity.openForeignArFunctional());
@@ -587,7 +641,7 @@ class RiskServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("25.00"), "Foreign open commitment")));
         procurement.submitPurchaseOrder(ADMIN, 1, foreignOrder);
-        procurement.approvePurchaseOrder(ADMIN, 1, foreignOrder, "Within limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, foreignOrder, "Within limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, foreignOrder, "RK-CONC-USD-ACK-" + suffix, DATE);
         long supplier2 = crm.createAccount(ADMIN, 1, "RK-SUP2-" + suffix, "RK Supplier2 " + suffix,
                 AccountType.ORGANIZATION, null, null, "RK-VENDOR2-" + suffix);
@@ -669,7 +723,7 @@ class RiskServiceTest {
                         new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA", new BigDecimal("50"), null),
                         new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA", new BigDecimal("20"), null)));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Approved");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Approved");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "RK-MULTI-ACK-" + suffix, DATE);
         for (String quantity : List.of("3", "4")) {
             String ref = "RK-MULTI-" + quantity + "-" + suffix;
@@ -1063,6 +1117,15 @@ class RiskServiceTest {
         risk.closeIncident(ADMIN, 1, incidentId);
     }
 
+    private void postLegacyForeignInvoice(long invoiceId, String currency) {
+        String functionalCurrency = platform.legalEntity(ADMIN, 1).currency();
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                functionalCurrency, invoiceId);
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                currency, invoiceId);
+    }
+
     private long shipOrder(BigDecimal quantity) {
         long bin = stockBin();
         receive(bin, quantity.add(new BigDecimal("1")).toPlainString());
@@ -1083,7 +1146,7 @@ class RiskServiceTest {
                 supplier, "EUR", DATE,
                 List.of(new PurchaseOrderLineRequest(skuId, qty, "EA", price, null)));
         procurement.submitPurchaseOrder(ADMIN, 1, po);
-        procurement.approvePurchaseOrder(ADMIN, 1, po, "ok");
+        procurement.approvePurchaseOrder(APPROVER, 1, po, "ok");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, po, "ACK-" + suffix, DATE);
         return po;
     }

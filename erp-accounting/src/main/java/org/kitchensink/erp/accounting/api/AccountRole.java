@@ -27,5 +27,31 @@ public enum AccountRole {
     /** Cost of goods sold expense. */
     COGS,
     /** Default operating expense. */
-    EXPENSE
+    EXPENSE,
+    /** Gross expense for approved payroll runs. */
+    PAYROLL_EXPENSE,
+    /** Illustrative payroll withholding liability; this is not a tax determination. */
+    ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE,
+    /** Net amount payable to employees from approved payroll runs. */
+    NET_PAYROLL_PAYABLE,
+    /** Expense for approved employee reimbursement runs. */
+    EMPLOYEE_REIMBURSEMENT_EXPENSE,
+    /** Amount payable to employees for approved reimbursement runs. */
+    EMPLOYEE_REIMBURSEMENT_PAYABLE,
+    /** Gross capitalized fixed-asset cost. */
+    FIXED_ASSET_COST,
+    /** Credit-balance contra-asset for accumulated depreciation. */
+    ACCUMULATED_DEPRECIATION,
+    /** Expense for accepted depreciation. */
+    DEPRECIATION_EXPENSE,
+    /** Credit-balance contra-asset for accumulated impairment. */
+    ACCUMULATED_IMPAIRMENT,
+    /** Expense for accepted impairment. */
+    IMPAIRMENT_LOSS,
+    /** Non-cash proceeds receivable or clearing for asset disposals. */
+    ASSET_DISPOSAL_CLEARING,
+    /** Gain on fixed-asset derecognition. */
+    ASSET_DISPOSAL_GAIN,
+    /** Loss on fixed-asset derecognition. */
+    ASSET_DISPOSAL_LOSS
 }

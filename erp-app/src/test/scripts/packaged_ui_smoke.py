@@ -24,8 +24,15 @@ EXPECTED = {
     '/kitchensink/js/shell.js': 'javascript',
     '/kitchensink/icons/sprite.svg': 'image/svg+xml',
     **{f'/kitchensink/img/kitchensink-{name}.svg': 'image/svg+xml'
-       for name in ('mark', 'icon', 'monochrome', 'duck')},
+       for name in ('icon', 'monochrome')},
+    **{f'/kitchensink/img/{name}.webp': 'image/webp'
+       for name in ('kitchensink-logo', 'kitchensink-duck', 'kitchen-banner')},
+    **{f'/kitchensink/fonts/inter-{name}-variable.woff2': 'font/woff2'
+       for name in ('latin', 'latin-ext')},
 }
+# Binary resources: the leading bytes must match the format, so an HTML error page
+# or empty file cannot pass for a font or image.
+MAGIC = {'font/woff2': b'wOF2', 'image/webp': b'RIFF'}
 
 
 def require(condition, message):
@@ -88,6 +95,12 @@ class Sweep:
             actual = response.headers.get_content_type()
             allowed = ('text/javascript', 'application/javascript') if media == 'javascript' else (media,)
             require(actual in allowed, f'{url}: expected {media}, got {actual}')
+            if media in MAGIC:
+                raw = response.read()
+                require(raw.startswith(MAGIC[media]) and len(raw) > 1000,
+                        f'{url}: not a valid {media} resource')
+                print(f'200 {actual} {urlsplit(url).path} ({len(raw)} bytes)')
+                return f'<{len(raw)} bytes of {media}>'
             body = response.read().decode('utf-8')
             require(body.strip(), f'{url}: empty resource')
             require(not re.search(r'<(?:!doctype html|html)\b', body, re.I)
@@ -119,7 +132,8 @@ class Sweep:
             media = EXPECTED.get(path)
             if media is None:
                 media = {'.css': 'text/css', '.js': 'javascript',
-                         '.svg': 'image/svg+xml'}.get(Path(path).suffix)
+                         '.svg': 'image/svg+xml', '.webp': 'image/webp',
+                         '.woff2': 'font/woff2'}.get(Path(path).suffix)
             require(media, f'Unsupported resource: {reference}')
             body = self.get(resource, media)
             self.seen[resource] = body
@@ -200,6 +214,61 @@ def check_contrast(theme, shell):
         require(edge_ratio >= 3, f'{state}: badge edge below 3:1')
 
 
+def check_foundations(theme):
+    """Record the contrast of the section 4.3 tinted surfaces at their strongest point."""
+    tokens = dict(re.findall(r'(--ks-[\w-]+)\s*:\s*([^;]+);', theme))
+
+    def hexcolor(name):
+        return color(tokens[name], tokens)
+
+    def tint(tone, alpha, base):
+        r, g, b = (int(v) / 255 for v in tokens['--ks-tone-' + tone].split())
+        return composite((r, g, b, alpha), base)
+
+    bg, surface, raised = (hexcolor(n) for n in ('--ks-bg', '--ks-surface', '--ks-surface-raised'))
+    checks = [(4.5, 'text on page', hexcolor('--ks-text'), bg),
+              (4.5, 'text on panel', hexcolor('--ks-text'), raised),
+              (4.5, 'muted text on panel', hexcolor('--ks-muted'), surface),
+              (4.5, 'link on panel', hexcolor('--ks-link'), surface),
+              (4.5, 'primary button text', hexcolor('--ks-on-primary'), color('#1fcfb9', tokens)),
+              (4.5, 'danger text on destructive button', hexcolor('--ks-danger-text'),
+               tint('red', .12, surface)),
+              (3, 'control border on input', hexcolor('--ks-border-control'), surface),
+              (3, 'control border on page', hexcolor('--ks-border-control'), bg),
+              (3, 'focus ring on page', hexcolor('--ks-focus'), bg),
+              (3, 'brand teal icon on page', hexcolor('--ks-primary'), bg)]
+    for tone in ('teal', 'blue', 'green', 'amber', 'red', 'purple', 'neutral'):
+        card = tint(tone, .26, surface)
+        pill = tint(tone, .16, surface)
+        text = hexcolor(f'--ks-{tone}-text')
+        checks.append((4.5, f'{tone} pill text', text, pill))
+        checks.append((4.5, f'caption on {tone} KPI card', hexcolor('--ks-caption'), card))
+        checks.append((3, f'{tone}-tone icon on {tone} KPI card', text, card))
+    checks.append((3, 'teal icon on module tile', hexcolor('--ks-teal-text'), tint('teal', .16, surface)))
+    for minimum, label, front, back in checks:
+        ratio = contrast(front, back)
+        print(f'{label}: {ratio:.2f}:1 (minimum {minimum}:1)')
+        require(ratio >= minimum, f'{label}: {ratio:.2f}:1 is below {minimum}:1')
+
+
+def check_icons(sprite, gallery):
+    """Every section 5 entry has its own symbol, and the gallery lists each one."""
+    root = ET.fromstring(sprite)
+    bodies = {}
+    for symbol in root.iter(SVG + 'symbol'):
+        drawing = ET.tostring(symbol, encoding='unicode').split('>', 1)[1]
+        require(drawing not in bodies.values(), f'{symbol.get("id")}: duplicate icon drawing')
+        bodies[symbol.get('id')] = drawing
+    for name in ('dashboard', 'tasks', 'crm', 'catalog', 'pricing', 'quotations', 'sales-orders',
+                 'orders', 'subscriptions', 'inventory', 'procurement', 'fulfillment',
+                 'manufacturing', 'quality', 'service', 'receivables', 'payables', 'ledger',
+                 'treasury', 'assets', 'workforce', 'projects', 'risk', 'workflow', 'reports',
+                 'settings', 'personas', 'entity', 'audit', 'about'):
+        require(name in bodies, f'Missing navigation icon: {name}')
+        require(f'sprite.svg#{name}"' in gallery, f'Gallery does not list icon: {name}')
+    print(f'icons: {len(bodies)} symbols, all distinct; navigation set listed in gallery')
+
+
 def run(base):
     """Sweep both rendered pages and the explicit packaged asset contract."""
     sweep = Sweep(base)
@@ -226,6 +295,8 @@ def run(base):
         sweep.asset(path, base)
     check_contrast(sweep.seen[base + '/kitchensink/css/ks-theme.css'],
                    sweep.seen[base + '/kitchensink/css/ks-shell.css'])
+    check_icons(sweep.seen[base + '/kitchensink/icons/sprite.svg'], sweep.get(base + '/ui-gallery', 'text/html'))
+    check_foundations(sweep.seen[base + '/kitchensink/css/ks-theme.css'])
     print(f'PASS: two pages; {len(sweep.seen)} local assets; badge normal/hover contrast')
 
 

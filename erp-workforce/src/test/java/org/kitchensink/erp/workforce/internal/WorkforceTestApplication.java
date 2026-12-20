@@ -5,6 +5,7 @@ package org.kitchensink.erp.workforce.internal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import org.kitchensink.erp.accounting.config.AccountingConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -14,10 +15,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 
-/** Test composition using the actual public Platform and Workforce configurations. */
+/** Test composition using the actual public Accounting, Platform and Workforce configurations. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import({PlatformConfiguration.class, WorkforceConfiguration.class})
+@Import({AccountingConfiguration.class, PlatformConfiguration.class, WorkforceConfiguration.class})
 public class WorkforceTestApplication {
     /** Creates the integration-test application configuration. */
     public WorkforceTestApplication() {}

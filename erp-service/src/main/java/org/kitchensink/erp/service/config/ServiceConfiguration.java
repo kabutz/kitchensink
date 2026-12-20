@@ -11,18 +11,34 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.MaintenancePlanService;
+import org.kitchensink.erp.service.api.ServiceRmaService;
+import org.kitchensink.erp.service.api.ServicePartConsumptionService;
+import org.kitchensink.erp.service.api.ServiceSkillMappingService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.service.internal.JdbcInstalledAssetService;
 import org.kitchensink.erp.service.internal.JdbcMaintenancePlanService;
+import org.kitchensink.erp.service.internal.JdbcServiceBillingEvidenceService;
+import org.kitchensink.erp.service.internal.JdbcServicePartConsumptionService;
+import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
+import org.kitchensink.erp.service.internal.JdbcServiceSkillMappingService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
+import org.kitchensink.erp.service.web.MaintenancePlanController;
+import org.kitchensink.erp.service.web.ServiceController;
+import org.kitchensink.erp.service.web.ServiceRmaController;
+import org.kitchensink.erp.service.web.ServiceTicketController;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for installed assets, maintenance plans, diagnostic tickets, warranty and SLA queries. */
+/** Explicit composition for Service workflows and server-rendered pages. */
 @Configuration(proxyBeanMethods = false)
+@Import({ServiceController.class, ServiceTicketController.class, MaintenancePlanController.class,
+        ServiceRmaController.class})
 public class ServiceConfiguration {
     /** Creates Service configuration. */
     public ServiceConfiguration() {}
@@ -89,19 +105,99 @@ public class ServiceConfiguration {
     }
 
     /**
+     * Creates immutable entity-scoped Service skill classification revisions.
+     * @param jdbc transaction-aware Service persistence
+     * @param platform entity access and shared audit
+     * @param entityWriteLock shared same-entity Service write serialization
+     * @return the administrator-only mapping publisher and reader
+     */
+    @Bean
+    public ServiceSkillMappingService serviceSkillMappingService(JdbcTemplate jdbc, PlatformService platform,
+                                                                 ServiceEntityWriteLock entityWriteLock) {
+        return new JdbcServiceSkillMappingService(jdbc, platform, entityWriteLock);
+    }
+
+    /**
      * Creates persisted entity-scoped diagnostic tickets and SLA monitoring.
      * @param jdbc transaction-aware local persistence
      * @param platform entity access and shared audit
      * @param installedAssets public Service asset read contract
+     * @param skillMappings public Service classification read contract
      * @param entityWriteLock shared same-entity transaction lock
      * @param clock deterministic UTC timestamp source
+     * @param transitionGuards optional guard (for example Workflow appointments) checked before state changes
      * @return ticket commands, search, history and SLA queries
      */
     @Bean
     public ServiceTicketService serviceTicketService(JdbcTemplate jdbc, PlatformService platform,
                                                      InstalledAssetService installedAssets,
+                                                     ServiceSkillMappingService skillMappings,
                                                      ServiceEntityWriteLock entityWriteLock,
-                                                     @Qualifier("serviceClock") Clock clock) {
-        return new JdbcServiceTicketService(jdbc, platform, installedAssets, entityWriteLock, clock);
+                                                     @Qualifier("serviceClock") Clock clock,
+                                                     ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+        return new JdbcServiceTicketService(jdbc, platform, installedAssets, skillMappings, entityWriteLock, clock,
+                transitionGuards);
+    }
+
+    /**
+     * Creates persisted RMA records and provisional covered-charge calculations.
+     * @param jdbc transaction-aware local persistence
+     * @param entityWriteLock shared same-entity Service write lock
+     * @param platform entity access and shared audit
+     * @param catalog public active SKU and base-unit validation
+     * @param tickets public source ticket snapshots
+     * @param clock deterministic UTC timestamp source
+     * @return RMA commands, search and immutable event history
+     */
+    @Bean
+    public ServiceRmaService serviceRmaService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
+                                               PlatformService platform, CatalogService catalog,
+                                               ServiceTicketService tickets,
+                                               @Qualifier("serviceClock") Clock clock) {
+        return new JdbcServiceRmaService(jdbc, entityWriteLock, platform, catalog, tickets, clock);
+    }
+
+    /**
+     * Creates Service commands that delegate physical stock issues to Inventory.
+     * @param jdbc transaction-aware Service link persistence
+     * @param entityWriteLock shared same-entity Service write lock
+     * @param platform entity access and shared audit
+     * @param catalog public active SKU and base-unit validation
+     * @param inventory sole owner of physical issue and FIFO cost
+     * @param tickets public ticket state and history commands
+     * @param clock deterministic UTC timestamp source
+     * @return ticket-linked part consumption commands and history queries
+     */
+    @Bean
+    public ServicePartConsumptionService servicePartConsumptionService(JdbcTemplate jdbc,
+                                                                       ServiceEntityWriteLock entityWriteLock,
+                                                                       PlatformService platform,
+                                                                       CatalogService catalog,
+                                                                       InventoryService inventory,
+                                                                       ServiceTicketService tickets,
+                                                                       @Qualifier("serviceClock") Clock clock) {
+        return new JdbcServicePartConsumptionService(jdbc, entityWriteLock, platform, catalog, inventory, tickets,
+                clock);
+    }
+
+    /** Creates Service-owned customer authorization and immutable completed-work evidence.
+     * @param jdbc transaction-aware Service persistence
+     * @param entityWriteLock same-entity Service write serialization
+     * @param platform entity access, functional currency and shared audit
+     * @param crm public customer billing-address snapshots
+     * @param catalog public Catalog SKU identity and units
+     * @param tickets public ticket snapshots and guarded completion
+     * @param parts public Service-to-Inventory issue evidence
+     * @param clock deterministic approval/completion time source
+     * @param transitionGuards optional guard checked before completion evidence is written
+     * @return both Service billing-evidence contracts
+     */
+    @Bean
+    public JdbcServiceBillingEvidenceService serviceBillingEvidenceService(
+            JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock, PlatformService platform, CrmService crm,
+            CatalogService catalog, ServiceTicketService tickets, ServicePartConsumptionService parts,
+            @Qualifier("serviceClock") Clock clock, ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+        return new JdbcServiceBillingEvidenceService(jdbc, entityWriteLock, platform, crm, catalog, tickets,
+                parts, clock, transitionGuards);
     }
 }

@@ -3,10 +3,19 @@
 package org.kitchensink.erp.demodata.api;
 import java.time.LocalDate;
 import java.util.List;
-/** Immutable completed seed manifest; counts are records created, not current live balances. */
+/**
+ * Immutable completed seed manifest; counts are records created, not current live balances.
+ * {@code referenceDate} is the end date of the 24-month history.
+ */
 public record DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                       int entities, int skus, int customers, int suppliers, int warehouses,
                       int storeLocations, int movements, int purchaseOrders, List<DemoScenario> scenarios) {
     /** Defensively captures the scenario list. */
     public DemoRun { scenarios = List.copyOf(scenarios); }
+
+    /** @return the last day of the history; no completed transaction is dated after it */
+    public LocalDate endDate() { return referenceDate; }
+
+    /** @return the first day of the 24-month history that ends on the end date */
+    public LocalDate historyStartsOn() { return referenceDate.minusMonths(24).plusDays(1); }
 }

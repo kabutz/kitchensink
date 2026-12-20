@@ -4,9 +4,13 @@ package org.kitchensink.erp.inventory.internal;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Base64;
 import java.util.HashSet;
 import java.util.HashMap;
 import java.util.List;
@@ -25,17 +29,24 @@ import org.kitchensink.erp.inventory.api.InventoryBalance;
 import org.kitchensink.erp.inventory.api.InventoryBin;
 import org.kitchensink.erp.inventory.api.InventoryCount;
 import org.kitchensink.erp.inventory.api.InventoryCountLine;
+import org.kitchensink.erp.inventory.api.InventoryDocumentHistory;
+import org.kitchensink.erp.inventory.api.InventoryDocumentType;
 import org.kitchensink.erp.inventory.api.InventoryLot;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryMovementLine;
 import org.kitchensink.erp.inventory.api.InventoryPage;
+import org.kitchensink.erp.inventory.api.InventoryQualityHold;
+import org.kitchensink.erp.inventory.api.InventoryQualityHoldEvent;
 import org.kitchensink.erp.inventory.api.InventoryReceipt;
 import org.kitchensink.erp.inventory.api.InventoryReceiptLine;
 import org.kitchensink.erp.inventory.api.InventoryReservation;
 import org.kitchensink.erp.inventory.api.InventoryReservationAllocation;
 import org.kitchensink.erp.inventory.api.InventorySerial;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryTraceCompleteness;
 import org.kitchensink.erp.inventory.api.InventoryTraceEntry;
+import org.kitchensink.erp.inventory.api.InventoryTracePage;
+import org.kitchensink.erp.inventory.api.InventoryTraceSnapshot;
 import org.kitchensink.erp.inventory.api.InventoryTransfer;
 import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
@@ -68,6 +79,7 @@ public class JdbcInventoryService implements InventoryService {
     private static final Pattern LOT = Pattern.compile("[A-Z0-9][A-Z0-9._-]{0,59}");
     private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,59}");
     private static final String BULK_BATCH = "@BULK";
+    private static final int MAX_TRACE_PAGE = 1000;
     private static final RowMapper<InventoryWarehouse> WAREHOUSE_ROW = (rs, row) ->
             new InventoryWarehouse(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("code"),
                     rs.getString("name"), rs.getObject("platform_location_id", Long.class),
@@ -532,13 +544,29 @@ public class JdbcInventoryService implements InventoryService {
     @Override
     @Transactional
     public long fulfillReservation(Actor actor, long entityId, long reservationId) {
+        return fulfillReservation(actor, entityId, reservationId, null, false);
+    }
+
+    @Override
+    @Transactional
+    public long fulfillReservation(Actor actor, long entityId, long reservationId, LocalDate movementDate) {
+        return fulfillReservation(actor, entityId, reservationId, movementDate, true);
+    }
+
+    private long fulfillReservation(Actor actor, long entityId, long reservationId,
+                                    LocalDate requestedMovementDate, boolean dateAware) {
         authorizeWrite(actor, entityId);
+        LocalDate movementDate = dateAware ? requiredDate(requestedMovementDate, "movement date") : null;
         lockEntity(entityId);
         InventoryReservation reservation = reservation(actor, entityId, reservationId);
+        LocalDate effectiveMovementDate = dateAware ? movementDate : reservation.reservedOn();
         if ("FULFILLED".equals(reservation.status())) {
             InventoryMovement prior = findMovement(entityId, "RESERVATION", Long.toString(reservationId));
             if (prior == null) {
                 throw new IllegalStateException("Fulfilled reservation has no issue movement.");
+            }
+            if (dateAware && !effectiveMovementDate.equals(prior.movementDate())) {
+                throw new IllegalArgumentException("Reservation was already fulfilled on a different movement date.");
             }
             return prior.id();
         }
@@ -547,7 +575,8 @@ public class JdbcInventoryService implements InventoryService {
         }
         String movementReference = "RSV-" + reservation.reference();
         long movementId = createMovement(actor, entityId, movementReference, "RESERVATION",
-                Long.toString(reservationId), reservation.reservedOn(), "Fulfil reservation " + reservation.reference());
+                Long.toString(reservationId), effectiveMovementDate,
+                "Fulfil reservation " + reservation.reference());
         CatalogSku sku = catalog.sku(actor, entityId, reservation.skuId());
         int lineNumber = 0;
         for (InventoryReservationAllocation allocation : reservation.allocations()) {
@@ -558,7 +587,7 @@ public class JdbcInventoryService implements InventoryService {
                     allocation.binId(), null, batchId, allocation.batchCode(), allocation.serialCode(),
                     allocation.quantity(), cost.unitCost(), cost.value(), "Reservation fulfilled", null, null);
             setSerialState(entityId, sku.id(), batchId, allocation.serialCode(),
-                    "ISSUED", null, reservation.reservedOn(), movementReference);
+                    "ISSUED", null, effectiveMovementDate, movementReference);
         }
         jdbc.update("UPDATE inventory_reservation SET status = 'FULFILLED' WHERE entity_id = ? AND id = ?",
                 entityId, reservationId);
@@ -917,6 +946,35 @@ public class JdbcInventoryService implements InventoryService {
     }
 
     @Override
+    public List<InventoryDocumentHistory> documentHistory(Actor actor, long entityId,
+                                                           InventoryDocumentType documentType, long documentId) {
+        authorizeRead(actor, entityId);
+        if (documentType == null || documentId < 1) {
+            throw new IllegalArgumentException("Inventory document identity is invalid.");
+        }
+        int documentExists = switch (documentType) {
+            case RECEIPT -> jdbc.queryForObject("SELECT COUNT(*) FROM inventory_receipt "
+                    + "WHERE entity_id = ? AND id = ?", Integer.class, entityId, documentId);
+            case TRANSFER -> jdbc.queryForObject("SELECT COUNT(*) FROM inventory_transfer "
+                    + "WHERE entity_id = ? AND id = ?", Integer.class, entityId, documentId);
+            case COUNT -> jdbc.queryForObject("SELECT COUNT(*) FROM inventory_count "
+                    + "WHERE entity_id = ? AND id = ?", Integer.class, entityId, documentId);
+        };
+        if (documentExists == 0) {
+            throw new IllegalArgumentException("Inventory document not found.");
+        }
+        return List.copyOf(jdbc.query("SELECT entity_id, document_type, document_id, revision, from_status, "
+                        + "to_status, changed_by, changed_at, reason FROM inventory_document_history "
+                        + "WHERE entity_id = ? AND document_type = ? AND document_id = ? ORDER BY revision",
+                (rs, row) -> new InventoryDocumentHistory(rs.getLong("entity_id"),
+                        InventoryDocumentType.valueOf(rs.getString("document_type")),
+                        rs.getLong("document_id"), rs.getInt("revision"), rs.getString("from_status"),
+                        rs.getString("to_status"), rs.getString("changed_by"),
+                        rs.getTimestamp("changed_at").toInstant(), rs.getString("reason")),
+                entityId, documentType.name(), documentId));
+    }
+
+    @Override
     public InventoryPage<InventoryCount> searchCounts(Actor actor, long entityId, String text, String status,
                                                         int page, int size) {
         authorizeRead(actor, entityId);
@@ -1264,6 +1322,168 @@ public class JdbcInventoryService implements InventoryService {
 
     @Override
     @Transactional
+    public InventoryQualityHold placeQualityHold(Actor actor, long entityId, String holdReference,
+                                                 long skuId, long binId, String batchCode,
+                                                 BigDecimal quantity, String unitCode,
+                                                 String sourceReference, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = required(holdReference, 40, "hold reference");
+        String source = required(sourceReference, 80, "source reference");
+        String why = required(reason, 240, "hold reason");
+        CatalogSku sku = requireSku(actor, entityId, skuId, false);
+        BigDecimal baseQuantity = convertQuantity(actor, entityId, sku, quantity, unitCode);
+        String batchCodeValue = holdBatchCode(sku, batchCode);
+        if (sku.trackingPolicy() == TrackingPolicy.SERIAL && baseQuantity.compareTo(BigDecimal.ONE) != 0) {
+            throw new IllegalArgumentException("A serial hold must be exactly one base unit.");
+        }
+        Long existingId = jdbc.query("SELECT id FROM inventory_quality_hold WHERE entity_id = ? AND hold_reference = ?",
+                (rs, row) -> rs.getLong(1), entityId, ref).stream().findFirst().orElse(null);
+        if (existingId != null) {
+            HoldRow existing = holdRow(entityId, existingId);
+            if (existing.skuId() == skuId && existing.binId() == binId
+                    && existing.batchCode().equals(batchCodeValue)
+                    && existing.originalQuantity().compareTo(baseQuantity) == 0
+                    && existing.sourceReference().equals(source) && existing.reason().equals(why)) {
+                return qualityHold(actor, entityId, existingId);
+            }
+            throw new IllegalArgumentException("Hold reference already belongs to another request.");
+        }
+        long batchId = batchId(entityId, skuId, batchCodeValue);
+        Integer sourceUse = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_quality_hold WHERE entity_id = ? "
+                        + "AND bin_id = ? AND sku_id = ? AND batch_id = ? AND source_reference = ?",
+                Integer.class, entityId, binId, skuId, batchId, source);
+        if (sourceUse != null && sourceUse > 0) {
+            throw new IllegalArgumentException("Source reference already holds this stock under another hold reference.");
+        }
+        BalanceState balance = jdbc.query("SELECT on_hand, reserved, quality_held FROM inventory_balance "
+                        + "WHERE entity_id = ? AND bin_id = ? AND sku_id = ? AND batch_id = ? FOR UPDATE",
+                (rs, row) -> new BalanceState(rs.getBigDecimal("on_hand"), rs.getBigDecimal("reserved"),
+                        rs.getBigDecimal("quality_held")), entityId, binId, skuId, batchId)
+                .stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("No stock balance exists in this bin for the selected batch."));
+        if (balance.onHand().subtract(balance.reserved()).subtract(balance.held()).compareTo(baseQuantity) < 0) {
+            throw new IllegalArgumentException("Insufficient unreserved, unheld stock to hold " + baseQuantity.toPlainString()
+                    + " " + sku.unitCode() + " of " + sku.sku() + ".");
+        }
+        long holdId = insertId("INSERT INTO inventory_quality_hold (entity_id, hold_reference, bin_id, sku_id, "
+                        + "batch_id, original_quantity, source_reference, reason, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, ref, binId, skuId, batchId, baseQuantity, source, why, actor.id());
+        jdbc.update("UPDATE inventory_balance SET quality_held = quality_held + ? WHERE entity_id = ? "
+                        + "AND bin_id = ? AND sku_id = ? AND batch_id = ?",
+                baseQuantity, entityId, binId, skuId, batchId);
+        insertHoldEvent(entityId, holdId, 1, "HOLD", ref, baseQuantity, source, why, actor);
+        ensureSkuSnapshot(entityId, sku);
+        audit(actor, "Inventory quality hold placed: " + ref);
+        return qualityHold(actor, entityId, holdId);
+    }
+
+    @Override
+    @Transactional
+    public InventoryQualityHold releaseQualityHold(Actor actor, long entityId, long holdId,
+                                                   String releaseReference, BigDecimal quantity,
+                                                   String unitCode, String sourceReference, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = required(releaseReference, 40, "release reference");
+        String source = required(sourceReference, 80, "source reference");
+        String why = required(reason, 240, "release reason");
+        HoldRow hold = holdRow(entityId, holdId);
+        CatalogSku sku = requireSku(actor, entityId, hold.skuId(), false);
+        BigDecimal baseQuantity = convertQuantity(actor, entityId, sku, quantity, unitCode);
+        InventoryQualityHoldEvent prior = holdEvents(entityId, holdId).stream()
+                .filter(event -> "RELEASE".equals(event.eventType()) && event.reference().equals(ref))
+                .findFirst().orElse(null);
+        if (prior != null) {
+            if (prior.quantity().compareTo(baseQuantity) == 0 && prior.sourceReference().equals(source)
+                    && prior.reason().equals(why)) {
+                return qualityHold(actor, entityId, holdId);
+            }
+            throw new IllegalArgumentException("Release reference already belongs to another request.");
+        }
+        BigDecimal remaining = hold.originalQuantity().subtract(hold.releasedQuantity());
+        if (baseQuantity.compareTo(remaining) > 0) {
+            throw new IllegalArgumentException("Release exceeds the remaining held quantity of "
+                    + remaining.toPlainString() + " " + sku.unitCode() + ".");
+        }
+        int changed = jdbc.update("UPDATE inventory_balance SET quality_held = quality_held - ? WHERE entity_id = ? "
+                        + "AND bin_id = ? AND sku_id = ? AND batch_id = ? AND quality_held >= ?",
+                baseQuantity, entityId, hold.binId(), hold.skuId(), hold.batchId(), baseQuantity);
+        if (changed != 1) {
+            throw new IllegalStateException("Held balance is inconsistent with the hold history.");
+        }
+        BigDecimal released = hold.releasedQuantity().add(baseQuantity);
+        jdbc.update("UPDATE inventory_quality_hold SET released_quantity = ?, status = ? WHERE entity_id = ? AND id = ?",
+                released, released.compareTo(hold.originalQuantity()) == 0 ? "RELEASED" : "PARTIAL",
+                entityId, holdId);
+        insertHoldEvent(entityId, holdId, holdEvents(entityId, holdId).size() + 1, "RELEASE", ref,
+                baseQuantity, source, why, actor);
+        audit(actor, "Inventory quality hold released: " + hold.holdReference() + " / " + ref);
+        return qualityHold(actor, entityId, holdId);
+    }
+
+    @Override
+    public InventoryQualityHold qualityHold(Actor actor, long entityId, long holdId) {
+        authorizeRead(actor, entityId);
+        HoldRow row = holdRow(entityId, holdId);
+        CatalogSku sku = catalog.sku(actor, entityId, row.skuId());
+        String binCode = jdbc.queryForObject("SELECT code FROM inventory_bin WHERE entity_id = ? AND id = ?",
+                String.class, entityId, row.binId());
+        return new InventoryQualityHold(row.id(), entityId, row.holdReference(), row.skuId(), sku.sku(),
+                row.binId(), binCode, row.batchCode(), sku.unitCode(), row.originalQuantity(),
+                row.releasedQuantity(), row.originalQuantity().subtract(row.releasedQuantity()),
+                row.status(), row.sourceReference(), row.reason(), holdEvents(entityId, holdId));
+    }
+
+    private HoldRow holdRow(long entityId, long holdId) {
+        return jdbc.query("SELECT h.*, bt.batch_code FROM inventory_quality_hold h JOIN inventory_batch bt "
+                        + "ON bt.entity_id = h.entity_id AND bt.sku_id = h.sku_id AND bt.id = h.batch_id "
+                        + "WHERE h.entity_id = ? AND h.id = ?",
+                (rs, row) -> new HoldRow(rs.getLong("id"), rs.getString("hold_reference"), rs.getLong("bin_id"),
+                        rs.getLong("sku_id"), rs.getLong("batch_id"), rs.getString("batch_code"),
+                        rs.getBigDecimal("original_quantity"), rs.getBigDecimal("released_quantity"),
+                        rs.getString("status"), rs.getString("source_reference"), rs.getString("reason")),
+                entityId, holdId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Quality hold not found in this entity."));
+    }
+
+    private List<InventoryQualityHoldEvent> holdEvents(long entityId, long holdId) {
+        return jdbc.query("SELECT * FROM inventory_quality_hold_event WHERE entity_id = ? AND hold_id = ? "
+                        + "ORDER BY revision",
+                (rs, row) -> new InventoryQualityHoldEvent(rs.getInt("revision"), rs.getString("event_type"),
+                        rs.getString("reference"), rs.getBigDecimal("quantity"), rs.getString("source_reference"),
+                        rs.getString("reason"), rs.getString("actor"), rs.getTimestamp("event_at").toInstant()),
+                entityId, holdId);
+    }
+
+    private void insertHoldEvent(long entityId, long holdId, int revision, String type, String reference,
+                                 BigDecimal quantity, String source, String reason, Actor actor) {
+        jdbc.update("INSERT INTO inventory_quality_hold_event (entity_id, hold_id, revision, event_type, "
+                        + "reference, quantity, source_reference, reason, actor) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, holdId, revision, type, reference, quantity, source, reason, actor.id());
+    }
+
+    /** Maps the caller's batch selector to the stored batch code for the SKU's tracking policy. */
+    private static String holdBatchCode(CatalogSku sku, String batchCode) {
+        return switch (sku.trackingPolicy()) {
+            case BULK -> {
+                if (!BULK_BATCH.equals(batchCode)) {
+                    throw new IllegalArgumentException("Bulk stock is held with batch code " + BULK_BATCH + ".");
+                }
+                yield BULK_BATCH;
+            }
+            case LOT -> requiredLotCode(batchCode);
+            case SERIAL -> serial(batchCode);
+        };
+    }
+
+    private record HoldRow(long id, String holdReference, long binId, long skuId, long batchId,
+                           String batchCode, BigDecimal originalQuantity, BigDecimal releasedQuantity,
+                           String status, String sourceReference, String reason) {}
+
+    @Override
+    @Transactional
     public void setReorderPoint(Actor actor, long entityId, long binId, long skuId, BigDecimal threshold) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
@@ -1291,8 +1511,8 @@ public class JdbcInventoryService implements InventoryService {
         // Reorder-only rows must be filtered, sorted and paged with physical/transit rows.
         List<InventoryBalance> rows = jdbc.query("WITH stock_rows AS (SELECT s.sku_id, s.sku_code, s.product_name, s.unit_code, "
                         + "w.id AS warehouse_id, w.code AS warehouse_code, b.bin_id, bn.code AS bin_code, "
-                        + "bt.batch_code, bt.serial_code, b.on_hand, b.reserved, "
-                        + "b.on_hand - b.reserved AS available, COALESCE(t.in_transit, 0) AS in_transit, "
+                        + "bt.batch_code, bt.serial_code, b.on_hand, b.reserved, b.quality_held, "
+                        + "b.on_hand - b.reserved - b.quality_held AS available, COALESCE(t.in_transit, 0) AS in_transit, "
                         + "rp.threshold FROM inventory_balance b JOIN inventory_bin bn "
                         + "ON bn.entity_id = b.entity_id AND bn.id = b.bin_id "
                         + "JOIN inventory_warehouse w ON w.entity_id = bn.entity_id AND w.id = bn.warehouse_id "
@@ -1311,7 +1531,7 @@ public class JdbcInventoryService implements InventoryService {
                         + "SELECT s.sku_id, s.sku_code, s.product_name, s.unit_code, "
                         + "w.id, w.code, r.bin_id, bn.code, '', CAST(NULL AS VARCHAR(60)), "
                         + "CAST(0 AS DECIMAL(24,6)), CAST(0 AS DECIMAL(24,6)), "
-                        + "CAST(0 AS DECIMAL(24,6)), CAST(0 AS DECIMAL(24,6)), r.threshold "
+                        + "CAST(0 AS DECIMAL(24,6)), CAST(0 AS DECIMAL(24,6)), CAST(0 AS DECIMAL(24,6)), r.threshold "
                         + "FROM inventory_reorder_point r JOIN inventory_sku_snapshot s "
                         + "ON s.entity_id = r.entity_id AND s.sku_id = r.sku_id "
                         + "JOIN inventory_bin bn ON bn.entity_id = r.entity_id AND bn.id = r.bin_id "
@@ -1327,8 +1547,8 @@ public class JdbcInventoryService implements InventoryService {
                         rs.getString("product_name"), rs.getString("unit_code"), rs.getLong("warehouse_id"),
                         rs.getString("warehouse_code"), rs.getLong("bin_id"), rs.getString("bin_code"),
                         rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("on_hand"),
-                        rs.getBigDecimal("reserved"), rs.getBigDecimal("available"),
-                        rs.getBigDecimal("in_transit"), rs.getBigDecimal("threshold")),
+                        rs.getBigDecimal("reserved"), rs.getBigDecimal("quality_held"),
+                        rs.getBigDecimal("available"), rs.getBigDecimal("in_transit"), rs.getBigDecimal("threshold")),
                 entityId, entityId, text, text, text, warehouseId, warehouseId, binId, binId,
                 size + 1, (long) page * size);
         boolean hasNext = rows.size() > size && page < 1000;
@@ -1462,6 +1682,78 @@ public class JdbcInventoryService implements InventoryService {
     }
 
     @Override
+    @Transactional
+    public InventoryTraceSnapshot openTraceSnapshot(Actor actor, long entityId, Instant asOf) {
+        authorizeRead(actor, entityId);
+        if (asOf == null) {
+            throw new IllegalArgumentException("An Inventory trace cutoff is required.");
+        }
+        traceCutoff(asOf);
+        lockEntity(entityId);
+        long movementHighWatermark = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) "
+                + "FROM inventory_movement WHERE entity_id = ?", Long.class, entityId);
+        String token = traceSnapshotToken(entityId, asOf, movementHighWatermark);
+        return new InventoryTraceSnapshot(entityId, asOf, movementHighWatermark, token);
+    }
+
+    @Override
+    public InventoryTracePage traceBatch(Actor actor, long entityId, long skuId, String batchCode,
+                                         String snapshotToken, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateSearch("", page, size);
+        TraceSnapshotClaim snapshot = traceSnapshotClaim(snapshotToken, entityId);
+        String code = batchCode == null ? "" : batchCode.strip();
+        if (code.isEmpty() || code.length() > 60) {
+            throw new IllegalArgumentException("A canonical batch code of 1–60 characters is required.");
+        }
+        long batchId = batchId(entityId, skuId, code);
+        BatchHeader batch = batch(entityId, skuId, batchId);
+        String currency = platform.legalEntity(actor, entityId).currency();
+        String from = " FROM inventory_movement_line l JOIN inventory_movement m "
+                + "ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                + "WHERE l.entity_id = ? AND l.sku_id = ? AND l.batch_id = ? "
+                + "AND m.id <= ? AND m.created_at <= ?";
+        Timestamp cutoff = traceCutoff(snapshot.asOf());
+        long total = jdbc.queryForObject("SELECT COUNT(*)" + from, Long.class, entityId, skuId, batchId,
+                snapshot.movementHighWatermark(), cutoff);
+        String query = "SELECT m.id AS trace_movement_id, m.reference, m.source_type, m.source_reference, "
+                + "m.movement_date, m.description, l.*, fb.code AS from_code, tb.code AS to_code, "
+                + "r.restockable AS return_restockable FROM inventory_movement_line l "
+                + "JOIN inventory_movement m ON m.entity_id = l.entity_id AND m.id = l.movement_id "
+                + "LEFT JOIN inventory_bin fb ON fb.entity_id = l.entity_id AND fb.id = l.from_bin_id "
+                + "LEFT JOIN inventory_bin tb ON tb.entity_id = l.entity_id AND tb.id = l.to_bin_id "
+                + "LEFT JOIN inventory_return r ON r.entity_id = m.entity_id AND m.source_type = 'RETURN' "
+                + "AND CAST(r.id AS VARCHAR(80)) = m.source_reference "
+                + "WHERE l.entity_id = ? AND l.sku_id = ? AND l.batch_id = ? "
+                + "AND m.id <= ? AND m.created_at <= ? "
+                + "ORDER BY m.movement_date DESC, m.id DESC, l.line_number LIMIT ? OFFSET ?";
+        List<InventoryTraceEntry> entries = jdbc.query(query, (rs, row) -> {
+            Boolean restockable = rs.getObject("return_restockable", Boolean.class);
+            if ("RETURN".equals(rs.getString("source_type")) && restockable == null) {
+                throw new IllegalStateException("Return trace has no recorded disposition.");
+            }
+            InventoryMovementLine line = new InventoryMovementLine(rs.getInt("line_number"),
+                    rs.getLong("sku_id"), rs.getString("sku_code"), rs.getString("product_name"),
+                    rs.getString("unit_code"), rs.getObject("from_bin_id", Long.class),
+                    rs.getString("from_code"), rs.getObject("to_bin_id", Long.class), rs.getString("to_code"),
+                    rs.getString("batch_code"), rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                    rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost"), rs.getString("memo"));
+            return new InventoryTraceEntry(entityId, rs.getLong("trace_movement_id"), rs.getString("reference"),
+                    rs.getString("source_type"), rs.getString("source_reference"),
+                    rs.getDate("movement_date").toLocalDate(), rs.getString("description"),
+                    currency, batch.expiresOn(), restockable,
+                    rs.getObject("source_issue_movement_id", Long.class),
+                    rs.getObject("source_issue_line_number", Integer.class), line);
+        }, entityId, skuId, batchId, snapshot.movementHighWatermark(), cutoff, size, (long) page * size);
+        boolean hasNext = page < MAX_TRACE_PAGE && (long) (page + 1) * size < total;
+        long maximumRows = (long) (MAX_TRACE_PAGE + 1) * size;
+        InventoryTraceCompleteness completeness = total == 0 ? InventoryTraceCompleteness.UNAVAILABLE
+                : total > maximumRows ? InventoryTraceCompleteness.INCOMPLETE : InventoryTraceCompleteness.COMPLETE;
+        return new InventoryTracePage(entityId, snapshot.asOf(), snapshot.movementHighWatermark(), snapshotToken,
+                page, size, total, hasNext, completeness, entries);
+    }
+
+    @Override
     public InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size) {
         authorizeRead(actor, entityId);
         validateSearch(text, page, size);
@@ -1511,6 +1803,51 @@ public class JdbcInventoryService implements InventoryService {
         boolean hasNext = rows.size() > size && page < 1000;
         return new InventoryPage<>(rows.subList(0, Math.min(size, rows.size())), hasNext);
     }
+
+    private static String traceSnapshotToken(long entityId, Instant asOf, long movementHighWatermark) {
+        String payload = "v1|" + entityId + "|" + movementHighWatermark + "|"
+                + asOf.getEpochSecond() + "|" + asOf.getNano();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static TraceSnapshotClaim traceSnapshotClaim(String token, long entityId) {
+        if (token == null || token.isBlank() || token.length() > 160) {
+            throw new IllegalArgumentException("Inventory trace snapshot token is invalid.");
+        }
+        try {
+            byte[] decoded = Base64.getUrlDecoder().decode(token);
+            String[] fields = new String(decoded, StandardCharsets.UTF_8).split("\\|", -1);
+            if (fields.length != 5 || !"v1".equals(fields[0])) {
+                throw new IllegalArgumentException("Inventory trace snapshot token is invalid.");
+            }
+            long tokenEntityId = Long.parseLong(fields[1]);
+            long movementHighWatermark = Long.parseLong(fields[2]);
+            Instant asOf = Instant.ofEpochSecond(Long.parseLong(fields[3]), Integer.parseInt(fields[4]));
+            traceCutoff(asOf);
+            if (tokenEntityId < 1 || movementHighWatermark < 0 || tokenEntityId != entityId
+                    || !traceSnapshotToken(tokenEntityId, asOf, movementHighWatermark).equals(token)) {
+                throw new IllegalArgumentException("Inventory trace snapshot token is invalid or foreign.");
+            }
+            return new TraceSnapshotClaim(asOf, movementHighWatermark);
+        } catch (RuntimeException ex) {
+            if (ex instanceof IllegalArgumentException illegalArgumentException
+                    && illegalArgumentException.getMessage() != null
+                    && illegalArgumentException.getMessage().startsWith("Inventory trace snapshot token")) {
+                throw illegalArgumentException;
+            }
+            throw new IllegalArgumentException("Inventory trace snapshot token is invalid.", ex);
+        }
+    }
+
+    private static Timestamp traceCutoff(Instant asOf) {
+        try {
+            return Timestamp.from(asOf);
+        } catch (RuntimeException ex) {
+            throw new IllegalArgumentException("Inventory trace cutoff is outside the supported timestamp range.", ex);
+        }
+    }
+
+    private record TraceSnapshotClaim(Instant asOf, long movementHighWatermark) {}
 
     private List<ReceiptItem> receiptItems(Actor actor, long entityId, List<StockItemRequest> requests) {
         List<ReceiptItem> items = stockItems(actor, entityId, requests, true);
@@ -1780,13 +2117,13 @@ public class JdbcInventoryService implements InventoryService {
     private List<BatchStock> availableBatches(long entityId, long skuId, Long binId,
                                                String lotCode, LocalDate date) {
         StringBuilder sql = new StringBuilder("SELECT b.bin_id, b.batch_id, bt.batch_code, bt.serial_code, "
-                + "b.on_hand - b.reserved AS available, bt.expires_on FROM inventory_balance b "
+                + "b.on_hand - b.reserved - b.quality_held AS available, bt.expires_on FROM inventory_balance b "
                 + "JOIN inventory_batch bt ON bt.entity_id = b.entity_id AND bt.sku_id = b.sku_id "
                 + "AND bt.id = b.batch_id JOIN inventory_bin bn ON bn.entity_id = b.entity_id "
                 + "AND bn.id = b.bin_id JOIN inventory_warehouse w ON w.entity_id = bn.entity_id "
                 + "AND w.id = bn.warehouse_id WHERE b.entity_id = ? AND b.sku_id = ? "
                 + "AND bn.active = TRUE AND w.active = TRUE "
-                + "AND b.on_hand > b.reserved AND (bt.expires_on IS NULL OR bt.expires_on >= ?)");
+                + "AND b.on_hand > b.reserved + b.quality_held AND (bt.expires_on IS NULL OR bt.expires_on >= ?)");
         List<Object> args = new ArrayList<>(List.of(entityId, skuId, date));
         if (binId != null) {
             sql.append(" AND b.bin_id = ?");
@@ -1820,12 +2157,14 @@ public class JdbcInventoryService implements InventoryService {
     private CostResult consumeBatch(long entityId, long binId, long skuId, long batchId,
                                     BigDecimal quantity, boolean reserved) {
         BigDecimal qty = positiveQuantity(quantity, "consumption quantity");
-        BalanceState balance = jdbc.query("SELECT on_hand, reserved FROM inventory_balance WHERE entity_id = ? "
-                        + "AND bin_id = ? AND sku_id = ? AND batch_id = ? FOR UPDATE",
-                (rs, row) -> new BalanceState(rs.getBigDecimal("on_hand"), rs.getBigDecimal("reserved")),
+        BalanceState balance = jdbc.query("SELECT on_hand, reserved, quality_held FROM inventory_balance "
+                        + "WHERE entity_id = ? AND bin_id = ? AND sku_id = ? AND batch_id = ? FOR UPDATE",
+                (rs, row) -> new BalanceState(rs.getBigDecimal("on_hand"), rs.getBigDecimal("reserved"),
+                        rs.getBigDecimal("quality_held")),
                 entityId, binId, skuId, batchId).stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("No stock balance exists for this batch."));
-        BigDecimal available = reserved ? balance.reserved() : balance.onHand().subtract(balance.reserved());
+        BigDecimal available = reserved ? balance.reserved()
+                : balance.onHand().subtract(balance.reserved()).subtract(balance.held());
         if (available.compareTo(qty) < 0) {
             throw new IllegalArgumentException("Insufficient available quantity in the selected stock batch.");
         }
@@ -1867,7 +2206,7 @@ public class JdbcInventoryService implements InventoryService {
         return new CostResult(qty, roundedValue, unitCost);
     }
 
-    private record BalanceState(BigDecimal onHand, BigDecimal reserved) {}
+    private record BalanceState(BigDecimal onHand, BigDecimal reserved, BigDecimal held) {}
     private record LayerState(long id, BigDecimal quantity, BigDecimal value, BigDecimal unitCost) {}
 
     private void documentHistory(long entityId, String type, long id, String from, String to,

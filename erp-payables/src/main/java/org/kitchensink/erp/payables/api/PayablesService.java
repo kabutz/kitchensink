@@ -25,8 +25,9 @@ public interface PayablesService {
     /**
      * Creates a draft supplier invoice against an acknowledged (or later) purchase order.
      * Supplier must have a CRM supplierIdentifier and must not be procurement-blocked.
-     * Idempotent on entity + sourceKey for an identical payload. Duplicate supplier invoice
-     * numbers per entity+supplier are rejected. Match status starts UNMATCHED.
+     * Idempotent on entity + sourceKey for an identical payload, including the document reference;
+     * reusing a source key with any changed payload is rejected. Duplicate supplier invoice numbers
+     * per entity+supplier are rejected. Match status starts UNMATCHED.
      */
     long createSupplierInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                long supplierAccountId, long purchaseOrderId, LocalDate invoiceDate,
@@ -68,7 +69,9 @@ public interface PayablesService {
      * INPUT_VAT and credit AP gross. The invoice retains the Accounting journal ID. Paired
      * receipt-accrual creation remains Workflow/Inventory's job. A generic Accounting journal
      * reversal is ledger-only and does not change this AP invoice or its open balance; use a
-     * posted supplier credit note for an AP subledger correction.
+     * posted supplier credit note for an AP subledger correction. Posting rejects an invoice
+     * whose currency differs from the entity's functional currency; no implicit FX conversion is
+     * applied, and the approved invoice remains unchanged.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -80,7 +83,8 @@ public interface PayablesService {
 
     /**
      * Creates a draft credit note against a posted invoice; quantities cannot exceed remaining
-     * uncredited line capacity. Idempotent on entity + sourceKey.
+     * uncredited line capacity. Idempotent on entity + sourceKey for an identical payload,
+     * including the document reference; changed payloads are rejected.
      */
     long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
                           long invoiceId, LocalDate creditDate,
@@ -108,7 +112,9 @@ public interface PayablesService {
 
     /**
      * Creates and posts a supplier payment atomically (Dr AP / Cr CASH).
-     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey.
+     * Status starts UNALLOCATED with remaining equal to amount. Idempotent on sourceKey. A new
+     * payment must use the entity's functional currency; exact retries of existing source keys are
+     * returned before this new-posting check. No implicit FX conversion is applied.
      */
     long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                        long supplierAccountId, BigDecimal amount, String currency,
@@ -171,7 +177,9 @@ public interface PayablesService {
     /**
      * Creates a non-PO expense invoice (DRAFT, match MATCHED). Lines are exclusive net amounts
      * with Pricing tax. Post path: Dr EXPENSE / Dr INPUT_VAT / Cr AP (no receipt accrual).
-     * Idempotent on entity + sourceKey.
+     * Idempotent on entity + sourceKey for an identical payload, including the document reference;
+     * changed payloads are rejected. A foreign-currency draft may be retained, but posting requires
+     * the entity's functional currency.
      */
     long createExpenseInvoice(Actor actor, long entityId, String reference, String sourceKey,
                               long supplierId, LocalDate invoiceDate, String supplierInvoiceNumber,
@@ -190,11 +198,107 @@ public interface PayablesService {
 
     /**
      * Executes a DRAFT proposal: recordPayment(s) for line totals and allocatePayment each line.
-     * Blocked when any invoice is disputed or open balance changed since proposal creation.
+     * Blocked when any invoice is disputed or open balance changed since proposal creation. A
+     * proposal in a currency different from the entity's functional currency is rejected without
+     * changing the proposal or creating payment, allocation, or journal effects.
      */
     long executePaymentProposal(Actor actor, long entityId, long proposalId,
                                 String paymentReference, String paymentSourceKey,
                                 LocalDate paymentDate);
+
+    /**
+     * Reserves a valid draft proposal and all its posted invoice balances for one executable batch.
+     * The reservation reference is opaque to Payables; an exact retry while active returns the
+     * existing reservation, while another active reference for the proposal or any invoice rejects.
+     * @param actor administrator making the reservation
+     * @param entityId owning legal entity
+     * @param proposalId draft proposal to reserve
+     * @param reservationReference opaque source reference supplied by the owning workflow
+     * @return the persisted reservation and its invoice IDs
+     * @throws IllegalArgumentException when the proposal or any invoice is invalid, stale, reserved,
+     *                                  or not in the entity's functional currency
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    PaymentProposalReservation reservePaymentProposalForBatch(Actor actor, long entityId,
+                                                               long proposalId,
+                                                               String reservationReference);
+
+    /**
+     * Releases an active reservation and returns its proposal to the ordinary Payables path.
+     * An identical retry is a no-op; a changed reason or reference conflicts.
+     * @param actor administrator making the release
+     * @param entityId owning legal entity
+     * @param proposalId reserved proposal
+     * @param reservationReference exact opaque reference used to reserve the proposal
+     * @param reason required release explanation
+     * @throws IllegalArgumentException when no matching active reservation exists or the release
+     *                                  conflicts with a prior terminal event
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    void releasePaymentProposalReservation(Actor actor, long entityId, long proposalId,
+                                           String reservationReference, String reason);
+
+    /**
+     * Reads the current reservation or most recent terminal reservation state for a proposal.
+     * @param actor persona allowed to read the entity's Payables records
+     * @param entityId owning legal entity
+     * @param proposalId proposal whose reservation state is requested
+     * @return current or most recent reservation state, or empty when never reserved
+     * @throws IllegalArgumentException when the proposal does not belong to the entity
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    java.util.Optional<PaymentProposalReservation> paymentProposalReservation(Actor actor,
+                                                                               long entityId,
+                                                                               long proposalId);
+
+    /**
+     * Executes a single-supplier proposal under its matching active batch reservation.
+     * Exact retries of a committed execution return the saved Payables payment without new effects.
+     * @param actor administrator executing the reserved proposal
+     * @param entityId owning legal entity
+     * @param proposalId reserved draft proposal
+     * @param reservationReference exact opaque reservation reference
+     * @param paymentDate effective payment date
+     * @return the existing or newly posted Payables payment
+     * @throws IllegalArgumentException when the reservation, proposal, supplier, currency, invoice
+     *                                  balance, or retry payload is invalid
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    PayablePayment executeReservedPaymentProposal(Actor actor, long entityId, long proposalId,
+                                                  String reservationReference, LocalDate paymentDate);
+
+    /**
+     * Reverses the complete payment created by a consumed proposal reservation, preserving all
+     * original posted rows and appending exact invoice-allocation reversal evidence.
+     * The Accounting reversal reference is deterministically Payables-owned from the proposal ID.
+     * @param actor administrator requesting the reversal
+     * @param entityId owning legal entity
+     * @param proposalId executed proposal
+     * @param payablePaymentId original payment ID retained on the proposal
+     * @param reservationReference exact opaque reference consumed during execution
+     * @param reversalDate effective reversal date, subject to Accounting open-period rules
+     * @param reason required reversal explanation
+     * @return saved or newly persisted reversal evidence
+     * @throws IllegalArgumentException when the proposal, payment, consumed reservation, or retry
+     *                                  payload does not match, or Accounting rejects the reversal
+     * @throws SecurityException when the actor cannot write to the entity
+     */
+    PayablePaymentReversal reverseExecutedPaymentProposal(Actor actor, long entityId,
+                                                          long proposalId, long payablePaymentId,
+                                                          String reservationReference,
+                                                          LocalDate reversalDate, String reason);
+
+    /**
+     * Reads immutable full-reversal evidence for one payment proposal.
+     * @param actor persona allowed to read the entity's Payables records
+     * @param entityId owning legal entity
+     * @param proposalId proposal whose reversal is requested
+     * @return reversal evidence when the proposal has been fully reversed
+     * @throws IllegalArgumentException when the proposal does not belong to the entity
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    java.util.Optional<PayablePaymentReversal> paymentProposalReversal(Actor actor, long entityId,
+                                                                        long proposalId);
 
     /** Reads one payment proposal with lines. */
     PaymentProposal paymentProposal(Actor actor, long entityId, long proposalId);

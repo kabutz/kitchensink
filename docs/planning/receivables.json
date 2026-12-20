@@ -47,6 +47,41 @@
   },
   "leaves": [
     {
+      "id": "KS-11-005",
+      "feature": "KS-11-F1",
+      "title": "Prevent unsupported foreign-currency invoice and payment journal postings",
+      "spec_refs": ["specs/11-receivables.md", "specs/05-accounting.md", "specs/00-architecture.md"],
+      "objective": "Prevent new Receivables invoice and payment journals from interpreting foreign-currency amounts as entity functional currency when no approved FX conversion and booked-functional snapshot exists.",
+      "assessment": "At master 6c3187aa3b839611603511f87685bee7043e9a69 JdbcReceivablesService accepts any three-letter currency for manual invoices and payments. postInvoice and recordPayment pass their document amounts directly to Accounting JournalLineRequest, which explicitly denotes functional currency, without an FX conversion or currency-equality check. PR #549 for #480 edits the same service and tests; wait for its integration and recheck before dispatch.",
+      "requirements": [
+        "Using actual Platform entity currency, prevent a new foreign-currency invoice post or payment journal from reaching Accounting without a supported, explicitly approved FX conversion and immutable booked-functional-currency evidence. A bounded fail-closed restriction is preferred over inventing rates, conversion or journals.",
+        "Preserve functional-currency behavior, existing draft/pro-forma visibility, existing posted data and exact replay semantics. Do not silently rewrite or reverse legacy financial records; identify and report any separate correction policy needed for previously posted foreign-currency documents.",
+        "Inspect related credit, debit, write-off and refund posting paths for the same issue and document any residual, independently owned correction scope. Do not block an established legacy correction pathway without an accepted policy."
+      ],
+      "preserve": ["Existing invoice/payment source identities and idempotent replays", "Accounting ownership, immutable migrations, posted documents and audit history"],
+      "exclude": ["No speculative FX conversion, rates, historic rebilling, invented journal authority or cross-module redesign.", "Do not modify unrelated allocation behavior or overlap unmerged #549."],
+      "role": "04",
+      "coordination": ["After #480 is integrated, re-read merged source and pending Receivables PRs before dispatch. Preserve #549 history and use the dispatcher."],
+      "modules": ["module:receivables"],
+      "files": ["erp-receivables/src/main/java/org/kitchensink/erp/receivables/internal/JdbcReceivablesService.java", "erp-receivables/src/test/java", "erp-receivables/README.md"],
+      "acceptance": [
+        "For a EUR entity, demonstrate that a USD 100.00 draft cannot create an unconverted EUR 100.00 journal; no invoice status, Sales billed quantity, journal, history or audit effect is committed on refusal.",
+        "For a EUR entity, a new USD payment must not create an unconverted EUR cash/AR journal; denial has no persisted payment, journal or audit effects. Matching-currency invoices and payments still post correctly.",
+        "Exercise entity isolation, authorization, exact existing payment replay, changed-key conflict, transaction rollback and legacy persisted data. Document the refusal and limitations without claiming historical cleanup or FX support."
+      ],
+      "regressions": ["Use independently calculated amounts and entity currencies, test invoice and payment positive/negative paths with persistent state and journal assertions, and rerun affected existing allocation/replay tests."],
+      "priority": "P0",
+      "loc": {"production": 180, "tests": 300, "docs": 30},
+      "depends_on": [],
+      "external_depends_on": ["KS-REC-075"],
+      "gates": [],
+      "kind": "implementation",
+      "reconciliation_dependencies": [480],
+      "reconciliation_status": "blocked",
+      "reconciliation_observed_at": "2026-12-16T22:32:00Z",
+      "reconciliation_native_dependencies": [480]
+    },
+    {
       "id": "KS-11-001",
       "feature": "KS-11-F1",
       "title": "Complete invoice and credit replay rollback boundaries",

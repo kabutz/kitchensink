@@ -159,8 +159,9 @@ class WorkOrderServiceTest {
                 () -> workOrders.workOrder(ADMIN, otherEntity, created.id()));
         assertThrows(SecurityException.class,
                 () -> workOrders.searchWorkOrders(VIEWER, otherEntity, null, null, 0, 10));
-        assertThrows(IllegalArgumentException.class,
-                () -> workOrders.searchWorkOrders(ADMIN, 1, null, "RELEASED", 0, 10));
+        assertTrue(workOrders.searchWorkOrders(ADMIN, 1, null, "RELEASED", 0, 10).entries().isEmpty());
+        assertTrue(workOrders.searchWorkOrders(ADMIN, 1, null, "IN_PROGRESS", 0, 10).entries().isEmpty());
+        assertTrue(workOrders.searchWorkOrders(ADMIN, 1, null, "COMPLETED", 0, 10).entries().isEmpty());
         assertThrows(IllegalArgumentException.class,
                 () -> workOrders.searchWorkOrders(ADMIN, 1, null, null, 0, 101));
         assertThrows(IllegalArgumentException.class,

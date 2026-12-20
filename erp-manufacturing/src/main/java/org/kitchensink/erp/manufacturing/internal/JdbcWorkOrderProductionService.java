@@ -1,0 +1,1051 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.manufacturing.internal;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Date;
+import java.sql.PreparedStatement;
+import java.sql.Statement;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
+import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
+import org.kitchensink.erp.manufacturing.api.CostKind;
+import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
+import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
+import org.kitchensink.erp.manufacturing.api.OperationReversal;
+import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
+import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
+import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
+import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
+import org.kitchensink.erp.manufacturing.api.ProductionRun;
+import org.kitchensink.erp.manufacturing.api.ProductionRunLine;
+import org.kitchensink.erp.manufacturing.api.ProductionRunPage;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRate;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
+import org.kitchensink.erp.manufacturing.api.WorkOrder;
+import org.kitchensink.erp.manufacturing.api.WorkOrderHistoryEntry;
+import org.kitchensink.erp.manufacturing.api.WorkOrderMaterial;
+import org.kitchensink.erp.manufacturing.api.WorkOrderOperation;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderState;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.EmptyResultDataAccessException;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.jdbc.support.GeneratedKeyHolder;
+import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
+
+/** JDBC persistence adapter for work-order production, operation cost evidence and gated completion. */
+public class JdbcWorkOrderProductionService implements WorkOrderProductionService {
+    private static final String RUN_COLUMNS = "id, entity_id, work_order_id, sequence_number, request_key, issue_date, "
+            + "recorded_at, recorded_by";
+    private static final Comparator<ComponentIssueSelection> SELECTION_ORDER = Comparator
+            .comparingInt(ComponentIssueSelection::materialLineNumber)
+            .thenComparingLong(ComponentIssueSelection::issueMovementId)
+            .thenComparingInt(ComponentIssueSelection::issueMovementLineNumber);
+    private static final RowMapper<RunHeader> RUN_HEADER_MAPPER = (rs, row) -> new RunHeader(rs.getLong("id"),
+            rs.getLong("entity_id"), rs.getLong("work_order_id"), rs.getInt("sequence_number"),
+            rs.getString("request_key"), rs.getDate("issue_date").toLocalDate(),
+            Instant.parse(rs.getString("recorded_at")), rs.getString("recorded_by"));
+    private static final RowMapper<StoredConfirmation> CONFIRMATION_MAPPER = (rs, row) -> new StoredConfirmation(
+            new ConfirmationHeader(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("work_order_id"),
+                    rs.getInt("operation_sequence"), rs.getLong("work_center_id"), rs.getBigDecimal("actual_minutes"),
+                    rs.getDate("confirmed_on").toLocalDate(), rs.getString("currency"),
+                    rs.getBigDecimal("hourly_rate_applied"), rs.getBigDecimal("overhead_percent_applied"),
+                    Instant.parse(rs.getString("confirmed_at")), rs.getString("confirmed_by"),
+                    rs.getString("reversal_request_key"), rs.getString("reversal_fingerprint"),
+                    Optional.ofNullable(rs.getString("reversed_at")).map(Instant::parse).orElse(null),
+                    rs.getString("reversed_by"), rs.getString("reversal_reason")),
+            rs.getString("request_fingerprint"));
+    private static final String CONFIRMATION_COLUMNS = "id, entity_id, work_order_id, operation_sequence, "
+            + "work_center_id, request_key, request_fingerprint, actual_minutes, confirmed_on, currency, "
+            + "hourly_rate_applied, overhead_percent_applied, confirmed_at, confirmed_by, reversal_request_key, "
+            + "reversal_fingerprint, reversed_at, reversed_by, reversal_reason";
+    private static final RowMapper<ProductionCostAllocation> COST_ALLOCATION_MAPPER = (rs, row) -> {
+        String workflowReference = rs.getString("workflow_reference");
+        String postedAt = rs.getString("posted_at");
+        return new ProductionCostAllocation(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getLong("work_order_id"), rs.getLong("confirmation_id"), rs.getInt("operation_sequence"),
+                CostKind.valueOf(rs.getString("kind")), rs.getString("currency"), rs.getBigDecimal("amount"),
+                rs.getBoolean("reversed"), Optional.ofNullable(workflowReference),
+                Optional.ofNullable(postedAt).map(Instant::parse));
+    };
+
+    private final JdbcTemplate jdbc;
+    private final PlatformService platform;
+    private final WorkOrderService workOrders;
+    private final WorkCenterRateService rates;
+    private final ObjectProvider<ProductionIssueEvidence> evidenceProvider;
+    private final Clock clock;
+
+    /** Creates the production service with local persistence and the optional Workflow-supplied evidence port.
+     * @param jdbc transaction-aware Manufacturing persistence
+     * @param platform entity access and shared audit
+     * @param workOrders public immutable work-order snapshots
+     * @param rates effective-dated work-center cost rates
+     * @param evidenceProvider optional Inventory evidence port, bound by Workflow in a later slice
+     * @param clock deterministic UTC timestamp source
+     */
+    public JdbcWorkOrderProductionService(JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
+                                          WorkCenterRateService rates,
+                                          ObjectProvider<ProductionIssueEvidence> evidenceProvider, Clock clock) {
+        this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
+        this.platform = Objects.requireNonNull(platform, "platform");
+        this.workOrders = Objects.requireNonNull(workOrders, "workOrders");
+        this.rates = Objects.requireNonNull(rates, "rates");
+        this.evidenceProvider = Objects.requireNonNull(evidenceProvider, "evidenceProvider");
+        this.clock = Objects.requireNonNull(clock, "clock");
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public WorkOrder release(Actor actor, long entityId, long workOrderId, String reason) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        String normalizedReason = normalizeReason(reason);
+        WorkOrder current = lockWorkOrder(actor, entityId, workOrderId);
+        if (current.state() == WorkOrderState.RELEASED) {
+            WorkOrderHistoryEntry latest = current.history().getLast();
+            if (normalizedReason.equals(latest.reason())) {
+                return current;
+            }
+            throw new IllegalArgumentException("A released work order cannot be retried with a different reason");
+        }
+        if (current.state() != WorkOrderState.DRAFT) {
+            throw new IllegalArgumentException("Only a draft work order can be released");
+        }
+
+        Instant occurredAt = clock.instant();
+        List<RouteOperationSnapshot> operations = effectiveRoutingOperations(entityId, current,
+                LocalDate.ofInstant(occurredAt, ZoneOffset.UTC));
+        int changed = jdbc.update("UPDATE manufacturing_work_order SET state = ? WHERE entity_id = ? AND id = ?"
+                        + " AND state = ?", WorkOrderState.RELEASED.name(), entityId, workOrderId,
+                WorkOrderState.DRAFT.name());
+        if (changed != 1) {
+            throw new IllegalStateException("Work-order state changed while releasing the draft");
+        }
+        insertWorkOrderOperations(entityId, workOrderId, operations);
+        insertWorkOrderEvent(entityId, workOrderId, current.history().size() + 1, WorkOrderState.DRAFT,
+                WorkOrderState.RELEASED, normalizedReason, actor.id(), occurredAt);
+        platform.recordAuditEvent(actor, "Manufacturing work order released entity " + entityId
+                + " work order " + workOrderId);
+        return workOrders.workOrder(actor, entityId, workOrderId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public ProductionRun recordComponentIssueRun(Actor actor, long entityId, long workOrderId,
+                                                 ComponentIssueRunRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(request, "request");
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
+
+        ProductionRun existing = findRunByRequestKey(entityId, request.requestKey());
+        if (existing != null) {
+            if (!matchesRetry(existing, workOrderId, request)) {
+                throw new IllegalArgumentException("Production-run request key was already used with different content");
+            }
+            return existing;
+        }
+        if (workOrder.state() != WorkOrderState.RELEASED && workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalArgumentException("Only a released or in-progress work order can issue components");
+        }
+        ProductionIssueEvidence evidence = evidenceProvider.getIfAvailable();
+        if (evidence == null) {
+            throw new IllegalStateException("Production issue evidence is unavailable");
+        }
+
+        List<ProductionRunLine> lines = verifiedRunLines(actor, entityId, workOrder, request, evidence);
+        validateCumulativeQuantities(entityId, workOrder, lines);
+        int sequenceNumber = nextSequenceNumber(entityId, workOrderId);
+        Instant recordedAt = clock.instant();
+        long runId;
+        try {
+            runId = insertRun(entityId, workOrderId, sequenceNumber, request.requestKey(), request.issueDate(),
+                    recordedAt, actor.id());
+            insertRunLines(entityId, workOrderId, runId, lines);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalArgumentException("Production run conflicts with an existing key or movement line",
+                    exception);
+        }
+
+        if (workOrder.state() == WorkOrderState.RELEASED) {
+            int changed = jdbc.update("UPDATE manufacturing_work_order SET state = ? WHERE entity_id = ? AND id = ?"
+                            + " AND state = ?", WorkOrderState.IN_PROGRESS.name(), entityId, workOrderId,
+                    WorkOrderState.RELEASED.name());
+            if (changed != 1) {
+                throw new IllegalStateException("Work-order state changed while recording its first issue run");
+            }
+            insertWorkOrderEvent(entityId, workOrderId, workOrder.history().size() + 1, WorkOrderState.RELEASED,
+                    WorkOrderState.IN_PROGRESS, "First component issue run " + runId, actor.id(), recordedAt);
+        }
+        platform.recordAuditEvent(actor, "Manufacturing component issue run entity " + entityId + " work order "
+                + workOrderId + " run " + runId + " lines " + lines.size());
+        return loadRun(entityId, runId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public OperationConfirmation confirmOperation(Actor actor, long entityId, long workOrderId,
+                                                  OperationConfirmationRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(request, "request");
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
+        String fingerprint = confirmationFingerprint(workOrderId, request);
+        StoredConfirmation existing = findConfirmationByRequestKey(entityId, request.requestKey());
+        if (existing != null) {
+            if (!existing.fingerprint().equals(fingerprint)) {
+                throw new IllegalArgumentException("Operation confirmation key was reused with different content");
+            }
+            return loadConfirmation(entityId, existing.header().id());
+        }
+        if (workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalArgumentException("Only an in-progress work order can confirm operations");
+        }
+        WorkOrderOperation operation = workOrder.operations().stream()
+                .filter(candidate -> candidate.operationSequence() == request.operationSequence())
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Operation is not frozen on this work order"));
+        Instant confirmedAt = clock.instant();
+        LocalDate releaseDate = workOrder.history().stream()
+                .filter(event -> event.toState() == WorkOrderState.RELEASED)
+                .map(event -> LocalDate.ofInstant(event.occurredAt(), ZoneOffset.UTC))
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Work order has no release date"));
+        LocalDate today = LocalDate.ofInstant(confirmedAt, ZoneOffset.UTC);
+        if (request.confirmedOn().isBefore(releaseDate) || request.confirmedOn().isAfter(today)) {
+            throw new IllegalArgumentException("Confirmation date must be on or after release and not in the future");
+        }
+        Integer activeCount = jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_confirmation"
+                        + " WHERE entity_id = ? AND work_order_id = ? AND operation_sequence = ? AND active_marker = 1",
+                Integer.class, entityId, workOrderId, request.operationSequence());
+        if (activeCount != null && activeCount > 0) {
+            throw new IllegalArgumentException("Operation already has an active confirmation");
+        }
+
+        WorkCenterRate rate = rates.rateInForce(actor, entityId, operation.workCenterId(), request.confirmedOn());
+        BigDecimal laborAmount = request.actualMinutes().multiply(rate.hourlyRate())
+                .divide(BigDecimal.valueOf(60), 2, RoundingMode.HALF_UP);
+        BigDecimal overheadAmount = laborAmount.multiply(rate.overheadPercent())
+                .divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
+        try {
+            long confirmationId = insertConfirmation(entityId, workOrderId, operation, request, fingerprint, rate,
+                    confirmedAt, actor.id());
+            insertAllocation(entityId, workOrderId, confirmationId, request.operationSequence(), CostKind.LABOR,
+                    rate.currency(), laborAmount);
+            insertAllocation(entityId, workOrderId, confirmationId, request.operationSequence(), CostKind.OVERHEAD,
+                    rate.currency(), overheadAmount);
+            platform.recordAuditEvent(actor, "Manufacturing operation confirmed entity " + entityId
+                    + " work order " + workOrderId + " operation " + request.operationSequence()
+                    + " confirmation " + confirmationId);
+            return loadConfirmation(entityId, confirmationId);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalArgumentException("Operation confirmation conflicts with existing evidence", exception);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public OperationConfirmation reverseConfirmation(Actor actor, long entityId, long confirmationId,
+                                                     String requestKey, String reason) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        if (confirmationId < 1) {
+            throw new IllegalArgumentException("Confirmation identifier must be positive");
+        }
+        String normalizedKey = normalizeRequestKey(requestKey);
+        String normalizedReason = normalizeReversalReason(reason);
+        String fingerprint = reversalFingerprint(confirmationId, normalizedReason);
+        ConfirmationHeader initial = loadConfirmationHeader(entityId, confirmationId);
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, initial.workOrderId());
+
+        StoredConfirmation existing = findConfirmationByReversalRequestKey(entityId, normalizedKey);
+        if (existing != null) {
+            if (!fingerprint.equals(existing.header().reversalFingerprint())) {
+                throw new IllegalArgumentException("Operation reversal key was reused with different content");
+            }
+            return loadConfirmation(entityId, existing.header().id());
+        }
+        ConfirmationHeader confirmation = loadConfirmationHeader(entityId, confirmationId);
+        if (confirmation.reversalRequestKey() != null) {
+            throw new IllegalArgumentException("Operation confirmation has already been reversed");
+        }
+        if (workOrder.state() == WorkOrderState.COMPLETED) {
+            throw new IllegalStateException("A completed work order cannot reverse an operation confirmation");
+        }
+        Integer markedCount = jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_cost_allocation"
+                        + " WHERE entity_id = ? AND confirmation_id = ? AND workflow_reference IS NOT NULL",
+                Integer.class, entityId, confirmationId);
+        if (markedCount != null && markedCount > 0) {
+            throw new IllegalStateException("A consumed operation confirmation cannot be reversed");
+        }
+        Instant reversedAt = clock.instant();
+        try {
+            int changed = jdbc.update("UPDATE manufacturing_operation_confirmation SET active_marker = NULL,"
+                            + " reversal_request_key = ?, reversal_fingerprint = ?, reversed_at = ?, reversed_by = ?,"
+                            + " reversal_reason = ? WHERE entity_id = ? AND id = ? AND active_marker = 1"
+                            + " AND reversal_request_key IS NULL",
+                    normalizedKey, fingerprint, reversedAt.toString(), actor.id(), normalizedReason,
+                    entityId, confirmationId);
+            if (changed != 1) {
+                throw new IllegalStateException("Operation confirmation changed while reversing");
+            }
+            int allocationsChanged = jdbc.update("UPDATE manufacturing_operation_cost_allocation SET reversed = TRUE"
+                            + " WHERE entity_id = ? AND confirmation_id = ? AND reversed = FALSE"
+                            + " AND workflow_reference IS NULL",
+                    entityId, confirmationId);
+            if (allocationsChanged != 2) {
+                throw new IllegalStateException("Operation confirmation must retain two unconsumed allocations");
+            }
+            platform.recordAuditEvent(actor, "Manufacturing operation confirmation reversed entity " + entityId
+                    + " work order " + workOrder.id() + " confirmation " + confirmationId);
+            return loadConfirmation(entityId, confirmationId);
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalArgumentException("Operation reversal conflicts with existing evidence", exception);
+        }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public List<ProductionCostAllocation> markAllocationsPosted(Actor actor, long entityId, long workOrderId,
+                                                                List<Long> allocationIds,
+                                                                String workflowReference) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(allocationIds, "allocationIds");
+        String reference = normalizeWorkflowReference(workflowReference);
+        if (allocationIds.isEmpty()) {
+            throw new IllegalArgumentException("At least one production cost allocation must be marked");
+        }
+        TreeSet<Long> sortedIds = new TreeSet<>();
+        for (Long allocationId : allocationIds) {
+            if (allocationId == null || allocationId < 1) {
+                throw new IllegalArgumentException("Production cost allocation identifiers must be positive");
+            }
+            if (!sortedIds.add(allocationId)) {
+                throw new IllegalArgumentException("Production cost allocation identifiers must be distinct");
+            }
+        }
+        lockWorkOrder(actor, entityId, workOrderId);
+        Instant postedAt = clock.instant();
+        boolean changedAny = false;
+        for (long allocationId : sortedIds) {
+            ProductionCostAllocation allocation = loadAllocation(entityId, workOrderId, allocationId);
+            if (allocation.reversed()) {
+                throw new IllegalArgumentException("Production cost allocation " + allocationId + " is reversed");
+            }
+            if (allocation.workflowReference().isPresent()) {
+                if (!allocation.workflowReference().orElseThrow().equals(reference)) {
+                    throw new IllegalArgumentException("Production cost allocation " + allocationId
+                            + " is already marked by another Workflow reference");
+                }
+                continue;
+            }
+            int updated = jdbc.update("UPDATE manufacturing_operation_cost_allocation SET workflow_reference = ?,"
+                            + " posted_at = ?, posted_by = ? WHERE entity_id = ? AND work_order_id = ? AND id = ?"
+                            + " AND reversed = FALSE AND workflow_reference IS NULL AND posted_at IS NULL"
+                            + " AND posted_by IS NULL",
+                    reference, postedAt.toString(), actor.id(), entityId, workOrderId, allocationId);
+            if (updated != 1) {
+                throw new IllegalStateException("Production cost allocation changed while marking " + allocationId);
+            }
+            changedAny = true;
+        }
+        if (changedAny) {
+            platform.recordAuditEvent(actor, "Manufacturing cost allocations consumed entity " + entityId
+                    + " work order " + workOrderId + " reference " + reference + " ids " + sortedIds);
+        }
+        return sortedIds.stream().map(id -> loadAllocation(entityId, workOrderId, id)).toList();
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public WorkOrder complete(Actor actor, long entityId, long workOrderId) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
+        if (workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalStateException("Only an in-progress work order can be completed");
+        }
+        if (workOrder.operations().isEmpty()) {
+            throw new IllegalStateException("A work order without frozen operations cannot be completed");
+        }
+        Integer activeConfirmationCount = jdbc.queryForObject("SELECT COUNT(*)"
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND active_marker = 1",
+                Integer.class, entityId, workOrderId);
+        if (activeConfirmationCount == null || activeConfirmationCount != workOrder.operations().size()) {
+            throw new IllegalStateException("Every frozen operation must have an active confirmation");
+        }
+        Integer unconsumedCount = jdbc.queryForObject("SELECT COUNT(*)"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND reversed = FALSE AND workflow_reference IS NULL",
+                Integer.class, entityId, workOrderId);
+        if (unconsumedCount != null && unconsumedCount > 0) {
+            throw new IllegalStateException("Every active production cost allocation must be consumed");
+        }
+        Integer consumedCount = jdbc.queryForObject("SELECT COUNT(*)"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND reversed = FALSE AND workflow_reference IS NOT NULL",
+                Integer.class, entityId, workOrderId);
+        if (consumedCount == null || consumedCount < 1) {
+            throw new IllegalStateException("A completed work order requires a consumed output report");
+        }
+        int changed = jdbc.update("UPDATE manufacturing_work_order SET state = ? WHERE entity_id = ? AND id = ?"
+                        + " AND state = ?",
+                WorkOrderState.COMPLETED.name(), entityId, workOrderId, WorkOrderState.IN_PROGRESS.name());
+        if (changed != 1) {
+            throw new IllegalStateException("Work-order state changed while completing production");
+        }
+        Instant completedAt = clock.instant();
+        insertWorkOrderEvent(entityId, workOrderId, workOrder.history().size() + 1, WorkOrderState.IN_PROGRESS,
+                WorkOrderState.COMPLETED, null, actor.id(), completedAt);
+        platform.recordAuditEvent(actor, "Manufacturing work order completed entity " + entityId
+                + " work order " + workOrderId);
+        return workOrders.workOrder(actor, entityId, workOrderId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRED)
+    public OperationConfirmation confirmation(Actor actor, long entityId, long confirmationId) {
+        requireEntityAccess(actor, entityId);
+        if (confirmationId < 1) {
+            throw new IllegalArgumentException("Confirmation identifier must be positive");
+        }
+        return loadConfirmation(entityId, confirmationId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRED)
+    public List<ProductionCostAllocation> costAllocations(Actor actor, long entityId, long workOrderId) {
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        workOrders.workOrder(actor, entityId, workOrderId);
+        return loadAllocations(entityId, workOrderId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRED)
+    public ProductionRun productionRun(Actor actor, long entityId, long productionRunId) {
+        requireEntityAccess(actor, entityId);
+        if (productionRunId < 1) {
+            throw new IllegalArgumentException("Production-run identifier must be positive");
+        }
+        return loadRun(entityId, productionRunId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, propagation = Propagation.REQUIRED)
+    public ProductionRunPage searchProductionRuns(Actor actor, long entityId, long workOrderId, int page, int size) {
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        if (page < 0 || page > 1000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Production-run search bounds are invalid");
+        }
+        workOrders.workOrder(actor, entityId, workOrderId);
+        List<Long> runIds = jdbc.query("SELECT id FROM manufacturing_production_run"
+                        + " WHERE entity_id = ? AND work_order_id = ? ORDER BY sequence_number LIMIT ? OFFSET ?",
+                (rs, row) -> rs.getLong("id"), entityId, workOrderId, size + 1, (long) page * size);
+        boolean hasNext = runIds.size() > size;
+        List<ProductionRun> runs = runIds.stream().limit(size).map(id -> loadRun(entityId, id)).toList();
+        return new ProductionRunPage(runs, page, size, hasNext);
+    }
+
+    /** Locks the authoritative work-order row before lifecycle, idempotency and quantity checks. */
+    private WorkOrder lockWorkOrder(Actor actor, long entityId, long workOrderId) {
+        List<Long> ids = jdbc.query("SELECT id FROM manufacturing_work_order WHERE entity_id = ? AND id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong("id"), entityId, workOrderId);
+        if (ids.isEmpty()) {
+            throw new IllegalArgumentException("Work order does not exist for this legal entity");
+        }
+        return workOrders.workOrder(actor, entityId, workOrderId);
+    }
+
+    /** Resolves each selected movement, validates its deterministic reference and exact line coverage, then snapshots it. */
+    private List<ProductionRunLine> verifiedRunLines(Actor actor, long entityId, WorkOrder workOrder,
+                                                     ComponentIssueRunRequest request,
+                                                     ProductionIssueEvidence evidence) {
+        Map<Integer, WorkOrderMaterial> materials = new HashMap<>();
+        for (WorkOrderMaterial material : workOrder.materials()) {
+            materials.put(material.lineNumber(), material);
+        }
+        Map<Long, List<ComponentIssueSelection>> selectionsByMovement = new TreeMap<>();
+        for (ComponentIssueSelection selection : request.selections()) {
+            if (!materials.containsKey(selection.materialLineNumber())) {
+                throw new IllegalArgumentException("Selection references an unknown work-order material line");
+            }
+            selectionsByMovement.computeIfAbsent(selection.issueMovementId(), ignored -> new ArrayList<>())
+                    .add(selection);
+        }
+        if (selectionsByMovement.size() > 99) {
+            throw new IllegalArgumentException("A production run cannot issue to more than 99 bins");
+        }
+
+        Map<Long, ProductionIssueSnapshot> snapshotsByMovement = new TreeMap<>();
+        Map<Long, Long> binByMovement = new HashMap<>();
+        Set<Long> distinctBins = new TreeSet<>();
+        for (long movementId : selectionsByMovement.keySet()) {
+            Optional<ProductionIssueSnapshot> optionalSnapshot = Objects.requireNonNull(
+                    evidence.issueMovement(actor, entityId, movementId), "Inventory evidence result");
+            ProductionIssueSnapshot snapshot = optionalSnapshot.orElseThrow(() ->
+                    new IllegalArgumentException("Inventory issue movement does not exist for this legal entity"));
+            validateMovementHeader(snapshot, entityId, movementId, request.issueDate());
+            Long binId = null;
+            String binCode = null;
+            for (ProductionIssueLineSnapshot line : snapshot.lines()) {
+                if (line.fromBinId() == null || line.toBinId() != null || line.toBinCode() != null) {
+                    throw new IllegalArgumentException("Inventory issue lines must identify one source bin only");
+                }
+                if (binId == null) {
+                    binId = line.fromBinId();
+                    binCode = line.fromBinCode();
+                } else if (!binId.equals(line.fromBinId()) || !binCode.equals(line.fromBinCode())) {
+                    throw new IllegalArgumentException("One Inventory issue movement cannot span multiple bins");
+                }
+            }
+            if (!distinctBins.add(Objects.requireNonNull(binId, "source bin"))) {
+                throw new IllegalArgumentException("A production run must use at most one issue movement per bin");
+            }
+            snapshotsByMovement.put(movementId, snapshot);
+            binByMovement.put(movementId, binId);
+            requireCompleteMovementLineSelection(snapshot, selectionsByMovement.get(movementId));
+        }
+
+        Map<Long, Integer> ordinalByBin = new HashMap<>();
+        int ordinal = 0;
+        for (long binId : distinctBins) {
+            ordinalByBin.put(binId, ++ordinal);
+        }
+        for (Map.Entry<Long, ProductionIssueSnapshot> entry : snapshotsByMovement.entrySet()) {
+            int binOrdinal = ordinalByBin.get(binByMovement.get(entry.getKey()));
+            String expectedReference = "MFGI-" + request.requestKey() + "-" + binOrdinal;
+            if (!entry.getValue().reference().equals(expectedReference)) {
+                throw new IllegalArgumentException("Inventory movement reference does not match the production run");
+            }
+        }
+
+        List<ResolvedSelection> resolved = new ArrayList<>();
+        for (Map.Entry<Long, List<ComponentIssueSelection>> entry : selectionsByMovement.entrySet()) {
+            ProductionIssueSnapshot snapshot = snapshotsByMovement.get(entry.getKey());
+            for (ComponentIssueSelection selection : entry.getValue()) {
+                ProductionIssueLineSnapshot line = snapshot.lines().get(selection.issueMovementLineNumber() - 1);
+                WorkOrderMaterial material = materials.get(selection.materialLineNumber());
+                if (line.skuId() != material.component().skuId()
+                        || !line.unitCode().equals(material.component().unitCode())) {
+                    throw new IllegalArgumentException("Inventory issue SKU or unit does not match the work order");
+                }
+                resolved.add(new ResolvedSelection(selection.materialLineNumber(), entry.getKey(), line));
+            }
+        }
+        resolved.sort(Comparator.comparingInt(ResolvedSelection::materialLineNumber)
+                .thenComparingLong(selection -> selection.line().fromBinId())
+                .thenComparingLong(ResolvedSelection::movementId)
+                .thenComparingInt(selection -> selection.line().lineNumber()));
+        List<ProductionRunLine> lines = new ArrayList<>();
+        for (int index = 0; index < resolved.size(); index++) {
+            ResolvedSelection selection = resolved.get(index);
+            ProductionIssueLineSnapshot line = selection.line();
+            lines.add(new ProductionRunLine(index + 1, selection.materialLineNumber(), selection.movementId(),
+                    line.lineNumber(), line.skuId(), line.skuCode(), line.unitCode(), line.fromBinId(),
+                    line.fromBinCode(), line.batchCode(), line.serialCode(), line.quantity(), line.unitCost(),
+                    line.extendedCost()));
+        }
+        return List.copyOf(lines);
+    }
+
+    /** Validates entity, source, status, business date and Inventory-issued identity. */
+    private void validateMovementHeader(ProductionIssueSnapshot snapshot, long entityId, long movementId,
+                                        LocalDate issueDate) {
+        if (snapshot.id() != movementId || snapshot.entityId() != entityId) {
+            throw new IllegalArgumentException("Inventory movement does not belong to this legal entity");
+        }
+        if (!"ISSUE".equals(snapshot.sourceType()) || !"POSTED".equals(snapshot.status())) {
+            throw new IllegalArgumentException("Movement is not a posted Inventory issue");
+        }
+        if (!snapshot.movementDate().equals(issueDate)) {
+            throw new IllegalArgumentException("Inventory issue date does not match the production run");
+        }
+    }
+
+    /** Requires a one-to-one selection of every line in each movement referenced by the run. */
+    private void requireCompleteMovementLineSelection(ProductionIssueSnapshot snapshot,
+                                                      List<ComponentIssueSelection> selections) {
+        Set<Integer> selectedLines = new HashSet<>();
+        for (ComponentIssueSelection selection : selections) {
+            selectedLines.add(selection.issueMovementLineNumber());
+        }
+        Set<Integer> movementLines = snapshot.lines().stream().map(ProductionIssueLineSnapshot::lineNumber)
+                .collect(Collectors.toSet());
+        if (!selectedLines.equals(movementLines)) {
+            throw new IllegalArgumentException("Every Inventory movement line must be selected exactly once");
+        }
+    }
+
+    /** Prevents cumulative issue quantity from exceeding each frozen material requirement. */
+    private void validateCumulativeQuantities(long entityId, WorkOrder workOrder, List<ProductionRunLine> lines) {
+        Map<Integer, BigDecimal> requiredByMaterial = new HashMap<>();
+        for (WorkOrderMaterial material : workOrder.materials()) {
+            requiredByMaterial.put(material.lineNumber(), material.component().requiredQuantity());
+        }
+        Map<Integer, BigDecimal> consumedByMaterial = new HashMap<>();
+        jdbc.query("SELECT material_line_number, quantity FROM manufacturing_production_run_line"
+                        + " WHERE entity_id = ? AND work_order_id = ?",
+                rs -> {
+                    int materialLineNumber = rs.getInt("material_line_number");
+                    BigDecimal quantity = new BigDecimal(rs.getString("quantity"));
+                    consumedByMaterial.merge(materialLineNumber, quantity, BigDecimal::add);
+                }, entityId, workOrder.id());
+        Map<Integer, BigDecimal> requestedByMaterial = new HashMap<>();
+        for (ProductionRunLine line : lines) {
+            requestedByMaterial.merge(line.materialLineNumber(), line.quantity(), BigDecimal::add);
+        }
+        for (Map.Entry<Integer, BigDecimal> request : requestedByMaterial.entrySet()) {
+            BigDecimal required = requiredByMaterial.get(request.getKey());
+            BigDecimal consumed = consumedByMaterial.getOrDefault(request.getKey(), BigDecimal.ZERO);
+            if (consumed.add(request.getValue()).compareTo(required) > 0) {
+                throw new IllegalArgumentException("Production issue exceeds the remaining work-order quantity");
+            }
+        }
+    }
+
+    /** Compares a retry with its stored order, date and canonical selections. */
+    private boolean matchesRetry(ProductionRun existing, long workOrderId, ComponentIssueRunRequest request) {
+        if (existing.workOrderId() != workOrderId || !existing.issueDate().equals(request.issueDate())) {
+            return false;
+        }
+        List<ComponentIssueSelection> storedSelections = existing.lines().stream()
+                .map(line -> new ComponentIssueSelection(line.materialLineNumber(), line.movementId(),
+                        line.movementLineNumber()))
+                .sorted(SELECTION_ORDER).toList();
+        return storedSelections.equals(request.selections());
+    }
+
+    /** Reads the entity-wide request key so reuse by a different work order fails closed. */
+    private ProductionRun findRunByRequestKey(long entityId, String requestKey) {
+        List<Long> ids = jdbc.query("SELECT id FROM manufacturing_production_run"
+                        + " WHERE entity_id = ? AND request_key = ?",
+                (rs, row) -> rs.getLong("id"), entityId, requestKey);
+        return ids.isEmpty() ? null : loadRun(entityId, ids.getFirst());
+    }
+
+    /** Allocates the next per-work-order run sequence while that work-order row is locked. */
+    private int nextSequenceNumber(long entityId, long workOrderId) {
+        Integer sequence = jdbc.queryForObject("SELECT COALESCE(MAX(sequence_number), 0) + 1"
+                + " FROM manufacturing_production_run WHERE entity_id = ? AND work_order_id = ?",
+                Integer.class, entityId, workOrderId);
+        if (sequence == null || sequence < 1) {
+            throw new IllegalStateException("Production-run sequence cannot be allocated");
+        }
+        return sequence;
+    }
+
+    /** Inserts a run header and returns its generated database identifier. */
+    private long insertRun(long entityId, long workOrderId, int sequenceNumber, String requestKey,
+                           LocalDate issueDate, Instant recordedAt, String recordedBy) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO manufacturing_production_run"
+                    + " (entity_id, work_order_id, sequence_number, request_key, issue_date, recorded_at, recorded_by)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, entityId);
+            statement.setLong(2, workOrderId);
+            statement.setInt(3, sequenceNumber);
+            statement.setString(4, requestKey);
+            statement.setDate(5, Date.valueOf(issueDate));
+            statement.setString(6, recordedAt.toString());
+            statement.setString(7, recordedBy);
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null) {
+            throw new IllegalStateException("Database did not return a production-run identifier");
+        }
+        return generatedId.longValue();
+    }
+
+    /** Persists the exact selected Inventory facts without deriving or rounding their costs. */
+    private void insertRunLines(long entityId, long workOrderId, long runId, List<ProductionRunLine> lines) {
+        for (ProductionRunLine line : lines) {
+            Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run_line"
+                            + " WHERE entity_id = ? AND movement_id = ? AND movement_line_number = ?",
+                    Integer.class, entityId, line.movementId(), line.movementLineNumber());
+            if (count != null && count > 0) {
+                throw new IllegalArgumentException("Inventory movement line is already linked to a production run");
+            }
+            jdbc.update("INSERT INTO manufacturing_production_run_line"
+                            + " (entity_id, work_order_id, production_run_id, line_number, material_line_number,"
+                            + " movement_id, movement_line_number, sku_id, sku_code, unit_code, from_bin_id,"
+                            + " from_bin_code, batch_code, serial_code, quantity, unit_cost, extended_cost)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, workOrderId, runId, line.lineNumber(), line.materialLineNumber(), line.movementId(),
+                    line.movementLineNumber(), line.skuId(), line.skuCode(), line.unitCode(), line.fromBinId(),
+                    line.fromBinCode(), line.batchCode(), line.serialCode(), line.quantity().toPlainString(),
+                    line.unitCost().toPlainString(), line.extendedCost().toPlainString());
+        }
+    }
+
+    /** Appends one work-order lifecycle event in the caller's transaction. */
+    private void insertWorkOrderEvent(long entityId, long workOrderId, int eventNumber, WorkOrderState fromState,
+                                      WorkOrderState toState, String reason, String actorId, Instant occurredAt) {
+        jdbc.update("INSERT INTO manufacturing_work_order_event"
+                        + " (entity_id, work_order_id, event_number, from_state, to_state, reason, actor_id, occurred_at)"
+                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, workOrderId, eventNumber, fromState == null ? null : fromState.name(), toState.name(),
+                reason, actorId, occurredAt.toString());
+    }
+
+    /** Selects and snapshots the unique route effective on the UTC release date; no route yields no operations. */
+    private List<RouteOperationSnapshot> effectiveRoutingOperations(long entityId, WorkOrder workOrder,
+                                                                     LocalDate releaseDate) {
+        List<Long> revisionIds = jdbc.query("SELECT id FROM manufacturing_routing_revision"
+                        + " WHERE entity_id = ? AND sku_id = ? AND effective_from <= ?"
+                        + " AND (effective_through IS NULL OR effective_through >= ?) ORDER BY id",
+                (rs, row) -> rs.getLong("id"), entityId, workOrder.skuId(), Date.valueOf(releaseDate),
+                Date.valueOf(releaseDate));
+        if (revisionIds.isEmpty()) {
+            return List.of();
+        }
+        if (revisionIds.size() != 1) {
+            throw new IllegalStateException("Work-order SKU has multiple effective routing revisions at release");
+        }
+        long revisionId = revisionIds.getFirst();
+        List<RouteOperationSnapshot> operations = jdbc.query("SELECT operation.sequence, operation.work_center_id,"
+                        + " center.name FROM manufacturing_routing_operation operation"
+                        + " JOIN manufacturing_work_center center ON center.id = operation.work_center_id"
+                        + " AND center.entity_id = operation.entity_id"
+                        + " WHERE operation.entity_id = ? AND operation.revision_id = ? ORDER BY operation.sequence",
+                (rs, row) -> new RouteOperationSnapshot(rs.getInt("sequence"), rs.getLong("work_center_id"),
+                        rs.getString("name"), revisionId), entityId, revisionId);
+        if (operations.isEmpty()) {
+            throw new IllegalStateException("Effective routing revision has no persisted operations");
+        }
+        return operations;
+    }
+
+    /** Copies selected route steps into the order within the release transaction. */
+    private void insertWorkOrderOperations(long entityId, long workOrderId,
+                                           List<RouteOperationSnapshot> operations) {
+        for (RouteOperationSnapshot operation : operations) {
+            jdbc.update("INSERT INTO manufacturing_work_order_operation"
+                            + " (entity_id, work_order_id, operation_sequence, work_center_id, operation_name,"
+                            + " routing_revision_id) VALUES (?, ?, ?, ?, ?, ?)",
+                    entityId, workOrderId, operation.sequence(), operation.workCenterId(), operation.name(),
+                    operation.routingRevisionId());
+        }
+    }
+
+    /** Finds the immutable confirmation stored under an entity-local request key. */
+    private StoredConfirmation findConfirmationByRequestKey(long entityId, String requestKey) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND request_key = ?",
+                CONFIRMATION_MAPPER, entityId, requestKey);
+        return matches.isEmpty() ? null : matches.getFirst();
+    }
+
+    /** Finds the immutable confirmation stored under an entity-local reversal key. */
+    private StoredConfirmation findConfirmationByReversalRequestKey(long entityId, String requestKey) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND reversal_request_key = ?",
+                CONFIRMATION_MAPPER, entityId, requestKey);
+        return matches.isEmpty() ? null : matches.getFirst();
+    }
+
+    /** Loads one entity-owned confirmation header before locking its work order. */
+    private ConfirmationHeader loadConfirmationHeader(long entityId, long confirmationId) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND id = ?",
+                CONFIRMATION_MAPPER, entityId, confirmationId);
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Operation confirmation does not exist for this legal entity");
+        }
+        return matches.getFirst().header();
+    }
+
+    /** Inserts the confirmation header and returns its database-generated identifier. */
+    private long insertConfirmation(long entityId, long workOrderId, WorkOrderOperation operation,
+                                    OperationConfirmationRequest request, String fingerprint, WorkCenterRate rate,
+                                    Instant confirmedAt, String confirmedBy) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO manufacturing_operation_confirmation"
+                    + " (entity_id, work_order_id, operation_sequence, work_center_id, request_key,"
+                    + " request_fingerprint, actual_minutes, confirmed_on, currency, hourly_rate_applied,"
+                    + " overhead_percent_applied, confirmed_at, confirmed_by, active_marker)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)", Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, entityId);
+            statement.setLong(2, workOrderId);
+            statement.setInt(3, request.operationSequence());
+            statement.setLong(4, operation.workCenterId());
+            statement.setString(5, request.requestKey());
+            statement.setString(6, fingerprint);
+            statement.setBigDecimal(7, request.actualMinutes());
+            statement.setDate(8, Date.valueOf(request.confirmedOn()));
+            statement.setString(9, rate.currency());
+            statement.setBigDecimal(10, rate.hourlyRate());
+            statement.setBigDecimal(11, rate.overheadPercent());
+            statement.setString(12, confirmedAt.toString());
+            statement.setString(13, confirmedBy);
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null || generatedId.longValue() < 1) {
+            throw new IllegalStateException("Database did not return an operation confirmation identifier");
+        }
+        return generatedId.longValue();
+    }
+
+    /** Inserts one generated entity-unique allocation row. */
+    private void insertAllocation(long entityId, long workOrderId, long confirmationId, int operationSequence,
+                                  CostKind kind, String currency, BigDecimal amount) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO manufacturing_operation_cost_allocation"
+                    + " (entity_id, work_order_id, confirmation_id, operation_sequence, kind, currency, amount)"
+                    + " VALUES (?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, entityId);
+            statement.setLong(2, workOrderId);
+            statement.setLong(3, confirmationId);
+            statement.setInt(4, operationSequence);
+            statement.setString(5, kind.name());
+            statement.setString(6, currency);
+            statement.setBigDecimal(7, amount);
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null || generatedId.longValue() < 1) {
+            throw new IllegalStateException("Database did not return a production cost allocation identifier");
+        }
+    }
+
+    /** Loads the confirmation with both authoritative allocation rows for its immutable result. */
+    private OperationConfirmation loadConfirmation(long entityId, long confirmationId) {
+        List<StoredConfirmation> matches = jdbc.query("SELECT " + CONFIRMATION_COLUMNS
+                        + " FROM manufacturing_operation_confirmation WHERE entity_id = ? AND id = ?",
+                CONFIRMATION_MAPPER, entityId, confirmationId);
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Operation confirmation does not exist for this legal entity");
+        }
+        ConfirmationHeader header = matches.getFirst().header();
+        List<ProductionCostAllocation> allocations = jdbc.query("SELECT id, entity_id, work_order_id,"
+                        + " confirmation_id, operation_sequence, kind, currency, amount, reversed,"
+                        + " workflow_reference, posted_at FROM manufacturing_operation_cost_allocation"
+                        + " WHERE entity_id = ? AND confirmation_id = ? ORDER BY id",
+                COST_ALLOCATION_MAPPER, entityId, confirmationId);
+        if (allocations.size() != 2) {
+            throw new IllegalStateException("Operation confirmation must retain exactly two cost allocations");
+        }
+        ProductionCostAllocation labor = allocations.stream().filter(allocation -> allocation.kind() == CostKind.LABOR)
+                .findFirst().orElseThrow(() -> new IllegalStateException("Labor allocation is missing"));
+        ProductionCostAllocation overhead = allocations.stream()
+                .filter(allocation -> allocation.kind() == CostKind.OVERHEAD)
+                .findFirst().orElseThrow(() -> new IllegalStateException("Overhead allocation is missing"));
+        Optional<OperationReversal> reversal = Optional.ofNullable(header.reversalRequestKey())
+                .map(requestKey -> new OperationReversal(requestKey, header.reversalReason(), header.reversedAt(),
+                        header.reversedBy()));
+        return new OperationConfirmation(header.id(), header.entityId(), header.workOrderId(),
+                header.operationSequence(), header.workCenterId(), header.actualMinutes(), header.confirmedOn(),
+                header.currency(), header.hourlyRateApplied(), header.overheadPercentApplied(), labor.allocationId(),
+                labor.amount(), overhead.allocationId(), overhead.amount(), header.confirmedAt(), header.confirmedBy(),
+                reversal);
+    }
+
+    /** Loads one entity/order-owned allocation so marking cannot cross order or entity boundaries. */
+    private ProductionCostAllocation loadAllocation(long entityId, long workOrderId, long allocationId) {
+        List<ProductionCostAllocation> matches = jdbc.query("SELECT id, entity_id, work_order_id, confirmation_id,"
+                        + " operation_sequence, kind, currency, amount, reversed, workflow_reference, posted_at"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " AND id = ?",
+                COST_ALLOCATION_MAPPER, entityId, workOrderId, allocationId);
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Production cost allocation " + allocationId
+                    + " does not exist for this work order and legal entity");
+        }
+        return matches.getFirst();
+    }
+
+    /** Reads all stored cost rows for a work order in stable allocation-id order. */
+    private List<ProductionCostAllocation> loadAllocations(long entityId, long workOrderId) {
+        return List.copyOf(jdbc.query("SELECT id, entity_id, work_order_id, confirmation_id, operation_sequence,"
+                        + " kind, currency, amount, reversed, workflow_reference, posted_at"
+                        + " FROM manufacturing_operation_cost_allocation WHERE entity_id = ? AND work_order_id = ?"
+                        + " ORDER BY id", COST_ALLOCATION_MAPPER, entityId, workOrderId));
+    }
+
+    /** Hashes canonical confirmation content without including the replaying actor. */
+    private String confirmationFingerprint(long workOrderId, OperationConfirmationRequest request) {
+        String content = workOrderId + "\n" + request.operationSequence() + "\n"
+                + request.actualMinutes().stripTrailingZeros().toPlainString() + "\n" + request.confirmedOn();
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    /** Hashes canonical reversal content without including the replaying actor or request key. */
+    private String reversalFingerprint(long confirmationId, String reason) {
+        String content = confirmationId + "\n" + reason;
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    /** Trims and validates an entity-local operation reversal key. */
+    private String normalizeRequestKey(String requestKey) {
+        Objects.requireNonNull(requestKey, "requestKey");
+        String normalized = requestKey.trim();
+        if (!normalized.matches("[A-Za-z0-9][A-Za-z0-9._:-]{0,79}")) {
+            throw new IllegalArgumentException("Operation reversal key must contain 1–80 safe characters");
+        }
+        return normalized;
+    }
+
+    /** Trims and bounds an operator explanation for reversing a confirmation. */
+    private String normalizeReversalReason(String reason) {
+        Objects.requireNonNull(reason, "reason");
+        String normalized = reason.trim();
+        if (normalized.isBlank() || normalized.length() > 200
+                || normalized.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Operation reversal reason must contain 1–200 printable characters");
+        }
+        return normalized;
+    }
+
+    /** Trims and validates an opaque Workflow output-report reference. */
+    private String normalizeWorkflowReference(String workflowReference) {
+        Objects.requireNonNull(workflowReference, "workflowReference");
+        String normalized = workflowReference.trim();
+        if (normalized.isBlank() || normalized.length() > 100
+                || normalized.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Workflow reference must contain 1–100 printable characters");
+        }
+        return normalized;
+    }
+
+    /** Loads an entity-owned run and its immutable line snapshots. */
+    private ProductionRun loadRun(long entityId, long runId) {
+        RunHeader header;
+        try {
+            header = jdbc.queryForObject("SELECT " + RUN_COLUMNS + " FROM manufacturing_production_run"
+                    + " WHERE entity_id = ? AND id = ?", RUN_HEADER_MAPPER, entityId, runId);
+        } catch (EmptyResultDataAccessException exception) {
+            throw new IllegalArgumentException("Production run does not exist for this legal entity", exception);
+        }
+        List<ProductionRunLine> lines = jdbc.query("SELECT line_number, material_line_number, movement_id,"
+                        + " movement_line_number, sku_id, sku_code, unit_code, from_bin_id, from_bin_code,"
+                        + " batch_code, serial_code, quantity, unit_cost, extended_cost"
+                        + " FROM manufacturing_production_run_line WHERE entity_id = ? AND production_run_id = ?"
+                        + " ORDER BY line_number",
+                (rs, row) -> new ProductionRunLine(rs.getInt("line_number"), rs.getInt("material_line_number"),
+                        rs.getLong("movement_id"), rs.getInt("movement_line_number"), rs.getLong("sku_id"),
+                        rs.getString("sku_code"), rs.getString("unit_code"), rs.getLong("from_bin_id"),
+                        rs.getString("from_bin_code"), rs.getString("batch_code"), rs.getString("serial_code"),
+                        new BigDecimal(rs.getString("quantity")), new BigDecimal(rs.getString("unit_cost")),
+                        new BigDecimal(rs.getString("extended_cost"))), entityId, runId);
+        return new ProductionRun(header.id(), header.entityId(), header.workOrderId(), header.sequenceNumber(),
+                header.requestKey(), header.issueDate(), header.recordedAt(), header.recordedBy(), lines);
+    }
+
+    /** Requires an authenticated administrator before a state-changing command. */
+    private void requireAdministrator(Actor actor) {
+        Objects.requireNonNull(actor, "actor");
+        if (actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only an administrator may change work-order production state");
+        }
+    }
+
+    /** Verifies the selected legal entity through the public Platform API. */
+    private void requireEntityAccess(Actor actor, long entityId) {
+        Objects.requireNonNull(actor, "actor");
+        if (entityId < 1 || platform.legalEntity(actor, entityId).id() != entityId) {
+            throw new IllegalArgumentException("Legal entity does not exist");
+        }
+    }
+
+    /** Validates a positive work-order identifier before querying its composite entity key. */
+    private void requirePositiveWorkOrderId(long workOrderId) {
+        if (workOrderId < 1) {
+            throw new IllegalArgumentException("Work-order identifier must be positive");
+        }
+    }
+
+    /** Trims and bounds an operator reason shared by release and first-run history events. */
+    private String normalizeReason(String reason) {
+        Objects.requireNonNull(reason, "reason");
+        String normalized = reason.trim();
+        if (normalized.isEmpty() || normalized.length() > 240
+                || normalized.codePoints().anyMatch(Character::isISOControl)) {
+            throw new IllegalArgumentException("Work-order reason must contain 1–240 printable characters");
+        }
+        return normalized;
+    }
+
+    /** Header values persisted once per production run. */
+    private record RunHeader(long id, long entityId, long workOrderId, int sequenceNumber, String requestKey,
+                             LocalDate issueDate, Instant recordedAt, String recordedBy) {}
+
+    /** Immutable confirmation values read from the persisted operation-confirmation header. */
+    private record ConfirmationHeader(long id, long entityId, long workOrderId, int operationSequence,
+                                      long workCenterId, BigDecimal actualMinutes, LocalDate confirmedOn,
+                                      String currency, BigDecimal hourlyRateApplied, BigDecimal overheadPercentApplied,
+                                      Instant confirmedAt, String confirmedBy, String reversalRequestKey,
+                                      String reversalFingerprint, Instant reversedAt, String reversedBy,
+                                      String reversalReason) {}
+
+    /** Confirmation header paired with its canonical idempotency fingerprint. */
+    private record StoredConfirmation(ConfirmationHeader header, String fingerprint) {}
+
+    /** Effective route step and its captured work-center display name before the database assigns an operation ID. */
+    private record RouteOperationSnapshot(int sequence, long workCenterId, String name, long routingRevisionId) {}
+
+    /** A selected material line paired with its verified Inventory line. */
+    private record ResolvedSelection(int materialLineNumber, long movementId, ProductionIssueLineSnapshot line) {}
+}

@@ -38,6 +38,7 @@ import org.kitchensink.erp.service.api.ServiceTicketCommand;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionConflictException;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
 import org.springframework.http.HttpStatus;
@@ -157,7 +158,7 @@ public class ServiceTicketController {
         }
     }
 
-    /** Applies a diagnostic-only ticket transition and preserves its operator explanation. */
+    /** Applies a generic ticket transition and preserves its operator explanation. */
     @PostMapping("/service/tickets/{ticketId}/transition")
     public String transition(@PathVariable long ticketId,
                              @RequestParam String requestKey,
@@ -168,7 +169,7 @@ public class ServiceTicketController {
             tickets.transition(actor(session), entityId(session), ticketId,
                     new ServiceTicketTransitionRequest(requestKey, command, detail));
             redirect.addFlashAttribute("message", "Service ticket " + ticketId + " updated.");
-        } catch (IllegalArgumentException | SecurityException exception) {
+        } catch (IllegalArgumentException | SecurityException | ServiceTicketTransitionConflictException exception) {
             redirect.addFlashAttribute("error", exception.getMessage());
             return "redirect:/service/tickets/" + ticketId;
         }
@@ -207,7 +208,8 @@ public class ServiceTicketController {
             long entityId = entityId(session);
             ServiceTicket ticket = tickets.ticket(actor, entityId, ticketId);
             if (ticket.state() == ServiceTicketState.CANCELLED
-                    || ticket.state() == ServiceTicketState.COMPLETED_NO_PARTS) {
+                    || ticket.state() == ServiceTicketState.COMPLETED_NO_PARTS
+                    || ticket.state() == ServiceTicketState.COMPLETED_WITH_PARTS) {
                 throw new IllegalArgumentException("An estimate preview requires an active diagnostic ticket");
             }
             if (laborHours.length() > 40 || laborHourlyCharge.length() > 40) {

@@ -1,12 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.api;
-/** Explicit volume selection; transactional history is a curated scenario set. */
+
+/** Explicit demo-data size. Small is the default. Loading is always an explicit action. */
 public enum DemoProfile {
-    /** Interactive master dataset: 1,200 products, 800 customers, 60 suppliers. */
-    SMALL,
-    /** Standard master dataset: 12,000 products, 8,000 customers, 600 suppliers. */
-    STANDARD,
-    /** Optional stress dataset: five times the Standard master-record volume. */
-    LARGE
+    /**
+     * Test-only structural size: every kind of record and document sequence the parts create, a few dozen of each.
+     * The service rejects it unless {@code kitchensink.demo.allow-tiny=true}; the page and the startup property never
+     * offer it, so a packaged application cannot load it.
+     */
+    TINY(new DemoTargets(66, 30, 6, 6, 45, 9, 3, 3, 3, 3, 3), true, true),
+    /** Daily use and class exercises. */
+    SMALL(new DemoTargets(1_200, 800, 60, 30, 1_500, 300, 60, 100, 30, 50, 50), true, false),
+    /** Demonstrations. */
+    MEDIUM(new DemoTargets(4_000, 2_500, 200, 100, 7_500, 1_500, 300, 400, 100, 250, 250), true, false),
+    /** Realistic volume. Configured now; not loadable until its content packages exist. */
+    BIG(new DemoTargets(12_000, 8_000, 600, 300, 30_000, 6_000, 1_200, 2_000, 300, 1_000, 1_000), false, false),
+    /** Performance exercises. Configured now; not loadable until its content packages exist. */
+    HUGE(new DemoTargets(60_000, 40_000, 3_000, 1_500, 150_000, 30_000, 6_000, 10_000, 1_500, 5_000, 5_000), false, false);
+
+    private final DemoTargets targets;
+    private final boolean available;
+    private final boolean testOnly;
+
+    DemoProfile(DemoTargets targets, boolean available, boolean testOnly) {
+        this.targets = targets;
+        this.available = available;
+        this.testOnly = testOnly;
+    }
+
+    /** @return whether this size exists for automated tests only and is never offered to operators */
+    public boolean testOnly() {
+        return testOnly;
+    }
+
+    /** @return approximate target counts over all three companies */
+    public DemoTargets targets() {
+        return targets;
+    }
+
+    /** @return whether this size can be loaded in the current stage */
+    public boolean available() {
+        return available;
+    }
 }

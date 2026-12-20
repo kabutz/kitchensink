@@ -1,0 +1,105 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Workflow — shipment stock-cost posting
+
+AI-generated educational example. Not production software.
+
+This first Workflow slice confirms a packed Fulfillment shipment using its explicit physical date, reads immutable
+stock effects through the Fulfillment API, posts one COGS/inventory journal for each nonzero movement line, and
+stores a durable run with per-line journal or `NO_VALUE` evidence. Exact retries return the stored result; a
+changed date, inconsistent source, or already-confirmed shipment without a Workflow run is rejected.
+
+## Business rules
+
+- `WF-SHIP-COGS-01`: physical confirmation, Sales quantity, journal posting, and Workflow evidence share one transaction.
+- `WF-SHIP-COGS-02`: source effects must match the requested entity, shipment, physical date, and functional currency.
+- `WF-SHIP-COGS-03`: each `(entity, movement, line)` source posts at most once; nonzero cost is `-stockValueChange`,
+  debited to mapped COGS and credited to mapped Inventory without re-rounding.
+- `WF-SHIP-COGS-04`: zero-value movement lines persist as `NO_VALUE` and do not create zero journals.
+- `WF-SHIP-COGS-05`: entity + shipment + date form the immutable request; exact retries return the saved run and
+  conflicting dates or sources fail closed.
+
+The public command runs through the module's interface-based Spring transaction proxy. Fulfillment and Accounting
+use the shared transaction-aware JDBC connection, so a failed period check, account mapping, journal, or Workflow
+write rolls back physical issue, Sales quantity, journal, and Workflow evidence together. Accounting roles select
+the COGS expense and inventory asset accounts. Journal references are `S` plus uppercase base-36 of
+`movementId * 2^31 + movementLineNumber`; Accounting source references are `movementId:lineNumber`.
+
+Migration `V23001__shipment_cost_posting.sql` is owned by Workflow under
+`META-INF/kitchensink/workflow/db/migration/`. Core issue #207 registers the
+module in the root reactor and canonical application, including discovery of
+this migration and the module's auto-configuration. The Service invoice
+handoff below is a separate API-only Workflow slice with no additional screen.
+
+## Service invoice handoff
+
+`ServiceBillingWorkflowService.completeAndBillServiceWork` accepts only an
+administrator, a same-entity in-progress Service ticket, and a stable completion
+request. It creates or exactly replays the immutable `ServiceBillableWork`
+source through Service's public API inside the shared transaction, preserving
+the approved customer, bill-to snapshot, invoice date, currency, charge
+dispositions and completed line quantities.
+
+For a chargeable source, Workflow resolves the effective `PricingTaxRule` for
+each explicit category on the Service invoice date, verifies its net/gross
+basis against the authorization, and creates a Receivables `SERVICE` invoice
+with source key `SERVICE:<workId>`. It verifies every resulting quantity,
+amount, tax snapshot and `taxRuleId`, posts the invoice, then asks Service to
+persist the invoice ID and exact Service-line/Receivables-line/tax-rule map.
+All owner calls share one transaction: a closed period, invalid mapping,
+posting failure or link conflict rolls the invoice, journal and Service link
+back together.
+
+If the completed source's total customer charge is zero, Workflow instead
+records a Service-owned `NO_CHARGE` outcome. It creates no Receivables draft,
+tax calculation, invoice, journal or ledger entry. Exact retries read the
+immutable Service outcome; changed invoice IDs, line mappings or outcomes are
+rejected. The Service link is the durable query source; Workflow adds no
+duplicate result table or cross-module SQL query.
+
+`ServiceBillableInvoiceLink` is persisted by Service migration
+`V16009__service_billable_invoice_link.sql`. Receivables adds a typed `SERVICE`
+invoice source and `tax_rule_id` invoice-line snapshot in `V11009`–`V11010`.
+Receivables retains ownership of the invoice, posting and journal; Service
+retains ownership of its source and link; Workflow coordinates only their
+published APIs. No billing UI route, worklog, DSO/DPO report, FX conversion or
+automatic correction workflow is included.
+
+## Workforce payroll and reimbursement posting
+
+`WorkforcePostingWorkflowService` posts only approved immutable payroll and
+reimbursement snapshots through Accounting's public journal API. Payroll uses
+the entity-mapped `PAYROLL_EXPENSE`,
+`ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE`, and `NET_PAYROLL_PAYABLE` roles;
+reimbursement uses `EMPLOYEE_REIMBURSEMENT_EXPENSE` and
+`EMPLOYEE_REIMBURSEMENT_PAYABLE`. All role mappings must be configured for the
+entity; absent or inactive mappings fail closed. Payroll amounts come from the
+stored line snapshots, and reimbursement posts the exact claim total. No tax,
+cash settlement, FX conversion, or payment is inferred.
+
+Each posting records the Accounting journal ID/date through Workforce's
+source-owner API, which also consumes reimbursement claims under its unique
+entity/claim guard. Workflow, Accounting, Workforce, and Platform audit writes
+share one REQUIRED transaction. Source references are `RUN:<runId>`; the
+entity-scoped journal references are `WP` plus base-36 payroll run ID or `WR`
+plus base-36 reimbursement run ID. Results are derived from the durable
+Workforce markers and Accounting journals; Workflow adds no duplicate result
+table. Reversals use Accounting's linked reversal API, retain the original
+markers, and never release consumed claims.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-WORKFORCE-POST-01` approved payroll snapshot creates one balanced journal and exact retries reuse it | `WorkforcePostingWorkflowServiceTest.postsPayrollRunOnceUsingMappedRolesAndExactSourceTotals` |
+| `WF-WORKFORCE-POST-02` reimbursement posts exact approved claim total and consumes claims | `WorkforcePostingWorkflowServiceTest.postsReimbursementOnceAndKeepsClaimsConsumedAfterReversal` |
+| `WF-WORKFORCE-POST-03` administrator, source-state, role-map, currency and period guards fail closed | `WorkforcePostingWorkflowServiceTest.rejectsUnauthorizedUnapprovedUnmappedAndClosedPeriodPosting` |
+| `WF-WORKFORCE-POST-04` a post-marker/audit failure rolls back journal, source marker and claim consumption | `WorkforcePostingWorkflowServiceTest.auditFailureRollsBackReimbursementJournalAndClaimConsumption` |
+| `WF-WORKFORCE-POST-05` postings and reversals use stable source identities, concurrent exact retries and later open periods | `WorkforcePostingWorkflowServiceTest.postsPayrollRunOnceUsingMappedRolesAndExactSourceTotals`; `reversesPayrollInLaterPeriodAfterSourcePeriodCloses`; `concurrentExactPayrollReversalsShareOneReversal`; `postsReimbursementOnceAndKeepsClaimsConsumedAfterReversal` |
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-SERVICE-BILL-01` | `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
+| `WF-SERVICE-BILL-02` zero charge creates no financial document | `ServiceBillingWorkflowTest.recordsNoChargeWithoutCreatingInvoiceOrJournal` |
+| `WF-SERVICE-BILL-03` invoice tax-rule snapshot and line correspondence | `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry`; `ReceivablesServiceTest.createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId` |
+| `WF-SERVICE-BILL-04` rollback on a closed period or posting failure | `ServiceBillingWorkflowTest.closedFiscalPeriodRollsBackInvoiceAndServiceLink`; `rollsBackInvoiceAndLinkWhenAccountingPostFailsThenRetries` |
+| `WF-SERVICE-BILL-05` concurrent exact requests post once | `ServiceBillingWorkflowTest.concurrentExactBillingRequestsCreateOneInvoice` |
+| `WF-SERVICE-BILL-06` file-H2 persistence reload | `ServiceBillingWorkflowTest.invoiceAndServiceLinkSurviveFileDatabaseReload` |
+| `WF-SERVICE-BILL-07` role/entity boundaries and tax-rule refusal | `ServiceBillingWorkflowTest.deniesViewerAndForeignEntityRequests`, `ServiceBillingWorkflowTest.rejectsMissingInvoiceDateTaxRule` |

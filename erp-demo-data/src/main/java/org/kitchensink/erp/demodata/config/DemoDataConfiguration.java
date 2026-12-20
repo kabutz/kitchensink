@@ -2,7 +2,9 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.config;
 import org.kitchensink.erp.demodata.api.DemoDataService;
+import org.kitchensink.erp.demodata.internal.DemoPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
+import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
@@ -14,9 +16,12 @@ import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Clock;
@@ -26,14 +31,45 @@ import java.time.Clock;
 public class DemoDataConfiguration {
     /** Creates the demo configuration. */
     public DemoDataConfiguration() {}
-    /** Wires the public transactional seed service to the existing public business APIs. */
+    /**
+     * Registers the part for one company; later content packages add their own ordered {@code DemoPart} beans.
+     * Order values below 1000 are reserved for the packages of REQ-0002; the three companies come first.
+     */
+    @Bean
+    @Order(100)
+    public DemoPart manufacturingMasterData(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            QuotationService quotations, SalesService sales, ProjectsService projects, WorkforceService workforce) {
+        return new MasterDataPart(0, platform, crm, catalog, pricing, inventory, procurement, quotations, sales,
+                projects, workforce);
+    }
+
+    /** Registers the wholesale company part. */
+    @Bean
+    @Order(101)
+    public DemoPart wholesaleMasterData(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            QuotationService quotations, SalesService sales, ProjectsService projects, WorkforceService workforce) {
+        return new MasterDataPart(1, platform, crm, catalog, pricing, inventory, procurement, quotations, sales,
+                projects, workforce);
+    }
+
+    /** Registers the retail company part. */
+    @Bean
+    @Order(102)
+    public DemoPart retailMasterData(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            QuotationService quotations, SalesService sales, ProjectsService projects, WorkforceService workforce) {
+        return new MasterDataPart(2, platform, crm, catalog, pricing, inventory, procurement, quotations, sales,
+                projects, workforce);
+    }
+
+    /** Wires the load engine to every registered part, in order. */
     @Bean
     public DemoDataService demoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
-            PlatformService platform, CrmService crm,
-            CatalogService catalog, PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            QuotationService quotations, SalesService sales, ProjectsService projects,
-            WorkforceService workforce, Clock clock) {
-        return new JdbcDemoDataService(jdbc, transactionManager, platform, crm, catalog, pricing, inventory,
-                procurement, quotations, sales, projects, workforce, clock);
+            PlatformService platform, ObjectProvider<DemoPart> parts, Clock clock,
+            @Value("${kitchensink.demo.allow-tiny:false}") boolean allowTiny) {
+        return new JdbcDemoDataService(jdbc, transactionManager, platform, parts.orderedStream().toList(), clock,
+                allowTiny);
     }
 }

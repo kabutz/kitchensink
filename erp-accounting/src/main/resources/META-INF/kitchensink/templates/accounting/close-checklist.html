@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Accounting close checklist | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a></nav>
+    <h1>Accounting close checklist</h1>
+    <p><strong>Entity:</strong> <span th:text="${checklist.entityId()}">1</span> ·
+      <strong>Period:</strong> <span th:text="${checklist.period().name()}">FY30</span> ·
+      <span th:text="${checklist.period().startsOn() + ' – ' + checklist.period().endsOn()}">Period dates</span></p>
+    <p><strong>Platform period:</strong>
+      <span th:text="${checklist.period().closed() ? 'Closed' : 'Open'}">Open</span> ·
+      <strong>Accounting overlay:</strong>
+      <span th:text="${checklist.accountingClose() == null ? 'Open' : (checklist.accountingClose().closed() ? 'Closed' : 'Open')}">Open</span>
+    </p>
+    <p><strong>Accounting check:</strong> <span th:text="${checklist.status().name()}">ACCOUNTING_CHECKS_CLEAR</span></p>
+    <p>Draft journals: <span th:text="${checklist.draftJournalCount()}">0</span> ·
+      Posted/reversed journals: <span th:text="${checklist.postedJournalCount()}">0</span></p>
+    <p class="alert alert-info" role="note" th:text="${checklist.workflowEvidenceNote()}">
+      Workflow close/job evidence is unavailable; this is an Accounting-only checklist.
+    </p>
+    <div th:if="${!checklist.workflowEvidenceAvailable()}" class="alert alert-warning" role="status">
+      Accounting checks do not establish cross-module close completeness. Use the existing Accounting close action
+      only after required owner-module procedures are independently satisfied.
+    </div>
+
+    <h2>Journals in this period</h2>
+    <div class="table-responsive">
+      <table class="table table-sm table-striped">
+        <caption class="visually-hidden">Accounting journals in the Platform fiscal period</caption>
+        <thead><tr><th scope="col">Date</th><th scope="col">Reference</th><th scope="col">Source</th>
+          <th scope="col">Description</th><th scope="col">Status</th><th scope="col"></th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(checklist.journalPage().entries())}"><td colspan="6">No journals in this period.</td></tr>
+          <tr th:each="journal : ${checklist.journalPage().entries()}">
+            <td th:text="${journal.journalDate()}">2030-01-01</td>
+            <td th:text="${journal.reference()}">OPEN-001</td>
+            <td><a th:href="@{/accounting/source-journals(sourceType=${journal.sourceType()},sourceReference=${journal.sourceReference()})}"
+                   th:text="${journal.sourceType() + '/' + journal.sourceReference()}">Source</a></td>
+            <td th:text="${journal.description()}">Opening balance</td>
+            <td th:text="${journal.status()}">POSTED</td>
+            <td><a th:href="@{/accounting/journal/{id}(id=${journal.id()})}">Details</a></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    <nav aria-label="Checklist journal pages">
+      <a th:if="${checklistPage > 0}"
+         th:href="@{/accounting/periods/{id}/checklist(id=${checklist.period().id()},page=${checklistPage - 1})}">Previous page</a>
+      <span th:text="${'Page ' + (checklistPage + 1)}">Page 1</span>
+      <a th:if="${checklist.journalPage().hasNext()}"
+         th:href="@{/accounting/periods/{id}/checklist(id=${checklist.period().id()},page=${checklistPage + 1})}">Next page</a>
+    </nav>
+    <p><a th:href="@{/accounting}">Return to Accounting close controls</a></p>
+  </main>
+</body>
+</html>

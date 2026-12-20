@@ -17,6 +17,7 @@ import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
+import org.kitchensink.erp.crm.api.AddressType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -27,12 +28,19 @@ import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesCheckoutOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesCheckoutOrderRequest;
+import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
+import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Checks concurrent order, fulfillment and billing behavior against real H2 transactions. */
+/** Checks concurrent order, reservation, return, fulfillment and billing behavior against real H2 transactions. */
 @SpringBootTest(classes = SalesTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:sales_concurrency;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
@@ -146,6 +154,203 @@ class SalesConcurrencyTest {
         }
     }
 
+    /** Competing return keys respect the shipped allowance; concurrent exact retries persist one authorization. */
+    @Test
+    void concurrentReturnRequestsRespectShippedLimitAndExactRetry() throws Exception {
+        long accountId = crm.createAccount(ADMIN, 1, "SA-RETURN-RACE-CUSTOMER", "Return Race Customer",
+                AccountType.ORGANIZATION, null, "SA-RETURN-RACE-CUSTOMER-ID", null);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        catalog.createFamily(ADMIN, 1, "SA-RETURN-RACE-FAMILY", "Return Race Family");
+        catalog.createCategory(ADMIN, 1, "SA-RETURN-RACE-CATEGORY", "Return Race Category", null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long skuId = catalog.createProduct(ADMIN, 1, "SA-RETURN-RACE-SKU", "Return Race Product",
+                "SA-RETURN-RACE-FAMILY", "SA-RETURN-RACE-CATEGORY", "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "SA-RETURN-RACE-BOOK", "Return Race Book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("25.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        LocalDate date = LocalDate.of(2030, 6, 15);
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, "SA-RETURN-RACE-WH", "Return Race Warehouse", null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, 1, "SA-RET-RACE-RCV", binId, date,
+                "One shipped unit", List.of(new StockItemRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("10.00"), null, null, List.of(), "Return-race stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+        long orderId = sales.createOrder(ADMIN, 1, "SA-RETURN-RACE-ORDER", accountId, priceBookId,
+                date, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-RETURN-RACE-RESERVATION",
+                BigDecimal.ONE, date, null, null);
+        sales.fulfillReservation(ADMIN, 1, reservationId, "SA-RETURN-RACE-FULFILLMENT");
+
+        int authorizationCountBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_return_authorization "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int orderHistoryBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int auditBefore = platform.audit(ADMIN).size();
+        String firstReference = "SA-RET-RACE-A";
+        String firstKey = "SA-RET-RACE-KEY-A";
+        String secondReference = "SA-RET-RACE-B";
+        String secondKey = "SA-RET-RACE-KEY-B";
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ReturnAttempt firstAttempt;
+        ReturnAttempt secondAttempt;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> requestReturnAfterRelease(ready, start, orderId,
+                    firstReference, firstKey));
+            var second = executor.submit(() -> requestReturnAfterRelease(ready, start, orderId,
+                    secondReference, secondKey));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            firstAttempt = first.get(10, TimeUnit.SECONDS);
+            secondAttempt = second.get(10, TimeUnit.SECONDS);
+        }
+
+        assertTrue((firstAttempt.returnId() > 0) ^ (secondAttempt.returnId() > 0));
+        ReturnAttempt accepted = firstAttempt.returnId() > 0 ? firstAttempt : secondAttempt;
+        ReturnAttempt rejected = firstAttempt.returnId() > 0 ? secondAttempt : firstAttempt;
+        String acceptedReference = firstAttempt.returnId() > 0 ? firstReference : secondReference;
+        String acceptedKey = firstAttempt.returnId() > 0 ? firstKey : secondKey;
+        assertEquals("Return quantity exceeds delivered quantity less prior authorizations.",
+                rejected.failureMessage());
+        assertEquals(authorizationCountBefore + 1, jdbc.queryForObject("SELECT COUNT(*) "
+                + "FROM sales_return_authorization WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(orderHistoryBefore + 1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+        var authorization = sales.returnAuthorization(ADMIN, 1, accepted.returnId());
+        assertEquals(acceptedReference, authorization.reference());
+        assertEquals(acceptedKey, authorization.sourceKey());
+        assertEquals(SalesReturnStatus.REQUESTED, authorization.status());
+        assertEquals(new BigDecimal("1.000000"), authorization.lines().getFirst().authorizedQuantity());
+        assertEquals(List.of(SalesReturnStatus.REQUESTED.name()), sales.returnHistory(ADMIN, 1,
+                accepted.returnId()).stream().map(event -> event.toStatus()).toList());
+
+        int orderHistoryAfterRace = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
+        int returnHistoryAfterRace = sales.returnHistory(ADMIN, 1, accepted.returnId()).size();
+        int auditAfterRace = platform.audit(ADMIN).size();
+        CountDownLatch retryReady = new CountDownLatch(2);
+        CountDownLatch retryStart = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstRetry = executor.submit(() -> requestReturnAfterRelease(retryReady, retryStart, orderId,
+                    acceptedReference, acceptedKey));
+            var secondRetry = executor.submit(() -> requestReturnAfterRelease(retryReady, retryStart, orderId,
+                    acceptedReference, acceptedKey));
+            assertTrue(retryReady.await(5, TimeUnit.SECONDS));
+            retryStart.countDown();
+            assertEquals(accepted.returnId(), firstRetry.get(10, TimeUnit.SECONDS).returnId());
+            assertEquals(accepted.returnId(), secondRetry.get(10, TimeUnit.SECONDS).returnId());
+        }
+        assertEquals(authorizationCountBefore + 1, jdbc.queryForObject("SELECT COUNT(*) "
+                + "FROM sales_return_authorization WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(orderHistoryAfterRace, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(returnHistoryAfterRace, sales.returnHistory(ADMIN, 1, accepted.returnId()).size());
+        assertEquals(auditAfterRace, platform.audit(ADMIN).size());
+        assertEquals(1, sales.searchReturns(ADMIN, 1, "SA-RETURN-RACE-ORDER", null, 0, 10).total());
+    }
+
+    /** Same immutable checkout source creates one Sales order and reservation under concurrent calls. */
+    @Test
+    void concurrentCheckoutRetriesCreateOneReservedOrder() throws Exception {
+        long accountId = crm.createAccount(ADMIN, 1, "SA-CHECKOUT-RACE-CUSTOMER",
+                "Checkout Race Customer", AccountType.ORGANIZATION, null, "SA-CHECKOUT-RACE-CUSTOMER-ID", null);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        catalog.createFamily(ADMIN, 1, "SA-CHECKOUT-RACE-FAMILY", "Checkout Race Family");
+        catalog.createCategory(ADMIN, 1, "SA-CHECKOUT-RACE-CATEGORY", "Checkout Race Category", null);
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = 1 AND code = 'EA'",
+                Integer.class) == 0) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long skuId = catalog.createProduct(ADMIN, 1, "SA-CHECKOUT-RACE-SKU", "Checkout Race Product",
+                "SA-CHECKOUT-RACE-FAMILY", "SA-CHECKOUT-RACE-CATEGORY", "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "SA-CHECKOUT-RACE-BOOK",
+                "Checkout Race Book", PricingChannel.B2C, "USD", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("500.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, "SA-CHECKOUT-RACE-WH",
+                "Checkout Race Warehouse", null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Checkout Race bin");
+        LocalDate pricedOn = LocalDate.of(2030, 6, 15);
+        long receiptId = inventory.createReceipt(ADMIN, 1, "SA-CKR-RECEIPT", binId, pricedOn,
+                "Checkout source stock", List.of(new StockItemRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("20.00"), null, null, List.of(), "Checkout source stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+        long billToId = crm.createAddress(ADMIN, 1, accountId, AddressType.BILLING,
+                "1 Checkout Race billing", "", "Berlin", "", "10115", "DE");
+        long shipToId = crm.createAddress(ADMIN, 1, accountId, AddressType.SHIPPING,
+                "2 Checkout Race shipping", "", "Berlin", "", "10117", "DE");
+        var billTo = checkoutAddress(accountId, billToId);
+        var shipTo = checkoutAddress(accountId, shipToId);
+        var account = crm.account(ADMIN, 1, accountId);
+        var taxRule = pricing.taxRule(ADMIN, 1, "STANDARD", pricedOn);
+        var line = new SalesCheckoutOrderLineRequest(1, skuId, "SA-CHECKOUT-RACE-SKU",
+                "Captured checkout race item", "EA", BigDecimal.ONE,
+                new BigDecimal("100.00"), new BigDecimal("90.00"), new BigDecimal("100.00"),
+                new BigDecimal("5.00"), new BigDecimal("5.00"), new BigDecimal("10.00"),
+                new BigDecimal("90.00"), new BigDecimal("17.10"), new BigDecimal("107.10"),
+                new BigDecimal("90.00"), new BigDecimal("81.00"), new BigDecimal("90.00"),
+                new BigDecimal("9.00"), new BigDecimal("81.00"), new BigDecimal("15.39"),
+                new BigDecimal("96.39"), "STANDARD", taxRule.id(), taxRule.ratePercent(), false,
+                "SA-CHECKOUT-RACE-PROMO", "SA-CHECKOUT-RACE-COUPON");
+        var shipping = new SalesShippingSnapshot("STANDARD_DELIVERY", "DELIVERY", "Standard delivery estimate",
+                new BigDecimal("2.00"), new BigDecimal("0.38"), new BigDecimal("2.38"),
+                new BigDecimal("1.80"), new BigDecimal("0.34"), new BigDecimal("2.14"),
+                "STANDARD", taxRule.id(), taxRule.ratePercent(), false);
+        long sourceCheckoutId = 990_001L;
+        var request = new SalesCheckoutOrderRequest(sourceCheckoutId, "admin", 1, accountId,
+                account.reference(), account.name(), priceBookId, pricedOn, "USD", "EUR", "EUR",
+                new BigDecimal("0.90000000"), pricedOn.minusDays(1), billTo, shipTo, shipping, List.of(line),
+                new BigDecimal("90.00"), new BigDecimal("17.10"), new BigDecimal("107.10"),
+                new BigDecimal("109.48"), new BigDecimal("81.00"), new BigDecimal("15.39"),
+                new BigDecimal("96.39"), new BigDecimal("98.53"));
+        String reference = "SA-CHECKOUT-RACE-ORDER";
+        int auditBefore = platform.audit(ADMIN).size();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        long orderId;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> createCheckoutAfterRelease(ready, start, reference, request));
+            var second = executor.submit(() -> createCheckoutAfterRelease(ready, start, reference, request));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            orderId = first.get(10, TimeUnit.SECONDS);
+            assertEquals(orderId, second.get(10, TimeUnit.SECONDS));
+        }
+
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE entity_id = 1 "
+                + "AND reference = ?", Integer.class, reference));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_checkout_source "
+                + "WHERE entity_id = 1 AND source_checkout_id = ?", Integer.class, sourceCheckoutId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_checkout_source_line "
+                + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation "
+                + "WHERE entity_id = 1 AND request_key = ?", Integer.class,
+                "CHECKOUT-" + sourceCheckoutId + "-1"));
+        var order = sales.order(ADMIN, 1, orderId);
+        assertEquals(SalesOrderStatus.READY_TO_FULFILL, order.status());
+        assertEquals(new BigDecimal("81.000000"), order.lines().getFirst().unitPrice());
+        assertEquals(new BigDecimal("96.39"), order.lines().getFirst().grossAmount());
+        var salesReservation = sales.reservations(ADMIN, 1, orderId).getFirst();
+        assertEquals("ACTIVE", salesReservation.status());
+        assertEquals("ACTIVE", inventory.reservation(ADMIN, 1,
+                salesReservation.inventoryReservationId()).status());
+        int auditAfterConcurrentCreation = platform.audit(ADMIN).size();
+        assertTrue(auditAfterConcurrentCreation > auditBefore);
+        assertEquals(orderId, sales.createOrderFromCheckout(ADMIN, 1, reference, request));
+        assertEquals(auditAfterConcurrentCreation, platform.audit(ADMIN).size());
+        assertEquals(1, sales.reservations(ADMIN, 1, orderId).size());
+    }
+
     /** Same-key fulfillment and invoice retries create one set of effects under concurrent calls. */
     @Test
     void concurrentFulfillmentAndInvoiceRetriesPreserveQuantityLimits() throws Exception {
@@ -178,6 +383,7 @@ class SalesConcurrencyTest {
         sales.submitOrder(ADMIN, 1, orderId);
         long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "SA-BILL-RACE-RESERVATION",
                 BigDecimal.ONE, date, null, null);
+        LocalDate shippedOn = date.plusDays(2);
         int fulfillmentHistoryBefore = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_history "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, orderId);
         int fulfillmentAuditBefore = platform.audit(ADMIN).size();
@@ -186,15 +392,16 @@ class SalesConcurrencyTest {
         long movementId;
         try (var executor = Executors.newFixedThreadPool(2)) {
             var first = executor.submit(() -> fulfillAfterRelease(fulfillmentReady, fulfill, reservationId,
-                    "SA-BILL-RACE-FULFILLMENT"));
+                    "SA-BILL-RACE-FULFILLMENT", shippedOn));
             var second = executor.submit(() -> fulfillAfterRelease(fulfillmentReady, fulfill, reservationId,
-                    "SA-BILL-RACE-FULFILLMENT"));
+                    "SA-BILL-RACE-FULFILLMENT", shippedOn));
             boolean bothReady = fulfillmentReady.await(5, TimeUnit.SECONDS);
             fulfill.countDown();
             assertTrue(bothReady);
             movementId = first.get(10, TimeUnit.SECONDS);
             assertEquals(movementId, second.get(10, TimeUnit.SECONDS));
         }
+        assertEquals(shippedOn, inventory.movement(ADMIN, 1, movementId).movementDate());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
                 + "WHERE entity_id = 1 AND source_type = 'RESERVATION' AND source_reference = ?",
                 Integer.class, Long.toString(reservationId)));
@@ -269,16 +476,18 @@ class SalesConcurrencyTest {
      * @param start latch releasing the workers
      * @param reservationId reservation to fulfill
      * @param fulfillmentKey idempotency key shared by both calls
+     * @param shippedOn explicit physical shipment date shared by both calls
      * @return the Inventory movement identifier
      * @throws InterruptedException if waiting for the start gate is interrupted
      */
     private long fulfillAfterRelease(CountDownLatch ready, CountDownLatch start,
-                                     long reservationId, String fulfillmentKey) throws InterruptedException {
+                                     long reservationId, String fulfillmentKey, LocalDate shippedOn)
+            throws InterruptedException {
         ready.countDown();
         if (!start.await(5, TimeUnit.SECONDS)) {
             throw new IllegalStateException("Concurrent Sales fulfillment retry was not released.");
         }
-        return sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey);
+        return sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey, shippedOn);
     }
 
     /**
@@ -330,6 +539,23 @@ class SalesConcurrencyTest {
         }
     }
 
+    /** Runs one return request after both workers reach the start gate. */
+    private ReturnAttempt requestReturnAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                                    long orderId, String reference, String sourceKey)
+            throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent Sales return request was not released.");
+        }
+        try {
+            long returnId = sales.requestReturn(ADMIN, 1, orderId, reference, sourceKey,
+                    "Concurrent return request.", List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+            return new ReturnAttempt(returnId, null);
+        } catch (IllegalArgumentException expected) {
+            return new ReturnAttempt(0, expected.getMessage());
+        }
+    }
+
     private long createAfterRelease(CountDownLatch ready, CountDownLatch start,
                                     long accountId, long priceBookId, List<SalesOrderLineRequest> lines)
             throws InterruptedException {
@@ -339,5 +565,25 @@ class SalesConcurrencyTest {
         }
         return sales.createOrder(ADMIN, 1, "SA-CONCURRENT-ORDER", accountId, priceBookId,
                 LocalDate.of(2030, 6, 15), "DE", lines);
+    }
+
+    private SalesOrderAddressSnapshot checkoutAddress(long accountId, long addressId) {
+        var address = crm.addresses(ADMIN, 1, accountId).stream()
+                .filter(candidate -> candidate.id() == addressId).findFirst().orElseThrow();
+        return new SalesOrderAddressSnapshot(address.id(), address.revision(), address.line1(), address.line2(),
+                address.city(), address.region(), address.postalCode(), address.countryCode());
+    }
+
+    /** Runs one checkout-source order command after both workers reach the start gate. */
+    private long createCheckoutAfterRelease(CountDownLatch ready, CountDownLatch start, String reference,
+                                            SalesCheckoutOrderRequest request) throws InterruptedException {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent checkout order retry was not released.");
+        }
+        return sales.createOrderFromCheckout(ADMIN, 1, reference, request);
+    }
+
+    private record ReturnAttempt(long returnId, String failureMessage) {
     }
 }

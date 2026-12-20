@@ -84,6 +84,116 @@ class AccountingServiceTest {
                 () -> accounting.mapAccount(ADMIN, 1, AccountRole.EXPENSE, expense));
     }
 
+    /** Keeps new payroll and reimbursement roles unmapped until explicit typed configuration. */
+    @Test
+    @Transactional
+    void payrollAndReimbursementRolesRequireExplicitTypedMappings() {
+        List<AccountRole> roles = List.of(AccountRole.PAYROLL_EXPENSE,
+                AccountRole.ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE,
+                AccountRole.NET_PAYROLL_PAYABLE, AccountRole.EMPLOYEE_REIMBURSEMENT_EXPENSE,
+                AccountRole.EMPLOYEE_REIMBURSEMENT_PAYABLE);
+        List<AccountType> types = List.of(AccountType.EXPENSE, AccountType.LIABILITY,
+                AccountType.LIABILITY, AccountType.EXPENSE, AccountType.LIABILITY);
+        List<String> accountCodes = List.of("6100", "2300", "2310", "6110", "2320");
+        assertEquals(10, accounting.accountMappings(VIEWER, 1).size());
+
+        for (int i = 0; i < roles.size(); i++) {
+            AccountRole role = roles.get(i);
+            AccountType expectedType = types.get(i);
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.requireMappedAccount(VIEWER, 1, role));
+            long wrongTypeAccount = accounting.createAccount(ADMIN, 1, "ROLE-WRONG-" + i,
+                    "Wrong type for " + role, expectedType == AccountType.EXPENSE
+                            ? AccountType.LIABILITY : AccountType.EXPENSE, null);
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.mapAccount(ADMIN, 1, role, wrongTypeAccount));
+
+            long accountId = account(accountCodes.get(i));
+            accounting.mapAccount(ADMIN, 1, role, accountId);
+            var mapped = accounting.requireMappedAccount(VIEWER, 1, role);
+            assertEquals(accountId, mapped.id());
+            assertEquals(expectedType, mapped.type());
+        }
+        assertEquals(15, accounting.accountMappings(VIEWER, 1).size());
+
+        accounting.clearAccountMapping(ADMIN, 1, AccountRole.NET_PAYROLL_PAYABLE);
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.requireMappedAccount(VIEWER, 1, AccountRole.NET_PAYROLL_PAYABLE));
+        long payrollExpense = account("6100");
+        accounting.setAccountActive(ADMIN, 1, payrollExpense, false);
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.requireMappedAccount(VIEWER, 1, AccountRole.PAYROLL_EXPENSE));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.mapAccount(ADMIN, 1, AccountRole.PAYROLL_EXPENSE, payrollExpense));
+
+        platform.createLegalEntity(ADMIN, "ROLE-MAP-OTHER", "Role mapping other entity", "USD");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("ROLE-MAP-OTHER")).findFirst().orElseThrow().id();
+        long foreignExpense = accounting.createAccount(ADMIN, otherEntity, "ROLE-FOREIGN",
+                "Foreign payroll expense", AccountType.EXPENSE, null);
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.mapAccount(ADMIN, 1, AccountRole.EMPLOYEE_REIMBURSEMENT_EXPENSE,
+                        foreignExpense));
+        assertEquals(account("6110"), accounting.requireMappedAccount(VIEWER, 1,
+                AccountRole.EMPLOYEE_REIMBURSEMENT_EXPENSE).id());
+    }
+
+    /** Resolves each fixed-asset role from the selected entity chart and rejects invalid mappings. */
+    @Test
+    @Transactional
+    void fixedAssetRolesRequireEntityScopedTypedMappings() {
+        List<String> roleNames = List.of("FIXED_ASSET_COST", "ACCUMULATED_DEPRECIATION",
+                "DEPRECIATION_EXPENSE", "ACCUMULATED_IMPAIRMENT", "IMPAIRMENT_LOSS",
+                "ASSET_DISPOSAL_CLEARING", "ASSET_DISPOSAL_GAIN", "ASSET_DISPOSAL_LOSS");
+        List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET,
+                AccountType.EXPENSE, AccountType.ASSET, AccountType.EXPENSE, AccountType.ASSET,
+                AccountType.REVENUE, AccountType.EXPENSE);
+
+        platform.createLegalEntity(ADMIN, "ASSET-ROLE-OTHER", "Asset role mapping entity", "USD");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("ASSET-ROLE-OTHER")).findFirst().orElseThrow().id();
+        assertEquals(0, accounting.accountMappings(VIEWER, otherEntityId).size());
+
+        for (int i = 0; i < roleNames.size(); i++) {
+            AccountRole role = AccountRole.valueOf(roleNames.get(i));
+            AccountType expectedType = expectedTypes.get(i);
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.requireMappedAccount(VIEWER, 1, role));
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.requireMappedAccount(VIEWER, otherEntityId, role));
+
+            long firstEntityAccount = accounting.createAccount(ADMIN, 1, "ASSET-1-" + i,
+                    "Entity one " + role, expectedType, null);
+            long secondEntityAccount = accounting.createAccount(ADMIN, otherEntityId, "ASSET-2-" + i,
+                    "Entity two " + role, expectedType, null);
+            AccountType wrongType = expectedType == AccountType.ASSET ? AccountType.LIABILITY : AccountType.ASSET;
+            long wrongTypeAccount = accounting.createAccount(ADMIN, 1, "ASSET-W-" + i,
+                    "Wrong type " + role, wrongType, null);
+
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.mapAccount(ADMIN, 1, role, wrongTypeAccount));
+            assertThrows(SecurityException.class,
+                    () -> accounting.mapAccount(VIEWER, 1, role, firstEntityAccount));
+            accounting.mapAccount(ADMIN, 1, role, firstEntityAccount);
+            accounting.mapAccount(ADMIN, otherEntityId, role, secondEntityAccount);
+
+            assertEquals(firstEntityAccount, accounting.requireMappedAccount(VIEWER, 1, role).id());
+            assertEquals(secondEntityAccount, accounting.requireMappedAccount(VIEWER, otherEntityId, role).id());
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.mapAccount(ADMIN, 1, role, secondEntityAccount));
+            assertEquals(firstEntityAccount, accounting.requireMappedAccount(VIEWER, 1, role).id());
+
+            accounting.setAccountActive(ADMIN, 1, firstEntityAccount, false);
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.requireMappedAccount(VIEWER, 1, role));
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.mapAccount(ADMIN, 1, role, firstEntityAccount));
+        }
+
+        assertEquals(18, accounting.accountMappings(VIEWER, 1).size());
+        assertEquals(8, accounting.accountMappings(VIEWER, otherEntityId).size());
+    }
+
     /** Inactive accounts remain usable historically but cannot become new parent accounts. */
     @Test
     @Transactional

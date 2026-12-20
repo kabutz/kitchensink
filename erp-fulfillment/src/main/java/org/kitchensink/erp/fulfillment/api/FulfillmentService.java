@@ -102,6 +102,42 @@ public interface FulfillmentService {
     FulfillmentPage<Shipment> searchShipments(Actor actor, long entityId, String text,
                                                ShipmentStatus status, int page, int size);
 
+    /**
+     * Opens an entity-scoped snapshot of committed tracking events at or below the inclusive cutoff.
+     * The token binds the highest visible tracking-event ID so later delivery proofs cannot shift pages.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param asOf inclusive cutoff for persisted and carrier-reported delivery times
+     * @return immutable snapshot metadata and opaque paging token
+     * @throws IllegalArgumentException if the entity or cutoff is invalid
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    FulfillmentDeliveryEvidenceSnapshot openDeliveredEvidenceSnapshot(Actor actor, long entityId, Instant asOf);
+
+    /**
+     * Reads exact SKU/batch/serial shipment lines only when an immutable Inventory issue link and matching
+     * persisted DELIVERED event/proof exist. Account identity/name come from the Sales order snapshot; the
+     * recipient is delivery proof only. No delivered matches is a complete empty page. BULK is UNTRACEABLE;
+     * an identity with no committed Inventory movement evidence is UNAVAILABLE.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity, equal to the snapshot token's entity
+     * @param skuId exact Catalog SKU identity
+     * @param batchCode canonical Inventory batch/lot code; serial batches use the stored serial as this value
+     * @param serialCode canonical serial, or null for lot-tracked stock
+     * @param snapshotToken token returned by {@link #openDeliveredEvidenceSnapshot(Actor, long, Instant)}
+     * @param page zero-based page from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return immutable page with exact total and explicit completeness
+     * @throws IllegalArgumentException for invalid identity, page bounds or malformed/foreign token
+     * @throws SecurityException if the actor cannot read this entity
+     * @throws IllegalStateException if Sales or Inventory links conflict with persisted Fulfillment evidence
+     */
+    DeliveredShipmentEvidencePage searchDeliveredEvidence(Actor actor, long entityId, long skuId,
+                                                           String batchCode, String serialCode,
+                                                           String snapshotToken, int page, int size);
+
     /** Adds a package to an editable shipment.
      * @param actor current persona
      * @param entityId owning legal entity
@@ -183,6 +219,25 @@ public interface FulfillmentService {
      * @param shipmentId packed shipment identifier
      */
     void confirmShipment(Actor actor, long entityId, long shipmentId);
+
+    /**
+     * Confirms a packed shipment using its explicit physical shipment date. A first transition from PACKED
+     * reports {@link ShipmentConfirmation#newlyConfirmed()} as true; exact retries and already-confirmed
+     * shipments report false and return the original Inventory movement identifiers. Date-aware retries must
+     * match the persisted movement date. This operation and its Sales/Inventory effects join the caller's
+     * REQUIRED transaction; a false result must not be treated as a new confirmation for atomic orchestration.
+     * The legacy overload remains available with its existing reservation-date behavior.
+     *
+     * @param actor current local persona
+     * @param entityId owning legal entity
+     * @param shipmentId shipment identifier
+     * @param shippedOn explicit physical shipment business date
+     * @return whether this call performed the PACKED-to-CONFIRMED transition and its Inventory movement IDs
+     * @throws IllegalArgumentException if the shipment is not PACKED or already confirmed with a different date
+     * @throws IllegalStateException if persisted Sales, Fulfillment and Inventory evidence is inconsistent
+     * @throws SecurityException if the actor cannot change Fulfillment, Sales and Inventory in this entity
+     */
+    ShipmentConfirmation confirmShipment(Actor actor, long entityId, long shipmentId, LocalDate shippedOn);
 
     /** Hands a confirmed shipment to its locally simulated carrier.
      * @param actor current persona

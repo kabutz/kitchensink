@@ -1,13 +1,14 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Platform, CRM, Catalog, Pricing, Accounting, Inventory and Procurement data dictionary
+# Platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement and Storefront data dictionary
 
 AI-generated educational example. Not production software.
 
-This describes the schema after platform migrations V01001–V01025, CRM
+This describes the schema after platform migrations V01001–V01026, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
-Accounting migration V05001, Inventory migration V06001 and Procurement
-migrations V07001–V07002, and Storefront migrations V21001–V21002. Each module owns and writes its listed tables;
-other modules must use published APIs rather than writing them. See
+Accounting migration V05001, Inventory migration V06001, Procurement
+migrations V07001–V07002 and Storefront migrations V21001–V21003. Each module
+owns and writes its listed tables; other modules must use published APIs
+rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
 boundaries and [business rules](business-rules.md) for validation, state
 transitions and tests. SQL constraints do not replace service validation.
@@ -30,6 +31,7 @@ teaching personas, not authenticated identities.
 | `number_series` | `entity_id BIGINT`, `code VARCHAR(20)`, `prefix VARCHAR(20)`, `next_value BIGINT` | Composite primary key `(entity_id, code)`; next value is 1–1,000,000,000, where the upper value represents exhaustion. Allocation serializes on the series row. |
 | `number_allocation` | `entity_id BIGINT`, `series_code VARCHAR(20)`, `request_key VARCHAR(64)`, `sequence_value BIGINT`, `reference VARCHAR(30)` | Composite primary key `(entity_id, series_code, request_key)` and composite foreign key to the series; sequence is unique per series. Retry keys preserve allocations across retries. |
 | `fiscal_period` | `id`, `entity_id BIGINT`, `name VARCHAR(40)`, `starts_on DATE`, `ends_on DATE`, `status VARCHAR(6)` | Name is unique per entity; inclusive start must not exceed end; status is OPEN or CLOSED. The service serializes creation and rejects overlaps. |
+| `fiscal_year` | `id`, `entity_id BIGINT`, `name VARCHAR(40)`, `starts_on DATE`, `ends_on DATE` | Name is unique per entity; inclusive start must not exceed end. The service serializes creation and rejects overlaps. Ranges are explicit and immutable through the API; gaps and entities without a configured year are valid. |
 | `organization_unit` | `id`, `entity_id BIGINT`, `code VARCHAR(20)`, `name VARCHAR(120)`, `parent_id BIGINT` nullable, `active BOOLEAN` | Code is unique per entity. Composite parent foreign key confines the hierarchy to the entity; database rejects a self-parent and the service rejects longer cycles. Active defaults to true. |
 | `platform_location` | `id`, `entity_id BIGINT`, `code VARCHAR(20)`, `name VARCHAR(120)`, `active BOOLEAN`, `unit_id BIGINT` nullable, `address VARCHAR(240)` | Code is unique per entity; composite unit foreign key requires the same entity. Active defaults to true and address to empty. Status and assignment are informational until stock integrations exist. |
 | `local_attachment` | `id`, `entity_id BIGINT`, `filename VARCHAR(120)`, `content BLOB`, `byte_count INTEGER`, `actor_id VARCHAR(40)`, `created_at`, `archived BOOLEAN`, `location_id BIGINT` nullable | Byte count is 1–1,048,576; filename and content are validated by the service. Archived defaults to false. Composite location foreign key requires the same entity. The blob is stored in the database, not at a filename-derived path. |
@@ -146,7 +148,9 @@ until public source contracts are integrated by workflow in prompt 23.
 Journal input rejects overprecision instead of rounding; report translation
 is the sole operation that rounds per-line results, to cents HALF_UP.
 
-Inventory tables are created by V06001 and owned by `erp-inventory`:
+Inventory tables are created by V06001 and owned by `erp-inventory`. V06002 appends
+`inventory_balance.quality_held` (check `reserved + quality_held <= on_hand`) and the
+`inventory_quality_hold` and append-only `inventory_quality_hold_event` tables:
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
@@ -207,31 +211,34 @@ conversion, entity currency and explicit FX observations. The receipt and
 return tables are purchasing facts only; neither table posts to Inventory or
 Accounting. Workflow prompt 23 is the integration boundary for those effects.
 
-Quotations tables are created by V08001 and owned by `erp-quotations`:
+Quotations tables are created by V08001 and extended by V08002; they are owned by `erp-quotations`:
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
 | `quotation_settings` | `entity_id`, `discount_approval_percent DECIMAL(5,2)`, `minimum_margin_percent DECIMAL(5,2)`, updater and time | One row per entity; discount is 0–100%, margin floor −100–100%; service defaults are 10% and 15%. |
 | `quotation_quote` | `id`, `entity_id`, `reference VARCHAR(40)`, `account_id`, `account_name VARCHAR(120)`, `current_revision`, creator and time | Reference is entity-unique; current revision points to the active immutable revision. Account identity is validated through CRM and name is captured as a snapshot. |
-| `quotation_revision` | entity/quote/revision key, status, `valid_through`, `price_book_id`, `currency CHAR(3)`, `country_code CHAR(2)`, selected alternative, `credit_status`, subtotal/discount/net/tax/required total/cost/margin snapshots, decision note, actor and time | Revision number is positive; statuses are DRAFT, SUBMITTED, APPROVED, REJECTED, EXPIRED, ACCEPTED or SUPERSEDED. Composite FK binds to the quote. `valid_through` is inclusive. |
+| `quotation_revision` | entity/quote/revision key, status, `valid_through`, `price_book_id`, `currency CHAR(3)`, `country_code CHAR(2)`, selected alternative, `credit_status`, subtotal/discount/net/tax/required total/cost/margin snapshots, decision note, actor and time | Revision number is positive; V08001 status constraint remains unchanged. The service projects `CANCELLED` for the current revision when a cancellation record exists; prior revision statuses remain unchanged. Composite FK binds to the quote. `valid_through` is inclusive. |
 | `quotation_line` | entity/quote/revision/line key, alternative identity, `sku_id`, `sku_code`, description, quantity `DECIMAL(19,6)`, unit, optional flag, lead estimate, estimated cost `DECIMAL(19,4)`, subtotal/discount/net/tax/gross, tax category and inclusive flag | Composite FK binds to the revision; quantities are positive, lead days 0–3650, costs and line monetary values nonnegative. Catalog and Pricing values are historical snapshots. |
 | `quotation_alternative` | entity/quote/revision/alternative key, name, subtotal, discount, discount percent, net, tax, required total, estimated cost and margin | Composite FK binds to revision. Summaries include required lines only; optional-line amounts remain on detail lines. |
 | `quotation_acceptance` | entity/quote key, accepted revision, alternative, `accepted_total`, actor and time | One immutable acceptance per quote; composite FK binds to revision. |
 | `quotation_acceptance_line` | entity/quote/line key, SKU identity/description snapshot, accepted quantity, unit, unit price and gross amount | Foreign key binds to acceptance; includes required lines and only selected optional lines. |
+| `quotation_cancellation` | entity/quote key, current `revision_number`, `cancelled_on`, `reason VARCHAR(240)`, `cancelled_by`, `cancelled_at` | One record per quote; composite FK binds to the cancelled revision. The row represents the quote-level terminal cancellation state and is created with lifecycle history and Platform audit in one transaction. |
 | `quotation_conversion` | `id`, `entity_id`, `quote_id`, `revision_number`, `reference VARCHAR(40)`, status, creator and time | Reference is entity-unique; status is ELIGIBLE; composite FK binds to the accepted revision. No Sales order or Inventory reservation is represented. |
 | `quotation_conversion_line` | entity/conversion/line key, SKU code, quantity, unit, unit price and allocated gross amount | Composite FK binds to conversion; positive quantity. Accepted quantities and amounts are only partially allocated by the service. |
-| `quotation_history` | `id`, entity, quote, revision, status, note, actor and time | Indexed by entity/quote/ID; append-only lifecycle history through the service. |
+| `quotation_history` | `id`, entity, quote, revision, status, note, actor and time | Indexed by entity/quote/ID; append-only lifecycle history through the service, including `CANCELLED`. |
 
 Quotations writes only its owned tables and uses public Platform, CRM,
 Catalog and Pricing contracts. It does not write Inventory, Accounting or
 Sales tables; conversion eligibility is a safe intermediate workflow.
 
-Sales tables are created by V09001 and owned by `erp-sales`:
+Sales tables are created by V09001 and extended by V09002; they are owned by
+`erp-sales`. V09002 adds the `CHECKOUT` source type and persisted source
+snapshots; it does not change or rewrite V09001.
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
 | `sales_settings` | `entity_id`, `commission_rate DECIMAL(7,3)`, updater and time | One entity row; estimate rate is 0–30% and defaults to 5%. |
-| `sales_order` | `id`, `entity_id`, `reference`, payload hash, account ID/reference/name snapshot, status, currency, date, price book ID, source type, optional quote/revision/conversion IDs, credit status/hold reason, representative, commission rate/estimate, creator and time | Reference is entity-unique; quote conversion can be used once; all foreign business records are read through public APIs. Status is derived from credit and line quantities. |
+| `sales_order` | `id`, `entity_id`, `reference`, payload hash, account ID/reference/name snapshot, status, currency, date, price book ID, source type (`DIRECT`, `QUOTE` or `CHECKOUT`), optional quote/revision/conversion IDs, credit status/hold reason, representative, commission rate/estimate, creator and time | Reference is entity-unique; quote conversion can be used once; a `CHECKOUT` order has no quotation identity and has one linked `sales_order_checkout_source` row. Foreign business records are read through public APIs. Status is derived from credit and line quantities. |
 | `sales_order_line` | entity/order/line key, SKU ID/code/description/unit snapshot, original and current ordered quantities, reserved/shipped/cancelled/returned/invoiced quantities, unit price, subtotal/discount/net/tax/gross, tax category/rate/inclusive flag, price source/reason and optional quote-line number | Quantity checks enforce reserved + shipped + cancelled ≤ ordered, returned ≤ shipped, invoiced ≤ shipped. Values are order-time commercial snapshots. |
 | `sales_order_amendment` | `id`, entity/order/line, prior/new quantity, unit price, net and tax snapshots, reason, actor and time | Append-only history of permitted pre-shipment amendments. |
 | `sales_order_reservation` | `id`, entity/order/line, request key/hash, Inventory reservation ID, quantity, status, fulfillment key/movement ID and time | Entity/request and Inventory reservation are unique. Hash binds retry to order, line, quantity, date, lot and serial. Fulfilled rows require a unique key and Inventory movement ID. |
@@ -240,17 +247,24 @@ Sales tables are created by V09001 and owned by `erp-sales`:
 | `sales_order_history` | `id`, entity/order, from/to status, note, actor and time | Append-only order lifecycle and amendment event log, indexed by entity/order/ID. |
 | `sales_return_history` | `id`, entity/return, from/to status, note, actor and time | Append-only return lifecycle event log, indexed by entity/return/ID. |
 | `sales_invoice_allocation` | `id`, entity, Receivables source key, order/line, quantity, allocator and time | Entity/source/order/line unique; allocated quantity cannot exceed shipped less already invoiced through the service. It is an allocation record, not an invoice. |
+| `sales_order_checkout_source` | entity/order key, unique `source_checkout_id`, `source_actor_id`, version, CRM account/reference/name, price-book/date, source/target/functional currencies, captured FX rate/date, bill-to/ship-to identity/revision/value snapshots, shipping option and source/target amounts/tax evidence, source/target merchandise totals and total | Composite order FK and unique `(entity_id, source_checkout_id)` make one immutable checkout source produce at most one Sales order. A check requires target currency to equal functional currency and consistent same-/foreign-currency FX evidence. CRM/Storefront tables are not referenced. |
+| `sales_order_checkout_source_line` | entity/order/line key, source SKU/code/description/unit/quantity, source base/effective price, subtotal, promotion/coupon/combined discounts, source net/tax/gross, target base/effective price, subtotal/discount, captured tax category/rule/rate/inclusive flag and applied codes | Composite FK to the same-entity Sales order line. The order line retains target net/tax/gross and unit price; this extension preserves the complete source's additional commercial evidence. |
 
 Sales writes only its owned tables. Customer, Catalog SKU, Pricing and accepted
-quotation snapshots are obtained through public module APIs. Inventory owns
+quotation snapshots are obtained through public module APIs; checkout snapshots
+arrive through the public source DTO and are never loaded from Storefront
+tables. Inventory owns
 reservations and stock movements; Sales persists the cross-reference and
 reconciles order quantities in the same local transaction. No Sales table
 posts to Accounting or replaces a Receivables invoice.
 
-Storefront tables are created by V21001 and extended by V21002; `erp-storefront`
-owns every listed table. V21002 adds the source price-book currency to prior
-checkout rows using the corresponding Pricing book when available, falling
-back to the recorded target currency for legacy rows without a book match.
+Storefront tables are created by V21001 and extended by V21002 and V21003;
+`erp-storefront` owns every listed table. V21002 adds the source price-book
+currency to prior checkout rows using the corresponding Pricing book when
+available, falling back to the recorded target currency for legacy rows
+without a book match. V21003 adds complete version-1 source extensions only
+for new source-aware checkouts; earlier simulations are not backfilled or
+reconstructed as financial sources.
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
@@ -259,12 +273,15 @@ back to the recorded target currency for legacy rows without a book match.
 | `storefront_wishlist_item` | `entity_id BIGINT`, `actor_id VARCHAR(40)`, `sku_id BIGINT`, `created_at` | Composite primary key `(entity_id, actor_id, sku_id)` and entity FK. The service validates the actor and active B2C SKU; wish-list state is local and non-posting. |
 | `storefront_checkout` | `id`, `entity_id BIGINT`, `actor_id VARCHAR(40)`, `request_key VARCHAR(80)`, SHA-256 `request_hash CHAR(64)`, nullable `account_id`, `price_book_id`, `status`, `payment_message VARCHAR(240)`, target `currency CHAR(3)`, `coupon_code VARCHAR(40)`, `country_code CHAR(2)`, `as_of DATE`, `source_currency CHAR(3)`, target merchandise net/tax, shipping gross and total `DECIMAL(19,2)`, `created_at` | Unique `(entity_id, actor_id, request_key)` and `(entity_id, id)`; entity FK. Status is `DECLINED` or `APPROVED_PENDING_WORKFLOW`. Account and price-book references are validated through CRM/Pricing APIs rather than cross-module foreign keys. V21002 backfills source currency from Pricing's book for prior rows. |
 | `storefront_checkout_line` | entity/checkout/line key, `sku_id BIGINT`, `sku VARCHAR(40)`, `item_name VARCHAR(160)`, `quantity DECIMAL(12,3)`, target `net_amount`, `tax_amount`, `gross_amount` and source-currency `discount` (`DECIMAL(19,2)`), `tax_category VARCHAR(40)` | Composite primary key `(entity_id, checkout_id, line_number)`; FK to the same-entity checkout. SKU code/name, quantity and calculated amounts are immutable checkout-time snapshots. |
+| `storefront_checkout_source` | entity/checkout key, `snapshot_version` (currently 1), CRM account reference/name, `functional_currency CHAR(3)`, captured `fx_rate DECIMAL(19,8)` and optional `fx_as_of`, bill-to/ship-to address IDs, revisions and value snapshots, selected shipping option/method/description, source/target shipping amounts and tax-rule ID/rate/inclusive flag, source merchandise totals and target merchandise gross | Composite primary key and FK to the owning same-entity checkout. Presence identifies a complete source; the existing checkout status remains the simulation result. No CRM, Pricing or Workflow foreign-table reads are implied. |
+| `storefront_checkout_source_line` | entity/checkout/line key, Catalog `unit_code`, source base/effective prices, subtotal, promotion/coupon/combined discounts and source net/tax/gross, target base/effective prices, subtotal/discount, effective tax-rule ID/rate/inclusive flag and applied promotion/coupon codes | Composite primary key and FK to the same-entity immutable checkout line. The base checkout line retains target net/tax/gross and source combined discount; this extension records the additional complete-source evidence. |
 
 Storefront writes only these tables and calls public Platform, CRM, Catalog,
-Pricing and Inventory APIs. Cart and wish-list mutations and checkout records
-share a transaction with Platform audit events. Inventory availability is
-read-only and informational; no Storefront table represents a reservation or
-Sales order. Approved simulations remain pending Workflow, and declines have
-no payment effect. Checkout target-currency amounts are stored as returned by
-Pricing; line discounts remain in the source price-book currency, recorded in
-`source_currency`.
+Pricing and Inventory APIs. Cart, wish-list, checkout and complete-source
+records share a transaction with Platform audit events. Inventory availability
+is read-only and informational; no Storefront table represents a reservation,
+Sales order, payment or refund. Approved simulations remain pending Workflow,
+and declines have no payment effect. Checkout target-currency amounts are
+stored as returned by Pricing; line discounts remain in the source price-book
+currency, recorded in `source_currency`. Source reads are limited to the
+original persona/entity and never synthesize missing legacy evidence.

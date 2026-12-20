@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print financial dashboard | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/financial-dashboard(startsOn=${dashboard.startsOn()},endsOn=${dashboard.endsOn()},asOf=${dashboard.asOf()})}">Back to report</a>
+      · <a th:href="@{/reporting/overdue-balances(asOf=${dashboard.asOf()})}">Overdue balances</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Financial dashboard statements</h1>
+    <p>
+      <strong>Entity:</strong> <span th:text="${dashboard.entity().name()}">Legal entity</span>
+      (<span th:text="${dashboard.entity().code()}">ENTITY</span>)
+      · <strong>Currency:</strong> <span th:text="${dashboard.profitAndLoss().currency()}">EUR</span>
+    </p>
+    <p th:text="${'Profit and loss posting dates: ' + dashboard.startsOn().toString() + ' through ' + dashboard.endsOn().toString()}">P&amp;L dates</p>
+    <p th:text="${'Balance sheet as of ' + dashboard.asOf().toString()}">Balance-sheet date</p>
+
+    <h2>Profit and loss</h2>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Account</th><th scope="col">Name</th><th scope="col" class="text-end">Amount</th></tr></thead>
+      <tbody>
+        <tr th:if="${#lists.isEmpty(dashboard.profitAndLoss().rows())}"><td colspan="3">No account rows in the source statement.</td></tr>
+        <tr th:each="row : ${dashboard.profitAndLoss().rows()}">
+          <td th:text="${row.accountCode()}">4000</td>
+          <td th:text="${row.accountName()}">Revenue</td>
+          <td class="text-end" th:text="${dashboard.profitAndLoss().currency() + ' ' + row.amount().toPlainString()}">EUR 0.00</td>
+        </tr>
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="2">Net result</th>
+        <td class="text-end" th:text="${dashboard.profitAndLoss().currency() + ' ' + dashboard.profitAndLoss().total().toPlainString()}">EUR 0.00</td></tr></tfoot>
+    </table>
+
+    <h2>Balance sheet</h2>
+    <p><strong th:text="${balanceCheckStatus}">Balanced</strong>
+      · <span th:text="${'Balance check (expected zero): ' + dashboard.balanceSheet().currency() + ' ' + dashboard.balanceSheet().total().toPlainString()}">Balance check</span></p>
+    <p>The CURRENT-RESULT row is cumulative through the balance-sheet date and may differ from the selected profit-and-loss period.</p>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Account</th><th scope="col">Name and scope</th><th scope="col" class="text-end">Amount</th></tr></thead>
+      <tbody>
+        <tr th:if="${#lists.isEmpty(dashboard.balanceSheet().rows())}"><td colspan="3">No account rows in the source statement.</td></tr>
+        <tr th:each="row : ${dashboard.balanceSheet().rows()}">
+          <td th:text="${row.accountCode()}">1000</td>
+          <td>
+            <span th:text="${row.accountName()}">Cash</span>
+            <small class="d-block" th:if="${row.accountCode() == 'CURRENT-RESULT'}"
+                   th:text="${'Cumulative through ' + dashboard.asOf().toString()}">Cumulative through date</small>
+          </td>
+          <td class="text-end" th:text="${dashboard.balanceSheet().currency() + ' ' + row.amount().toPlainString()}">EUR 0.00</td>
+        </tr>
+      </tbody>
+      <tfoot><tr><th scope="row" colspan="2">Balance check (expected zero)</th>
+        <td class="text-end" th:text="${dashboard.balanceSheet().currency() + ' ' + dashboard.balanceSheet().total().toPlainString()}">EUR 0.00</td></tr></tfoot>
+    </table>
+    <p class="mt-3 no-print"><a th:href="@{/reporting/project-margin}">Project margin estimates</a></p>
+    <footer class="border-top mt-4 pt-3 text-muted">Ledger statements only. Source-document drilldown is not available.</footer>
+  </main>
+</body>
+</html>

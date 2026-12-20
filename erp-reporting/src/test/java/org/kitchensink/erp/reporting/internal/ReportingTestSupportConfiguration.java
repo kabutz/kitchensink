@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.reporting.internal;
+
+import static org.mockito.Mockito.mock;
+
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.sql.Connection;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.risk.api.RiskService;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+
+/** Provides a controlled interleaving point for the repeatable-read regression. */
+@TestConfiguration(proxyBeanMethods = false)
+class ReportingTestSupportConfiguration {
+    @Bean
+    SnapshotGate snapshotGate() {
+        return new SnapshotGate();
+    }
+
+    @Bean
+    RiskService reportingTestRiskService() {
+        return mock(RiskService.class);
+    }
+
+    @Bean
+    @Primary
+    AccountingService reportingTestAccountingService(@Qualifier("accountingService") AccountingService delegate,
+                                                       SnapshotGate gate) {
+        return (AccountingService) Proxy.newProxyInstance(AccountingService.class.getClassLoader(),
+                new Class<?>[]{AccountingService.class}, (proxy, method, arguments) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(delegate, arguments);
+                    } catch (InvocationTargetException exception) {
+                        throw exception.getCause();
+                    }
+                    if (method.getName().equals("profitAndLoss")) {
+                        gate.afterProfitAndLoss();
+                    }
+                    return result;
+                });
+    }
+
+    static final class SnapshotGate {
+        private final AtomicBoolean armed = new AtomicBoolean();
+        private final CountDownLatch reportRead = new CountDownLatch(1);
+        private final CountDownLatch postingCommitted = new CountDownLatch(1);
+        private volatile boolean readOnly;
+        private volatile Integer isolation;
+
+        void arm() {
+            armed.set(true);
+        }
+
+        void afterProfitAndLoss() {
+            if (!armed.compareAndSet(true, false)) {
+                return;
+            }
+            readOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+            isolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
+            reportRead.countDown();
+            try {
+                if (!postingCommitted.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting for the concurrent test posting.");
+                }
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Interrupted while awaiting the concurrent test posting.", exception);
+            }
+        }
+
+        boolean awaitReportRead() {
+            try {
+                return reportRead.await(10, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                return false;
+            }
+        }
+
+        void releaseAfterPosting() {
+            postingCommitted.countDown();
+        }
+
+        boolean readOnly() {
+            return readOnly;
+        }
+
+        Integer isolation() {
+            return isolation;
+        }
+
+        int repeatableReadIsolation() {
+            return Connection.TRANSACTION_REPEATABLE_READ;
+        }
+    }
+}

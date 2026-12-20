@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -32,11 +33,16 @@ import org.kitchensink.erp.catalog.api.CatalogSku;
 import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReturn;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReturnLine;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.ReturnCondition;
 import org.kitchensink.erp.fulfillment.api.Shipment;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingTaxRule;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivable;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivableStatus;
 import org.kitchensink.erp.receivables.api.AgingBucket;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.CustomerStatement;
@@ -45,6 +51,8 @@ import org.kitchensink.erp.receivables.api.DunningLevel;
 import org.kitchensink.erp.receivables.api.DunningNotice;
 import org.kitchensink.erp.receivables.api.DunningRun;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedPaymentRefund;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedRefundRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLine;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditNote;
@@ -68,6 +76,9 @@ import org.kitchensink.erp.receivables.api.ReceivablesPage;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
+import org.kitchensink.erp.sales.api.SalesReturnAuthorization;
+import org.kitchensink.erp.sales.api.SalesReturnLine;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
@@ -82,6 +93,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public final class JdbcReceivablesService implements ReceivablesService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    /** Educational default country snapshot, as for Sales-sourced invoices; the disposal contract has no country input. */
+    private static final String DISPOSAL_COUNTRY = "DE";
     private static final int DEFAULT_NET_DAYS = 30;
     private static final int MAX_SIZE = 100;
 
@@ -100,8 +113,8 @@ public final class JdbcReceivablesService implements ReceivablesService {
      * @param jdbc transaction-aware SQL access
      * @param platform entity authorization and shared audit
      * @param crm customer identity
-     * @param catalog SKU validation for manual invoices
-     * @param pricing tax rule resolution for manual invoices
+     * @param catalog SKU validation for customer invoices
+     * @param pricing tax rule resolution for manual and subscription invoices
      * @param accounting role-mapped GL posting
      * @param sales billable quantities and invoiced allocation
      * @param fulfillment optional shipment reference validation
@@ -198,7 +211,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     orderLine.taxInclusive());
             built.add(new BuiltLine(++lineNumber, request.salesOrderLineNumber(), request.shipmentId(),
                     orderLine.skuId(), orderLine.skuCode(), orderLine.description(), quantity,
-                    orderLine.unitPrice(), orderLine.taxCategory(), orderLine.taxRate(),
+                    orderLine.unitPrice(), orderLine.taxCategory(), null, orderLine.taxRate(),
                     orderLine.taxInclusive(), amounts));
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
@@ -211,8 +224,206 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                     long crmAccountId, String currency, LocalDate invoiceDate,
                                     String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
-        return createManualOrProForma(actor, entityId, reference, sourceKey, crmAccountId, currency,
-                invoiceDate, countryCode, requestedLines, false);
+        return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.MANUAL,
+                false, false);
+    }
+
+    @Override
+    @Transactional
+    public long createServiceInvoice(Actor actor, long entityId, String reference, long serviceBillableWorkId,
+                                    long crmAccountId, String currency, LocalDate invoiceDate,
+                                    String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
+        authorizeWrite(actor, entityId);
+        return createCustomerInvoice(actor, entityId, reference, serviceSourceKey(serviceBillableWorkId),
+                crmAccountId, currency, invoiceDate, countryCode, requestedLines,
+                ReceivableInvoiceSourceType.SERVICE, false, false);
+    }
+
+    @Override
+    @Transactional
+    public long createAssetDisposalReceivable(Actor actor, long entityId, String reference, String sourceKey,
+                                              long confirmedDisposalId, String buyerObligationReference,
+                                              long crmAccountId, BigDecimal netProceeds, String currency,
+                                              LocalDate effectiveDate, String taxCategoryCode) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String ref = code(reference, 40, "invoice reference");
+        String key = code(sourceKey, 60, "invoice source key");
+        if (confirmedDisposalId < 1) {
+            throw new IllegalArgumentException("Confirmed disposal identifier must be positive.");
+        }
+        String obligation = required(buyerObligationReference, 80, "buyer obligation reference");
+        BigDecimal net = positiveMoney(netProceeds, "net proceeds");
+        String currencyCode = currency(currency);
+        LocalDate date = requiredDate(effectiveDate, "effective date");
+        String taxCategory = code(taxCategoryCode, 30, "tax category");
+        String hash = payloadHash("ASSET_DISPOSAL|" + confirmedDisposalId + "|" + obligation + "|"
+                + crmAccountId + "|" + decimal(net) + "|" + currencyCode + "|" + date + "|" + taxCategory);
+        Long forDisposal = jdbc.query("SELECT d.invoice_id FROM receivables_asset_disposal d "
+                        + "WHERE d.entity_id = ? AND d.confirmed_disposal_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, confirmedDisposalId).stream().findFirst().orElse(null);
+        Long existing = existingBySourceKey(entityId, key);
+        if (forDisposal != null && !forDisposal.equals(existing)) {
+            throw new IllegalArgumentException(
+                    "Confirmed disposal already has a receivable under a different source key.");
+        }
+        if (existing != null) {
+            if (forDisposal == null) {
+                throw new IllegalArgumentException("Invoice source key already used by another invoice.");
+            }
+            return requireIdenticalPayload(entityId, existing, ref, hash);
+        }
+        CrmAccount account = customerAccount(actor, entityId, crmAccountId);
+        requireFunctionalCurrency(actor, entityId, currencyCode);
+        PricingTaxRule tax = pricing.taxRule(actor, entityId, taxCategory, date);
+        if (tax == null) {
+            throw new IllegalArgumentException("No Pricing tax rule for category " + taxCategory
+                    + " on " + date + ".");
+        }
+        if (tax.inclusive()) {
+            throw new IllegalArgumentException("Asset disposal proceeds require an exclusive Pricing tax rule.");
+        }
+        BigDecimal unitPrice = net.setScale(6, RoundingMode.UNNECESSARY);
+        BuiltLine line = new BuiltLine(1, null, null, null, null, "Asset disposal " + confirmedDisposalId,
+                positiveQuantity(BigDecimal.ONE, "quantity"), unitPrice, taxCategory, tax.id(),
+                tax.ratePercent(), false, taxAmounts(BigDecimal.ONE, unitPrice, tax.ratePercent(), false));
+        long invoiceId = insertInvoice(actor, entityId, ref, key, hash, account,
+                ReceivableInvoiceSourceType.ASSET_DISPOSAL, null, currencyCode, date,
+                DISPOSAL_COUNTRY, List.of(line), false);
+        jdbc.update("INSERT INTO receivables_asset_disposal (entity_id, invoice_id, confirmed_disposal_id, "
+                        + "buyer_obligation_reference, tax_category, asserted_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, invoiceId, confirmedDisposalId, obligation, taxCategory, actor.id());
+        return invoiceId;
+    }
+
+    @Override
+    @Transactional
+    public void postAssetDisposalReceivable(Actor actor, long entityId, long invoiceId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        requireDraftDisposal(invoice, "posted");
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
+        AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ACCOUNTS_RECEIVABLE);
+        AccountingAccount clearing = accounting.requireMappedAccount(actor, entityId,
+                AccountRole.ASSET_DISPOSAL_CLEARING);
+        List<JournalLineRequest> journalLines = new ArrayList<>();
+        journalLines.add(new JournalLineRequest(ar.id(), invoice.grossAmount(), ZERO, null,
+                "Asset disposal receivable " + invoice.reference()));
+        journalLines.add(new JournalLineRequest(clearing.id(), ZERO, invoice.netAmount(), null,
+                "Asset disposal proceeds " + invoice.reference()));
+        if (invoice.taxAmount().signum() > 0) {
+            AccountingAccount vat = accounting.requireMappedAccount(actor, entityId, AccountRole.OUTPUT_VAT);
+            journalLines.add(new JournalLineRequest(vat.id(), ZERO, invoice.taxAmount(), null,
+                    "Output VAT " + invoice.reference()));
+        }
+        long journalId = accounting.postBalanced(actor, entityId, journalCode("ARD", invoice.id()),
+                "ASSET-DISPOSAL-AR", invoice.reference(), invoice.invoiceDate(),
+                "Asset disposal receivable " + invoice.reference(), journalLines);
+        LocalDate dueDate = invoice.invoiceDate().plusDays(paymentTermsDays(actor, entityId));
+        jdbc.update("UPDATE receivables_invoice SET status = 'POSTED', due_date = ?, open_balance = ?, "
+                        + "journal_id = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                dueDate, invoice.grossAmount(), journalId, entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, ReceivableInvoiceStatus.DRAFT.name(),
+                ReceivableInvoiceStatus.POSTED.name(), "Asset disposal receivable posted to GL journal " + journalId);
+        audit(actor, "Receivables asset disposal receivable posted: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional
+    public void cancelDraftAssetDisposalReceivable(Actor actor, long entityId, long invoiceId, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockInvoice(entityId, invoiceId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        requireDraftDisposal(invoice, "cancelled");
+        String note = required(reason, 240, "cancellation reason");
+        jdbc.update("UPDATE receivables_invoice SET status = 'CANCELLED', cancel_reason = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ? AND status = 'DRAFT'",
+                note, entityId, invoiceId);
+        appendInvoiceHistory(actor, entityId, invoiceId, ReceivableInvoiceStatus.DRAFT.name(),
+                ReceivableInvoiceStatus.CANCELLED.name(), note);
+        audit(actor, "Receivables asset disposal receivable cancelled: " + invoice.reference());
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetDisposalReceivable assetDisposalReceivable(Actor actor, long entityId, long invoiceId) {
+        authorizeRead(actor, entityId);
+        return loadAssetDisposal(entityId, invoiceId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public AssetDisposalReceivable assetDisposalReceivableForDisposal(Actor actor, long entityId,
+                                                                      long confirmedDisposalId) {
+        authorizeRead(actor, entityId);
+        Long invoiceId = jdbc.query("SELECT invoice_id FROM receivables_asset_disposal "
+                        + "WHERE entity_id = ? AND confirmed_disposal_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, confirmedDisposalId).stream().findFirst().orElse(null);
+        if (invoiceId == null) {
+            throw new IllegalArgumentException("Asset disposal receivable not found.");
+        }
+        return loadAssetDisposal(entityId, invoiceId);
+    }
+
+    private void requireNotAssetDisposal(ReceivableInvoice invoice) {
+        if (invoice.sourceType() == ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException(
+                    "Asset disposal receivables cannot use the ordinary credit note path.");
+        }
+    }
+
+    private void requireDraftDisposal(ReceivableInvoice invoice, String action) {
+        if (invoice.sourceType() != ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException("Invoice is not an asset disposal receivable.");
+        }
+        if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
+            throw new IllegalArgumentException("Only a draft asset disposal receivable can be " + action + ".");
+        }
+    }
+
+    private AssetDisposalReceivable loadAssetDisposal(long entityId, long invoiceId) {
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        if (invoice.sourceType() != ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException("Asset disposal receivable not found.");
+        }
+        return jdbc.query("SELECT * FROM receivables_asset_disposal WHERE entity_id = ? AND invoice_id = ?",
+                (rs, row) -> {
+                    ReceivableInvoiceLine line = invoice.lines().get(0);
+                    AssetDisposalReceivableStatus status = switch (invoice.status()) {
+                        case DRAFT -> AssetDisposalReceivableStatus.DRAFT;
+                        case CANCELLED -> AssetDisposalReceivableStatus.CANCELLED;
+                        case POSTED -> invoice.openBalance().signum() == 0
+                                ? AssetDisposalReceivableStatus.SETTLED
+                                : invoice.openBalance().compareTo(invoice.grossAmount()) == 0
+                                        ? AssetDisposalReceivableStatus.POSTED
+                                        : AssetDisposalReceivableStatus.PARTIALLY_SETTLED;
+                    };
+                    return new AssetDisposalReceivable(invoice.id(), entityId, invoice.reference(),
+                            invoice.sourceKey(), rs.getLong("confirmed_disposal_id"),
+                            rs.getString("buyer_obligation_reference"), invoice.accountId(),
+                            invoice.accountReference(), invoice.accountName(), invoice.currency(),
+                            invoice.invoiceDate(), rs.getString("tax_category"), line.taxRate(),
+                            invoice.netAmount(), invoice.taxAmount(), invoice.grossAmount(),
+                            invoice.openBalance(), status, invoice.journalId(), rs.getString("asserted_by"),
+                            rs.getTimestamp("asserted_at").toInstant());
+                }, entityId, invoiceId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Asset disposal receivable not found."));
+    }
+
+    @Override
+    @Transactional
+    public long createSubscriptionInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                          long crmAccountId, String currency, LocalDate invoiceDate,
+                                          String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
+        return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.SUBSCRIPTION,
+                false, true);
     }
 
     @Override
@@ -220,23 +431,30 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createProFormaInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                       long crmAccountId, String currency, LocalDate invoiceDate,
                                       String countryCode, List<ManualInvoiceLineRequest> requestedLines) {
-        return createManualOrProForma(actor, entityId, reference, sourceKey, crmAccountId, currency,
-                invoiceDate, countryCode, requestedLines, true);
+        return createCustomerInvoice(actor, entityId, reference, sourceKey, crmAccountId, currency,
+                invoiceDate, countryCode, requestedLines, ReceivableInvoiceSourceType.MANUAL,
+                true, false);
     }
 
-    private long createManualOrProForma(Actor actor, long entityId, String reference, String sourceKey,
-                                        long crmAccountId, String currency, LocalDate invoiceDate,
-                                        String countryCode, List<ManualInvoiceLineRequest> requestedLines,
-                                        boolean proForma) {
+    private long createCustomerInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                       long crmAccountId, String currency, LocalDate invoiceDate,
+                                       String countryCode, List<ManualInvoiceLineRequest> requestedLines,
+                                       ReceivableInvoiceSourceType sourceType, boolean proForma,
+                                       boolean exclusiveTaxRequired) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
+        if (proForma && sourceType != ReceivableInvoiceSourceType.MANUAL
+                || sourceType == ReceivableInvoiceSourceType.SALES) {
+            throw new IllegalArgumentException("Manual and Service source types cannot create pro forma invoices.");
+        }
         String ref = code(reference, 40, "invoice reference");
-        String key = code(sourceKey, 60, "invoice source key");
+        String key = sourceType == ReceivableInvoiceSourceType.SERVICE
+                ? serviceSourceKeyFromValue(sourceKey) : code(sourceKey, 60, "invoice source key");
         LocalDate date = requiredDate(invoiceDate, "invoice date");
         String currencyCode = currency(currency);
         String country = country(countryCode);
         List<ManualInvoiceLineRequest> lines = manualLines(requestedLines);
-        String kind = proForma ? "PROFORMA" : "MANUAL";
+        String kind = proForma ? "PROFORMA" : sourceType.name();
         String hash = payloadHash(kind + "|" + crmAccountId + "|" + currencyCode + "|" + date + "|"
                 + country + "|" + lines.stream().map(line -> nullSafe(line.skuId()) + ":"
                 + value(line.description()) + ":" + decimal(line.quantity()) + ":"
@@ -256,6 +474,10 @@ public final class JdbcReceivablesService implements ReceivablesService {
             if (tax == null) {
                 throw new IllegalArgumentException("No Pricing tax rule for category " + taxCategory
                         + " on " + date + ".");
+            }
+            if (exclusiveTaxRequired && tax.inclusive()) {
+                throw new IllegalArgumentException(
+                        "Subscription invoices require an exclusive Pricing tax rule.");
             }
             Long skuId = null;
             String skuCode = null;
@@ -279,10 +501,10 @@ public final class JdbcReceivablesService implements ReceivablesService {
             }
             LineAmounts amounts = taxAmounts(quantity, unitPrice, tax.ratePercent(), tax.inclusive());
             built.add(new BuiltLine(++lineNumber, null, null, skuId, skuCode, description, quantity,
-                    unitPrice, taxCategory, tax.ratePercent(), tax.inclusive(), amounts));
+                    unitPrice, taxCategory, tax.id(), tax.ratePercent(), tax.inclusive(), amounts));
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
-                ReceivableInvoiceSourceType.MANUAL, null, currencyCode, date, country, built, proForma);
+                sourceType, null, currencyCode, date, country, built, proForma);
     }
 
     @Override
@@ -371,6 +593,11 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException(
                     "Cannot post a pro forma invoice; convert it to a normal draft first.");
         }
+        if (invoice.sourceType() == ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException(
+                    "Asset disposal receivables must be posted with postAssetDisposalReceivable.");
+        }
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
         if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES) {
             SalesOrder order = sales.order(actor, entityId, invoice.salesOrderId());
             for (ReceivableInvoiceLine line : invoice.lines()) {
@@ -431,6 +658,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
         if (invoice.status() != ReceivableInvoiceStatus.DRAFT) {
             throw new IllegalArgumentException("Posting preview is available for draft invoices only.");
         }
+        if (invoice.sourceType() == ReceivableInvoiceSourceType.ASSET_DISPOSAL) {
+            throw new IllegalArgumentException("Posting preview is not available for asset disposal receivables.");
+        }
         AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
                 AccountRole.ACCOUNTS_RECEIVABLE);
         AccountingAccount revenue = accounting.requireMappedAccount(actor, entityId, AccountRole.REVENUE);
@@ -483,6 +713,14 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
                                  long invoiceId, LocalDate creditDate,
                                  List<ReceivableCreditLineRequest> requestedLines) {
+        return createCreditNote(actor, entityId, reference, sourceKey, invoiceId, creditDate,
+                requestedLines, null);
+    }
+
+    private long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                                  long invoiceId, LocalDate creditDate,
+                                  List<ReceivableCreditLineRequest> requestedLines,
+                                  Map<Integer, LineAmounts> sourceAmounts) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         lockInvoice(entityId, invoiceId);
@@ -510,6 +748,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     "Credit note source key already used with a different payload or reference.");
         }
         ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        requireNotAssetDisposal(invoice);
         if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
             throw new IllegalArgumentException("Credit notes require a posted invoice.");
         }
@@ -541,8 +780,12 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 throw new IllegalArgumentException(
                         "Credit quantity exceeds remaining capacity including draft credits.");
             }
-            LineAmounts amounts = taxAmounts(quantity, invoiceLine.unitPrice(), invoiceLine.taxRate(),
-                    invoiceLine.taxInclusive());
+            LineAmounts amounts = sourceAmounts == null
+                    ? taxAmounts(quantity, invoiceLine.unitPrice(), invoiceLine.taxRate(), invoiceLine.taxInclusive())
+                    : sourceAmounts.get(request.invoiceLineNumber());
+            if (amounts == null) {
+                throw new IllegalArgumentException("Saved invoice amount allocation is missing for a credit line.");
+            }
             built.add(new BuiltCreditLine(++lineNumber, request.invoiceLineNumber(),
                     invoiceLine.skuId(), invoiceLine.skuCode(), invoiceLine.description(), quantity,
                     invoiceLine.unitPrice(), invoiceLine.taxCategory(), invoiceLine.taxRate(),
@@ -627,6 +870,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         }
         lockInvoice(entityId, credit.invoiceId());
         ReceivableInvoice invoice = loadInvoice(entityId, credit.invoiceId());
+        requireNotAssetDisposal(invoice);
         if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
             throw new IllegalArgumentException("Credit notes require a posted invoice.");
         }
@@ -974,6 +1218,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException(
                     "Payment source key already used with a different payload.");
         }
+        requireFunctionalCurrency(actor, entityId, currencyCode);
         CrmAccount account = customerAccount(actor, entityId, crmAccountId);
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
         AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
@@ -1091,6 +1336,81 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     @Override
     @Transactional
+    public void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId,
+                                String allocationReference, BigDecimal amount) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockPayment(entityId, paymentId);
+        lockInvoice(entityId, invoiceId);
+        ReceivablePayment payment = loadPayment(entityId, paymentId);
+        ReceivableInvoice invoice = loadInvoice(entityId, invoiceId);
+        String reference = code(allocationReference, 40, "allocation reference");
+        BigDecimal allocate = positiveMoney(amount, "allocation amount");
+        String hash = payloadHash(paymentId + "|" + invoiceId + "|" + decimal(allocate)
+                + "|" + payment.currency());
+        String existingHash = jdbc.query("SELECT payload_hash FROM receivables_payment_allocation_event "
+                        + "WHERE entity_id = ? AND allocation_reference = ?",
+                (rs, row) -> rs.getString("payload_hash"), entityId, reference).stream().findFirst()
+                .orElse(null);
+        if (existingHash != null) {
+            if (existingHash.equals(hash)) {
+                return;
+            }
+            throw new IllegalArgumentException(
+                    "Payment allocation reference already exists with a different payload.");
+        }
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED) {
+            throw new IllegalArgumentException("Payments can only be allocated to posted invoices.");
+        }
+        if (payment.accountId() != invoice.accountId()) {
+            throw new IllegalArgumentException("Payment and invoice must belong to the same customer.");
+        }
+        if (!payment.currency().equals(invoice.currency())) {
+            throw new IllegalArgumentException("Payment and invoice currencies must match.");
+        }
+        if (allocate.compareTo(payment.remainingAmount()) > 0) {
+            throw new IllegalArgumentException("Allocation exceeds payment unallocated remaining.");
+        }
+        if (allocate.compareTo(invoice.openBalance()) > 0) {
+            throw new IllegalArgumentException("Allocation exceeds invoice open balance.");
+        }
+        jdbc.update("INSERT INTO receivables_payment_allocation_event (entity_id, payment_id, invoice_id, "
+                        + "allocation_reference, payload_hash, amount, currency, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, paymentId, invoiceId, reference, hash, allocate, payment.currency(), actor.id());
+        Long existingAllocation = jdbc.query(
+                "SELECT id FROM receivables_payment_allocation WHERE entity_id = ? "
+                        + "AND payment_id = ? AND invoice_id = ?",
+                (rs, row) -> rs.getLong(1), entityId, paymentId, invoiceId).stream().findFirst()
+                .orElse(null);
+        if (existingAllocation != null) {
+            jdbc.update("UPDATE receivables_payment_allocation SET amount = amount + ? "
+                            + "WHERE entity_id = ? AND id = ?",
+                    allocate, entityId, existingAllocation);
+        } else {
+            jdbc.update("INSERT INTO receivables_payment_allocation (entity_id, payment_id, invoice_id, "
+                            + "amount, allocated_by) VALUES (?, ?, ?, ?, ?)",
+                    entityId, paymentId, invoiceId, allocate, actor.id());
+        }
+        jdbc.update("UPDATE receivables_invoice SET open_balance = open_balance - ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ?",
+                allocate, entityId, invoiceId);
+        BigDecimal newAllocated = payment.allocatedAmount().add(allocate);
+        BigDecimal newRemaining = payment.remainingAmount().subtract(allocate);
+        BigDecimal availableAmount = payment.amount().subtract(payment.refundedAmount());
+        ReceivablePaymentStatus next = paymentStatus(newAllocated, newRemaining, availableAmount);
+        jdbc.update("UPDATE receivables_payment SET allocated_amount = ?, remaining_amount = ?, status = ?, "
+                        + "version = version + 1 WHERE entity_id = ? AND id = ?",
+                newAllocated, newRemaining, next.name(), entityId, paymentId);
+        appendPaymentHistory(actor, entityId, paymentId, payment.status().name(), next.name(),
+                "Allocated " + allocate.toPlainString() + " with reference " + reference
+                        + " to invoice " + invoice.reference());
+        audit(actor, "Receivables payment allocated: " + payment.reference() + " -> "
+                + invoice.reference() + " / " + reference);
+    }
+
+    @Override
+    @Transactional
     public void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
                                   BigDecimal amount, String reason) {
         authorizeWrite(actor, entityId);
@@ -1114,31 +1434,299 @@ public final class JdbcReceivablesService implements ReceivablesService {
         if (refund.compareTo(payment.remainingAmount()) > 0) {
             throw new IllegalArgumentException("Refund exceeds payment unallocated remaining.");
         }
+        postPaymentRefund(actor, entityId, payment, refundRef, refund, note, hash,
+                payment.paymentDate(), payment.allocatedAmount(), payment.remainingAmount(),
+                "Refunded unallocated " + refund.toPlainString() + ": " + note,
+                "Receivables payment refund: " + payment.reference() + " / " + refundRef);
+    }
+
+    @Override
+    @Transactional
+    public ReceivableAllocatedPaymentRefund refundAllocatedPayment(
+            Actor actor, long entityId, String refundReference, ReceivableAllocatedRefundRequest request) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        if (request == null) {
+            throw new IllegalArgumentException("Allocated refund request is required.");
+        }
+        String refundRef = code(refundReference, 40, "refund reference");
+        String creditRef = code(request.creditNoteReference(), 40, "credit note reference");
+        String creditSourceKey = code("ALLOCATED-REFUND-" + refundRef, 60,
+                "allocated refund credit source key");
+        String allocationRef = code(request.allocationReference(), 40, "allocation reference");
+        LocalDate refundDate = requiredDate(request.refundDate(), "refund date");
+        String note = required(request.reason(), 240, "refund reason");
+        List<ReceivableCreditLineRequest> creditLines = new ArrayList<>();
+        for (ReceivableCreditLineRequest line : creditLines(request.creditLines())) {
+            if (line.invoiceLineNumber() <= 0) {
+                throw new IllegalArgumentException("Credit lines must identify a positive invoice line number.");
+            }
+            creditLines.add(new ReceivableCreditLineRequest(line.invoiceLineNumber(),
+                    positiveQuantity(line.quantity(), "credit quantity")));
+        }
+        creditLines.sort(Comparator.comparingInt(ReceivableCreditLineRequest::invoiceLineNumber));
+        StringBuilder payload = new StringBuilder();
+        List<String> payloadParts = List.of(Long.toString(entityId), refundRef,
+                Long.toString(request.paymentId()), Long.toString(request.invoiceId()), allocationRef,
+                Long.toString(request.salesReturnId()), Long.toString(request.fulfillmentReturnId()),
+                creditRef, refundDate.toString(), note);
+        for (String part : payloadParts) {
+            payload.append(part.length()).append(':').append(part);
+        }
+        for (ReceivableCreditLineRequest line : creditLines) {
+            String lineNumber = Integer.toString(line.invoiceLineNumber());
+            String quantity = decimal(line.quantity());
+            payload.append(lineNumber.length()).append(':').append(lineNumber)
+                    .append(quantity.length()).append(':').append(quantity);
+        }
+        String hash = payloadHash(payload.toString());
+        Long existingId = jdbc.query("SELECT id FROM receivables_allocated_payment_refund "
+                        + "WHERE entity_id = ? AND refund_reference = ?",
+                (rs, row) -> rs.getLong(1), entityId, refundRef).stream().findFirst().orElse(null);
+        String existingHash = jdbc.query("SELECT payload_hash FROM receivables_payment_refund "
+                        + "WHERE entity_id = ? AND reference = ?",
+                (rs, row) -> rs.getString(1), entityId, refundRef).stream().findFirst().orElse(null);
+        if (existingId != null) {
+            if (hash.equals(existingHash)) {
+                return loadAllocatedPaymentRefund(entityId, refundRef);
+            }
+            throw new IllegalArgumentException("Allocated refund reference already belongs to a different request.");
+        }
+        if (existingHash != null) {
+            throw new IllegalArgumentException("Refund reference already belongs to another refund operation.");
+        }
+
+        lockPayment(entityId, request.paymentId());
+        lockInvoice(entityId, request.invoiceId());
+        ReceivablePayment payment = loadPayment(entityId, request.paymentId());
+        ReceivableInvoice invoice = loadInvoice(entityId, request.invoiceId());
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED
+                || invoice.sourceType() != ReceivableInvoiceSourceType.SALES
+                || invoice.salesOrderId() == null) {
+            throw new IllegalArgumentException("Allocated return refunds require a posted Sales invoice.");
+        }
+        if (payment.accountId() != invoice.accountId() || !payment.currency().equals(invoice.currency())) {
+            throw new IllegalArgumentException("Payment and invoice customer/currency must match.");
+        }
+        requireFunctionalCurrency(actor, entityId, invoice.currency());
+        if (refundDate.isBefore(payment.paymentDate())) {
+            throw new IllegalArgumentException("Refund date cannot precede the original payment date.");
+        }
+
+        SalesReturnAuthorization authorization = sales.returnAuthorization(actor, entityId,
+                request.salesReturnId());
+        if (authorization.status() != SalesReturnStatus.APPROVED
+                || authorization.orderId() != invoice.salesOrderId()) {
+            throw new IllegalArgumentException("Sales return must be approved for the invoice's order.");
+        }
+        FulfillmentReturn receipt = fulfillment.returnDocument(actor, entityId, request.fulfillmentReturnId());
+        if (receipt.salesReturnId() != authorization.id()
+                || !Set.of("INSPECTED", "POSTED").contains(receipt.status())) {
+            throw new IllegalArgumentException("Refunds require an inspected receipt for the approved Sales return.");
+        }
+        Map<Integer, BigDecimal> authorizedQuantities = new HashMap<>();
+        for (SalesReturnLine line : authorization.lines()) {
+            authorizedQuantities.put(line.lineNumber(), line.authorizedQuantity());
+        }
+        Map<Integer, BigDecimal> returnedQuantities = new HashMap<>();
+        for (FulfillmentReturnLine line : receipt.lines()) {
+            if (line.condition() == ReturnCondition.PENDING) {
+                throw new IllegalArgumentException("Every returned line must be inspected before refund.");
+            }
+            BigDecimal authorizedQuantity = authorizedQuantities.get(line.salesLineNumber());
+            BigDecimal returnedQuantity = positiveQuantity(line.quantity(), "received return quantity");
+            if (authorizedQuantity == null || returnedQuantity.compareTo(authorizedQuantity) > 0) {
+                throw new IllegalArgumentException("Received quantity is not covered by the approved Sales return.");
+            }
+            returnedQuantities.merge(line.salesLineNumber(), returnedQuantity, BigDecimal::add);
+        }
+        if (returnedQuantities.isEmpty()) {
+            throw new IllegalArgumentException("The inspected Fulfillment receipt has no return lines.");
+        }
+        for (Map.Entry<Integer, BigDecimal> entry : returnedQuantities.entrySet()) {
+            BigDecimal authorizedQuantity = authorizedQuantities.get(entry.getKey());
+            if (entry.getValue().compareTo(authorizedQuantity) > 0) {
+                throw new IllegalArgumentException("Received quantity exceeds the approved Sales return.");
+            }
+        }
+
+        Map<Integer, ReceivableInvoiceLine> invoiceLines = new HashMap<>();
+        invoice.lines().forEach(line -> invoiceLines.put(line.lineNumber(), line));
+        Map<Integer, BigDecimal> creditQuantities = new HashMap<>();
+        Map<Integer, LineAmounts> sourceAmounts = new HashMap<>();
+        BigDecimal refund = ZERO;
+        Set<Integer> seenInvoiceLines = new HashSet<>();
+        for (ReceivableCreditLineRequest line : creditLines) {
+            if (!seenInvoiceLines.add(line.invoiceLineNumber())) {
+                throw new IllegalArgumentException("Duplicate invoice line number on allocated refund.");
+            }
+            ReceivableInvoiceLine invoiceLine = invoiceLines.get(line.invoiceLineNumber());
+            if (invoiceLine == null || invoiceLine.salesOrderLineNumber() == null) {
+                throw new IllegalArgumentException("Credit lines must reference a Sales invoice line.");
+            }
+            if (!returnedQuantities.containsKey(invoiceLine.salesOrderLineNumber())) {
+                throw new IllegalArgumentException("Credit line is not present on the inspected return receipt.");
+            }
+            if (draftCreditReserved(entityId, invoice.id(), invoiceLine.lineNumber()).signum() > 0) {
+                throw new IllegalArgumentException(
+                        "Allocated refunds cannot consume an invoice line with a draft credit note.");
+            }
+            BigDecimal priorQuantity = invoiceLine.creditedQuantity();
+            LineAmounts priorAmounts = postedCreditAmounts(entityId, invoice.id(), invoiceLine.lineNumber());
+            LineAmounts expectedPriorAmounts = cumulativeCreditAmounts(invoiceLine, priorQuantity);
+            if (!sameAmounts(priorAmounts, expectedPriorAmounts)) {
+                throw new IllegalArgumentException(
+                        "Prior credits do not reconcile to the saved invoice-line amounts.");
+            }
+            BigDecimal afterQuantity = priorQuantity.add(line.quantity());
+            if (afterQuantity.compareTo(invoiceLine.quantity()) > 0) {
+                throw new IllegalArgumentException("Credit quantity exceeds remaining invoice line capacity.");
+            }
+            LineAmounts afterAmounts = cumulativeCreditAmounts(invoiceLine, afterQuantity);
+            LineAmounts amounts = new LineAmounts(
+                    afterAmounts.net().subtract(expectedPriorAmounts.net()),
+                    afterAmounts.tax().subtract(expectedPriorAmounts.tax()),
+                    afterAmounts.gross().subtract(expectedPriorAmounts.gross()));
+            if (amounts.net().signum() < 0 || amounts.tax().signum() < 0 || amounts.gross().signum() < 0) {
+                throw new IllegalArgumentException("Saved invoice-line credit allocation cannot be negative.");
+            }
+            sourceAmounts.put(invoiceLine.lineNumber(), amounts);
+            creditQuantities.merge(invoiceLine.salesOrderLineNumber(), line.quantity(), BigDecimal::add);
+            refund = refund.add(amounts.gross());
+        }
+        Map<Integer, BigDecimal> unlinkedCreditQuantities = unlinkedCreditQuantities(entityId,
+                invoice.salesOrderId());
+        for (Integer salesLineNumber : creditQuantities.keySet()) {
+            if (unlinkedCreditQuantities.getOrDefault(salesLineNumber, BigDecimal.ZERO).signum() > 0) {
+                throw new IllegalArgumentException(
+                        "Prior credit without return-refund lineage makes the received quantity ambiguous.");
+            }
+        }
+        Map<Integer, BigDecimal> priorCreditQuantities = allocatedRefundedQuantities(entityId,
+                authorization.id(), receipt.id(), invoice.salesOrderId());
+        for (Map.Entry<Integer, BigDecimal> entry : creditQuantities.entrySet()) {
+            BigDecimal alreadyCredited = priorCreditQuantities.getOrDefault(entry.getKey(), BigDecimal.ZERO);
+            BigDecimal received = returnedQuantities.get(entry.getKey());
+            if (alreadyCredited.add(entry.getValue()).compareTo(received) > 0) {
+                throw new IllegalArgumentException("Credit quantity exceeds uncredited received return quantity.");
+            }
+        }
+        refund = money(refund);
+        if (refund.signum() <= 0) {
+            throw new IllegalArgumentException("Allocated refund must produce a positive invoice credit.");
+        }
+
+        PaymentAllocationEvent allocation = jdbc.query(
+                "SELECT payment_id, invoice_id, amount, currency FROM receivables_payment_allocation_event "
+                        + "WHERE entity_id = ? AND allocation_reference = ?",
+                (rs, row) -> new PaymentAllocationEvent(rs.getLong("payment_id"), rs.getLong("invoice_id"),
+                        rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP), rs.getString("currency")),
+                entityId, allocationRef).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Referenced payment allocation was not found."));
+        if (allocation.paymentId() != payment.id() || allocation.invoiceId() != invoice.id()
+                || !allocation.currency().equals(payment.currency())) {
+            throw new IllegalArgumentException("Allocation reference does not identify this payment and invoice.");
+        }
+        BigDecimal previouslyReversed = jdbc.queryForObject(
+                "SELECT COALESCE(SUM(pr.amount), 0) FROM receivables_allocated_payment_refund ar "
+                        + "JOIN receivables_payment_refund pr ON pr.entity_id = ar.entity_id "
+                        + "AND pr.reference = ar.refund_reference "
+                        + "WHERE ar.entity_id = ? AND ar.allocation_reference = ?",
+                BigDecimal.class, entityId, allocationRef);
+        BigDecimal eventRemaining = allocation.amount().subtract(money(previouslyReversed));
+        BigDecimal activeAllocation = jdbc.query(
+                "SELECT amount FROM receivables_payment_allocation WHERE entity_id = ? "
+                        + "AND payment_id = ? AND invoice_id = ?",
+                (rs, row) -> rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP),
+                entityId, payment.id(), invoice.id()).stream().findFirst().orElse(null);
+        if (refund.compareTo(eventRemaining) > 0 || activeAllocation == null
+                || refund.compareTo(activeAllocation) > 0 || refund.compareTo(payment.allocatedAmount()) > 0) {
+            throw new IllegalArgumentException("Refund exceeds the un-reversed payment allocation.");
+        }
+        if (invoice.openBalance().add(refund).compareTo(invoice.grossAmount()) > 0) {
+            throw new IllegalArgumentException("Releasing the allocation would exceed the invoice balance.");
+        }
+        if (jdbc.query("SELECT id FROM receivables_credit_note WHERE entity_id = ? AND source_key = ?",
+                (rs, row) -> rs.getLong(1), entityId, creditSourceKey).size() > 0) {
+            throw new IllegalArgumentException("Allocated refund credit source key is already in use.");
+        }
+
+        long creditId = createCreditNote(actor, entityId, creditRef, creditSourceKey,
+                invoice.id(), refundDate, creditLines, sourceAmounts);
+        BigDecimal reopenedBalance = invoice.openBalance().add(refund);
+        if (jdbc.update("UPDATE receivables_invoice SET open_balance = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND status = 'POSTED'",
+                reopenedBalance, entityId, invoice.id()) != 1) {
+            throw new IllegalStateException("Invoice balance changed while refunding its allocation.");
+        }
+        BigDecimal remainingAllocation = activeAllocation.subtract(refund);
+        if (remainingAllocation.signum() == 0) {
+            jdbc.update("DELETE FROM receivables_payment_allocation WHERE entity_id = ? AND payment_id = ? "
+                            + "AND invoice_id = ?",
+                    entityId, payment.id(), invoice.id());
+        } else {
+            jdbc.update("UPDATE receivables_payment_allocation SET amount = ? WHERE entity_id = ? "
+                            + "AND payment_id = ? AND invoice_id = ?",
+                    remainingAllocation, entityId, payment.id(), invoice.id());
+        }
+        postCreditNote(actor, entityId, creditId);
+        ReceivableCreditNote postedCredit = loadCredit(entityId, creditId);
+        long refundJournalId = postPaymentRefund(actor, entityId, payment, refundRef, refund, note, hash,
+                refundDate, payment.allocatedAmount().subtract(refund), payment.remainingAmount().add(refund),
+                "Refunded allocated " + refund.toPlainString() + " from allocation " + allocationRef
+                        + " against credit " + postedCredit.reference() + ": " + note,
+                "Receivables allocated payment refund: " + payment.reference() + " / " + refundRef);
+        long id = insertId("INSERT INTO receivables_allocated_payment_refund (entity_id, refund_reference, "
+                        + "payment_id, invoice_id, allocation_reference, sales_return_id, fulfillment_return_id, "
+                        + "credit_note_id, currency, refund_date, refund_journal_id, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, refundRef, payment.id(), invoice.id(), allocationRef, authorization.id(), receipt.id(),
+                creditId, payment.currency(), refundDate, refundJournalId, actor.id());
+        if (id < 1 || postedCredit.journalId() == null) {
+            throw new IllegalStateException("Allocated refund evidence was not fully committed.");
+        }
+        return loadAllocatedPaymentRefund(entityId, refundRef);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivableAllocatedPaymentRefund allocatedPaymentRefund(Actor actor, long entityId,
+                                                                    String refundReference) {
+        authorizeRead(actor, entityId);
+        return loadAllocatedPaymentRefund(entityId, code(refundReference, 40, "refund reference"));
+    }
+
+    private long postPaymentRefund(Actor actor, long entityId, ReceivablePayment payment, String refundRef,
+                                   BigDecimal refund, String note, String hash, LocalDate refundDate,
+                                   BigDecimal allocatedBeforeRefund, BigDecimal remainingBeforeRefund,
+                                   String historyNote, String auditDescription) {
         jdbc.update("INSERT INTO receivables_payment_refund (entity_id, payment_id, reference, payload_hash, "
                         + "amount, reason, created_by) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                entityId, paymentId, refundRef, hash, refund, note, actor.id());
+                entityId, payment.id(), refundRef, hash, refund, note, actor.id());
         AccountingAccount cash = accounting.requireMappedAccount(actor, entityId, AccountRole.CASH);
         AccountingAccount ar = accounting.requireMappedAccount(actor, entityId,
                 AccountRole.ACCOUNTS_RECEIVABLE);
         List<JournalLineRequest> journalLines = List.of(
                 new JournalLineRequest(ar.id(), refund, ZERO, null, "Refund AR " + payment.reference()),
                 new JournalLineRequest(cash.id(), ZERO, refund, null, "Refund cash " + payment.reference()));
-        accounting.postBalanced(actor, entityId,
+        long journalId = accounting.postBalanced(actor, entityId,
                 journalCode("ARR", refundRef),
-                "CUSTOMER-REFUND", refundRef, payment.paymentDate(),
+                "CUSTOMER-REFUND", refundRef, refundDate,
                 note, journalLines);
-        BigDecimal newRemaining = payment.remainingAmount().subtract(refund);
+        BigDecimal newRemaining = remainingBeforeRefund.subtract(refund);
         BigDecimal newRefunded = payment.refundedAmount().add(refund);
         BigDecimal availableAmount = payment.amount().subtract(newRefunded);
-        ReceivablePaymentStatus next = newRemaining.signum() == 0 && payment.allocatedAmount().signum() == 0
+        ReceivablePaymentStatus next = newRemaining.signum() == 0 && allocatedBeforeRefund.signum() == 0
                 ? ReceivablePaymentStatus.REFUNDED
-                : paymentStatus(payment.allocatedAmount(), newRemaining, availableAmount);
-        jdbc.update("UPDATE receivables_payment SET refunded_amount = ?, remaining_amount = ?, status = ?, "
+                : paymentStatus(allocatedBeforeRefund, newRemaining, availableAmount);
+        jdbc.update("UPDATE receivables_payment SET allocated_amount = ?, refunded_amount = ?, remaining_amount = ?, "
+                        + "status = ?, "
                         + "version = version + 1 WHERE entity_id = ? AND id = ?",
-                newRefunded, newRemaining, next.name(), entityId, paymentId);
-        appendPaymentHistory(actor, entityId, paymentId, payment.status().name(), next.name(),
-                "Refunded unallocated " + refund.toPlainString() + ": " + note);
-        audit(actor, "Receivables payment refund: " + payment.reference() + " / " + refundRef);
+                allocatedBeforeRefund, newRefunded, newRemaining, next.name(), entityId, payment.id());
+        appendPaymentHistory(actor, entityId, payment.id(), payment.status().name(), next.name(),
+                historyNote);
+        audit(actor, auditDescription);
+        return journalId;
     }
 
     @Override
@@ -1372,12 +1960,12 @@ public final class JdbcReceivablesService implements ReceivablesService {
         for (BuiltLine line : lines) {
             jdbc.update("INSERT INTO receivables_invoice_line (entity_id, invoice_id, line_number, "
                             + "sales_order_line_number, shipment_id, sku_id, sku_code, description, quantity, "
-                            + "unit_price, tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, "
+                            + "unit_price, tax_category, tax_rule_id, tax_rate, tax_inclusive, net_amount, tax_amount, "
                             + "gross_amount, credited_quantity) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0)",
                     entityId, invoiceId, line.lineNumber(), line.salesOrderLineNumber(), line.shipmentId(),
                     line.skuId(), line.skuCode(), line.description(), line.quantity(), line.unitPrice(),
-                    line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
+                    line.taxCategory(), line.taxRuleId(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
                     line.amounts().tax(), line.amounts().gross());
         }
         appendInvoiceHistory(actor, entityId, invoiceId, null, ReceivableInvoiceStatus.DRAFT.name(),
@@ -1404,6 +1992,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                         rs.getBigDecimal("quantity").setScale(6, RoundingMode.UNNECESSARY),
                         rs.getBigDecimal("unit_price").setScale(6, RoundingMode.UNNECESSARY),
                         rs.getString("tax_category"),
+                        (Long) rs.getObject("tax_rule_id"),
                         rs.getBigDecimal("tax_rate").setScale(4, RoundingMode.UNNECESSARY),
                         rs.getBoolean("tax_inclusive"),
                         rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
@@ -1511,6 +2100,93 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 header.status(), header.currency(), header.paymentDate(), header.amount(),
                 header.refundedAmount(), header.allocatedAmount(), header.remainingAmount(), header.journalId(),
                 header.createdAt(), allocations);
+    }
+
+    private ReceivableAllocatedPaymentRefund loadAllocatedPaymentRefund(long entityId, String refundReference) {
+        List<ReceivableAllocatedPaymentRefund> rows = jdbc.query(
+                "SELECT r.id, r.entity_id, r.refund_reference, r.payment_id, r.invoice_id, "
+                        + "r.allocation_reference, r.sales_return_id, r.fulfillment_return_id, r.credit_note_id, "
+                        + "c.reference AS credit_note_reference, p.amount, r.currency, r.refund_date, p.reason, "
+                        + "c.journal_id AS credit_journal_id, r.refund_journal_id, r.created_at "
+                        + "FROM receivables_allocated_payment_refund r "
+                        + "JOIN receivables_payment_refund p ON p.entity_id = r.entity_id "
+                        + "AND p.reference = r.refund_reference "
+                        + "JOIN receivables_credit_note c ON c.entity_id = r.entity_id AND c.id = r.credit_note_id "
+                        + "WHERE r.entity_id = ? AND r.refund_reference = ?",
+                (rs, row) -> new ReceivableAllocatedPaymentRefund(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("refund_reference"), rs.getLong("payment_id"), rs.getLong("invoice_id"),
+                        rs.getString("allocation_reference"), rs.getLong("sales_return_id"),
+                        rs.getLong("fulfillment_return_id"), rs.getLong("credit_note_id"),
+                        rs.getString("credit_note_reference"),
+                        rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP), rs.getString("currency"),
+                        rs.getDate("refund_date").toLocalDate(), rs.getString("reason"),
+                        rs.getLong("credit_journal_id"), rs.getLong("refund_journal_id"),
+                        rs.getTimestamp("created_at").toInstant()),
+                entityId, refundReference);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Allocated payment refund not found.");
+        }
+        return rows.getFirst();
+    }
+
+    private Map<Integer, BigDecimal> allocatedRefundedQuantities(long entityId, long salesReturnId,
+                                                                 long fulfillmentReturnId, long salesOrderId) {
+        Map<Integer, BigDecimal> quantities = new HashMap<>();
+        jdbc.query("SELECT il.sales_order_line_number, SUM(cl.quantity) AS quantity "
+                        + "FROM receivables_allocated_payment_refund r "
+                        + "JOIN receivables_credit_note c ON c.entity_id = r.entity_id "
+                        + "AND c.id = r.credit_note_id "
+                        + "JOIN receivables_credit_line cl ON cl.entity_id = c.entity_id AND cl.credit_id = c.id "
+                        + "JOIN receivables_invoice i ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                        + "JOIN receivables_invoice_line il ON il.entity_id = i.entity_id "
+                        + "AND il.invoice_id = i.id AND il.line_number = cl.invoice_line_number "
+                        + "WHERE r.entity_id = ? AND r.sales_return_id = ? AND r.fulfillment_return_id = ? "
+                        + "AND i.sales_order_id = ? GROUP BY il.sales_order_line_number",
+                (RowCallbackHandler) rs -> {
+                    Integer lineNumber = (Integer) rs.getObject("sales_order_line_number");
+                    if (lineNumber != null) {
+                        quantities.put(lineNumber,
+                                rs.getBigDecimal("quantity").setScale(6, RoundingMode.UNNECESSARY));
+                    }
+                }, entityId, salesReturnId, fulfillmentReturnId, salesOrderId);
+        return quantities;
+    }
+
+    private Map<Integer, BigDecimal> unlinkedCreditQuantities(long entityId, long salesOrderId) {
+        Map<Integer, BigDecimal> quantities = new HashMap<>();
+        jdbc.query("SELECT il.sales_order_line_number, SUM(cl.quantity) AS quantity "
+                        + "FROM receivables_credit_note c "
+                        + "JOIN receivables_credit_line cl ON cl.entity_id = c.entity_id AND cl.credit_id = c.id "
+                        + "JOIN receivables_invoice i ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                        + "JOIN receivables_invoice_line il ON il.entity_id = i.entity_id "
+                        + "AND il.invoice_id = i.id AND il.line_number = cl.invoice_line_number "
+                        + "LEFT JOIN receivables_allocated_payment_refund r ON r.entity_id = c.entity_id "
+                        + "AND r.credit_note_id = c.id "
+                        + "WHERE c.entity_id = ? AND i.sales_order_id = ? "
+                        + "AND c.status IN ('DRAFT', 'POSTED') AND r.id IS NULL "
+                        + "GROUP BY il.sales_order_line_number",
+                (RowCallbackHandler) rs -> {
+                    Integer lineNumber = (Integer) rs.getObject("sales_order_line_number");
+                    if (lineNumber != null) {
+                        quantities.put(lineNumber,
+                                rs.getBigDecimal("quantity").setScale(6, RoundingMode.UNNECESSARY));
+                    }
+                }, entityId, salesOrderId);
+        return quantities;
+    }
+
+    private LineAmounts postedCreditAmounts(long entityId, long invoiceId, int invoiceLineNumber) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(l.net_amount), 0) AS net_amount, "
+                        + "COALESCE(SUM(l.tax_amount), 0) AS tax_amount, "
+                        + "COALESCE(SUM(l.gross_amount), 0) AS gross_amount "
+                        + "FROM receivables_credit_note c JOIN receivables_credit_line l "
+                        + "ON l.entity_id = c.entity_id AND l.credit_id = c.id "
+                        + "WHERE c.entity_id = ? AND c.invoice_id = ? AND c.status = 'POSTED' "
+                        + "AND l.invoice_line_number = ?",
+                (rs, row) -> new LineAmounts(rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("tax_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("gross_amount").setScale(2, RoundingMode.HALF_UP)),
+                entityId, invoiceId, invoiceLineNumber);
     }
 
     private BigDecimal draftCreditReserved(long entityId, long invoiceId, int invoiceLineNumber) {
@@ -1720,6 +2396,22 @@ public final class JdbcReceivablesService implements ReceivablesService {
         }
         BigDecimal tax = money(extended.multiply(fraction));
         return new LineAmounts(extended, tax, extended.add(tax).setScale(2, RoundingMode.HALF_UP));
+    }
+
+    private LineAmounts cumulativeCreditAmounts(ReceivableInvoiceLine invoiceLine, BigDecimal quantity) {
+        if (invoiceLine.netAmount().add(invoiceLine.taxAmount()).compareTo(invoiceLine.grossAmount()) != 0) {
+            throw new IllegalArgumentException("Invoice line net, tax and gross snapshots do not balance.");
+        }
+        BigDecimal fraction = quantity.divide(invoiceLine.quantity(), MathContext.DECIMAL128);
+        BigDecimal net = money(invoiceLine.netAmount().multiply(fraction));
+        BigDecimal tax = money(invoiceLine.taxAmount().multiply(fraction));
+        return new LineAmounts(net, tax, net.add(tax).setScale(2, RoundingMode.HALF_UP));
+    }
+
+    private boolean sameAmounts(LineAmounts first, LineAmounts second) {
+        return first.net().compareTo(second.net()) == 0
+                && first.tax().compareTo(second.tax()) == 0
+                && first.gross().compareTo(second.gross()) == 0;
     }
 
     private Long existingBySourceKey(long entityId, String sourceKey) {
@@ -1940,12 +2632,35 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return normalized;
     }
 
+    private String serviceSourceKey(long billableWorkId) {
+        if (billableWorkId < 1) {
+            throw new IllegalArgumentException("Service billable-work source identifier must be positive.");
+        }
+        return "SERVICE:" + billableWorkId;
+    }
+
+    private String serviceSourceKeyFromValue(String sourceKey) {
+        String value = required(sourceKey, 60, "Service invoice source key");
+        if (!value.matches("SERVICE:[1-9][0-9]{0,18}")) {
+            throw new IllegalArgumentException("Service invoice source key must be SERVICE:<positive work ID>.");
+        }
+        return value;
+    }
+
     private String currency(String value) {
         String normalized = required(value, 3, "currency").toUpperCase(Locale.ROOT);
         if (!normalized.matches("[A-Z]{3}")) {
             throw new IllegalArgumentException("Currency must be a 3-letter ISO code.");
         }
         return normalized;
+    }
+
+    private void requireFunctionalCurrency(Actor actor, long entityId, String documentCurrency) {
+        String functionalCurrency = platform.legalEntity(actor, entityId).currency();
+        if (!functionalCurrency.equals(documentCurrency)) {
+            throw new IllegalArgumentException("Receivables postings require the entity functional currency "
+                    + functionalCurrency + "; conversion from " + documentCurrency + " is not supported.");
+        }
     }
 
     private String country(String value) {
@@ -2024,11 +2739,13 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
     private record BuiltLine(int lineNumber, Integer salesOrderLineNumber, Long shipmentId, Long skuId,
                              String skuCode, String description, BigDecimal quantity, BigDecimal unitPrice,
-                             String taxCategory, BigDecimal taxRate, boolean taxInclusive,
+                             String taxCategory, Long taxRuleId, BigDecimal taxRate, boolean taxInclusive,
                              LineAmounts amounts) {}
 
     private record BuiltCreditLine(int lineNumber, int invoiceLineNumber, Long skuId, String skuCode,
                                    String description, BigDecimal quantity, BigDecimal unitPrice,
                                    String taxCategory, BigDecimal taxRate, boolean taxInclusive,
                                    LineAmounts amounts) {}
+
+    private record PaymentAllocationEvent(long paymentId, long invoiceId, BigDecimal amount, String currency) {}
 }

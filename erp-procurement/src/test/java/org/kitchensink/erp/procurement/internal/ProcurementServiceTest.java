@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.flash;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -52,6 +54,7 @@ import org.springframework.transaction.annotation.Propagation;
         "spring.datasource.username=sa",
         "spring.datasource.password=",
         "spring.aop.proxy-target-class=false",
+        "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,"
@@ -77,6 +80,7 @@ class ProcurementServiceTest {
     private long supplierOne;
     private long supplierTwo;
     private long skuId;
+    private Actor procurementApprover;
 
     /** Creates the test class with a placeholder actor replaced from Platform before each test. */
     ProcurementServiceTest() {
@@ -86,6 +90,8 @@ class ProcurementServiceTest {
     /** Creates same-entity supplier and active SKU fixtures in the test transaction. */
     @BeforeEach
     void setUp() {
+        platform.createLocalPersona(admin, "procurement-approver", "Procurement Approver", Actor.Role.ADMIN);
+        procurementApprover = platform.localActor("procurement-approver");
         supplierOne = crm.createAccount(admin, 1, "SUP-ONE", "Supplier One", AccountType.ORGANIZATION,
                 null, null, "VENDOR-ONE");
         supplierTwo = crm.createAccount(admin, 1, "SUP-TWO", "Supplier Two", AccountType.ORGANIZATION,
@@ -161,7 +167,7 @@ class ProcurementServiceTest {
         long requisition = procurement.createRequisition(admin, 1, "REQ-" + reference, TODAY.plusDays(10), "EUR",
                 List.of(new ProcurementRequestLine(skuId, BigDecimal.TEN, "EA", BigDecimal.TEN)));
         procurement.submitRequisition(admin, 1, requisition);
-        procurement.approveRequisition(admin, 1, requisition, "Sourcing fixture");
+        procurement.approveRequisition(procurementApprover, 1, requisition, "Sourcing fixture");
         long rfq = procurement.createRequestForQuote(admin, 1, reference, requisition, TODAY,
                 List.of(supplierOne, supplierTwo));
         procurement.openRequestForQuote(admin, 1, rfq);
@@ -178,7 +184,7 @@ class ProcurementServiceTest {
         long requisition = procurement.createRequisition(admin, 1, "REQ-TEST", TODAY.plusDays(10), "EUR",
                 List.of(new ProcurementRequestLine(skuId, new BigDecimal("10"), "EA", new BigDecimal("12.00"))));
         procurement.submitRequisition(admin, 1, requisition);
-        procurement.approveRequisition(admin, 1, requisition, "Production replenishment");
+        procurement.approveRequisition(procurementApprover, 1, requisition, "Production replenishment");
         procurement.setSupplierBlocked(admin, 1, supplierTwo, true, "Expired supplier insurance");
         assertThrows(IllegalArgumentException.class, () -> procurement.createRequestForQuote(admin, 1,
                 "RFQ-BLOCKED", requisition, TODAY, List.of(supplierOne, supplierTwo)));
@@ -198,7 +204,7 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> procurement.createPurchaseOrderFromAward(admin, 1, rfq, "PO-RFQ-OTHER", TODAY));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Within purchasing limit");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Within purchasing limit");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-PO-RFQ", TODAY);
         procurement.setLandedCostEstimate(admin, 1, order, 1, new BigDecimal("25.00"), "Inbound freight estimate");
         long first = procurement.recordReceipt(admin, 1, order, "DELIVERY-001", "RCV-001", TODAY,
@@ -235,7 +241,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
                         new BigDecimal("40.00"), "Concurrent receiving")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-CONCURRENT", TODAY);
         var lines = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", ""));
         var ready = new java.util.concurrent.CountDownLatch(2);
@@ -276,7 +282,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("4"), "EA",
                         new BigDecimal("40.00"), "Return retry fixture")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-RETRY", TODAY);
         long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-DELIVERY", "RCV-RETURN-RETRY", TODAY,
                 List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", "")));
@@ -333,7 +339,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("4"), "EA",
                         new BigDecimal("40.00"), "Return reversal fixture")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-REVERSAL", TODAY);
         long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-REVERSAL-DELIVERY",
                 "RCV-RETURN-REVERSAL", TODAY,
@@ -405,7 +411,7 @@ class ProcurementServiceTest {
                 TODAY, List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
                         new BigDecimal("40.00"), "Concurrent reversal fixture")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-REVERSAL-CONCURRENT", TODAY);
         long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-REVERSAL-CONCURRENT-DELIVERY",
                 "RCV-RETURN-REVERSAL-CONCURRENT", TODAY,
@@ -446,7 +452,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("3"), "EA",
                         new BigDecimal("2.00"), "Return boundaries")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-BOUNDS", TODAY);
         long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-BOUND-DELIVERY", "RCV-RETURN-BOUNDS", TODAY,
                 List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("3"), "EA", "", "")));
@@ -574,6 +580,74 @@ class ProcurementServiceTest {
         assertEquals(2, procurement.searchSupplierCatalog(admin, 1, "", supplierOne, 0, 100).total());
     }
 
+    /** PROC-REC-239: supplier selections include eligible CRM accounts beyond the first page. */
+    @Test
+    void procurementHomePagesSupplierSelectionsAndEligibilityAcrossCrmPages() throws Exception {
+        long mergeTarget = 0;
+        for (int index = 0; index < 100; index++) {
+            long customer = crm.createAccount(admin, 1, "PAGE-CUSTOMER-%03d".formatted(index),
+                    "A CRM customer %03d".formatted(index), AccountType.ORGANIZATION,
+                    null, "PAGE-CUSTOMER-%03d".formatted(index), null);
+            if (index == 0) {
+                mergeTarget = customer;
+            }
+        }
+        long mergedSupplier = crm.createAccount(admin, 1, "PAGE-MERGED-SUPPLIER", "Merged CRM Supplier",
+                AccountType.ORGANIZATION, null, null, "PAGE-MERGED-SUPPLIER");
+        crm.mergeAccounts(admin, 1, mergedSupplier, mergeTarget);
+        long lateSupplier = crm.createAccount(admin, 1, "PAGE-LATE-SUPPLIER", "Z Supplier Beyond First Page",
+                AccountType.ORGANIZATION, null, null, "PAGE-LATE-SUPPLIER");
+        procurement.setSupplierBlocked(admin, 1, supplierTwo, true, "Temporary supplier hold");
+
+        platform.createLegalEntity(admin, "PROC-OTHER-ENTITY", "Other procurement entity", "EUR");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("PROC-OTHER-ENTITY")).findFirst().orElseThrow().id();
+        long otherSupplier = crm.createAccount(admin, otherEntity, "PROC-OTHER-SUPPLIER", "Other Entity Supplier",
+                AccountType.ORGANIZATION, null, null, "PROC-OTHER-SUPPLIER");
+
+        platform.createLegalEntity(admin, "PROC-EMPTY-ENTITY", "Empty procurement entity", "EUR");
+        long emptyEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("PROC-EMPTY-ENTITY")).findFirst().orElseThrow().id();
+
+        String primaryPage = renderProcurementPage(1);
+        String contractSuppliers = selectMarkup(primaryPage, "contractSupplier");
+        String catalogSuppliers = selectMarkup(primaryPage, "catalogSupplier");
+        String lateOption = "value=\"" + lateSupplier
+                + "\">PAGE-LATE-SUPPLIER — Z Supplier Beyond First Page</option>";
+        assertTrue(contractSuppliers.contains(lateOption));
+        assertTrue(catalogSuppliers.contains(lateOption));
+        assertTrue(contractSuppliers.contains("value=\"" + supplierOne + "\">"));
+        assertTrue(contractSuppliers.contains("value=\"" + supplierTwo + "\">"));
+        assertTrue(primaryPage.contains("BLOCKED"));
+        assertFalse(primaryPage.contains("Merged CRM Supplier"));
+        assertFalse(primaryPage.contains("Other Entity Supplier"));
+
+        String otherEntityPage = renderProcurementPage(otherEntity);
+        assertTrue(selectMarkup(otherEntityPage, "contractSupplier")
+                .contains("value=\"" + otherSupplier
+                        + "\">PROC-OTHER-SUPPLIER — Other Entity Supplier</option>"));
+        assertFalse(selectMarkup(otherEntityPage, "contractSupplier").contains(lateOption));
+
+        String emptyEntityPage = renderProcurementPage(emptyEntity);
+        assertFalse(selectMarkup(emptyEntityPage, "contractSupplier").contains("<option"));
+    }
+
+    private String renderProcurementPage(long entityId) throws Exception {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "admin");
+        session.setAttribute("entityId", entityId);
+        return mvc.perform(get("/procurement").session(session))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+    }
+
+    private static String selectMarkup(String html, String selectId) {
+        String openingTag = "<select id=\"" + selectId + "\"";
+        int start = html.indexOf(openingTag);
+        int end = html.indexOf("</select>", start);
+        assertTrue(start >= 0 && end >= 0, "Could not find select " + selectId);
+        return html.substring(start, end + "</select>".length());
+    }
+
     /** Creates a second independently catalogued active SKU for supplier-code scope checks. */
     private long secondActiveSku() {
         long id = catalog.createProduct(admin, 1, "PROC-SKU-2", "Second procurement item", "PROC",
@@ -595,7 +669,7 @@ class ProcurementServiceTest {
         procurement.submitRequisition(admin, 1, requisition);
         assertEquals(new BigDecimal("90.00"), jdbc.queryForObject("SELECT functional_amount "
                 + "FROM procurement_requisition WHERE id = ?", BigDecimal.class, requisition));
-        assertThrows(IllegalArgumentException.class, () -> procurement.approveRequisition(admin, 1,
+        assertThrows(IllegalArgumentException.class, () -> procurement.approveRequisition(procurementApprover, 1,
                 requisition, "Too much"));
         assertEquals("SUBMITTED", procurement.requisition(admin, 1, requisition).status());
 
@@ -603,7 +677,7 @@ class ProcurementServiceTest {
                 TODAY.plusDays(5), "EUR", List.of(new ProcurementRequestLine(skuId,
                         new BigDecimal("5"), "EA", new BigDecimal("10.00"))));
         procurement.submitRequisition(admin, 1, requisitionAtLimit);
-        procurement.approveRequisition(admin, 1, requisitionAtLimit, "Exactly within purchasing limit");
+        procurement.approveRequisition(procurementApprover, 1, requisitionAtLimit, "Exactly within purchasing limit");
         assertEquals("APPROVED", procurement.requisition(admin, 1, requisitionAtLimit).status());
 
         Actor viewer = platform.localActor("viewer");
@@ -618,16 +692,113 @@ class ProcurementServiceTest {
                 "EUR", TODAY, List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("5"),
                         "EA", new BigDecimal("10.00"), "Exactly at limit")));
         procurement.submitPurchaseOrder(admin, 1, orderAtLimit);
-        procurement.approvePurchaseOrder(admin, 1, orderAtLimit, "Exactly within purchasing limit");
+        procurement.approvePurchaseOrder(procurementApprover, 1, orderAtLimit, "Exactly within purchasing limit");
         assertEquals("APPROVED", procurement.purchaseOrder(admin, 1, orderAtLimit).status());
 
         long orderOverLimit = procurement.createPurchaseOrder(admin, 1, "PO-OVER-LIMIT", supplierOne,
                 "EUR", TODAY, List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE,
                         "EA", new BigDecimal("50.01"), "One cent over limit")));
         procurement.submitPurchaseOrder(admin, 1, orderOverLimit);
-        assertThrows(IllegalArgumentException.class, () -> procurement.approvePurchaseOrder(admin, 1,
+        assertThrows(IllegalArgumentException.class, () -> procurement.approvePurchaseOrder(procurementApprover, 1,
                 orderOverLimit, "Above purchasing limit"));
         assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, orderOverLimit).status());
+    }
+
+    /** PC-APPROVAL-01: only an administrator distinct from creator and submitter may approve. */
+    @Test
+    void approvalsRequireSeparateCreatorAndSubmitter() {
+        platform.createLocalPersona(admin, "approval-submitter", "Approval Submitter", Actor.Role.ADMIN);
+        platform.createLocalPersona(admin, "approval-approver", "Approval Approver", Actor.Role.ADMIN);
+        Actor submitter = platform.localActor("approval-submitter");
+        Actor approver = platform.localActor("approval-approver");
+
+        long sameActorRequisition = approvalTestRequisition(admin, "REQ-SELF-ALL");
+        procurement.submitRequisition(admin, 1, sameActorRequisition);
+        assertRequisitionApprovalRejected(admin, sameActorRequisition);
+
+        long splitRequisition = approvalTestRequisition(admin, "REQ-SELF-SPLIT");
+        procurement.submitRequisition(submitter, 1, splitRequisition);
+        assertRequisitionApprovalRejected(admin, splitRequisition);
+        assertRequisitionApprovalRejected(submitter, splitRequisition);
+        procurement.approveRequisition(approver, 1, splitRequisition, "Independent approval");
+        assertEquals("APPROVED", procurement.requisition(admin, 1, splitRequisition).status());
+        assertEquals(approver.id(), procurement.history(admin, 1, "REQUISITION", splitRequisition)
+                .getLast().actorId());
+
+        long sameActorOrder = approvalTestOrder(admin, "PO-SELF-ALL");
+        procurement.submitPurchaseOrder(admin, 1, sameActorOrder);
+        assertPurchaseOrderApprovalRejected(admin, sameActorOrder);
+
+        long splitOrder = approvalTestOrder(admin, "PO-SELF-SPLIT");
+        procurement.submitPurchaseOrder(submitter, 1, splitOrder);
+        assertPurchaseOrderApprovalRejected(admin, splitOrder);
+        assertPurchaseOrderApprovalRejected(submitter, splitOrder);
+        procurement.approvePurchaseOrder(approver, 1, splitOrder, "Independent approval");
+        assertEquals("APPROVED", procurement.purchaseOrder(admin, 1, splitOrder).status());
+        assertEquals(approver.id(), procurement.history(admin, 1, "ORDER", splitOrder).getLast().actorId());
+    }
+
+    /** PC-APPROVAL-02: the requisition and purchase-order decision routes surface self-approval errors. */
+    @Test
+    void selfApprovalsReturnExistingMvcErrorPresentation() throws Exception {
+        long requisition = approvalTestRequisition(admin, "REQ-MVC-SELF");
+        procurement.submitRequisition(admin, 1, requisition);
+        long order = approvalTestOrder(admin, "PO-MVC-SELF");
+        procurement.submitPurchaseOrder(admin, 1, order);
+        int requisitionHistory = procurement.history(admin, 1, "REQUISITION", requisition).size();
+        int orderHistory = procurement.history(admin, 1, "ORDER", order).size();
+        int audit = auditCount();
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", "admin");
+        session.setAttribute("entityId", 1L);
+
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/decision").session(session)
+                        .param("decision", "APPROVE").param("note", "Self approval"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        mvc.perform(post("/procurement/orders/" + order + "/decision").session(session)
+                        .param("decision", "APPROVE").param("note", "Self approval"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+
+        assertEquals("SUBMITTED", procurement.requisition(admin, 1, requisition).status());
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, order).status());
+        assertEquals(requisitionHistory, procurement.history(admin, 1, "REQUISITION", requisition).size());
+        assertEquals(orderHistory, procurement.history(admin, 1, "ORDER", order).size());
+        assertEquals(audit, auditCount());
+    }
+
+    private long approvalTestRequisition(Actor creator, String reference) {
+        return procurement.createRequisition(creator, 1, reference, TODAY.plusDays(5), "EUR",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", new BigDecimal("10.00"))));
+    }
+
+    private long approvalTestOrder(Actor creator, String reference) {
+        return procurement.createPurchaseOrder(creator, 1, reference, supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("10.00"), "Approval segregation fixture")));
+    }
+
+    private void assertRequisitionApprovalRejected(Actor candidate, long requisitionId) {
+        int history = procurement.history(admin, 1, "REQUISITION", requisitionId).size();
+        int audit = auditCount();
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.approveRequisition(candidate, 1, requisitionId, "Invalid self approval"));
+        assertEquals("SUBMITTED", procurement.requisition(admin, 1, requisitionId).status());
+        assertEquals(history, procurement.history(admin, 1, "REQUISITION", requisitionId).size());
+        assertEquals(audit, auditCount());
+    }
+
+    private void assertPurchaseOrderApprovalRejected(Actor candidate, long purchaseOrderId) {
+        int history = procurement.history(admin, 1, "ORDER", purchaseOrderId).size();
+        int audit = auditCount();
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.approvePurchaseOrder(candidate, 1, purchaseOrderId, "Invalid self approval"));
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, purchaseOrderId).status());
+        assertEquals(history, procurement.history(admin, 1, "ORDER", purchaseOrderId).size());
+        assertEquals(audit, auditCount());
+    }
+
+    private int auditCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
     }
 
     /** PROC-IDEM-03: historical replay uses receipt evidence, not current SKU eligibility. */
@@ -637,7 +808,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
                         new BigDecimal("4.00"), "Historical receipt")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-HISTORY", TODAY);
         var payload = List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", "LOT.HISTORY", ""));
         long receipt = procurement.recordReceipt(admin, 1, order, "HISTORY-KEY", "HISTORY-RCV", TODAY, payload);
@@ -646,7 +817,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("4.00"), "New receipt still requires active SKU")));
         procurement.submitPurchaseOrder(admin, 1, openOrder);
-        procurement.approvePurchaseOrder(admin, 1, openOrder, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, openOrder, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, openOrder, "ACK-HISTORY-OPEN", TODAY);
         catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
         var before = procurement.purchaseOrder(admin, 1, order);
@@ -680,7 +851,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
                         new BigDecimal("4.00"), "Amendment reason")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-REASON", TODAY);
         String reason = "R".repeat(240);
         procurement.amendPurchaseOrderLine(admin, 1, order, 1, new BigDecimal("3"),
@@ -702,7 +873,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
                         new BigDecimal("2.00"), "Test stock")));
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-TOL", TODAY);
         assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, order,
                 "WRONG-UNIT", "RCV-WRONG-UNIT", TODAY,
@@ -726,7 +897,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
                                 new BigDecimal("10.00"), "Amendment test")));
         procurement.submitPurchaseOrder(admin, 1, amended);
-        procurement.approvePurchaseOrder(admin, 1, amended, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, amended, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, amended, "ACK-AMEND", TODAY);
         procurement.amendPurchaseOrderLine(admin, 1, amended, 1, new BigDecimal("12"),
                 new BigDecimal("8.00"), "Supplier agreed to a larger discount");
@@ -760,7 +931,7 @@ class ProcurementServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA", new BigDecimal("2.00"), "Line one"),
                         new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA", new BigDecimal("2.00"), "Line two")));
         procurement.submitPurchaseOrder(admin, 1, recovery);
-        procurement.approvePurchaseOrder(admin, 1, recovery, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, recovery, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, recovery, "ACK-ROLLBACK", TODAY);
         assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, recovery,
                 "RECOVERY-KEY", "RECOVERY-RCV", TODAY,
@@ -792,7 +963,7 @@ class ProcurementServiceTest {
         procurement.submitRequisition(admin, 1, rejected);
         procurement.rejectRequisition(admin, 1, rejected, "Budget deferred");
         procurement.submitRequisition(admin, 1, sourced);
-        procurement.approveRequisition(admin, 1, sourced, "Within purchasing limit");
+        procurement.approveRequisition(procurementApprover, 1, sourced, "Within purchasing limit");
         assertEquals("CANCELLED", procurement.requisition(admin, 1, cancelled).status());
         assertEquals("REJECTED", procurement.requisition(admin, 1, rejected).status());
 
@@ -829,6 +1000,104 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> procurement.approvePurchaseOrder(admin, 1, order, "Cannot approve rejected order"));
         assertEquals(3, procurement.history(admin, 1, "ORDER", order).size());
+    }
+
+    /** PC-APPROVAL-DETAIL-01: off-page approvals remain reachable and keep current authorization/amount limits. */
+    @Test
+    void offPageRequisitionAndPurchaseOrderActionsRemainAdminAndLimitBound() throws Exception {
+        platform.setEntityPageSize(admin, 1, 5);
+        procurement.configure(admin, 1, new BigDecimal("1.00"), BigDecimal.ZERO);
+        long requisition = procurement.createRequisition(admin, 1, "REQ-PAGED-TARGET", TODAY.plusDays(2), "EUR",
+                List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", new BigDecimal("0.25"))));
+        for (int filler = 0; filler < 5; filler++) {
+            procurement.createRequisition(admin, 1, "REQ-PAGED-FILLER-" + filler, TODAY.plusDays(2), "EUR",
+                    List.of(new ProcurementRequestLine(skuId, BigDecimal.ONE, "EA", new BigDecimal("0.25"))));
+        }
+
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-PAGED-TARGET", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("2.00"), "Above approval limit")));
+        for (int filler = 0; filler < 5; filler++) {
+            procurement.createPurchaseOrder(admin, 1, "PO-PAGED-FILLER-" + filler, supplierOne, "EUR", TODAY,
+                    List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                            new BigDecimal("0.25"), "Within approval limit")));
+        }
+
+        MockHttpSession adminSession = new MockHttpSession();
+        adminSession.setAttribute("persona", "admin");
+        adminSession.setAttribute("entityId", 1L);
+        MockHttpSession approverSession = new MockHttpSession();
+        approverSession.setAttribute("persona", "procurement-approver");
+        approverSession.setAttribute("entityId", 1L);
+        mvc.perform(get("/procurement").session(adminSession)
+                        .param("text", "REQ-PAGED").param("requisitionStatus", "DRAFT")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/procurement/requisitions/" + requisition + "\"")));
+        mvc.perform(get("/procurement").session(adminSession)
+                        .param("text", "PO-PAGED").param("orderStatus", "DRAFT")
+                        .param("page", "1"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "href=\"/procurement/orders/" + order + "\"")));
+
+        MockHttpSession viewerSession = new MockHttpSession();
+        viewerSession.setAttribute("persona", "viewer");
+        viewerSession.setAttribute("entityId", 1L);
+        mvc.perform(get("/procurement/requisitions/" + requisition).session(viewerSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("/procurement/requisitions/" + requisition + "/submit"))));
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/submit").session(viewerSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        assertEquals("DRAFT", procurement.requisition(admin, 1, requisition).status());
+
+        mvc.perform(get("/procurement/requisitions/" + requisition).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/procurement/requisitions/" + requisition + "/submit")));
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/submit").session(adminSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        mvc.perform(get("/procurement/requisitions/" + requisition).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "name=\"decision\" value=\"APPROVE\"")));
+        mvc.perform(post("/procurement/requisitions/" + requisition + "/decision").session(approverSession)
+                        .param("decision", "APPROVE").param("note", "Within administrator limit"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        assertEquals("APPROVED", procurement.requisition(admin, 1, requisition).status());
+
+        mvc.perform(get("/procurement/orders/" + order).session(viewerSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.not(
+                        org.hamcrest.Matchers.containsString("/procurement/orders/" + order + "/submit"))));
+        mvc.perform(post("/procurement/orders/" + order + "/submit").session(viewerSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        assertEquals("DRAFT", procurement.purchaseOrder(admin, 1, order).status());
+
+        mvc.perform(get("/procurement/orders/" + order).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "/procurement/orders/" + order + "/submit")));
+        mvc.perform(post("/procurement/orders/" + order + "/submit").session(adminSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        mvc.perform(get("/procurement/orders/" + order).session(adminSession))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "name=\"decision\" value=\"APPROVE\"")));
+        mvc.perform(post("/procurement/orders/" + order + "/decision").session(approverSession)
+                        .param("decision", "APPROVE").param("note", "Above configured limit"))
+                .andExpect(status().is3xxRedirection())
+                .andExpect(flash().attribute("error", org.hamcrest.Matchers.containsString(
+                        "Purchase order exceeds the configured administrator approval limit")));
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, order).status());
+        assertEquals(List.of("DRAFT", "SUBMITTED"), procurement.history(admin, 1, "ORDER", order).stream()
+                .map(event -> event.status()).toList());
+        mvc.perform(post("/procurement/orders/" + order + "/decision").session(adminSession)
+                        .param("decision", "REJECT").param("note", "Approval limit exceeded"))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("message"));
+        assertEquals("REJECTED", procurement.purchaseOrder(admin, 1, order).status());
     }
 
     /** PC-002/003: real control transitions and terminal contracts preserve scoped history and audit. */
@@ -1012,7 +1281,7 @@ class ProcurementServiceTest {
         assertEquals(new BigDecimal("0.000000"), cancelled.lines().getFirst().approvedQuantity());
         for (Runnable action : List.<Runnable>of(
                 () -> procurement.submitRequisition(admin, 1, requisition),
-                () -> procurement.approveRequisition(admin, 1, requisition, "Too late"),
+                () -> procurement.approveRequisition(procurementApprover, 1, requisition, "Too late"),
                 () -> procurement.rejectRequisition(admin, 1, requisition, "Too late"),
                 () -> procurement.cancelRequisition(admin, 1, requisition, "Again"))) {
             assertThrows(IllegalArgumentException.class, action::run);
@@ -1034,7 +1303,7 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class, () -> procurement.createRequestForQuote(admin, 1,
                 "RFQ-RULES", req, TODAY, List.of(supplierOne, supplierTwo)));
         procurement.submitRequisition(admin, 1, req);
-        procurement.approveRequisition(admin, 1, req, "Approved");
+        procurement.approveRequisition(procurementApprover, 1, req, "Approved");
         for (List<Long> suppliers : java.util.Arrays.asList(null, List.<Long>of(), List.of(supplierOne),
                 List.of(supplierOne, supplierOne), java.util.stream.LongStream.range(1, 22).boxed().toList())) {
             assertThrows(IllegalArgumentException.class,
@@ -1099,7 +1368,7 @@ class ProcurementServiceTest {
         procurement.selectBid(admin, 1, rfq, bid, "Approved comparison");
         long order = procurement.createPurchaseOrderFromAward(admin, 1, rfq, "PO-READ", TODAY);
         procurement.submitPurchaseOrder(admin, 1, order);
-        procurement.approvePurchaseOrder(admin, 1, order, "Approved");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
         procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-READ", TODAY);
         long receipt = procurement.recordReceipt(admin, 1, order, "read-source", "READ-RECEIPT", TODAY,
                 List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("2"), "EA", null, null)));
@@ -1207,8 +1476,8 @@ class ProcurementServiceTest {
         pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.99000000"));
         pricing.setFxRate(admin, 1, "USD", "EUR", TODAY.minusDays(59), new BigDecimal("0.98000000"));
         procurement.configure(admin, 1, new BigDecimal("90.00"), BigDecimal.ZERO);
-        procurement.approveRequisition(admin, 1, req, "At captured limit");
-        procurement.approvePurchaseOrder(admin, 1, order, "Within captured limit");
+        procurement.approveRequisition(procurementApprover, 1, req, "At captured limit");
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Within captured limit");
         assertEquals("APPROVED", procurement.requisition(admin, 1, req).status());
         assertEquals("APPROVED", procurement.purchaseOrder(admin, 1, order).status());
         assertEquals(new BigDecimal("80.00"), jdbc.queryForObject(

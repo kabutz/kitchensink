@@ -84,6 +84,12 @@ open period until its caller's transaction ends. Future posting workflows must
 call it within their own transaction; no posting workflow exists yet.
 Period search reads entity-owned periods by literal name and status without
 locking them for posting or changing data.
+Platform also owns `fiscal_year`, introduced by V01026, as a separate entity-
+scoped collection of explicit inclusive date ranges. Creation serializes on the
+legal-entity row, rejects any overlap and commits its audit event in the same
+transaction. Fiscal-year ranges are immutable through the API; gaps and
+entities without configured years are valid, and no range is inferred from
+fiscal periods or calendar dates. Consumers read them through `PlatformService`.
 Platform owns `platform_location`, introduced by V01006, with an entity
 foreign key, per-entity unique reference and display name. Location creation
 and its audit event commit atomically.
@@ -336,20 +342,23 @@ do not post stock or financial effects; Workflow prompt 23 owns that future
 integration.
 
 Quality owns its `quality_record` and append-only `quality_record_history`
-tables introduced by `V15001`–`V15002`. Records and events are entity-scoped;
-CAPAs reference a same-entity nonconformance, and database constraints keep
-history type/status aligned with its parent. New supplier complaints validate
-the supplier through Procurement's public `supplierBlocked` query; a blocked
-supplier remains eligible for complaint history. Quality stores the supplier
-ID and caller-supplied source reference, not a supplier-name or receipt
-snapshot. Quality does not write Procurement, Inventory, Fulfillment,
-Manufacturing, Accounting or Platform tables; its history operations create no
-quarantine, stock, WIP or financial effects. Inspection, quarantine/release
-and real recall remain unimplemented pending accepted source-lineage and stock
+tables introduced by `V15001`–`V15002`, plus receipt-line plan/result tables in
+`V15003`. `V15004` removes the unused cost copy from plan rows; receipt cost
+remains Inventory-owned. Case records, plans and events are entity-scoped;
+CAPAs reference a same-entity nonconformance, and constraints keep history
+type/status aligned. New supplier complaints validate suppliers through
+Procurement's public `supplierBlocked` query; blocked suppliers remain eligible
+for complaint history. Inspection plans resolve a posted receipt/line through
+Inventory's public API and retain only the selected non-cost receipt-line
+snapshot. Quality does not write Inventory, Procurement, Fulfillment,
+Manufacturing, Accounting or Platform-owned tables. `SAMPLE_ACCEPTABLE` is not
+a stock release and `SAMPLE_REJECTED` is not quarantine; holds, release and
+real recall remain unimplemented pending accepted source-lineage and Inventory
 availability contracts.
 
 Quotations owns its `quotation_*` policy, quote/revision, line, alternative,
-acceptance, conversion-eligibility and history tables introduced by V08001.
+acceptance, conversion-eligibility and history tables introduced by V08001,
+plus the quote-level cancellation record introduced by V08002.
 Quote records are entity-scoped; customer and SKU references are validated
 through CRM and Catalog APIs, and their names, SKU codes, descriptions,
 quantities and priced amounts are copied into revision or acceptance
@@ -360,6 +369,10 @@ thresholds and lifecycle changes commit with Platform audit events.
 Revisions and accepted lines are immutable through the service. Conversion
 eligibility records are idempotent by entity/reference and exact normalized
 payload, and cumulative converted quantities are serialized by the quote row.
+Cancellation records bind once to the current unaccepted revision; reads project
+that revision as `CANCELLED` without changing the V08001 status constraint or
+accepted/conversion snapshots. Cancellation, lifecycle history and Platform
+audit commit under the same quote-row lock and local transaction.
 Quotations does not write CRM, Catalog, Pricing, Inventory, Accounting or
 Sales-owned tables. Acceptance is not a Sales order; conversion previews do
 not reserve stock or post financial entries. Workflow prompt 23 is the future
@@ -382,6 +395,44 @@ Sales does not write Accounting journals, CRM credit state, Inventory stock,
 or Receivables documents. Order/return changes and Platform audit/history are
 committed in one local database transaction; Workflow prompt 23 is the future
 boundary for coordinated return receipts, receivables and financial postings.
+
+Service owns the `service_*` installed-asset, diagnostic-ticket, maintenance,
+RMA, ticket-to-Inventory link, charge-authorization and billable-work tables
+introduced by V16001–V16006 and V16008; V16007 adds a compact
+Inventory-reference sequence. Installed assets and tickets retain immutable
+same-entity customer, Catalog, Sales, shipment and warranty references
+validated through public APIs. `service_rma` references its Service-owned
+ticket by `(entity_id, ticket_id)`; RMA part-estimate lines and append-only
+command events belong only to Service. Exact candidate amounts use the ticket's
+warranty snapshot and operator-provided evidence-backed prices; they do not
+authorize warranty coverage or customer liability. RMA receipt records Service
+custody only.
+
+`ServicePartConsumptionService` validates ticket/Catalog identity through
+public APIs, then delegates the physical issue and FIFO valuation to
+`InventoryService.issue` in the same entity-locked transaction as the ticket
+start/resume, Platform audit and Service-owned request/movement link. Service
+stores no stock quantities, layers or costs; link reads resolve the immutable
+movement through `InventoryService.movement`. Failed inventory, ticket or audit
+steps roll back the whole issue transaction. This does not create an Inventory
+return, replacement receipt, customer charge or ledger posting. Service state
+and RMA writes do not directly modify Fulfillment returns, Sales orders,
+Receivables invoices or Accounting journals. `V16005`–`V16008` remain
+module-local and outside canonical Flyway discovery pending an approved
+upgrade path for databases whose history already contains V25001.
+
+`service_charge_authorization` and its line table store immutable customer
+approval, effective rate/coverage evidence, functional currency and a
+revisioned CRM billing-address snapshot. `service_billable_work` and its line
+table bind actual completed quantities to that authorization, the ticket and
+ticket-linked Service/Inventory issue evidence. `V16008` adds these entity-
+scoped tables and the guarded `COMPLETED_WITH_PARTS` state. Service validates
+CRM, Catalog and Inventory references through public APIs and stores local
+snapshots; it does not write those modules' tables. Completion and audit share
+the Service transaction. The source key `SERVICE:<id>` is a future handoff
+identifier only: Service does not create an invoice, select or calculate tax,
+post a payment/journal, or link a receivable. Finance/Workflow retains those
+financial and cross-module responsibilities.
 
 Storefront owns its `storefront_*` carts, wish lists, checkout simulations and
 line snapshots, introduced by V21001 and extended by V21002. Rows are scoped

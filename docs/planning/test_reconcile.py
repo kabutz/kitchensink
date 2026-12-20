@@ -92,14 +92,31 @@ class ReconcileSafetyTest(unittest.TestCase):
                                     {"KS-REC-001": 2})
         self.assertEqual({1: [2], 2: [3]}, result)
 
+    def test_new_package_dependencies_require_explicit_plan_selection(self):
+        manifest = dict(leaves=[
+            dict(id="KS-REC-001", reconciliation_dependencies=[3]),
+            dict(id="KS-REC-002", reconciliation_dependencies=[]),
+        ])
+        mapping = {"KS-REC-001": 2, "KS-REC-002": 4}
+        self.assertEqual([], reconcile.selected_new_rows({}, manifest, mapping))
+        self.assertEqual([dict(number=2, dependencies=[3], new=True)],
+                         reconcile.selected_new_rows({"apply_new_packages": ["KS-REC-001"]}, manifest, mapping))
+        with self.assertRaisesRegex(ValueError, "Unknown package"):
+            reconcile.selected_new_rows({"apply_new_packages": ["KS-REC-003"]}, manifest, mapping)
+
     def test_scope_body_is_idempotent_and_preserves_one_permanent_marker(self):
-        current = issue()
         plan = dict(audit_sha="a" * 40)
-        body = reconcile.scope_body(current, row(), plan)
-        current["body"] = body
-        self.assertEqual(body, reconcile.scope_body(current, row(), plan))
-        self.assertEqual(["KS-X-001"], reconcile.MARKER.findall(body))
-        self.assertIn("Original scope.", body)
+        for prefix in ("", "---"):
+            with self.subTest(prefix=prefix):
+                current = issue()
+                current["body"] = current["body"].replace(
+                    "<!-- kitchensink-work-package: KS-X-001 -->",
+                    prefix + "<!-- kitchensink-work-package: KS-X-001 -->", 1)
+                body = reconcile.scope_body(current, row(), plan)
+                current["body"] = body
+                self.assertEqual(body, reconcile.scope_body(current, row(), plan))
+                self.assertEqual(["KS-X-001"], reconcile.MARKER.findall(body))
+                self.assertIn("Original scope.", body)
 
     def test_existing_dispatch_lock_is_not_removed(self):
         with tempfile.TemporaryDirectory() as d:
@@ -150,6 +167,30 @@ class ReconcileSafetyTest(unittest.TestCase):
             result = reconcile.apply(dict(audit_sha="a" * 40, initial_blocked=[1], records=[r]),
                                      dict(leaves=[]), {}, Path(d)/"journal.json")
         self.assertIn("revised dependencies", result[0]["result"])
+        self.assertTrue(all(payload is None and method is None for _, payload, method in calls))
+
+    def test_concurrent_scope_change_is_preserved_after_prior_reconciliation(self):
+        calls = []
+        original = issue()
+        changed = dict(original, body=original["body"] + "\nConcurrent scope change.")
+        class FakeGitHub:
+            def api(self, path, payload=None, method=None, pages=False):
+                calls.append((path, payload, method))
+                if path == "branches/master":
+                    return {"commit": {"sha": "a" * 40}}
+                if path.startswith("issues?"):
+                    return [original]
+                if path == "issues/1":
+                    return changed
+                return []
+        r = row()
+        r["old_dependencies"] = []
+        r["body_sha256"] = reconcile.hashlib.sha256(original["body"].encode()).hexdigest()
+        with tempfile.TemporaryDirectory() as d, patch.object(reconcile, "GitHub", FakeGitHub), \
+             patch.object(reconcile.subprocess, "check_output", return_value=d):
+            result = reconcile.apply(dict(audit_sha="a" * 40, initial_blocked=[1], records=[r]),
+                                     dict(leaves=[]), {}, Path(d)/"journal.json")
+        self.assertIn("concurrently revised scope", result[0]["result"])
         self.assertTrue(all(payload is None and method is None for _, payload, method in calls))
 
     def test_stale_integrated_baseline_aborts_before_mutations(self):

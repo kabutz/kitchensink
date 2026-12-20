@@ -186,10 +186,16 @@ against isolated temporary data, then exercises HTTP/session/CSRF behavior and
 restart persistence. See its [module README](../erp-acceptance-tests/README.md)
 and [`docs/acceptance-matrix.md`](acceptance-matrix.md). The root release gate
 is `./mvnw -B clean verify`; run it unfiltered and retain all failures/skips in
-the report. The latest Java 25 root run timed out in
+the report. The last recorded root run on `1520560` timed out in
 `DistributionIT.pricingQuotePersistsAcrossRestart` after a long Storefront
-scenario; the isolated retry passed but the full gate remains failed. Do not
-use `-DskipTests` or rely on compilation alone.
+scenario (12/13 packaged tests passed; the isolated retry passed). A later
+focused acceptance attempt on `6107031` failed
+`AccountingQaReversalInactiveAccountTest.postedJournalRemainsReversibleAfterItsAccountIsDeactivated`
+(19/20 Accounting tests passed) before the packaged module ran. These are
+historical results, not current green
+evidence; the acceptance matrix records their exact scope and tested revisions.
+This documentation issue did not rerun the application suites. Do not use
+`-DskipTests` or rely on compilation alone.
 
 Tests must not access the default `data/kitchensink` database. Use the existing
 isolated H2/Flyway test wiring, fixed clocks and independent temporary database
@@ -201,9 +207,11 @@ Existing integration points worth extending rather than duplicating:
 
 | Behavior | Existing regression coverage |
 | --- | --- |
-| Demo seed authorization, invalid parameters, rollback, exact retry and scenario routes | `erp-demo-data/src/test/java/org/kitchensink/erp/demodata/internal/DemoDataServiceTest.java` |
-| Standard profile volume and curated records | `erp-demo-data/src/test/java/org/kitchensink/erp/demodata/internal/DemoDataStandardProfileTest.java` |
-| Packaged JPMS startup, HTTP/CSRF flows and restart persistence | `erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java` |
+| Demo seed authorization, invalid parameters, rollback, concurrency, exact retry and operator routes | `DemoDataServiceTest#seedRollbackRecoveryConcurrentRetryAndRealPages` |
+| Medium size records and replay | `DemoDataMediumProfileTest#mediumProfileCreatesDeclaredVolumeAndCuratedTransactions` |
+| Loader engine: sizes, end date, progress, resume, repeat, determinism | `DemoLoadEngineTest`; `DemoDataDeterminismTest`; `DemoDataSeedSafetyTest`; `DemoLoadTimingTest` |
+| Packaged entity/access boundary, Inventory retry/rollback, and Accounting source-key rollback | `DistributionIT#platformEntityIsolationPersistsAcrossRetryAndRestart`; `DistributionIT#inventoryReservationRetriesAndReleaseRollbackPersistAcrossRestart`; `DistributionIT#accountingBatchSourceKeysReplayExactlyAndRollbackAcrossRestart` |
+| Packaged JPMS startup, HTTP/CSRF flows, and broader scenario gaps | `erp-acceptance-tests/src/test/java/org/kitchensink/erp/acceptance/DistributionIT.java`; [`acceptance matrix`](acceptance-matrix.md) |
 
 Use the owning feature module's tests for monetary calculations, state
 transitions, entity isolation and retry behavior. The list above is a navigation
@@ -211,14 +219,14 @@ aid, not a claim that every end-to-end business workflow is complete.
 
 ## Javadoc and documentation
 
-The root build pins `maven-javadoc-plugin`; run `./mvnw -B javadoc:aggregate`
-for the aggregate output. On this source revision the goal exits nonzero:
-`erp-risk/.../RiskService.java:116` has an unclosed inline Javadoc tag in a
-sensitivity formula, and the 100 warnings are mainly missing `@param` tags in
-CRM API records. Javac also warns that `spring.expression` is not declared in
-the `erp-quotations` and `erp-sales` module descriptors. These are owning-module
-follow-ups, not reasons to weaken doclint; aggregate Javadoc is not verified.
-Keep Javadocs useful: describe parameters,
+The root build pins `maven-javadoc-plugin`; run the
+`./mvnw -B -pl erp-app -am javadoc:aggregate` command for the aggregate output.
+The latest measured run completed with `BUILD SUCCESS`, zero Javadoc errors and
+100 missing-`@param` warnings across 14 `erp-crm` API records. The
+[#245 audit evidence](agents/integration/javadoc-provenance-audit.md) records
+the historical run and full field list; rerun the aggregate goal after source
+changes. Route remaining source/doclint findings to their owning modules rather
+than weakening doclint. Keep Javadocs useful: describe parameters,
 returns, exceptions, units, state invariants, side effects and transaction
 semantics rather than repeating method names. New Java source needs the project
 AI-provenance comment and module-level `package-info.java` where appropriate.

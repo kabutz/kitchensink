@@ -6,19 +6,25 @@ import java.time.Clock;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.MrpPlanService;
+import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.internal.JdbcBomRevisionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcMrpPlanService;
 import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
+import org.kitchensink.erp.manufacturing.internal.JdbcWorkCenterRateService;
+import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Explicit composition for persisted BOM, MRP planning, routing and draft work-order use cases. */
+/** Explicit composition for persisted BOM, MRP, routing, work-center rates and production use cases. */
 @Configuration(proxyBeanMethods = false)
 public class ManufacturingConfiguration {
     /** Creates manufacturing configuration. */
@@ -59,6 +65,19 @@ public class ManufacturingConfiguration {
     }
 
     /**
+     * Creates the entity-scoped effective-dated work-center rate service.
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit operations
+     * @param clock deterministic UTC timestamp source
+     * @return immutable work-center rate commands and queries
+     */
+    @Bean
+    public WorkCenterRateService workCenterRateService(JdbcTemplate jdbc, PlatformService platform,
+                                                       @Qualifier("manufacturingClock") Clock clock) {
+        return new JdbcWorkCenterRateService(jdbc, platform, clock);
+    }
+
+    /**
      * Creates the entity-scoped draft work-order service.
      * @param jdbc transaction-aware database access
      * @param platform entity access and shared audit operations
@@ -72,6 +91,25 @@ public class ManufacturingConfiguration {
                                              BomRevisionService bomRevisions,
                                              @Qualifier("manufacturingClock") Clock clock) {
         return new JdbcWorkOrderService(jdbc, platform, catalog, bomRevisions, clock);
+    }
+
+    /**
+     * Creates Manufacturing-owned release, component-issue and operation-confirmation persistence.
+     * @param jdbc transaction-aware Manufacturing persistence
+     * @param platform entity access and shared audit operations
+     * @param workOrders public immutable work-order snapshot service
+     * @param rates effective-dated work-center cost rates
+     * @param evidence optional Inventory evidence port supplied by a future Workflow adapter
+     * @param clock deterministic UTC timestamp source
+     * @return release, production-run and cost-confirmation commands and queries
+     */
+    @Bean
+    public WorkOrderProductionService workOrderProductionService(JdbcTemplate jdbc, PlatformService platform,
+                                                                 WorkOrderService workOrders,
+                                                                 WorkCenterRateService rates,
+                                                                 ObjectProvider<ProductionIssueEvidence> evidence,
+                                                                 @Qualifier("manufacturingClock") Clock clock) {
+        return new JdbcWorkOrderProductionService(jdbc, platform, workOrders, rates, evidence, clock);
     }
 
     /**

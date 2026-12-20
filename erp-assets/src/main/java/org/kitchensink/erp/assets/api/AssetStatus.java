@@ -6,7 +6,7 @@ package org.kitchensink.erp.assets.api;
 public enum AssetStatus {
     /** Registered but not operationally in service. */
     DRAFT,
-    /** Operational asset with a separate NOT_POSTED ledger status. */
+    /** Operational asset with a separate, evidence-derived ledger status. */
     IN_SERVICE,
     /** Removed from the operational register with a disposal preview. */
     DISPOSED

@@ -211,6 +211,14 @@ public class QuotationController {
                 revision, businessDate), "Quotation revision expired.", "/quotations/" + id, redirect);
     }
 
+    /** Cancels the current unaccepted quotation revision on the configured business date. */
+    @PostMapping("/quotations/{id}/cancel")
+    public String cancel(@PathVariable long id, @RequestParam String reason,
+                         HttpSession session, RedirectAttributes redirect) {
+        return update(() -> quotations.cancelQuote(actor(session), entityId(session), id, reason),
+                "Quotation cancelled.", "/quotations/" + id, redirect);
+    }
+
     /** Records customer acceptance of the approved configuration and chosen options. */
     @PostMapping("/quotations/{id}/accept")
     public String accept(@PathVariable long id, @RequestParam int revision,

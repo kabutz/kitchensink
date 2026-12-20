@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html xmlns:th="http://www.thymeleaf.org">
+<body>
+  <section id="empty-errors">
+    <div th:replace="~{platform/fragments/components :: fieldErrors('empty-errors-list', ${emptyErrors})}"></div>
+  </section>
+  <section id="field-errors">
+    <div th:replace="~{platform/fragments/components :: fieldErrors('line-item-errors', ${lineItemErrors})}"></div>
+  </section>
+  <section id="empty-pagination">
+    <div th:replace="~{platform/fragments/components :: pagination(1, 1, null, null, 'No results')}"></div>
+  </section>
+  <section id="first-page">
+    <div th:replace="~{platform/fragments/components :: pagination(1, 3, null, ${firstNextUrl}, ${firstRangeText})}"></div>
+  </section>
+  <section id="middle-page">
+    <div th:replace="~{platform/fragments/components :: pagination(2, 3, ${lastPreviousUrl}, ${firstNextUrl}, 'Showing middle results')}"></div>
+  </section>
+  <section id="terminal-page">
+    <div th:replace="~{platform/fragments/components :: pagination(3, 3, ${lastPreviousUrl}, null, ${lastRangeText})}"></div>
+  </section>
+  <section id="status-badges">
+    <span th:replace="~{platform/fragments/components :: statusBadge('Approved', 'success')}"></span>
+    <span th:replace="~{platform/fragments/components :: statusBadge('Pending', 'warning')}"></span>
+    <span th:replace="~{platform/fragments/components :: statusBadge('Blocked', 'danger')}"></span>
+    <span th:replace="~{platform/fragments/components :: statusBadge('In progress', 'info')}"></span>
+    <span th:replace="~{platform/fragments/components :: statusBadge(${unsafeStatusLabel}, 'unsafe')}"></span>
+  </section>
+</body>
+</html>

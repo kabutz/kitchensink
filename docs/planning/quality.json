@@ -56,7 +56,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
-      "assessment": "Receipt inspection #362 is integrated by #415, including plans/results persistence and immutable migrations V15003/V15004; Core Quality registration remains missing.",
+      "assessment": "Completed by #362/#415 (receipt inspection, immutable V15003/V15004) and #359/#534 (canonical Quality registration); both merged on origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3. No remaining work in this package.",
       "requirements": [
         "Track the original combined acceptance through Core registration KS-REC-014 and independent Quality receipt-inspection KS-REC-023. No Manufacturing edits to root/app are authorized; no existing case service is reimplemented.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -101,14 +101,10 @@
       "depends_on": [],
       "gates": [],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-REC-014"
-      ],
-      "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
-      "reconciliation_native_dependencies": [
-        359
-      ]
+      "external_depends_on": [],
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T21:20:05Z",
+      "reconciliation_native_dependencies": []
     },
     {
       "id": "KS-15-002",
@@ -240,8 +236,8 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
-      "assessment": "Stable Inventory snapshots #373/#419 and delivered customer/lot/serial proof #374/#427 are actually integrated. Manufacturing executed-run genealogy #380 and Core Quality registration #359 are still missing; caller snapshots cannot substitute.",
+      "objective": "Retain authoritative persisted recall acceptance using the integrated Quality registration, stable Inventory snapshots and delivered-evidence APIs; wait only for actual Manufacturing run genealogy. Never use caller snapshots as complete genealogy.",
+      "assessment": "Core Quality registration #359/#534, stable Inventory snapshots #373/#419 (27619ae06b46a5f5f448b4eba2826e3fe8651dac), and delivered customer/lot/serial evidence #374/#427 (d3b79a94c470da0010d82ae53595d816b972dd3f) are integrated at origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3. Actual Manufacturing genealogy #380 remains blocked by #377; caller snapshots cannot substitute.",
       "requirements": [
         "Retain authoritative persisted recall acceptance; depend on the exact producer implementations and Core registration, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -287,14 +283,12 @@
       "depends_on": [],
       "gates": [],
       "external_depends_on": [
-        "KS-REC-014",
         "KS-REC-019"
       ],
       "kind": "implementation",
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_observed_at": "2026-12-16T21:20:05Z",
       "reconciliation_native_dependencies": [
-        359,
         380
       ]
     }

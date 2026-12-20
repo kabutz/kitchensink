@@ -25,7 +25,10 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -60,6 +63,10 @@ class AssetsServiceTest {
     private AccountingService accounting;
     @Autowired
     private PlatformService platform;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
     @Autowired
     private MockMvc mvc;
 
@@ -294,6 +301,130 @@ class AssetsServiceTest {
     }
 
     @Test
+    void concurrentImpairmentApprovalsRecordOnlyOneAcceptanceEvent() throws Exception {
+        long entityId = newEntity();
+        long assetId = inServiceAsset(entityId, LocalDate.of(2029, 1, 1),
+                new BigDecimal("1200.00"), BigDecimal.ZERO, 12);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "impairment-approval-jan");
+        assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+        var impairment = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2029, 2, 1),
+                new BigDecimal("50.00"), reference("IMP"), "Concurrent approval fixture",
+                "concurrent-impairment-approval-" + UUID.randomUUID());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent approval start gate was not released.");
+                }
+                return assets.approveImpairmentPreview(ADMIN, entityId, impairment.id());
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent approval start gate was not released.");
+                }
+                return assets.approveImpairmentPreview(ADMIN, entityId, impairment.id());
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW, first.get(10, TimeUnit.SECONDS).status());
+            assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW, second.get(10, TimeUnit.SECONDS).status());
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        }
+        assertEquals(1, approvalEventCount(entityId, assetId, "IMPAIRMENT", impairment.id(),
+                "IMPAIRMENT_PREVIEW_APPROVED"));
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.impairmentPreviews(ADMIN, entityId, assetId).getFirst().status());
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.approveImpairmentPreview(ADMIN, entityId, impairment.id()).status());
+        assertEquals(1, approvalEventCount(entityId, assetId, "IMPAIRMENT", impairment.id(),
+                "IMPAIRMENT_PREVIEW_APPROVED"));
+    }
+
+    @Test
+    void concurrentDepreciationApprovalsRecordOnlyOneAcceptanceEvent() throws Exception {
+        long entityId = newEntity();
+        long assetId = inServiceAsset(entityId, LocalDate.of(2029, 1, 1),
+                new BigDecimal("1200.00"), BigDecimal.ZERO, 12);
+        var depreciation = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "concurrent-depreciation-approval");
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent approval start gate was not released.");
+                }
+                return assets.approveDepreciationPreview(ADMIN, entityId, depreciation.id());
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Concurrent approval start gate was not released.");
+                }
+                return assets.approveDepreciationPreview(ADMIN, entityId, depreciation.id());
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW, first.get(10, TimeUnit.SECONDS).status());
+            assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW, second.get(10, TimeUnit.SECONDS).status());
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        }
+        assertEquals(1, approvalEventCount(entityId, assetId, "DEPRECIATION", depreciation.id(),
+                "DEPRECIATION_PREVIEW_APPROVED"));
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.approveDepreciationPreview(ADMIN, entityId, depreciation.id()).status());
+        assertEquals(1, approvalEventCount(entityId, assetId, "DEPRECIATION", depreciation.id(),
+                "DEPRECIATION_PREVIEW_APPROVED"));
+    }
+
+    @Test
+    void impairmentApprovalRollsBackStatusAndHistoryTogether() {
+        long entityId = newEntity();
+        long assetId = inServiceAsset(entityId, LocalDate.of(2029, 1, 1),
+                new BigDecimal("1200.00"), BigDecimal.ZERO, 12);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "impairment-rollback-jan");
+        assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+        var impairment = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2029, 2, 1),
+                new BigDecimal("50.00"), reference("IMP"), "Rollback approval fixture",
+                "rollback-impairment-approval-" + UUID.randomUUID());
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                    assets.approveImpairmentPreview(ADMIN, entityId, impairment.id()).status());
+            status.setRollbackOnly();
+        });
+        assertEquals(DepreciationPreviewStatus.PREVIEW,
+                assets.impairmentPreviews(ADMIN, entityId, assetId).getFirst().status());
+        assertEquals(0, approvalEventCount(entityId, assetId, "IMPAIRMENT", impairment.id(),
+                "IMPAIRMENT_PREVIEW_APPROVED"));
+
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.approveImpairmentPreview(ADMIN, entityId, impairment.id()).status());
+        assertEquals(1, approvalEventCount(entityId, assetId, "IMPAIRMENT", impairment.id(),
+                "IMPAIRMENT_PREVIEW_APPROVED"));
+        assertEquals(DepreciationPreviewStatus.APPROVED_PREVIEW,
+                assets.approveImpairmentPreview(ADMIN, entityId, impairment.id()).status());
+        assertEquals(1, approvalEventCount(entityId, assetId, "IMPAIRMENT", impairment.id(),
+                "IMPAIRMENT_PREVIEW_APPROVED"));
+    }
+
+    @Test
     void decliningBalanceImpairmentTransfersMaintenanceDisposalAndCloseAreNonPosting() {
         long entityId = newEntity();
         long skuId = sku(entityId, TrackingPolicy.BULK);
@@ -421,7 +552,7 @@ class AssetsServiceTest {
         assertEquals(new BigDecimal("0.00"), summary.estimatedCarryingValue());
         assertEquals(new BigDecimal("-822.80"), summary.estimatedDisposalGainLoss());
         assertEquals(1, summary.disposedAssets());
-        assertEquals(AssetLedgerStatus.NOT_POSTED, summary.ledgerStatus());
+        assertEquals(AssetLedgerStatus.PREVIEW_ONLY, summary.ledgerStatus());
 
         long laterAsset = assets.registerAcquisition(ADMIN, entityId, reference("AST"), skuId, null,
                 reference("AP"), LocalDate.of(2028, 4, 1), new BigDecimal("100.00"),
@@ -927,7 +1058,7 @@ class AssetsServiceTest {
         assertEquals(new BigDecimal("100.00"), secondCenter.approvedImpairments());
         assertEquals(new BigDecimal("1860.00"), secondCenter.estimatedCarryingValue());
         assertEquals("EUR", secondCenter.currency());
-        assertEquals(AssetLedgerStatus.NOT_POSTED, secondCenter.ledgerStatus());
+        assertEquals(AssetLedgerStatus.PREVIEW_ONLY, secondCenter.ledgerStatus());
         assertThrows(SecurityException.class, () -> assets.costCenterReport(VIEWER, entityId));
         assertEquals(Long.valueOf(otherCostCenter), assets.costCenterReport(ADMIN, otherEntity).getFirst().costCenterId());
 
@@ -940,6 +1071,13 @@ class AssetsServiceTest {
         assertEquals(2, afterDisposal.size());
         assertTrue(afterDisposal.stream().noneMatch(row -> row.costCenterId() != null
                 && row.costCenterId() == secondCostCenter));
+    }
+
+    private int approvalEventCount(long entityId, long assetId, String recordType, long recordId, String eventType) {
+        return jdbc.queryForObject("""
+                SELECT COUNT(*) FROM assets_history
+                WHERE entity_id = ? AND asset_id = ? AND record_type = ? AND record_id = ? AND event_type = ?
+                """, Integer.class, entityId, assetId, recordType, recordId, eventType);
     }
 
     private long inServiceAsset(long entityId, LocalDate inServiceOn, BigDecimal costAmount,

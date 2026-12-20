@@ -17,6 +17,11 @@ or Accounting.
 Sales-sourced drafts snapshot customer, SKU, unit price and tax from the Sales
 order line and reject quantities above the current billable amount. Manual
 drafts resolve tax through Pricing and require a CRM customer identifier.
+Subscription-sourced drafts use `ReceivablesService.createSubscriptionInvoice`;
+they require an exclusive Pricing rule effective on the supplied invoice date
+and snapshot the supplied country code without treating Pricing rules as
+country-specific. They remain ordinary Receivables drafts; no Subscription or
+Workflow consumption is performed by this operation.
 Invoice retries are idempotent only when the entity, source key, document
 reference and normalized invoice payload all match; reusing a source key with a
 different reference or payload is rejected. Reference matching is checked
@@ -38,6 +43,52 @@ On post:
 Print layout: `/receivables/invoices/{id}/print` (read-only, print CSS).
 Operator: Create pro forma on `/receivables`; detail badge + Convert; Post hidden
 while pro forma.
+
+## Service-source invoices
+
+`ReceivablesService.createServiceInvoice` creates a manual-form invoice draft
+with the distinct `SERVICE` source type and the stable `SERVICE:<workId>` key.
+Workflow is responsible for validating the completed Service source, approved
+charge lines, same-entity customer, and Service-owned source-to-invoice link;
+Receivables owns invoice identity, tax calculation, posting, open balance and
+the accounting journal. Receivables has no dependency on Service and does not
+read Service tables.
+
+The invoice date selects the current effective Pricing tax rule for each
+explicit Service tax category. `ReceivableInvoiceLine.taxRuleId` snapshots the
+resolved rule ID alongside category, rate, inclusive treatment, net, tax and
+gross values. Service-source retries remain idempotent on entity/source key and
+the normalized invoice payload. These changes do not infer a rate, customer,
+bill-to address or source key in Receivables.
+
+| Rule | Test evidence |
+| --- | --- |
+| AR-SERVICE-01 distinct `SERVICE` type/key and exact retry | `ReceivablesServiceTest.createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId` |
+| AR-SERVICE-02 invoice-date tax-rule ID and amount snapshot | `ReceivablesServiceTest.createsServiceInvoiceWithStableSourceAndEffectiveTaxRuleId`; Workflow `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
+| AR-SERVICE-03 posting remains owned by Receivables and Accounting | Workflow `ServiceBillingWorkflowTest.postsOneInvoiceForMixedWorkAndReturnsThePersistedLinkOnRetry` |
+
+## Functional-currency posting boundary
+
+New invoice postings and payment receipts must use the legal entity's
+`PlatformService` functional currency. `postInvoice` rejects a foreign-currency
+manual, subscription or Sales draft before ledger or Sales side effects; a
+Sales rejection does not advance billed quantity. Foreign drafts remain readable, and
+converting a pro forma does not bypass the currency check. Posting previews
+remain non-posting views and do not imply FX conversion. Payables does not
+provide an exchange-rate conversion or an immutable functional-currency
+snapshot for Receivables, so no conversion is inferred.
+
+`recordPayment` applies the same check only to a new payment, after resolving
+the existing entity/source-key retry. Exact retries still return the stored
+payment and journal; a rejected foreign request leaves its key available for a
+valid functional-currency request.
+
+Historical invoices and payments are not rewritten or migrated. The existing
+credit-note, debit-note, write-off and refund correction paths are deliberately
+unchanged and continue using their stored amounts; a legacy foreign-currency
+correction may therefore still flow to Accounting without conversion. This is
+an unresolved owner-policy boundary, not FX support, and should not be blocked
+without an accepted correction contract.
 
 ## Credit notes
 
@@ -77,8 +128,17 @@ receipt; `refundedAmount` tracks cumulative refunds. The invariant is
 `allocatedAmount + remainingAmount + refundedAmount = amount`. Unallocated
 remaining can be refunded (`CUSTOMER-REFUND`: Dr AR / Cr CASH), including after
 partial allocation; the payment screen displays original, refunded and remaining
-amounts separately. An exact `recordPayment` retry is scoped by entity and
-`sourceKey` and must match its reference, customer, currency, date and amount;
+amounts separately. The existing `allocatePayment` overload without an
+allocation reference remains intentionally additive: every valid call applies
+its amount again. The separate overload with an `allocationReference` trims
+and uppercases the key, stores an immutable entity-scoped allocation event,
+and treats only an exact payment/invoice/amount/currency retry as a no-op.
+Reusing that key for a changed payload rejects; different keys remain additive
+even when their amounts are equal. A replay remains a no-op after later
+allocations change the current balances. Historical aggregate allocation rows
+are not backfilled with invented references. An exact `recordPayment` retry is
+scoped by entity and `sourceKey` and must match its reference, customer,
+currency, date and amount;
 reusing the key with a changed reference or payload rejects. Reference matching
 is checked separately from the persisted payload hash, preserving existing hash
 formats. A successful retry returns the original payment and journal without
@@ -189,3 +249,9 @@ local teaching identities, not production authentication.
 - `V11003__receivables_pro_forma.sql` — pro forma invoice drafts
 - `V11004__receivables_payment_refunds.sql` — cumulative refund amount and payment balance constraints
 - `V11005__receivables_refund_idempotency.sql` — entity-unique refund references and retry payloads
+- `V11006__receivables_payment_allocation_references.sql` — entity-unique payment allocation events
+- `V11007__receivables_allocated_payment_refunds.sql` — refund references retain exact allocation evidence
+- `V11008__receivables_subscription_invoice_source.sql` — additive `SUBSCRIPTION` invoice source type
+- `V11009__receivables_service_source.sql` — add the Service invoice source type without removing `SUBSCRIPTION`
+- `V11010__receivables_tax_rule_snapshot.sql` — preserve Pricing rule IDs on invoice lines
+- `V11011__receivables_asset_disposal_source.sql` — `ASSET_DISPOSAL` invoice source and immutable buyer-obligation assertion per confirmed disposal

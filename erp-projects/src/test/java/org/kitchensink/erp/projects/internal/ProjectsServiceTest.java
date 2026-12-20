@@ -15,6 +15,7 @@ import org.kitchensink.erp.projects.api.ProjectBillingPreviewStatus;
 import org.kitchensink.erp.projects.api.ProjectChangeRequest;
 import org.kitchensink.erp.projects.api.ProjectChangeRequestStatus;
 import org.kitchensink.erp.projects.api.ProjectCostSnapshot;
+import org.kitchensink.erp.projects.api.ProjectCostSourceKind;
 import org.kitchensink.erp.projects.api.ProjectMilestone;
 import org.kitchensink.erp.projects.api.ProjectMilestoneStatus;
 import org.kitchensink.erp.projects.api.ProjectPage;
@@ -34,6 +35,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -301,6 +303,13 @@ class ProjectsServiceTest {
                 entityId, projectId, secondMilestone, previewKey));
         assertEquals(1, projects.billingPreviews(ADMIN, entityId, projectId, 0, 10).entries().size());
         assertTrue(acceptedInRolledBackTransaction[0] != null);
+        assertThrows(SecurityException.class, () -> projects.createMilestoneBillingPreview(VIEWER,
+                entityId, projectId, milestoneId, "viewer-preview:" + UUID.randomUUID()));
+        long otherEntityId = newEntity();
+        long otherProjectId = createProject(otherEntityId, reference("PRJ"), "preview-entity:" + UUID.randomUUID());
+        assertTrue(projects.billingPreviews(ADMIN, otherEntityId, otherProjectId, 0, 10).entries().isEmpty());
+        assertThrows(IllegalArgumentException.class, () -> projects.billingPreviews(ADMIN,
+                otherEntityId, projectId, 0, 10));
     }
 
     @Test
@@ -348,16 +357,16 @@ class ProjectsServiceTest {
                 "Fictional delivery accepted", "accept-costs:" + UUID.randomUUID());
 
         String timeKey = "time-snapshot:" + UUID.randomUUID();
-        ProjectCostSnapshot time = projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId,
+        ProjectCostSnapshot time = projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY,
                 101, 1, "WFTS-101", "EMP-EDU-01", START.plusDays(2), new BigDecimal("5.00"),
                 new BigDecimal("400.00"), "EUR", "WF-APP-101", "ADMIN-EDU", timeKey);
-        assertEquals(time, projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId,
+        assertEquals(time, projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY,
                 101, 1, "WFTS-101", "EMP-EDU-01", START.plusDays(2), new BigDecimal("5.00"),
                 new BigDecimal("400.00"), "EUR", "WF-APP-101", "ADMIN-EDU", timeKey));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 101, 1, "WFTS-101", "EMP-EDU-01", START.plusDays(2),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 101, 1, "WFTS-101", "EMP-EDU-01", START.plusDays(2),
                 new BigDecimal("5.00"), new BigDecimal("401.00"), "EUR", "WF-APP-101", "ADMIN-EDU", timeKey));
-        ProjectCostSnapshot expense = projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, taskId, 202, 1,
+        ProjectCostSnapshot expense = projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 202, 1,
                 "WFEX-202", "TRAVEL", START.plusDays(3), new BigDecimal("120.00"), "EUR",
                 "WF-APP-202", "ADMIN-EDU", "expense-snapshot:" + UUID.randomUUID());
 
@@ -369,6 +378,13 @@ class ProjectsServiceTest {
         assertEquals(new BigDecimal("950.00"), initial.acceptedMilestoneAmount());
         assertEquals(new BigDecimal("430.00"), initial.estimatedMargin());
         assertEquals(2, initial.snapshotCount());
+        long otherEntityId = newEntity();
+        long otherProjectId = createProject(otherEntityId, reference("PRJ"), "cost-entity:" + UUID.randomUUID());
+        assertThrows(IllegalArgumentException.class, () -> projects.costSummary(ADMIN, otherEntityId, projectId));
+        var otherSummary = projects.costSummary(ADMIN, otherEntityId, otherProjectId);
+        assertEquals(new BigDecimal("0.00"), otherSummary.approvedCostAmount());
+        assertEquals(new BigDecimal("0.00"), otherSummary.acceptedMilestoneAmount());
+        assertEquals(new BigDecimal("0.00"), otherSummary.estimatedMargin());
 
         String correctionKey = "expense-correction:" + UUID.randomUUID();
         ProjectCostSnapshot correction = projects.recordApprovedCostCorrection(ADMIN, entityId, projectId,
@@ -417,7 +433,7 @@ class ProjectsServiceTest {
                 entityId, projectId, expense.id(), 305, 1, "WFEX-COR-305", "WF-APP-COR-305", "ADMIN-EDU",
                 BigDecimal.ZERO, new BigDecimal("-1.00"), "expense-over-correction:" + UUID.randomUUID()));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN,
-                entityId, projectId, taskId, 205, 1, "WFEX-205", "TRAVEL", START.plusDays(3),
+                entityId, projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 205, 1, "WFEX-205", "TRAVEL", START.plusDays(3),
                 new BigDecimal("20.00"), "GBP", "WF-APP-205", "ADMIN-EDU", "expense-wrong-currency"));
         assertThrows(SecurityException.class, () -> projects.costSummary(VIEWER, entityId, projectId));
         assertTrue(projects.searchCostSnapshots(ADMIN, entityId, projectId, 0, 4).hasNext());
@@ -434,50 +450,50 @@ class ProjectsServiceTest {
         long otherTaskId = task(entityId, projectId, START, START.plusDays(5));
         long otherProjectTaskId = task(entityId, otherProjectId, START, START.plusDays(5));
         String key = "snapshot-payload-key:" + UUID.randomUUID();
-        projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId, 401, 1,
+        projects.recordApprovedTimeSnapshot(ADMIN, entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1,
                 "WFTS-401", "EMP-EDU-01", START.plusDays(1), new BigDecimal("3.00"),
                 new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key);
 
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, otherProjectId, otherProjectTaskId, 401, 1, "WFTS-401", "EMP-EDU-01",
+                entityId, otherProjectId, otherProjectTaskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01",
                 START.plusDays(1), new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR",
                 "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, otherTaskId, 401, 1, "WFTS-401", "EMP-EDU-01",
+                entityId, projectId, otherTaskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01",
                 START.plusDays(1), new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR",
                 "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 402, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 402, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 2, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 2, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-CHANGED", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-CHANGED", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-02", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-02", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(2),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(2),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("4.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("151.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-CHANGED", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-OTHER", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "TRAVEL", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.EXPENSE_CLAIM, 401, 1, "WFTS-401", "TRAVEL", START.plusDays(1),
                 new BigDecimal("150.00"), "EUR", "WF-APP-401", "ADMIN-EDU", key));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedTimeSnapshot(ADMIN,
-                entityId, projectId, taskId, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
+                entityId, projectId, taskId, ProjectCostSourceKind.TIME_ENTRY, 401, 1, "WFTS-401", "EMP-EDU-01", START.plusDays(1),
                 new BigDecimal("3.00"), new BigDecimal("150.00"), "GBP", "WF-APP-401", "ADMIN-EDU", key));
     }
 
@@ -783,15 +799,15 @@ class ProjectsServiceTest {
                 projectId, milestoneReference, "Duplicate milestone", START, BigDecimal.ONE));
 
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN,
-                entityId, projectId, null, 0, 1, "WFEX-INVALID", "TRAVEL", START,
+                entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM, 0, 1, "WFEX-INVALID", "TRAVEL", START,
                 BigDecimal.ONE, "EUR", "WF-APP-INVALID", "ADMIN-EDU", "invalid-source:" + UUID.randomUUID()));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN,
-                entityId, projectId, null, 501, 1, "WFEX-OUTSIDE", "TRAVEL", START.minusDays(1),
+                entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM, 501, 1, "WFEX-OUTSIDE", "TRAVEL", START.minusDays(1),
                 BigDecimal.ONE, "EUR", "WF-APP-OUTSIDE", "ADMIN-EDU", "outside-date:" + UUID.randomUUID()));
         assertThrows(IllegalArgumentException.class, () -> projects.recordApprovedExpenseSnapshot(ADMIN,
-                entityId, projectId, null, 502, 1, "WFEX-BLANK", " ", START,
+                entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM, 502, 1, "WFEX-BLANK", " ", START,
                 BigDecimal.ONE, "EUR", "WF-APP-BLANK", "ADMIN-EDU", "blank-category:" + UUID.randomUUID()));
-        projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, 503, 1,
+        projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM, 503, 1,
                 "WFEX-UNALLOCATED", "OVERHEAD", START, BigDecimal.ZERO, "EUR",
                 "WF-APP-UNALLOCATED", "ADMIN-EDU", "unallocated-expense:" + UUID.randomUUID());
     }
@@ -833,16 +849,35 @@ class ProjectsServiceTest {
     void projectDetailRendersTaskAndMilestoneWorkflow() throws Exception {
         long entityId = newEntity();
         long projectId = createProject(entityId, reference("PRJ"), "detail:" + UUID.randomUUID());
-        task(entityId, projectId, START, START.plusDays(1));
-        projects.createMilestone(ADMIN, entityId, projectId, reference("MIL"),
-                "Fictional detail milestone", START.plusDays(2), BigDecimal.ONE);
+        long taskId = task(entityId, projectId, START, START.plusDays(1));
+        projects.changeTaskStatus(ADMIN, entityId, projectId, taskId, ProjectTaskStatus.IN_PROGRESS);
+        projects.changeTaskStatus(ADMIN, entityId, projectId, taskId, ProjectTaskStatus.COMPLETE);
+        long milestoneId = projects.createMilestone(ADMIN, entityId, projectId, reference("MIL"),
+                "Fictional detail milestone", START.plusDays(2), new BigDecimal("950.00"));
+        projects.linkMilestoneTask(ADMIN, entityId, projectId, milestoneId, taskId);
+        projects.acceptMilestone(ADMIN, entityId, projectId, milestoneId, START.plusDays(3),
+                "Fictional acceptance", "detail-accept:" + UUID.randomUUID());
+        projects.createMilestoneBillingPreview(ADMIN, entityId, projectId, milestoneId,
+                "detail-preview:" + UUID.randomUUID());
+        projects.recordApprovedExpenseSnapshot(ADMIN, entityId, projectId, null, ProjectCostSourceKind.EXPENSE_CLAIM, 901, 1,
+                "WFEX-DETAIL-901", "TRAVEL", START.plusDays(2), new BigDecimal("500.00"), "EUR",
+                "WF-APP-DETAIL-901", "ADMIN-EDU", "detail-cost:" + UUID.randomUUID());
 
         mvc.perform(get("/projects/{id}", projectId).sessionAttr("persona", "admin")
                         .sessionAttr("entityId", entityId))
                 .andExpect(status().isOk())
                 .andExpect(view().name("projects/detail"))
                 .andExpect(content().string(containsString("Task resource allocation")))
-                .andExpect(content().string(containsString("Project change requests")));
+                .andExpect(content().string(containsString("Project change requests")))
+                .andExpect(content().string(containsString("Billing eligibility snapshots")))
+                .andExpect(content().string(containsString("EUR 500.00")))
+                .andExpect(content().string(containsString("EUR 950.00")))
+                .andExpect(content().string(containsString("EUR 450.00")));
+        mvc.perform(get("/projects/{id}", projectId).sessionAttr("persona", "viewer")
+                        .sessionAttr("entityId", entityId))
+                .andExpect(status().isOk())
+                .andExpect(content().string(not(containsString("Estimated margin"))))
+                .andExpect(content().string(not(containsString("Approved cost"))));
     }
 
     @Test

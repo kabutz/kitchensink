@@ -115,6 +115,14 @@ the matching open period until that transaction ends, preventing a concurrent
 close from overtaking posting. Future posting workflows must call it within the
 same transaction as their effects; none are implemented yet.
 
+Fiscal years are separate, explicitly configured inclusive ranges, not
+posting periods. An administrator creates an entity-scoped, immutable range;
+creation is serialized on the entity row, rejects overlap and commits its audit
+event transactionally. Authorized personas can list ranges or use
+`PlatformService.fiscalYearOn` for an inclusive date lookup. Gaps and entities
+without a configured year remain unknown; names, posting periods and calendar
+years are not used to infer one.
+
 Number series belong to one entity; each new series begins at 1. Allocation
 serializes on its series row and accepts a stable per-series request key for
 idempotent retries. Allocation, increment and audit join the caller's
@@ -134,3 +142,17 @@ The audit search does not create financial or stock effects. For rule and
 test mapping see `docs/business-rules.md`, schema details see
 `docs/data-dictionary.md`; for remaining platform work see
 `docs/implementation-status.md`. Existing migration versions are immutable.
+
+## Shared presentation shell
+
+The platform owns `platform/layout :: page(title, activeNav, actor,
+currentPersona, selectedEntity, entities, personaChoices, unreadCount,
+content)`, which composes the sidebar, topbar, page content and footer. Pages
+pass their existing session context and content fragment; the shell does not
+compute business metrics or grant access. Navigation destinations are limited
+to implemented routes, and feature handlers remain responsible for authorization.
+The responsive navigation button controls `#ks-sidebar` and exposes an
+`aria-expanded` value that follows the desktop collapsed state or mobile
+offcanvas state. The desktop collapsed preference is cosmetic and stored only
+in local storage. See `docs/ui-design-system.md` and `docs/ui-navigation.md` for
+fragment usage and the published route list.

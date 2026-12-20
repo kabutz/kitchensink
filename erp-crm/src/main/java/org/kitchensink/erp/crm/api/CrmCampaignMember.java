@@ -4,6 +4,13 @@ package org.kitchensink.erp.crm.api;
 
 import java.time.Instant;
 
-/** Snapshot of a consented account included when a campaign is activated. */
+/**
+ * Account details returned by a campaign-segment preview or retained in an activation snapshot.
+ *
+ * @param accountId identifier of the account represented in this preview or activation snapshot
+ * @param accountReference account reference at preview time or when the campaign was activated
+ * @param accountName account display name at preview time or when the campaign was activated
+ * @param addedAt instant associated with the result; a draft preview reports query time
+ */
 public record CrmCampaignMember(long accountId, String accountReference, String accountName,
                                 Instant addedAt) {}

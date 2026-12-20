@@ -17,7 +17,9 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft sales-sourced invoice from billable order quantities.
-     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     * The invoice inherits the Sales order currency; posting is allowed only when it matches the
+     * entity's functional currency. Idempotent on entity + sourceKey for an identical payload,
+     * including the reference.
      */
     long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                             long salesOrderId, LocalDate invoiceDate,
@@ -25,11 +27,102 @@ public interface ReceivablesService {
 
     /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
-     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     * A foreign-currency draft may be retained, but posting requires the entity's functional
+     * currency. Idempotent on entity + sourceKey for an identical payload, including the reference.
      */
     long createManualInvoice(Actor actor, long entityId, String reference, String sourceKey,
                              long crmAccountId, String currency, LocalDate invoiceDate,
                              String countryCode, List<ManualInvoiceLineRequest> lines);
+
+    /**
+     * Creates a draft with the distinct Service source type and stable {@code SERVICE:<workId>} source key.
+     * Workflow must verify the completed Service source and provide its approved lines before calling.
+     *
+     * @param actor administrator creating the invoice draft
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param serviceBillableWorkId immutable Service source identifier
+     * @param crmAccountId approved same-entity customer
+     * @param currency transaction currency, which must match the entity for posting
+     * @param invoiceDate explicit document and tax-rule effective date
+     * @param countryCode approved Service bill-to country snapshot
+     * @param lines chargeable source lines with explicit Pricing tax categories
+     * @return existing or newly created invoice ID for an identical source payload
+     * @throws IllegalArgumentException if the source, customer, amount, tax rule, or idempotent payload is invalid
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createServiceInvoice(Actor actor, long entityId, String reference, long serviceBillableWorkId,
+                              long crmAccountId, String currency, LocalDate invoiceDate,
+                              String countryCode, List<ManualInvoiceLineRequest> lines);
+
+    /**
+     * Creates a draft receivable for the proceeds of a confirmed fixed-asset disposal. The calling
+     * administrator asserts that the customer owes the net proceeds plus the tax resolved from the
+     * dated Pricing rule for {@code taxCategoryCode}; Workflow verifies the confirmed disposal
+     * through Assets before calling. Idempotent on entity + sourceKey and on entity + disposal ID for
+     * an identical payload; any change is rejected. Proceeds must be positive, the currency must be
+     * the entity functional currency and the tax rule must exist and be tax-exclusive.
+     *
+     * @param actor administrator making the assertion
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param sourceKey entity-scoped idempotency key
+     * @param confirmedDisposalId confirmed Assets disposal identifier
+     * @param buyerObligationReference supporting document or communication reference
+     * @param crmAccountId same-entity customer
+     * @param netProceeds tax-exclusive consideration in exact cents
+     * @param currency entity functional currency
+     * @param effectiveDate disposal date and tax-rule effective date
+     * @param taxCategoryCode Pricing tax category
+     * @return existing or new invoice ID, which is also the evidence ID
+     * @throws IllegalArgumentException for invalid, conflicting or foreign-entity input
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createAssetDisposalReceivable(Actor actor, long entityId, String reference, String sourceKey,
+                                       long confirmedDisposalId, String buyerObligationReference,
+                                       long crmAccountId, BigDecimal netProceeds, String currency,
+                                       LocalDate effectiveDate, String taxCategoryCode);
+
+    /**
+     * Posts a draft disposal receivable: Dr receivables for gross, Cr asset-disposal clearing for net
+     * proceeds and Cr output VAT for tax. No revenue is recorded.
+     *
+     * @throws IllegalArgumentException if the invoice is not a draft disposal receivable, the period
+     *         is closed or a required account mapping is missing
+     */
+    void postAssetDisposalReceivable(Actor actor, long entityId, long invoiceId);
+
+    /**
+     * Cancels a draft disposal receivable with a reason. A posted receivable cannot be cancelled.
+     *
+     * @throws IllegalArgumentException if the invoice is not a draft disposal receivable
+     */
+    void cancelDraftAssetDisposalReceivable(Actor actor, long entityId, long invoiceId, String reason);
+
+    /**
+     * Reads a disposal receivable by invoice ID.
+     *
+     * @throws IllegalArgumentException if it is not an asset-disposal invoice of the entity
+     */
+    AssetDisposalReceivable assetDisposalReceivable(Actor actor, long entityId, long invoiceId);
+
+    /**
+     * Reads the disposal receivable for a confirmed disposal.
+     *
+     * @throws IllegalArgumentException if none exists for the entity
+     */
+    AssetDisposalReceivable assetDisposalReceivableForDisposal(Actor actor, long entityId,
+                                                               long confirmedDisposalId);
+
+    /**
+     * Creates a draft subscription-sourced invoice for a CRM customer. Pricing rules are resolved
+     * by entity, category and invoice date; subscription amounts require an exclusive rule. The
+     * supplied country code is snapshotted but does not select a country-specific Pricing rule.
+     * Idempotent on entity + sourceKey for an identical payload, including the reference.
+     */
+    long createSubscriptionInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                   long crmAccountId, String currency, LocalDate invoiceDate,
+                                   String countryCode, List<ManualInvoiceLineRequest> lines);
 
     /**
      * Creates a draft pro forma invoice (same args as {@link #createManualInvoice}) with
@@ -57,7 +150,9 @@ public interface ReceivablesService {
     /**
      * Posts a draft invoice to the GL (Dr AR / Cr REVENUE / Cr OUTPUT_VAT), records Sales
      * invoiced quantities for sales lines, sets due date from payment terms, and freezes the document.
-     * Rejects while {@code proForma=true}; convert first.
+     * Rejects while {@code proForma=true}; convert first. Also rejects when invoice currency differs
+     * from the owning entity's functional currency; no implicit FX conversion occurs, and a rejected
+     * invoice, its history, Accounting journals and Sales billed quantities remain unchanged.
      */
     void postInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -137,7 +232,9 @@ public interface ReceivablesService {
     /**
      * Creates and posts a customer payment receipt atomically (Dr CASH / Cr AR).
      * Status starts UNALLOCATED with remaining equal to amount. Idempotent on entity + sourceKey
-     * for an exact retry including the reference; conflicting retries reject.
+     * for an exact retry including the reference; conflicting retries reject. A new payment must
+     * use the entity's functional currency. Exact persisted retries are resolved before this check;
+     * no implicit FX conversion occurs.
      */
     long recordPayment(Actor actor, long entityId, String reference, String sourceKey,
                        long crmAccountId, BigDecimal amount, String currency, LocalDate paymentDate);
@@ -151,9 +248,28 @@ public interface ReceivablesService {
 
     /**
      * Allocates part or all of a payment's remaining amount to a posted invoice open balance.
-     * Partial allocations are allowed; over-allocation is rejected.
+     * Partial allocations are allowed; over-allocation is rejected. Every call applies its
+     * amount, including repeated calls with the same arguments.
      */
     void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId, BigDecimal amount);
+
+    /**
+     * Allocates part or all of a payment's remaining amount using an entity-scoped retry reference.
+     * The reference is trimmed and uppercased with {@link java.util.Locale#ROOT}; exact retries are
+     * no-ops, while reusing the reference with another payment, invoice, amount or currency rejects.
+     * Distinct references remain additive, including when their amounts are equal.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param paymentId posted payment receipt
+     * @param invoiceId posted invoice to allocate against
+     * @param allocationReference entity-scoped idempotency reference
+     * @param amount positive allocation amount with at most two decimals
+     * @throws IllegalArgumentException for invalid references, conflicting retries, invalid
+     *                                  invoice/payment relationships, or exceeded balances
+     * @throws SecurityException if the actor cannot write to the entity
+     */
+    void allocatePayment(Actor actor, long entityId, long paymentId, long invoiceId,
+                         String allocationReference, BigDecimal amount);
 
     /**
      * Refunds unallocated payment remaining by posting Dr AR / Cr CASH. The entity-scoped
@@ -161,6 +277,37 @@ public interface ReceivablesService {
      */
     void refundUnallocated(Actor actor, long entityId, long paymentId, String refundReference,
                            BigDecimal amount, String reason);
+
+    /**
+     * Atomically credits exact invoice-line quantities from an inspected Sales return, reverses the
+     * selected referenced payment allocation, and refunds the resulting cash amount. Credit cents
+     * are allocated cumulatively from the posted invoice line's saved net and tax snapshots; current
+     * Pricing is not consulted. This operation does not accept or prorate shipping. The credit note
+     * and refund use {@code refundDate} and commit together with their allocation and source evidence.
+     * Exact entity/reference retries return the saved result; changed requests reject.
+     * @param actor selected administrator
+     * @param entityId owning legal entity
+     * @param refundReference entity-scoped idempotency reference
+     * @param request exact payment, invoice, return, allocation and credit-line identities
+     * @return the immutable posted credit and allocated-refund result
+     * @throws IllegalArgumentException for missing, foreign, mismatched, uninspected or over-allocated
+     *                                  source records, or a conflicting retry
+     * @throws SecurityException if the actor cannot write to the entity
+     */
+    ReceivableAllocatedPaymentRefund refundAllocatedPayment(
+            Actor actor, long entityId, String refundReference, ReceivableAllocatedRefundRequest request);
+
+    /**
+     * Reads one committed allocated-payment refund by its entity-scoped reference.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param refundReference entity-scoped refund reference
+     * @return the saved allocated-refund evidence
+     * @throws IllegalArgumentException if no refund exists for the reference
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    ReceivableAllocatedPaymentRefund allocatedPaymentRefund(Actor actor, long entityId,
+                                                             String refundReference);
 
     /** Reads append-only payment lifecycle events. */
     List<ReceivableHistory> paymentHistory(Actor actor, long entityId, long paymentId);

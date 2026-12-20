@@ -4,7 +4,7 @@ package org.kitchensink.erp.manufacturing.api;
 
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Entity-scoped persistence for draft production orders without stock or accounting effects. */
+/** Entity-scoped work-order creation, snapshot reads, search and cancellation without stock or accounting effects. */
 public interface WorkOrderService {
     /**
      * Creates a draft with the current effective BOM explosion frozen as material lineage.
@@ -22,7 +22,7 @@ public interface WorkOrderService {
      * @param actor persona with access to the owning entity
      * @param entityId owning legal entity
      * @param workOrderId persisted order identifier
-     * @return immutable work-order, material and history snapshot
+     * @return immutable work-order, material, frozen-operation and history snapshot
      * @throws IllegalArgumentException if no entity-owned order has this identifier
      */
     WorkOrder workOrder(Actor actor, long entityId, long workOrderId);

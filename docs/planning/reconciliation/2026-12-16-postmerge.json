@@ -1,0 +1,126 @@
+{
+  "_spdx_license_identifier": "AGPL-3.0-or-later",
+  "repository": "kabutz/kitchensink",
+  "source_snapshot": "2026-12-16-postmerge-79da33b",
+  "audit_sha": "79da33b94326902f81ed86ed0e7817e370f85fd3",
+  "observed_at": "2026-12-16T21:20:05Z",
+  "apply_new_packages": [],
+  "initial_blocked": [159, 162, 167, 375, 398, 401],
+  "evidence": [
+    {"issue": 159, "pull_requests": [415, 534], "merge_commits": ["0add4ac2ffd781c0b6af354ecc9cbf56edaa7ba9", "9f4119c11d076d793af5f3ab30e37756a81ce7e5"], "outcome": "Completed; no remaining work package behavior."},
+    {"issue": 167, "pull_requests": [499], "merge_commits": ["a0cfd94d73dd71e2528311cb6c82bfc89f120404"], "outcome": "Completed; installed-asset domain behavior pre-existed and canonical Service registration is integrated."},
+    {"issue": 162, "pull_requests": [419, 427, 534], "merge_commits": ["27619ae06b46a5f5f448b4eba2826e3fe8651dac", "d3b79a94c470da0010d82ae53595d816b972dd3f", "9f4119c11d076d793af5f3ab30e37756a81ce7e5"], "outcome": "Quality registration, stable Inventory snapshots, and delivered evidence are integrated; #380 remains blocked by #377."},
+    {"issue": 375, "pull_requests": [536], "merge_commits": ["79da33b94326902f81ed86ed0e7817e370f85fd3"], "outcome": "Workforce source guards are integrated; Workflow registration #207 remains open."},
+    {"issue": 398, "pull_requests": [499], "merge_commits": ["a0cfd94d73dd71e2528311cb6c82bfc89f120404"], "outcome": "Service registration is integrated; #207 and #397 remain open."},
+    {"issue": 401, "pull_requests": [499], "merge_commits": ["a0cfd94d73dd71e2528311cb6c82bfc89f120404"], "outcome": "Service registration is integrated; #207 and #400 remain open."}
+  ],
+  "records": [
+    {
+      "number": 159,
+      "title": "[KS-15-001] Register quality module and integrate inspection ownership",
+      "role": "manufacturing",
+      "kind": "implementation",
+      "status": "backlog",
+      "old_dependencies": [359],
+      "dependencies": [],
+      "body_sha256": "64f52722b0ead4936957e97e35f75cc78ce44e4ed5ed0493feb7b4cb877985bf",
+      "scope": "The original Quality registration and receipt-inspection acceptance is delivered by the integrated Quality registration and receipt-inspection work; close this superseded combined issue without reopening either implementation.",
+      "reason": "Quality receipt-inspection plans/results and immutable migrations V15003/V15004 were implemented by #362/#415 at 0add4ac2ffd781c0b6af354ecc9cbf56edaa7ba9. Core registered Quality in the canonical Maven/JPMS/app/Flyway composition through #359/#534 at 9f4119c11d076d793af5f3ab30e37756a81ce7e5. Both are ancestors of audited origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3; there is no remaining scope in #159. Recall genealogy remains separate in #162.",
+      "files": ["erp-quality", "pom.xml", "erp-app"],
+      "acceptance": [
+        "The Quality module is registered in the canonical reactor, named-module application graph, and Flyway locations, with fresh and licensed-baseline verification.",
+        "Receipt-linked inspection plans/results are persisted with entity, retry, and migration evidence; findings do not themselves release or quarantine stock.",
+        "No duplicate Quality implementation or Manufacturing-owned root/app changes are introduced."
+      ]
+    },
+    {
+      "number": 162,
+      "title": "[KS-15-004] Add recall genealogy and delivered-lot trace reports",
+      "role": "manufacturing",
+      "kind": "implementation",
+      "status": "blocked",
+      "old_dependencies": [359, 380],
+      "dependencies": [380],
+      "body_sha256": "4f2f55bb5a8566c72bce86065958813817617e060546b08a01f8093b981024dd",
+      "scope": "Retain the authoritative persisted recall report and delivered-lot trace acceptance using integrated Quality registration, stable Inventory snapshots, and delivered-evidence APIs. Do not treat caller snapshots as complete genealogy or production cost authority.",
+      "reason": "Quality registration #359/#534 is integrated at 9f4119c11d076d793af5f3ab30e37756a81ce7e5. Stable Inventory snapshot pages #373/#419 are integrated at 27619ae06b46a5f5f448b4eba2826e3fe8651dac; delivered customer/lot/serial evidence #374/#427 is integrated at d3b79a94c470da0010d82ae53595d816b972dd3f. Actual Manufacturing run genealogy #380 remains unavailable and is blocked by #377. These commits and the audited source are integrated at origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3.",
+      "files": ["docs/agents/manufacturing/quality-recall-contract.md", "erp-quality/src/main/java"],
+      "acceptance": [
+        "Retain authoritative persisted recall acceptance; depend on exact producer implementations, not mere contract publication or all cost-variance work. Never use caller snapshots as complete genealogy.",
+        "Verify entity/permission, retry/rollback and persistence boundaries; report actual evidence and exact tested SHA. No unrelated behavior changes.",
+        "Cover multilevel/converging genealogy, duplicate suppression, depleted lots, missing/denied evidence, paging/as-of consistency, partial production, shipment-versus-delivery, entity isolation, restart, immutable report history, and approved fresh/upgrade migration behavior."
+      ]
+    },
+    {
+      "number": 167,
+      "title": "[KS-16-001] Register service module and complete installed-asset relationships",
+      "role": "manufacturing",
+      "kind": "implementation",
+      "status": "backlog",
+      "old_dependencies": [358],
+      "dependencies": [],
+      "body_sha256": "de3e75738975adea5d4456d59da686965d52ce7077e27148d9f7506717f22b4e",
+      "scope": "The original installed-asset relationship and Service registration acceptance is fully delivered by the existing Service domain implementation and integrated canonical registration; close this superseded package without duplicating Service work.",
+      "reason": "InstalledAssetService and V16001-V16005 already implement the domain relationships/RMA behavior. Core registered the Service Maven/JPMS/app/Flyway composition through #358/#499 at a0cfd94d73dd71e2528311cb6c82bfc89f120404, including fresh and licensed-baseline migration tests. This commit is integrated at audited origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3; no remaining scope in #167.",
+      "files": ["erp-service", "pom.xml", "erp-app"],
+      "acceptance": [
+        "Existing installed-asset relationships and RMA behavior remain provided by the Service module.",
+        "Service is registered in the canonical reactor, named-module application graph, UI composition, and Flyway locations with the required registration regressions.",
+        "No duplicate InstalledAssetService or Manufacturing-owned root/app changes are introduced."
+      ]
+    },
+    {
+      "number": 375,
+      "title": "[KS-REC-025] Integrate payroll and expense source posting through Workflow",
+      "role": "integration",
+      "kind": "implementation",
+      "status": "blocked",
+      "old_dependencies": [207, 475],
+      "dependencies": [207],
+      "body_sha256": "1b27b3688a6eba33f4b329c8c85301c4cfa01eb859946c3c8db5a13e2f9c4522",
+      "scope": "Coordinate posting and reversal of approved Payroll and Reimbursement source snapshots through registered Workflow and Accounting, atomically recording Workforce source markers and claim consumption in one REQUIRED transaction. Preserve #184 financial handoff acceptance; do not create journals or duplicate source authority.",
+      "reason": "The accepted source contract corrections (#491/#500, reviewed by Operations #462 and Integration #513) and Workforce source guards #475/#536 are integrated. PR #536 at 79da33b94326902f81ed86ed0e7817e370f85fd3 adds source-owned payroll/reimbursement posting and reversal markers, durable claim consumption, V18007, public APIs and rollback/retry tests. Workflow registration #207 is still open and is the only native prerequisite.",
+      "files": ["erp-workflow", "erp-workforce/src/main/java"],
+      "acceptance": [
+        "Approved preview alone never claims posted; exact retry/rollback/closed period/reversal evidence is tested.",
+        "The Workflow consumer coordinates Accounting journal creation with Workforce posting markers and reimbursement claim consumption in one transaction, using the integrated public APIs."
+      ]
+    },
+    {
+      "number": 398,
+      "title": "[KS-REC-044] Coordinate actual Service appointments through Workflow",
+      "role": "integration",
+      "kind": "implementation",
+      "status": "blocked",
+      "old_dependencies": [207, 358, 397],
+      "dependencies": [207, 397],
+      "body_sha256": "ee7f11e3045f8c081536c25b17cde602e22f4338e97ac9eacf7652ff3fc8c689",
+      "scope": "Coordinate actual Service appointments through Workflow only after Workforce booking APIs and Workflow registration are integrated.",
+      "reason": "Service module registration #358/#499 is integrated at origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3. Workforce booking #397 and Workflow registration #207 remain open and are the only prerequisites; a proposed contract or registered Service module alone does not provide appointment booking.",
+      "files": ["erp-workflow", "erp-service/src/main/java", "erp-workforce/src/main/java"],
+      "acceptance": [
+        "After Workforce booking APIs and Workflow registration are integrated, implement actual same-entity ticket-to-employee booking/cancellation with public Service/Workforce APIs, one source key, transactional relationship evidence, and failure/retry behavior.",
+        "Preserve Service ticket/SLA ownership; do not add a Service-to-Workforce dependency or represent an advisory request as booked.",
+        "Test exact source identity, entity, skill/date/DST, cancellation, conflict/concurrency, rollback, and reload."
+      ]
+    },
+    {
+      "number": 401,
+      "title": "[KS-REC-047] Invoice verified Service work exactly once through Workflow",
+      "role": "integration",
+      "kind": "implementation",
+      "status": "blocked",
+      "old_dependencies": [207, 358, 400],
+      "dependencies": [207, 400],
+      "body_sha256": "44d729f9fe35bf9cdd75b9592da00770555f57e379eabaeacefe8e58df1532f8",
+      "scope": "Invoice verified Service work exactly once through Workflow after the accepted source producer and Workflow registration are integrated.",
+      "reason": "Service module registration #358/#499 is integrated at origin/master 79da33b94326902f81ed86ed0e7817e370f85fd3. The actual billable-source producer #400 and Workflow registration #207 remain open and are the only native prerequisites; the accepted Finance tax/covered-charge map and zero-customer-charge no-invoice outcome remain required.",
+      "files": ["erp-workflow", "erp-service/src/main/java", "erp-receivables/src/main/java"],
+      "acceptance": [
+        "After the actual approved Service source and registered Workflow module exist, coordinate eligibility and Receivables-owned invoice posting with durable source-to-invoice evidence in one transaction.",
+        "Follow the accepted Finance tax/covered-charge map; zero customer charge is an explicit no-invoice outcome. Keep historical physical parts consumption distinct from effects of the new transaction and do not claim rollback of prior committed movements.",
+        "Record exact quantities/net/tax/currency/source identity and denied/entity, zero-charge, retry/conflict, rollback, and persistence behavior; do not mark an unimplemented API available."
+      ]
+    }
+  ]
+}

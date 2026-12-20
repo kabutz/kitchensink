@@ -32,7 +32,7 @@
   height: 100vh;
   height: 100dvh;
   color: var(--ks-text);
-  background: linear-gradient(180deg, #101a2a 0%, #0e1624 100%);
+  background: linear-gradient(180deg, #131d2e 0%, #0d1523 100%);
   border-right: 1px solid var(--ks-border);
   overflow: hidden;
 }
@@ -64,9 +64,18 @@
 
 .ks-brand img {
   display: block;
-  width: 112px;
-  height: 90px;
   object-fit: contain;
+}
+
+.ks-brand-logo {
+  width: 168px;
+  height: 99px;
+}
+
+.ks-brand-compact {
+  display: none;
+  width: 36px;
+  height: 36px;
 }
 
 .ks-brand-name {
@@ -114,6 +123,7 @@
   padding: 0.55rem 0.7rem;
   color: #d7dce5;
   border: 1px solid transparent;
+  transition: color 150ms, background-color 150ms, border-color 150ms, box-shadow 150ms;
   border-radius: var(--ks-radius-sm);
   cursor: pointer;
   font-weight: 550;
@@ -128,9 +138,9 @@
 
 .ks-nav-link.is-active {
   color: var(--ks-text);
-  background: linear-gradient(110deg, rgb(36 224 200 / 22%), rgb(36 224 200 / 9%));
-  border-color: rgb(36 224 200 / 44%);
-  box-shadow: inset 3px 0 0 var(--ks-primary);
+  background: linear-gradient(90deg, rgb(var(--ks-tone-teal) / 42%), rgb(var(--ks-tone-teal) / 16%));
+  border-color: rgb(var(--ks-tone-teal) / 50%);
+  box-shadow: 0 0 18px rgb(var(--ks-tone-teal) / 14%);
 }
 
 .ks-nav-link svg,
@@ -200,7 +210,7 @@
   align-items: center;
   gap: 1rem;
   padding: 0.55rem 1.25rem;
-  background: rgb(11 18 32 / 96%);
+  background: rgb(11 18 32 / 92%);
   border-bottom: 1px solid var(--ks-border);
   backdrop-filter: blur(12px);
 }
@@ -417,9 +427,12 @@ body.ks-sidebar-collapsed .ks-brand {
   padding: 0.2rem 0 0.7rem;
 }
 
-body.ks-sidebar-collapsed .ks-brand img {
-  width: 36px;
-  height: 36px;
+body.ks-sidebar-collapsed .ks-brand-logo {
+  display: none;
+}
+
+body.ks-sidebar-collapsed .ks-brand-compact {
+  display: block;
 }
 
 body.ks-sidebar-collapsed .ks-brand-copy,
@@ -451,9 +464,12 @@ body.ks-sidebar-collapsed .ks-nav-group > .ks-nav-link {
     padding: 0.2rem 0 0.7rem;
   }
 
-  body:not(.ks-sidebar-expanded) .ks-brand img {
-    width: 36px;
-    height: 36px;
+  body:not(.ks-sidebar-expanded) .ks-brand-logo {
+    display: none;
+  }
+
+  body:not(.ks-sidebar-expanded) .ks-brand-compact {
+    display: block;
   }
 
   body:not(.ks-sidebar-expanded) .ks-brand-copy,

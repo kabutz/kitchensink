@@ -3,9 +3,14 @@
 package org.kitchensink.erp.quality.config;
 
 import java.time.Clock;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
+import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
 import org.kitchensink.erp.quality.api.QualityService;
+import org.kitchensink.erp.quality.internal.JdbcQualityInspectionDispositionService;
+import org.kitchensink.erp.quality.internal.JdbcQualityInspectionPlanService;
 import org.kitchensink.erp.quality.internal.JdbcQualityService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
@@ -13,7 +18,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.EnableTransactionManagement;
 
-/** Wires persisted Quality history to JDBC and shared entity/audit contracts. */
+/** Wires persisted Quality history and receipt inspection to owner APIs and local JDBC. */
 @Configuration(proxyBeanMethods = false)
 @EnableTransactionManagement
 public class QualityConfiguration {
@@ -32,5 +37,38 @@ public class QualityConfiguration {
     public QualityService qualityService(JdbcTemplate jdbc, PlatformService platform, ProcurementService procurement,
                                          ObjectProvider<Clock> clocks) {
         return new JdbcQualityService(jdbc, platform, procurement, clocks.getIfAvailable(Clock::systemUTC));
+    }
+
+    /**
+     * Creates finding-only receipt inspection plans and cumulative results.
+     * @param jdbc transactional Quality persistence
+     * @param platform entity authorization and shared audit
+     * @param inventory public receipt snapshots; Inventory remains the stock owner
+     * @param clocks optional deterministic event clock
+     * @return receipt-line inspection plan and result commands/queries
+     */
+    @Bean
+    public QualityInspectionPlanService qualityInspectionPlanService(JdbcTemplate jdbc, PlatformService platform,
+                                                                     InventoryService inventory,
+                                                                     ObjectProvider<Clock> clocks) {
+        return new JdbcQualityInspectionPlanService(jdbc, platform, inventory,
+                clocks.getIfAvailable(Clock::systemUTC));
+    }
+
+    /**
+     * Creates Quality quarantine/release decisions that drive Inventory-owned holds.
+     * @param jdbc transactional Quality persistence
+     * @param platform entity authorization and shared audit
+     * @param inventory public hold/release API; Inventory remains the stock owner
+     * @param plans inspection plans and findings
+     * @param clocks optional deterministic event clock
+     * @return disposition commands and queries
+     */
+    @Bean
+    public QualityInspectionDispositionService qualityInspectionDispositionService(
+            JdbcTemplate jdbc, PlatformService platform, InventoryService inventory,
+            QualityInspectionPlanService plans, ObjectProvider<Clock> clocks) {
+        return new JdbcQualityInspectionDispositionService(jdbc, platform, inventory, plans,
+                clocks.getIfAvailable(Clock::systemUTC));
     }
 }

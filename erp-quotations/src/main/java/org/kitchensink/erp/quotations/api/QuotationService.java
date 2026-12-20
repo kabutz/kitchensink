@@ -60,6 +60,20 @@ public interface QuotationService {
     void expireRevision(Actor actor, long entityId, long quoteId, int revisionNumber, LocalDate businessDate);
 
     /**
+     * Cancels the current unaccepted revision on the configured business date.
+     * An approved revision past its inclusive valid-through date must be expired first; accepted and superseded
+     * revisions cannot be cancelled. An exact retry with the same reason is a no-op; a changed retry is rejected.
+     *
+     * @param actor administrator recording cancellation
+     * @param entityId owning legal entity
+     * @param quoteId quote whose current revision is withdrawn
+     * @param reason required cancellation explanation
+     * @throws IllegalArgumentException if the current revision cannot be cancelled or the retry differs
+     * @throws SecurityException if the actor is not an administrator
+     */
+    void cancelQuote(Actor actor, long entityId, long quoteId, String reason);
+
+    /**
      * Accepts only the current approved, unexpired revision and snapshots one alternative with its required
      * and selected optional lines. An exact committed retry with the same revision, alternative and optional-line
      * selection is a no-op; a changed retry is rejected without adding acceptance, history or audit effects.

@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.workflow.config;
+
+import java.time.Clock;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.service.api.ServiceBillableWorkService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
+import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
+import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
+import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkflowService;
+import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
+import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
+import org.kitchensink.erp.workflow.internal.ServiceAppointmentWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.WorkforcePostingWorkflowServiceImpl;
+import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.springframework.boot.autoconfigure.AutoConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+/** Explicit Workflow composition using public contracts of adjacent modules. */
+@AutoConfiguration
+public class WorkflowConfiguration {
+    /** Creates the Workflow configuration. */
+    public WorkflowConfiguration() {}
+
+    /** Creates shipment posting orchestration on the shared transaction-aware JDBC connection.
+     * @param jdbc transaction-aware JDBC access
+     * @param platform entity ownership and functional-currency reads
+     * @param fulfillment owner of physical shipment confirmation and stock effects
+     * @param accounting owner of journal posting and role-based accounts
+     * @return public shipment posting operations
+     */
+    @Bean
+    public ShipmentPostingWorkflowService shipmentPostingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, FulfillmentService fulfillment,
+            AccountingService accounting) {
+        return new JdbcShipmentPostingWorkflowService(jdbc, platform, fulfillment, accounting);
+    }
+
+    /** Creates the atomic Service-to-Receivables handoff.
+     * @param platform entity authorization and functional currency
+     * @param pricing invoice-date tax authority
+     * @param receivables invoice creation and posting owner
+     * @param service completed-work and invoice-link owner
+     * @return public Service billing workflow operations
+     */
+    @Bean
+    public ServiceBillingWorkflowService serviceBillingWorkflowService(
+            PlatformService platform, PricingService pricing, ReceivablesService receivables,
+            ServiceBillableWorkService service) {
+        return new ServiceBillingWorkflowServiceImpl(platform, pricing, receivables, service);
+    }
+
+    /** Creates the atomic Subscription-preview-to-Receivables handoff.
+     * @param jdbc transaction-aware JDBC access for the Workflow-owned result
+     * @param platform entity authorization and functional currency
+     * @param pricing invoice-date tax authority
+     * @param receivables invoice creation and posting owner
+     * @param subscriptions read-only renewal preview source owner
+     * @return public Subscription billing workflow operations
+     */
+    @Bean
+    public SubscriptionBillingWorkflowService subscriptionBillingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, PricingService pricing,
+            ReceivablesService receivables, SubscriptionService subscriptions) {
+        return new SubscriptionBillingWorkflowServiceImpl(jdbc, platform, pricing, receivables, subscriptions);
+    }
+
+    /** Creates the atomic Workforce-to-Accounting posting and reversal handoff.
+     * @param platform entity ownership and functional currency
+     * @param accounting journal construction, posting, mapped roles and reversal owner
+     * @param workforce approved source snapshots, posting markers and reimbursement claim consumption
+     * @return public payroll and reimbursement posting operations
+     */
+    @Bean
+    public WorkforcePostingWorkflowService workforcePostingWorkflowService(
+            PlatformService platform, AccountingService accounting, WorkforceService workforce) {
+        return new WorkforcePostingWorkflowServiceImpl(platform, accounting, workforce);
+    }
+
+    /** Creates the executable payment-batch coordinator.
+     * @param jdbc transaction-aware JDBC access for the entity serialization lock
+     * @param platform entity authorization and audit trail
+     * @param payables owner of reservations, payments and reversals
+     * @param treasury owner of executable batch state and results
+     * @return public payment-batch workflow commands
+     */
+    @Bean
+    public WorkflowService workflowService(JdbcTemplate jdbc, PlatformService platform,
+                                           PayablesService payables, TreasuryService treasury) {
+        return new WorkflowServiceImpl(jdbc, platform, payables, treasury);
+    }
+
+    /** Creates the approved Workforce expense-claim to Projects cost-snapshot import.
+     * @param jdbc transaction-aware JDBC access for the entity lock and the Workflow-owned import link
+     * @param platform entity authorization, functional currency and audit trail
+     * @param projects owner of project targets and immutable cost snapshots
+     * @param workforce authoritative source of approved expense claims
+     * @return public Projects cost-import workflow operations
+     */
+    @Bean
+    public ProjectCostImportWorkflowService projectCostImportWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, ProjectsService projects, WorkforceService workforce) {
+        return new ProjectCostImportWorkflowServiceImpl(jdbc, platform, projects, workforce);
+    }
+
+    /** Supplies Manufacturing's production-issue evidence port from Inventory's public movement read.
+     * @param inventory authoritative owner of issue movements
+     * @return stateless evidence port Manufacturing uses to verify issue claims
+     */
+    @Bean
+    public ProductionIssueEvidence productionIssueEvidence(InventoryService inventory) {
+        return new InventoryProductionIssueEvidence(inventory);
+    }
+
+    /** Creates the production component-issue coordinator.
+     * @param jdbc transaction-aware JDBC access for the legal-entity lock
+     * @param platform entity authorization
+     * @param inventory owner of stock and issue movements
+     * @param workOrders read access to frozen work-order materials
+     * @param production owner of verified production runs
+     * @return public production-run workflow operations
+     */
+    @Bean
+    public ProductionRunWorkflowService productionRunWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, InventoryService inventory, WorkOrderService workOrders,
+            WorkOrderProductionService production) {
+        return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production);
+    }
+  
+    /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it
+     * optionally; it reads only Workflow tables and never calls Service, so it adds no bean cycle.
+     * @param jdbc transaction-aware JDBC access for the entity lock and relationship records
+     * @return the guard consulted by every public Service ticket state change
+     */
+    @Bean
+    public ServiceTicketTransitionGuard serviceAppointmentTransitionGuard(JdbcTemplate jdbc) {
+        return new ServiceAppointmentTransitionGuard(jdbc);
+    }
+
+    /** Creates the Service ticket to Workforce appointment coordinator.
+     * @param jdbc transaction-aware JDBC access for locks and the Workflow-owned relationship
+     * @param platform entity authorization and audit trail
+     * @param tickets public Service ticket reads and transitions
+     * @param workforce public Workforce appointment commands
+     * @param guard mandatory Service transition guard, so booking is never exposed without it
+     * @return public Service appointment workflow operations
+     */
+    @Bean
+    public ServiceAppointmentWorkflowService serviceAppointmentWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, ServiceTicketService tickets, WorkforceService workforce,
+            ServiceTicketTransitionGuard guard) {
+        return new ServiceAppointmentWorkflowServiceImpl(jdbc, platform, tickets, workforce, guard,
+                Clock.systemUTC());
+    }
+
+    /** Creates the fixed-asset capitalization coordinator for verified Payables expense lines.
+     * @param jdbc transaction-aware JDBC access for the entity lock and Workflow-owned capacity/posting rows
+     * @param platform entity authorization, functional currency and audit trail
+     * @param payables owner of the source invoice and its single AP/tax posting
+     * @param accounting sole journal writer and owner of account-role mappings
+     * @param assets owner of the asset register and its ledger-posting evidence
+     * @return public fixed-asset posting operations
+     */
+    @Bean
+    public FixedAssetPostingWorkflowService fixedAssetPostingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, PayablesService payables, AccountingService accounting,
+            AssetService assets) {
+        return new FixedAssetPostingWorkflowServiceImpl(jdbc, platform, payables, accounting, assets,
+                Clock.systemUTC());
+    }
+}

@@ -1,0 +1,113 @@
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+# Reporting module
+
+AI-generated educational example. Not production software.
+
+This standalone module implements the accepted `ReportingService.financialDashboard`
+query and read-only report views. It composes the authorized
+`PlatformService.legalEntity`, `AccountingService.profitAndLoss`, and
+`AccountingService.balanceSheet` queries. It does not own accounting data,
+persist snapshots, write audit events, or query another module's tables.
+
+The session-selected local persona and entity are used for each financial-dashboard route:
+`GET /reporting/financial-dashboard` renders the statements and date controls,
+`GET /reporting/financial-dashboard.csv` downloads the same rows and totals,
+and `GET /reporting/financial-dashboard/print` renders a print-friendly copy.
+All accept optional `startsOn`, `endsOn`, and `asOf` ISO dates. Defaults are
+year-to-date through the entity-local current date; invalid ranges are rejected.
+CSV text cells are quoted and guarded against spreadsheet-formula execution,
+and HTML values are rendered with Thymeleaf escaping. No source-document links
+or drilldown are provided.
+
+The P&L bounds are inclusive posting dates. `CURRENT-RESULT` in the balance
+sheet remains cumulative through `asOf`, not the selected P&L range; the
+Accounting balance-sheet total remains its balance-check residual. Amounts and
+functional currency are passed through from Accounting without conversion.
+The public query validates `startsOn <= endsOn <= asOf` and reads all components
+in one read-only repeatable-read transaction of its own, so it does not join a
+weaker ambient transaction. The concurrent-posting test exercises this boundary
+from an outer read-committed transaction.
+
+## Project margin estimates
+
+`ReportingService.projectMargin` is an administrator-only, selected-entity view
+over `ProjectsService.searchProjects` and `ProjectsService.costSummary`. It
+requests at most 100 projects per page (zero-based pages 0 through 1000),
+preserves Projects row order, and reports only the metadata supplied by the
+owner API. Currency totals are calculated from the current page and grouped by
+project currency; values are never converted or combined across currencies.
+This report adds only the Projects public API edge and persists no reporting data.
+
+The report displays project reference/name, the captured customer label,
+status, budget, approved cost snapshots, budget variance, remaining budget,
+accepted milestone amount, and the Projects-provided estimated margin. That
+margin is accepted milestone amount less approved project cost; it is a
+management estimate, not accounting profit, and it creates no journal. This
+view does not add worklogs, DSO/DPO metrics, cash-conversion calculations, or
+collections actions.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-PROJ-01` | Require an administrator and derive entity scope only from the selected session. | `rendersSelectedPageAndDeniesNonAdministratorAcrossAllRoutes`; `rendersActualProjectEstimateThroughAllRepresentations` |
+| `REPORT-PROJ-02` | Use Projects-owned search and cost-summary contracts; make no private-table queries or writes. | `preservesOwnerSummariesAndKeepsCurrenciesSeparate`; `rendersActualProjectEstimateThroughAllRepresentations` |
+| `REPORT-PROJ-03` | Bound pages at 100, preserve producer order, and expose next/previous navigation without fabricating a total count. | `pagesOneHundredAndOneProjectsWithoutDuplicates` |
+| `REPORT-PROJ-04` | Keep current-page totals separate by currency and display estimates as non-posting values. | `preservesOwnerSummariesAndKeepsCurrenciesSeparate`; `pagesOneHundredAndOneProjectsWithoutDuplicates` |
+| `REPORT-PROJ-05` | Keep HTML, print, and CSV rows/filters/totals consistent and formula-protect CSV text. | `rendersSelectedPageAndDeniesNonAdministratorAcrossAllRoutes`; `rendersActualProjectEstimateThroughAllRepresentations` |
+| `REPORT-PROJ-06` | Show a useful empty state without inventing currency totals. | `emptyEntityHasNoProjectsOrTotals` |
+
+`GET /reporting/project-margin` renders the report,
+`GET /reporting/project-margin.csv` exports the same page, and
+`GET /reporting/project-margin/print` renders a print-friendly view. Optional
+`status` and `page` filters apply consistently; no entity ID is accepted from
+the request.
+
+The Inventory Aging report delegates to the public
+`RiskService.obsoleteInventory` assessment through `ReportingService` and retains
+its exact valuation, movement ages, obsolete flags and limitation note. The
+session-selected entity is authorized by Platform; an omitted `asOf` uses that
+entity's time zone, and the age threshold defaults to 180 days. The threshold is
+inclusive and measured from last movement; an unknown age remains unknown and
+never becomes obsolete. HTML, print and CSV show the selected entity's
+functional currency without conversion, and the CSV quotes text and guards
+spreadsheet formulas. Reporting performs no inventory writes or private-table
+queries.
+
+`GET /reporting/inventory-aging` renders the report,
+`GET /reporting/inventory-aging.csv` downloads that assessment, and
+`GET /reporting/inventory-aging/print` renders its print-friendly copy. All use
+the same optional `asOf` and `daysSinceLastMovement` filters; entity IDs are
+never accepted from the request.
+
+Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
+internal service and route configuration through the module's auto-configuration
+metadata. Its business dependencies are Foundation, Platform, Accounting and
+Risk; Inventory remains private behind Risk's public API. No migration is
+required.
+
+## Overdue receivables and payables
+
+`ReportingService.overdueBalances` reads `RiskService.overdue` once for the
+session-selected entity and inclusive as-of date. `OverdueBalancesReport`
+retains the exact Risk rows and order, including zero buckets, and adds only
+separate AR and AP amount/document totals. No AR/AP net amount is calculated.
+The entity's functional currency is displayed as context only: the producer
+amounts are not converted, and the limitation note warns that legacy foreign-
+currency invoices may be represented in those amounts.
+
+The public report data consists of the authorized entity, as-of date, immutable
+source `OverdueBalance` rows (`ledger`, `bucketCode`, `amount`, and
+`documentCount`), separate ledger totals, and the limitation note. It owns no
+tables or migrations and reads no Receivables or Payables internals.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-AGING-01` | Use session entity authorization, an entity-timezone default date, and one read-only repeatable-read Risk query. | `delegatesExactRowsAndComputesSeparateTotalsInsideRepeatableRead`; `rendersSelectedEntityAsHtmlCsvAndPrintWithFormulaSafeText` |
+| `REPORT-AGING-02` | Preserve all Risk AR/AP buckets and sum amounts/counts separately without conversion. | `delegatesExactRowsAndComputesSeparateTotalsInsideRepeatableRead`; `servesTheRealRiskBucketsAsHtmlCsvAndPrint` |
+| `REPORT-AGING-03` | Keep HTML, print, and CSV rows, filters, totals, and limitation consistent; quote and formula-guard text cells. | `rendersSelectedEntityAsHtmlCsvAndPrintWithFormulaSafeText`; `servesTheRealRiskBucketsAsHtmlCsvAndPrint` |
+| `REPORT-AGING-04` | Preserve due-on-as-of and overdue-day bucket meanings supplied by the owning modules. | Receivables `agingAndCollectionsReflectExactBoundariesAndOpenBalances`; Payables `payableAgingBucketsUseExactDayBoundaries`; Reporting `delegatesExactRowsAndComputesSeparateTotalsInsideRepeatableRead` |
+
+`GET /reporting/overdue-balances` renders HTML,
+`GET /reporting/overdue-balances.csv` downloads the same Risk rows and
+`GET /reporting/overdue-balances/print` renders a print-friendly view. All use
+the optional `asOf` date; no entity ID is accepted from a request.
+No DSO/DPO cash-conversion metrics or collections actions are included.

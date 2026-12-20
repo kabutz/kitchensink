@@ -10,6 +10,7 @@ import org.kitchensink.erp.platform.api.AttachmentContent;
 import org.kitchensink.erp.platform.api.AttachmentPage;
 import org.kitchensink.erp.platform.api.AttachmentStatus;
 import org.kitchensink.erp.platform.api.ConfigurationSnapshot;
+import org.kitchensink.erp.platform.api.ConfigurationSnapshotComparison;
 import org.kitchensink.erp.platform.api.ConfigurationSnapshotPage;
 import org.kitchensink.erp.platform.api.ConfigurationReadiness;
 import org.kitchensink.erp.platform.api.ConfigurationReadinessPage;
@@ -37,6 +38,7 @@ import org.kitchensink.erp.platform.api.NumberSeriesPage;
 import org.kitchensink.erp.platform.api.FiscalPeriod;
 import org.kitchensink.erp.platform.api.FiscalPeriodPage;
 import org.kitchensink.erp.platform.api.FiscalPeriodStatus;
+import org.kitchensink.erp.platform.api.FiscalYear;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.transaction.annotation.Transactional;
@@ -312,6 +314,41 @@ public class JdbcPlatformService implements PlatformService {
                         rs.getLong("active_units"), rs.getLong("inactive_units")), entityId, size + 1, page * size);
         return new ConfigurationSnapshotPage(entries.size() > size ? entries.subList(0, size) : entries,
                 entries.size() > size && page < 1000);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ConfigurationSnapshotComparison compareConfigurationSnapshots(Actor actor, long entityId,
+                                                                          long olderSnapshotId,
+                                                                          long newerSnapshotId) {
+        requireAdmin(actor);
+        legalEntity(actor, entityId);
+        if (olderSnapshotId < 1 || newerSnapshotId < 1) {
+            throw new IllegalArgumentException("Configuration snapshot IDs must be positive.");
+        }
+        List<ConfigurationSnapshot> snapshots = jdbc.query(
+                "SELECT id, actor_id, completed_at, open_periods, active_locations, inactive_locations, "
+                        + "active_units, inactive_units FROM configuration_snapshot_job "
+                        + "WHERE entity_id = ? AND id IN (?, ?) ORDER BY id",
+                (rs, row) -> new ConfigurationSnapshot(rs.getLong("id"), rs.getString("actor_id"),
+                        rs.getTimestamp("completed_at").toInstant(), rs.getLong("open_periods"),
+                        rs.getLong("active_locations"), rs.getLong("inactive_locations"),
+                        rs.getLong("active_units"), rs.getLong("inactive_units")),
+                entityId, olderSnapshotId, newerSnapshotId);
+        ConfigurationSnapshot olderSnapshot = snapshots.stream()
+                .filter(snapshot -> snapshot.id() == olderSnapshotId)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Configuration snapshot not found in this entity."));
+        ConfigurationSnapshot newerSnapshot = snapshots.stream()
+                .filter(snapshot -> snapshot.id() == newerSnapshotId)
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Configuration snapshot not found in this entity."));
+        return new ConfigurationSnapshotComparison(olderSnapshot, newerSnapshot,
+                newerSnapshot.openPeriods() - olderSnapshot.openPeriods(),
+                newerSnapshot.activeLocations() - olderSnapshot.activeLocations(),
+                newerSnapshot.inactiveLocations() - olderSnapshot.inactiveLocations(),
+                newerSnapshot.activeUnits() - olderSnapshot.activeUnits(),
+                newerSnapshot.inactiveUnits() - olderSnapshot.inactiveUnits());
     }
 
     @Override
@@ -1233,6 +1270,16 @@ public class JdbcPlatformService implements PlatformService {
     }
 
     @Override
+    public List<FiscalYear> fiscalYears(Actor actor, long entityId) {
+        legalEntity(actor, entityId);
+        return jdbc.query("SELECT id, name, starts_on, ends_on FROM fiscal_year "
+                        + "WHERE entity_id = ? ORDER BY starts_on, id",
+                (rs, row) -> new FiscalYear(rs.getLong("id"), rs.getString("name"),
+                        rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class)),
+                entityId);
+    }
+
+    @Override
     public FiscalPeriodPage searchFiscalPeriods(Actor actor, long entityId, String text,
                                                 FiscalPeriodStatus status, int page, int size) {
         legalEntity(actor, entityId);
@@ -1265,6 +1312,19 @@ public class JdbcPlatformService implements PlatformService {
                 (rs, row) -> new FiscalPeriod(rs.getLong("id"), rs.getString("name"),
                         rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class),
                         rs.getString("status").equals("CLOSED")), entityId, date, date).stream().findFirst();
+    }
+
+    @Override
+    public Optional<FiscalYear> fiscalYearOn(Actor actor, long entityId, LocalDate date) {
+        legalEntity(actor, entityId);
+        if (date == null) {
+            throw new IllegalArgumentException("Enter a date.");
+        }
+        return jdbc.query("SELECT id, name, starts_on, ends_on FROM fiscal_year "
+                        + "WHERE entity_id = ? AND starts_on <= ? AND ends_on >= ?",
+                (rs, row) -> new FiscalYear(rs.getLong("id"), rs.getString("name"),
+                        rs.getObject("starts_on", LocalDate.class), rs.getObject("ends_on", LocalDate.class)),
+                entityId, date, date).stream().findFirst();
     }
 
     @Override
@@ -1316,6 +1376,38 @@ public class JdbcPlatformService implements PlatformService {
         }
         jdbc.update("INSERT INTO organization_audit (actor_id, description, occurred_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
                 actor.id(), "Fiscal period created: " + name.strip() + " for entity " + entityId);
+    }
+
+    @Override
+    @Transactional
+    public void createFiscalYear(Actor actor, long entityId, String name, LocalDate startsOn, LocalDate endsOn) {
+        requireAdmin(actor);
+        if (name == null || name.isBlank() || name.strip().length() > 40) {
+            throw new IllegalArgumentException("Enter a fiscal year name between 1 and 40 characters.");
+        }
+        if (startsOn == null || endsOn == null || startsOn.isAfter(endsOn)) {
+            throw new IllegalArgumentException("Enter a valid fiscal year start and end date.");
+        }
+        List<Long> locked = jdbc.query("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId);
+        if (locked.isEmpty()) {
+            throw new IllegalArgumentException("Legal entity not found.");
+        }
+        Integer overlap = jdbc.queryForObject("SELECT COUNT(*) FROM fiscal_year "
+                        + "WHERE entity_id = ? AND starts_on <= ? AND ends_on >= ?",
+                Integer.class, entityId, endsOn, startsOn);
+        if (overlap != null && overlap > 0) {
+            throw new IllegalArgumentException("Fiscal year overlaps an existing fiscal year.");
+        }
+        String normalizedName = name.strip();
+        try {
+            jdbc.update("INSERT INTO fiscal_year (entity_id, name, starts_on, ends_on) VALUES (?, ?, ?, ?)",
+                    entityId, normalizedName, startsOn, endsOn);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Fiscal year name already exists.", ex);
+        }
+        jdbc.update("INSERT INTO organization_audit (actor_id, description, occurred_at) VALUES (?, ?, CURRENT_TIMESTAMP)",
+                actor.id(), "Fiscal year created: " + normalizedName + " for entity " + entityId);
     }
 
     @Override

@@ -72,13 +72,14 @@ public interface SubscriptionService {
                                                            int page, int size);
 
     /**
-     * Schedules a plan change effective on or after the next billing boundary.
+     * Records a non-retroactive plan change for an active contract.
+     * A change before the next billing boundary must fall in the current unpreviewed period.
      *
      * @param actor       administrator
      * @param entityId    owning entity
      * @param contractId  contract to change
      * @param newPlanId   new immutable plan
-     * @param effectiveOn effective date, no earlier than the next billing date
+     * @param effectiveOn effective date, today or later; a mid-cycle change is prorated
      * @param reason      nonblank explanation
      */
     void changePlan(Actor actor, long entityId, long contractId, long newPlanId,
@@ -143,6 +144,19 @@ public interface SubscriptionService {
      */
     SubscriptionPage<SubscriptionBillingPreview> searchBillingPreviews(Actor actor, long entityId,
                                                                        String text, int page, int size);
+
+    /**
+     * Resolves one persisted renewal preview to a stable, read-only billing source.
+     * The preview remains PREVIEW; this operation does not infer tax, create an invoice, or consume the preview.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param previewId persisted preview identifier
+     * @return the preview snapshot, contract customer account ID, and stable source key
+     * @throws IllegalArgumentException if the preview does not belong to the requested entity
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    SubscriptionBillingSource resolveBillingSource(Actor actor, long entityId, long previewId);
 
     /**
      * Reads usage readings for one contract and service period.

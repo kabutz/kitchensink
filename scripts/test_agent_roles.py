@@ -14,6 +14,7 @@ ROLES = ('core', 'ui', 'qa', 'finance', 'logistics', 'manufacturing', 'operation
 FAKE_GH = r'''#!/usr/bin/env python3
 import json, os, sys
 from pathlib import Path
+from urllib.parse import urlparse
 args = sys.argv[1:]
 p = Path(os.environ['KS_TEST_STATE'])
 s = json.loads(p.read_text())
@@ -24,19 +25,26 @@ if args[:2] == ['issue','list']:
  print(json.dumps(s['issues'])); sys.exit()
 if args[:2] == ['issue','comment']:
  s['comments'] += 1; p.write_text(json.dumps(s)); print('comment recorded'); sys.exit()
+if not args or args[0] != 'api': raise SystemExit('unexpected command '+str(args))
 path = next((x for x in args if x.startswith('repos/')), '')
+path = urlparse(path).path
 method = args[args.index('--method')+1] if '--method' in args else 'GET'
-if method != 'GET':
- if method == 'PATCH' and path.endswith('/issues/701'):
-  payload = json.load(sys.stdin)
-  s['issues'][0]['labels'] = [{'name':x} for x in payload['labels']]
-  s['writes'] += 1; p.write_text(json.dumps(s)); print(json.dumps(s['issues'][0])); sys.exit()
- raise SystemExit('unexpected write '+str(args))
-if '/labels?' in path: result = [[{'name':x} for x in s['ownership_labels']]]
+if method == 'POST' and path.endswith('/issues/701/comments'):
+ s['comments'] += 1; p.write_text(json.dumps(s)); print(json.dumps({'id': 1})); sys.exit()
+if method == 'PATCH' and path.endswith('/issues/701'):
+ payload = json.load(sys.stdin)
+ s['issues'][0]['labels'] = [{'name':x} for x in payload['labels']]
+ s['writes'] += 1; p.write_text(json.dumps(s)); print(json.dumps(s['issues'][0])); sys.exit()
+if method != 'GET': raise SystemExit('unexpected write '+str(args))
+if path == 'repos/kabutz/kitchensink': result = {'full_name':'kabutz/kitchensink'}
+elif path.endswith('/labels'): result = [[{'name':x} for x in s['ownership_labels']]]
 elif path.endswith('/issues'):
- role = next(x.split('agent:',1)[1] for x in args if x.startswith('labels=agent:'))
- result = [[i for i in s['issues'] if {'name':'agent:'+role} in i['labels']]]
-elif path.endswith('/sub_issues?per_page=100') or path.endswith('/dependencies/blocked_by?per_page=100'): result = [[]]
+ roles = [x.split('agent:',1)[1] for x in args if x.startswith('labels=agent:')]
+ if roles:
+  role = roles[0]
+  result = [[i for i in s['issues'] if {'name':'agent:'+role} in i['labels']]]
+ else: result = [s['issues']]
+elif path.endswith('/sub_issues') or path.endswith('/dependencies/blocked_by'): result = [[]]
 elif path.endswith('/issues/701'): result = s['issues'][0]
 else: raise SystemExit('unexpected read '+str(args))
 print(json.dumps(result))
@@ -108,7 +116,8 @@ class AgentRoleTest(unittest.TestCase):
         self.assertFalse((self.repo / '.git/kitchensink-issue-dispatch.lock').exists())
 
     def test_old_and_invalid_role_rejected_before_github_or_lock(self):
-        for role, message in [('junie-qa', 'renamed to qa'), ('unknown', 'Unknown role')]:
+        for role, message in [('junie-qa', 'renamed to qa'), ('unknown', 'Unknown role'),
+                              ('architect', 'Unknown role')]:
             with self.subTest(role=role):
                 out = self.run_script('assign-issue.sh', role, '--next', '--dry-run', code=1)
                 self.assertIn(message, out)

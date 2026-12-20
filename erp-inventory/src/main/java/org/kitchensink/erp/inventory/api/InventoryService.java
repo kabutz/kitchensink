@@ -3,6 +3,7 @@
 package org.kitchensink.erp.inventory.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -56,7 +57,27 @@ public interface InventoryService {
     /** Cancels an unposted receipt draft. */
     void cancelReceipt(Actor actor, long entityId, long receiptId, String reason);
 
-    /** Issues stock immediately using FIFO and rejects insufficient available quantity. */
+    /**
+     * Issues available stock from the selected bin immediately using FIFO.
+     * Inventory strips and uppercases {@code reference}; that value together with {@code entityId} is this issue's
+     * idempotency key. For a retry, quantities are converted by Catalog to each SKU's six-place base unit and
+     * aggregated by SKU, lot/serial selection, and line memo. Input units, line order, and equivalent splits or
+     * combinations do not affect equality; each memo's aggregate remains distinct for material attribution. The
+     * bin, physical date, and normalized description must also match. An exact retry returns the original movement
+     * without additional stock, FIFO-layer, movement, or audit effects. Reusing the reference with a changed
+     * normalized payload is rejected before new physical effects.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity and scope of the issue reference
+     * @param reference stable entity-scoped issue reference and retry key
+     * @param binId active source bin
+     * @param date physical movement date
+     * @param description movement description, which must match on retry
+     * @param lines requested SKU quantities and tracking selections; each memo preserves line-level attribution
+     * @return the new movement, or the original movement for an exact retry
+     * @throws IllegalArgumentException if a line is invalid, stock is insufficient, or the reference payload conflicts
+     * @throws SecurityException if the actor cannot change inventory
+     */
     InventoryMovement issue(Actor actor, long entityId, String reference, long binId, LocalDate date,
                             String description, List<StockItemRequest> lines);
     /** Reserves eligible stock by FEFO for dated lots and FIFO otherwise. */
@@ -70,9 +91,32 @@ public interface InventoryService {
     /** Releases active stock; a RELEASED retry with the same normalized reason has no further effect.
      * A changed release reason or a FULFILLED reservation is rejected. */
     void releaseReservation(Actor actor, long entityId, long reservationId, String reason);
-    /** Issues the exact reserved allocations; FULFILLED retries return the original movement ID.
-     * A RELEASED reservation cannot be fulfilled. No accounting journal is written. */
+    /** Issues the exact reserved allocations using the reservation date as the movement date.
+     * FULFILLED retries return the original movement ID. A RELEASED reservation cannot be fulfilled;
+     * no accounting journal is written.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param reservationId immutable reservation identifier within that entity
+     * @return stable Inventory movement identifier, including on retries
+     * @throws IllegalArgumentException if the reservation is missing or not ACTIVE/FULFILLED
+     * @throws SecurityException if the actor cannot change inventory
+     */
     long fulfillReservation(Actor actor, long entityId, long reservationId);
+    /** Issues the exact reserved allocations on the explicit physical movement date.
+     * The date is persisted on the movement and any serialized item state. An exact same-date retry
+     * of a FULFILLED reservation returns its original movement ID; a changed-date retry is rejected.
+     * This operation joins the caller's REQUIRED transaction and writes no accounting journal.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param reservationId immutable reservation identifier within that entity
+     * @param movementDate required physical Inventory movement date
+     * @return stable Inventory movement identifier, including on exact same-date retries
+     * @throws IllegalArgumentException if the reservation is missing, not ACTIVE/FULFILLED, the date is null,
+     *         or a FULFILLED retry supplies a different movement date
+     * @throws SecurityException if the actor cannot change inventory
+     * @throws IllegalStateException if a fulfilled reservation has no issue movement
+     */
+    long fulfillReservation(Actor actor, long entityId, long reservationId, LocalDate movementDate);
 
     /** Creates a draft transfer between distinct active bins. */
     long createTransfer(Actor actor, long entityId, String reference, long sourceBinId,
@@ -147,6 +191,20 @@ public interface InventoryService {
     long createCount(Actor actor, long entityId, String reference, long binId, LocalDate date);
     /** Reads count sheet lines and snapshot state. */
     InventoryCount count(Actor actor, long entityId, long countId);
+    /**
+     * Reads creation and lifecycle status events for an entity-owned receipt, transfer or count,
+     * ordered by ascending revision. Reservation history is not included.
+     *
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param documentType supported inventory document category
+     * @param documentId document identifier within that entity
+     * @return immutable history events in revision order
+     * @throws IllegalArgumentException if the type or ID is invalid, or the document is missing/foreign
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    List<InventoryDocumentHistory> documentHistory(Actor actor, long entityId,
+                                                    InventoryDocumentType documentType, long documentId);
     /** Searches count sheets by reference or bin, with an optional lifecycle filter. */
     InventoryPage<InventoryCount> searchCounts(Actor actor, long entityId, String text, String status,
                                                 int page, int size);
@@ -168,6 +226,28 @@ public interface InventoryService {
     long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId, int issueLineNumber,
                        long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
                        String reason);
+
+    /**
+     * Places a quality hold on unreserved, unheld stock of one bin/SKU/batch. {@code batchCode} is the
+     * lot code (LOT), the serial (SERIAL, exactly one base unit) or {@code @BULK}. The hold lowers
+     * availability only; on-hand and FIFO cost are unchanged. {@code holdReference} is the entity-scoped
+     * idempotency key: an exact retry returns the original hold, a changed request is rejected. The
+     * {@code sourceReference} is unique per entity and stock identity. Joins the caller's transaction.
+     */
+    InventoryQualityHold placeQualityHold(Actor actor, long entityId, String holdReference,
+                                          long skuId, long binId, String batchCode,
+                                          BigDecimal quantity, String unitCode,
+                                          String sourceReference, String reason);
+    /**
+     * Releases part or all of the remaining held quantity back to availability. Each partial release uses
+     * its own hold-scoped {@code releaseReference}; an exact retry returns the hold unchanged, a changed
+     * payload is rejected, and cumulative releases cannot exceed the remaining held quantity.
+     */
+    InventoryQualityHold releaseQualityHold(Actor actor, long entityId, long holdId,
+                                            String releaseReference, BigDecimal quantity,
+                                            String unitCode, String sourceReference, String reason);
+    /** Reads a hold with its append-only hold/release events. */
+    InventoryQualityHold qualityHold(Actor actor, long entityId, long holdId);
 
     /** Sets or clears the bin/SKU low-stock threshold. */
     void setReorderPoint(Actor actor, long entityId, long binId, long skuId, BigDecimal threshold);
@@ -207,6 +287,40 @@ public interface InventoryService {
      */
     InventoryPage<InventoryTraceEntry> traceBatch(Actor actor, long entityId, long skuId,
                                                   String batchCode, int page, int size);
+    /**
+     * Opens a bounded evidence snapshot for subsequent exact-identity trace pages. The token binds
+     * this entity, the inclusive movement-recorded-time cutoff and the highest movement ID visible
+     * while holding the Inventory entity lock. Later movement inserts cannot shift its pages.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param asOf inclusive recorded-time cutoff; movement business dates are not used as evidence time
+     * @return immutable snapshot metadata and its opaque paging token
+     * @throws IllegalArgumentException if the entity or cutoff is invalid
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    InventoryTraceSnapshot openTraceSnapshot(Actor actor, long entityId, Instant asOf);
+    /**
+     * Reads one page of exact-identity movement evidence using an opened snapshot. The canonical batch
+     * code is case-sensitive, and the SKU is part of the identity. Every page rechecks entity access.
+     * `COMPLETE` means all matching rows fit within the allowed pages; follow `hasNext` to exhaust them.
+     * `INCOMPLETE` means the exact total exceeds that bound. `UNAVAILABLE` means the batch exists but
+     * has no movement evidence at the snapshot cutoff. A return without its persisted disposition fails.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity; it must match the token
+     * @param skuId Inventory SKU identity scoped to this entity
+     * @param batchCode canonical batch/serial code; bulk uses `@BULK`
+     * @param snapshotToken token returned by {@link #openTraceSnapshot(Actor, long, Instant)}
+     * @param page zero-based page from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return immutable movement-line page with exact total and completeness
+     * @throws IllegalArgumentException for a malformed/foreign token, missing identity or invalid bounds
+     * @throws SecurityException if the actor cannot read this entity
+     * @throws IllegalStateException if a matching return movement lacks its recorded disposition
+     */
+    InventoryTracePage traceBatch(Actor actor, long entityId, long skuId, String batchCode,
+                                  String snapshotToken, int page, int size);
     /** Searches current lot balances, excluding expired lots from the available quantity. */
     InventoryPage<InventoryLot> searchLots(Actor actor, long entityId, String text, int page, int size);
     /** Searches serial history including issued, scrapped and in-transit identities. */

@@ -15,7 +15,7 @@ import java.math.BigDecimal;
  * @param activeAssets number of IN_SERVICE records
  * @param disposedAssets number of DISPOSED records
  * @param currency entity functional currency
- * @param ledgerStatus explicit non-posted state
+ * @param ledgerStatus PREVIEW_ONLY because summary values are estimates, not evidence states
  */
 public record AssetRegisterSummary(BigDecimal acquisitionCost, BigDecimal accumulatedDepreciation,
                                    BigDecimal impairmentPreviews, BigDecimal estimatedCarryingValue,

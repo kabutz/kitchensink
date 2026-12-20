@@ -56,11 +56,12 @@
     </form>
     <div class="table-responsive">
       <table class="table table-sm table-striped">
-        <thead><tr><th>Reference</th><th>Customer</th><th>Status</th><th>Date</th><th>Gross</th><th>Open</th></tr></thead>
+        <thead><tr><th>Reference</th><th>Customer</th><th>Source</th><th>Status</th><th>Date</th><th>Gross</th><th>Open</th></tr></thead>
         <tbody>
           <tr th:each="invoice : ${invoices.entries()}">
             <td><a th:href="@{/receivables/invoices/{id}(id=${invoice.id()})}" th:text="${invoice.reference()}"></a></td>
             <td th:text="${invoice.accountName()}"></td>
+            <td th:text="${invoice.sourceType()}"></td>
             <td>
               <span th:text="${invoice.status()}"></span>
               <span class="badge text-bg-info" th:if="${invoice.proForma()}">Pro forma</span>

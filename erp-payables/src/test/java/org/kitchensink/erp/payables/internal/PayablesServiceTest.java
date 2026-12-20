@@ -35,6 +35,7 @@ import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
 import org.kitchensink.erp.payables.api.PaymentProposalStatus;
 import org.kitchensink.erp.payables.api.SupplierStatement;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -42,6 +43,7 @@ import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
@@ -64,6 +66,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Rollback
 class PayablesServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     private static final AtomicInteger RUN = new AtomicInteger();
@@ -85,6 +88,7 @@ class PayablesServiceTest {
     /** Creates supplier, SKU, 20% VAT and fiscal period fixtures. */
     @BeforeEach
     void setUp() {
+        ensureProcurementApprover();
         suffix = Integer.toString(RUN.incrementAndGet());
         if (platform.fiscalPeriods(ADMIN, 1).stream().noneMatch(period -> period.name().equals("FY30"))) {
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1),
@@ -109,6 +113,14 @@ class PayablesServiceTest {
                 LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
         procurement.configure(ADMIN, 1, new BigDecimal("10000.00"), new BigDecimal("5.00"));
         payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("10000.00"));
+    }
+
+    private void ensureProcurementApprover() {
+        try {
+            platform.localActor(APPROVER.id());
+        } catch (IllegalArgumentException ex) {
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
+        }
     }
 
     /**
@@ -144,6 +156,9 @@ class PayablesServiceTest {
         var posted = payables.invoice(VIEWER, 1, invoiceId);
         assertEquals(PayableInvoiceStatus.POSTED, posted.status());
         assertEquals(new BigDecimal("480.00"), posted.openBalance());
+        var balanceAfterInvoicePost = accounting.trialBalance(VIEWER, 1, DATE);
+        assertThrows(IllegalArgumentException.class, () -> payables.postInvoice(ADMIN, 1, invoiceId));
+        assertEquals(balanceAfterInvoicePost, accounting.trialBalance(VIEWER, 1, DATE));
         long payId = payables.recordPayment(ADMIN, 1, "AP-PAY-" + suffix, "AP-PAY-KEY-" + suffix,
                 supplierId, new BigDecimal("480.00"), "EUR", DATE);
         assertEquals(payId, payables.recordPayment(ADMIN, 1, "AP-PAY-" + suffix, "AP-PAY-KEY-" + suffix,
@@ -505,6 +520,8 @@ class PayablesServiceTest {
         assertEquals(creditId, payables.createCreditNote(ADMIN, 1, creditReference, creditSource,
                 invoiceId, DATE, creditLines));
         assertThrows(IllegalArgumentException.class, () -> payables.createCreditNote(ADMIN, 1,
+                creditReference + "-REPLAY", creditSource, invoiceId, DATE, creditLines));
+        assertThrows(IllegalArgumentException.class, () -> payables.createCreditNote(ADMIN, 1,
                 creditReference, creditSource, invoiceId, DATE,
                 List.of(new PayableCreditLineRequest(1, new BigDecimal("2")))));
         assertThrows(IllegalArgumentException.class, () -> payables.createCreditNote(ADMIN, 1,
@@ -522,7 +539,10 @@ class PayablesServiceTest {
 
         payables.postCreditNote(ADMIN, 1, creditId);
         assertEquals(new BigDecimal("96.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+        var balanceAfterCreditPost = accounting.trialBalance(VIEWER, 1, DATE);
         assertThrows(IllegalArgumentException.class, () -> payables.postCreditNote(ADMIN, 1, creditId));
+        assertEquals(balanceAfterCreditPost, accounting.trialBalance(VIEWER, 1, DATE));
+        assertEquals(new BigDecimal("96.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
         long remainderCredit = payables.createCreditNote(ADMIN, 1, "AP-CREDIT-REMAINDER-" + suffix,
                 "AP-CREDIT-REMAINDER-KEY-" + suffix, invoiceId, DATE,
                 List.of(new PayableCreditLineRequest(1, new BigDecimal("2"))));
@@ -639,6 +659,16 @@ class PayablesServiceTest {
                 "AP-ISO-KEY-" + suffix, supplierId, orderId, DATE, "SUP-ISO-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
                         new BigDecimal("40.00"), taxCategory, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 99999,
+                "AP-ISO-" + suffix, "AP-ISO-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ISO-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
+                        new BigDecimal("40.00"), taxCategory, null, null))));
+        assertThrows(SecurityException.class, () -> payables.createSupplierInvoice(VIEWER, 1,
+                "AP-ISO-" + suffix, "AP-ISO-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ISO-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
+                        new BigDecimal("40.00"), taxCategory, null, null))));
         assertThrows(IllegalArgumentException.class, () -> payables.invoice(VIEWER, 99999, invoiceId));
         assertEquals(0, payables.settings(VIEWER, 1).quantityTolerancePercent().compareTo(BigDecimal.ZERO));
     }
@@ -651,6 +681,11 @@ class PayablesServiceTest {
                 supplierId, orderId, DATE, "SUP-SRC-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, new BigDecimal("2"),
                         new BigDecimal("40.00"), taxCategory, null, null)));
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
+                "AP-SRC-REPLAY-" + suffix, "AP-SRC-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-SRC-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("2"),
+                        new BigDecimal("40.00"), taxCategory, null, null))));
         assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
                 "AP-SRC-OTHER-" + suffix, "AP-SRC-KEY-" + suffix, supplierId, orderId, DATE,
                 "SUP-SRC-OTHER-" + suffix,
@@ -863,6 +898,10 @@ class PayablesServiceTest {
                 "AP-EXP-KEY-" + suffix, supplierId, DATE, "SUP-EXP-" + suffix, "EUR",
                 "Office supplies",
                 List.of(new ExpenseLineRequest("Stationery pack", new BigDecimal("100.00"), taxCategory))));
+        assertThrows(IllegalArgumentException.class, () -> payables.createExpenseInvoice(ADMIN, 1,
+                "AP-EXP-REPLAY-" + suffix, "AP-EXP-KEY-" + suffix, supplierId, DATE,
+                "SUP-EXP-" + suffix, "EUR", "Office supplies",
+                List.of(new ExpenseLineRequest("Stationery pack", new BigDecimal("100.00"), taxCategory))));
         payables.submitForApproval(ADMIN, 1, invoiceId, null);
         payables.approve(ADMIN, 1, invoiceId, "Expense approved");
         payables.postInvoice(ADMIN, 1, invoiceId);
@@ -988,7 +1027,7 @@ class PayablesServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
                         new BigDecimal("40.00"), "Second supplier item")));
         procurement.submitPurchaseOrder(ADMIN, 1, otherOrder);
-        procurement.approvePurchaseOrder(ADMIN, 1, otherOrder, "Within supplier limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, otherOrder, "Within supplier limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, otherOrder, "AP-GROUP-ACK-" + suffix, DATE);
         procurement.recordReceipt(ADMIN, 1, otherOrder, "AP-GROUP-REC-" + suffix,
                 "AP-GROUP-REC-KEY-" + suffix, DATE,
@@ -1227,9 +1266,13 @@ class PayablesServiceTest {
     }
 
     private long postedMatchedInvoice(BigDecimal quantity, BigDecimal unitPrice) {
+        return postedMatchedInvoice(quantity, unitPrice, "BASE");
+    }
+
+    private long postedMatchedInvoice(BigDecimal quantity, BigDecimal unitPrice, String accrualToken) {
         long orderId = receivedOrder(quantity, unitPrice);
         BigDecimal net = quantity.multiply(unitPrice).setScale(2);
-        postPriorReceiptAccrual(net);
+        postPriorReceiptAccrual(net, accrualToken);
         long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-POST-" + suffix + "-" + quantity,
                 "AP-POST-KEY-" + suffix + "-" + quantity, supplierId, orderId, DATE,
                 "SUP-POST-" + suffix + "-" + quantity,
@@ -1237,6 +1280,42 @@ class PayablesServiceTest {
         payables.matchInvoice(ADMIN, 1, invoiceId);
         payables.postInvoice(ADMIN, 1, invoiceId);
         return invoiceId;
+    }
+
+    private long postedMatchedInvoiceForSupplier(long targetSupplierId, String token,
+                                                BigDecimal quantity, BigDecimal unitPrice) {
+        long orderId = procurement.createPurchaseOrder(ADMIN, 1, "AP-MIX-PO-" + suffix + "-" + token,
+                targetSupplierId, "EUR", DATE,
+                List.of(new PurchaseOrderLineRequest(skuId, quantity, "EA", unitPrice,
+                        "Mixed supplier invoice " + token)));
+        procurement.submitPurchaseOrder(ADMIN, 1, orderId);
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Within limit");
+        procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId,
+                "AP-MIX-ACK-" + suffix + "-" + token, DATE);
+        procurement.recordReceipt(ADMIN, 1, orderId, "AP-MIX-REC-" + suffix + "-" + token,
+                "AP-MIX-REC-KEY-" + suffix + "-" + token, DATE,
+                List.of(new PurchaseReceiptLineRequest(1, quantity, "EA", null, null)));
+        postPriorReceiptAccrual(quantity.multiply(unitPrice).setScale(2), "M" + RUN.incrementAndGet());
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-MIX-INV-" + suffix + "-" + token,
+                "AP-MIX-INV-KEY-" + suffix + "-" + token, targetSupplierId, orderId, DATE,
+                "AP-MIX-SUP-" + suffix + "-" + token,
+                List.of(new PayableInvoiceLineRequest(1, quantity, unitPrice, taxCategory, null, null)));
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        return invoiceId;
+    }
+
+    private long createProposal(String token, List<Long> invoiceIds) {
+        return payables.createPaymentProposal(ADMIN, 1, "AP-PROP-" + suffix + "-" + token,
+                "AP-PROP-KEY-" + suffix + "-" + token, DATE, null, invoiceIds);
+    }
+
+    private void insertProposalReversal(long entityId, long proposalId, long originalPaymentId) {
+        jdbc.update("INSERT INTO payables_payment_proposal_reversal (entity_id, proposal_id, "
+                        + "original_payment_id, reversal_journal_id, reversal_reference, reversal_date, "
+                        + "reason, payload_hash, reversed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, proposalId, originalPaymentId, Long.MAX_VALUE, "PB-REV-" + proposalId,
+                DATE, "Composite-link rejection", "0".repeat(64), ADMIN.id());
     }
 
     /** Accounting reversals retain the Payables source but do not change the AP subledger. */
@@ -1369,6 +1448,242 @@ class PayablesServiceTest {
         assertEquals(new BigDecimal("48.00"), payableBalance.creditTotal());
     }
 
+    @Test
+    void reservationAndReversalCompositeKeysRejectMismatchedMissingAndForeignSources() {
+        long invoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"));
+        long unrelatedInvoiceId = postedMatchedInvoice(new BigDecimal("2"), new BigDecimal("40.00"),
+                "X" + suffix);
+        long proposalId = createProposal("COMPOSITE", List.of(invoiceId));
+        var reservation = payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId,
+                "AP-BATCH-COMPOSITE-" + suffix);
+
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO payables_payment_proposal_reservation_invoice "
+                        + "(entity_id, reservation_id, proposal_id, invoice_id, amount) VALUES (?, ?, ?, ?, ?)",
+                1, reservation.id(), proposalId, unrelatedInvoiceId, new BigDecimal("1.00")));
+
+        var payment = payables.executeReservedPaymentProposal(ADMIN, 1, proposalId,
+                "AP-BATCH-COMPOSITE-" + suffix, DATE);
+        long unrelatedPaymentId = payables.recordPayment(ADMIN, 1, "AP-COMPOSITE-DECOY-" + suffix,
+                "AP-COMPOSITE-DECOY-KEY-" + suffix, supplierId,
+                new BigDecimal("1.00"), "EUR", DATE);
+        assertThrows(DataIntegrityViolationException.class,
+                () -> insertProposalReversal(1, proposalId, unrelatedPaymentId));
+        assertThrows(DataIntegrityViolationException.class,
+                () -> insertProposalReversal(1, proposalId, Long.MAX_VALUE));
+
+        String otherEntityCode = "AP-X-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Composite-link entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherEntityCode);
+        assertThrows(DataIntegrityViolationException.class,
+                () -> insertProposalReversal(otherEntityId, proposalId, payment.id()));
+        assertEquals(PaymentProposalStatus.EXECUTED, payables.paymentProposal(VIEWER, 1, proposalId).status());
+        assertTrue(payables.paymentProposalReversal(VIEWER, 1, proposalId).isEmpty());
+    }
+
+    @Test
+    void paymentProposalReservationBlocksDirectEffectsAndReleaseIsIdempotent() {
+        long invoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"));
+        long proposalId = createProposal("RESERVE", List.of(invoiceId));
+        long paymentId = payables.recordPayment(ADMIN, 1, "AP-RES-PAY-" + suffix,
+                "AP-RES-PAY-KEY-" + suffix, supplierId, new BigDecimal("48.00"), "EUR", DATE);
+        String reservationReference = "AP-BATCH-RES-" + suffix;
+
+        var reservation = payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId,
+                reservationReference);
+        assertEquals(PaymentProposalReservationStatus.RESERVED, reservation.status());
+        assertEquals(List.of(invoiceId), reservation.invoiceIds());
+        assertEquals(reservation, payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId,
+                reservationReference));
+        assertEquals(reservation, payables.paymentProposalReservation(VIEWER, 1, proposalId).orElseThrow());
+        assertThrows(IllegalArgumentException.class, () -> payables.reservePaymentProposalForBatch(
+                ADMIN, 1, proposalId, reservationReference + "-OTHER"));
+        assertThrows(SecurityException.class, () -> payables.reservePaymentProposalForBatch(
+                VIEWER, 1, proposalId, reservationReference));
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.cancelPaymentProposal(ADMIN, 1, proposalId));
+        assertThrows(IllegalArgumentException.class, () -> payables.executePaymentProposal(
+                ADMIN, 1, proposalId, "AP-DIRECT-" + suffix, "AP-DIRECT-KEY-" + suffix, DATE));
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("48.00")));
+        assertEquals(new BigDecimal("48.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+
+        payables.releasePaymentProposalReservation(ADMIN, 1, proposalId, reservationReference,
+                "Batch was cancelled");
+        payables.releasePaymentProposalReservation(ADMIN, 1, proposalId, reservationReference,
+                "Batch was cancelled");
+        assertThrows(IllegalArgumentException.class, () -> payables.releasePaymentProposalReservation(
+                ADMIN, 1, proposalId, reservationReference, "Changed release reason"));
+        var released = payables.paymentProposalReservation(VIEWER, 1, proposalId).orElseThrow();
+        assertEquals(PaymentProposalReservationStatus.RELEASED, released.status());
+        assertEquals(List.of(invoiceId), released.invoiceIds());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) "
+                + "FROM payables_payment_proposal_reservation_history WHERE entity_id = 1 "
+                + "AND proposal_id = ? AND event_type = 'RELEASED'", Integer.class, proposalId));
+
+        payables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("48.00"));
+        assertEquals(new BigDecimal("0.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    @Test
+    void reservedExecutionPostsOneBalancedPaymentAcrossInvoicesInStableOrder() {
+        long firstInvoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"));
+        long secondInvoiceId = postedMatchedInvoice(new BigDecimal("2"), new BigDecimal("40.00"),
+                "B" + suffix);
+        long proposalId = createProposal("MULTI", List.of(secondInvoiceId, firstInvoiceId));
+        String reservationReference = "AP-BATCH-MULTI-" + suffix;
+
+        var reservation = payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId,
+                reservationReference);
+        assertEquals(List.of(firstInvoiceId, secondInvoiceId), reservation.invoiceIds());
+        var payment = payables.executeReservedPaymentProposal(ADMIN, 1, proposalId,
+                reservationReference, DATE);
+
+        assertEquals(new BigDecimal("144.00"), payment.amount());
+        assertEquals(List.of(firstInvoiceId, secondInvoiceId), payment.allocations().stream()
+                .map(allocation -> allocation.invoiceId()).toList());
+        assertEquals(new BigDecimal("48.00"), payment.allocations().getFirst().amount());
+        assertEquals(new BigDecimal("96.00"), payment.allocations().get(1).amount());
+        assertEquals(new BigDecimal("0.00"), payables.invoice(VIEWER, 1, firstInvoiceId).openBalance());
+        assertEquals(new BigDecimal("0.00"), payables.invoice(VIEWER, 1, secondInvoiceId).openBalance());
+        var journal = accounting.journal(VIEWER, 1, payment.journalId());
+        assertEquals("SUPPLIER-PAYMENT", journal.sourceType());
+        assertEquals(new BigDecimal("144.00"), journal.lines().stream().map(line -> line.debit())
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(new BigDecimal("144.00"), journal.lines().stream().map(line -> line.credit())
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(payment, payables.executeReservedPaymentProposal(ADMIN, 1, proposalId,
+                reservationReference, DATE));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payables_payment WHERE entity_id = 1 "
+                + "AND source_key = ?", Integer.class, payment.sourceKey()));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM payables_payment_allocation "
+                + "WHERE entity_id = 1 AND payment_id = ?", Integer.class, payment.id()));
+    }
+
+    @Test
+    void reservedExecutionAndReversalAreIdempotentAndExposeEffectiveStatus() {
+        long invoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"));
+        long proposalId = createProposal("REVERSAL", List.of(invoiceId));
+        String reservationReference = "AP-BATCH-REV-" + suffix;
+        payables.reservePaymentProposalForBatch(ADMIN, 1, proposalId, reservationReference);
+
+        var payment = payables.executeReservedPaymentProposal(ADMIN, 1, proposalId,
+                reservationReference, DATE.plusDays(2));
+        assertEquals("PB-PAY-" + proposalId, payment.reference());
+        assertEquals(PayablePaymentStatus.ALLOCATED, payment.status());
+        assertEquals(payment, payables.executeReservedPaymentProposal(ADMIN, 1, proposalId,
+                reservationReference, DATE.plusDays(2)));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payables_payment WHERE entity_id = 1 "
+                + "AND source_key = ?", Integer.class, payment.sourceKey()));
+        assertEquals(PaymentProposalReservationStatus.CONSUMED,
+                payables.paymentProposalReservation(VIEWER, 1, proposalId).orElseThrow().status());
+        assertThrows(IllegalArgumentException.class, () -> payables.executeReservedPaymentProposal(
+                ADMIN, 1, proposalId, reservationReference, DATE.plusDays(3)));
+
+        String reason = "Batch payment correction";
+        var reversal = payables.reverseExecutedPaymentProposal(ADMIN, 1, proposalId, payment.id(),
+                reservationReference, DATE.plusDays(4), reason);
+        assertEquals(payment.id(), reversal.payablePaymentId());
+        assertEquals(payment.journalId(), reversal.originalJournalId());
+        assertEquals(1, reversal.allocationReversals().size());
+        assertEquals(invoiceId, reversal.allocationReversals().getFirst().invoiceId());
+        assertEquals(new BigDecimal("48.00"), reversal.allocationReversals().getFirst().amount());
+        assertEquals(reversal, payables.reverseExecutedPaymentProposal(ADMIN, 1, proposalId,
+                payment.id(), reservationReference, DATE.plusDays(4), reason));
+        assertThrows(IllegalArgumentException.class, () -> payables.reverseExecutedPaymentProposal(
+                ADMIN, 1, proposalId, payment.id(), reservationReference, DATE.plusDays(4),
+                "Changed reversal reason"));
+        assertThrows(IllegalArgumentException.class, () -> payables.reverseExecutedPaymentProposal(
+                ADMIN, 1, proposalId, payment.id(), reservationReference + "-OTHER",
+                DATE.plusDays(4), reason));
+        assertThrows(IllegalArgumentException.class, () -> payables.reverseExecutedPaymentProposal(
+                ADMIN, 1, proposalId, Long.MAX_VALUE, reservationReference, DATE.plusDays(4), reason));
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.cancelPaymentProposal(ADMIN, 1, proposalId));
+        assertThrows(IllegalArgumentException.class, () -> payables.executePaymentProposal(
+                ADMIN, 1, proposalId, "AP-POST-REVERSED-" + suffix,
+                "AP-POST-REVERSED-KEY-" + suffix, DATE.plusDays(5)));
+        assertThrows(IllegalArgumentException.class, () -> payables.executeReservedPaymentProposal(
+                ADMIN, 1, proposalId, reservationReference, DATE.plusDays(5)));
+        assertThrows(IllegalArgumentException.class, () -> payables.reservePaymentProposalForBatch(
+                ADMIN, 1, proposalId, reservationReference));
+        assertThrows(IllegalArgumentException.class, () -> payables.allocatePayment(
+                ADMIN, 1, payment.id(), invoiceId, new BigDecimal("1.00")));
+
+        var effectiveProposal = payables.paymentProposal(VIEWER, 1, proposalId);
+        assertEquals(PaymentProposalStatus.REVERSED, effectiveProposal.status());
+        assertEquals(payment.id(), effectiveProposal.paymentId());
+        assertEquals(reversal, payables.paymentProposalReversal(VIEWER, 1, proposalId).orElseThrow());
+        var reversedSearch = payables.searchPaymentProposals(VIEWER, 1,
+                "AP-PROP-" + suffix + "-REVERSAL", PaymentProposalStatus.REVERSED, 0, 10);
+        assertEquals(1, reversedSearch.total());
+        assertEquals(PaymentProposalStatus.REVERSED, reversedSearch.entries().getFirst().status());
+        assertEquals(0, payables.searchPaymentProposals(VIEWER, 1, "AP-PROP-" + suffix + "-REVERSAL",
+                PaymentProposalStatus.EXECUTED, 0, 10).total());
+        assertEquals("EXECUTED", jdbc.queryForObject("SELECT status FROM payables_payment_proposal "
+                + "WHERE entity_id = 1 AND id = ?", String.class, proposalId));
+        assertEquals(payment.id(), jdbc.queryForObject("SELECT payment_id FROM payables_payment_proposal "
+                + "WHERE entity_id = 1 AND id = ?", Long.class, proposalId));
+        assertEquals(PayablePaymentStatus.ALLOCATED, payables.payment(VIEWER, 1, payment.id()).status());
+        assertEquals(new BigDecimal("48.00"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals("REVERSED", accounting.journal(VIEWER, 1, payment.journalId()).status().name());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM payables_payment_allocation_reversal "
+                + "WHERE entity_id = 1 AND reversal_id = ?", Integer.class, reversal.id()));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal "
+                + "WHERE entity_id = 1 AND id = ?", Integer.class, reversal.reversalJournalId()));
+
+        long replacementProposalId = createProposal("REOPENED", List.of(invoiceId));
+        assertEquals(PaymentProposalStatus.DRAFT,
+                payables.paymentProposal(VIEWER, 1, replacementProposalId).status());
+    }
+
+    @Test
+    void reservationRevalidatesSourceBalancesDisputesCurrencyAndSupplier() {
+        long disputedInvoiceId = postedMatchedInvoice(BigDecimal.ONE, new BigDecimal("40.00"),
+                "D" + suffix);
+        long disputedProposalId = createProposal("DISPUTED", List.of(disputedInvoiceId));
+        long disputeId = payables.openDispute(ADMIN, 1, disputedInvoiceId, "Verify supplier charge");
+        assertThrows(IllegalArgumentException.class, () -> payables.reservePaymentProposalForBatch(
+                ADMIN, 1, disputedProposalId, "AP-BATCH-DISPUTED-" + suffix));
+        assertTrue(payables.paymentProposalReservation(VIEWER, 1, disputedProposalId).isEmpty());
+
+        long staleInvoiceId = postedMatchedInvoice(new BigDecimal("2"), new BigDecimal("40.00"),
+                "S" + suffix);
+        long staleProposalId = createProposal("STALE", List.of(staleInvoiceId));
+        long partialPaymentId = payables.recordPayment(ADMIN, 1, "AP-STALE-PAY-" + suffix,
+                "AP-STALE-PAY-KEY-" + suffix, supplierId, new BigDecimal("1.00"), "EUR", DATE);
+        payables.allocatePayment(ADMIN, 1, partialPaymentId, staleInvoiceId, new BigDecimal("1.00"));
+        assertThrows(IllegalArgumentException.class, () -> payables.reservePaymentProposalForBatch(
+                ADMIN, 1, staleProposalId, "AP-BATCH-STALE-" + suffix));
+        assertTrue(payables.paymentProposalReservation(VIEWER, 1, staleProposalId).isEmpty());
+
+        long foreignCurrencyInvoiceId = postedMatchedInvoice(new BigDecimal("3"), new BigDecimal("40.00"),
+                "G" + suffix);
+        long foreignCurrencyProposalId = createProposal("FOREIGN-CURRENCY", List.of(foreignCurrencyInvoiceId));
+        jdbc.update("UPDATE payables_invoice SET currency = 'GBP' WHERE entity_id = 1 AND id = ?",
+                foreignCurrencyInvoiceId);
+        jdbc.update("UPDATE payables_payment_proposal SET currency = 'GBP' WHERE entity_id = 1 AND id = ?",
+                foreignCurrencyProposalId);
+        assertThrows(IllegalArgumentException.class, () -> payables.reservePaymentProposalForBatch(
+                ADMIN, 1, foreignCurrencyProposalId, "AP-BATCH-GBP-" + suffix));
+        assertTrue(payables.paymentProposalReservation(VIEWER, 1, foreignCurrencyProposalId).isEmpty());
+
+        long otherSupplierId = crm.createAccount(ADMIN, 1, "AP-MIX-SUP-" + suffix,
+                "AP mixed supplier " + suffix, AccountType.ORGANIZATION, null, null,
+                "AP-MIX-VENDOR-" + suffix);
+        long firstInvoiceId = postedMatchedInvoice(new BigDecimal("4"), new BigDecimal("40.00"),
+                "M" + suffix);
+        long secondInvoiceId = postedMatchedInvoiceForSupplier(otherSupplierId, "MIXED-" + suffix,
+                new BigDecimal("5"), new BigDecimal("40.00"));
+        long mixedProposalId = createProposal("MIXED-SUPPLIERS", List.of(firstInvoiceId, secondInvoiceId));
+        assertThrows(IllegalArgumentException.class, () -> payables.reservePaymentProposalForBatch(
+                ADMIN, 1, mixedProposalId, "AP-BATCH-MIXED-" + suffix));
+        assertTrue(payables.paymentProposalReservation(VIEWER, 1, mixedProposalId).isEmpty());
+
+        payables.resolveDispute(ADMIN, 1, disputeId, "Verified", false);
+    }
+
     private long receivedOrder(BigDecimal quantity, BigDecimal unitPrice) {
         return receivedOrderWithReceipt(quantity, unitPrice).orderId();
     }
@@ -1401,7 +1716,7 @@ class PayablesServiceTest {
                 List.of(new PurchaseOrderLineRequest(skuId, quantity, "EA", unitPrice,
                         "AP line " + suffix)));
         procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-        procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Within limit");
+        procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Within limit");
         procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "ACK-" + suffix, DATE);
         return orderId;
     }

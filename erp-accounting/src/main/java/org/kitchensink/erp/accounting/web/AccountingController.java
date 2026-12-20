@@ -18,6 +18,7 @@ import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
 import org.kitchensink.erp.accounting.api.JournalPostingRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
+import org.kitchensink.erp.accounting.api.PeriodCloseChecklist;
 import org.kitchensink.erp.accounting.api.PostingBatch;
 import org.kitchensink.erp.accounting.api.PostingBatchRequest;
 import org.kitchensink.erp.accounting.internal.AccountingCsv;
@@ -134,6 +135,27 @@ public class AccountingController {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         }
     }
+
+    /** Shows Accounting journals for one exact source key and states when owner detail is unavailable. */
+    @GetMapping("/accounting/source-journals")
+    public String sourceJournals(@RequestParam String sourceType, @RequestParam String sourceReference,
+                                 @RequestParam(defaultValue = "0") int page,
+                                 HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("drilldown", accounting.sourceJournals(
+                    actor, entityId, sourceType, sourceReference, page, 20));
+            model.addAttribute("page", page);
+            model.addAttribute("actor", actor);
+            return "accounting/source-journals";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
 
     /** Creates a chart-of-accounts entry. */
     @PostMapping("/accounting/accounts")
@@ -378,6 +400,30 @@ public class AccountingController {
         return update(() -> accounting.closePeriod(actor(session), entityId(session), id, reason),
                 "Accounting period closed.", redirect, "/accounting");
     }
+
+    /** Shows a read-only Accounting checklist without adding a close command. */
+    @GetMapping("/accounting/periods/{id}/checklist")
+    public String periodCloseChecklist(@PathVariable long id,
+                                       @RequestParam(defaultValue = "0") int page,
+                                       HttpSession session, Model model) {
+        if (page < 0 || page > 1000) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid checklist page.");
+        }
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            PeriodCloseChecklist checklist = accounting.periodCloseChecklist(actor, entityId, id, page, 20);
+            model.addAttribute("checklist", checklist);
+            model.addAttribute("checklistPage", page);
+            model.addAttribute("actor", actor);
+            return "accounting/close-checklist";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
 
     /** Reopens the accounting overlay without changing the platform-owned period. */
     @PostMapping("/accounting/periods/{id}/reopen")

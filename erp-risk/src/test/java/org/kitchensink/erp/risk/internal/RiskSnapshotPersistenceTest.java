@@ -43,6 +43,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 /** Verifies legacy upgrade, atomic recovery and immutable input metadata across file DB restarts. */
 class RiskSnapshotPersistenceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor APPROVER = new Actor("procurement-approver", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
     @TempDir Path directory;
@@ -125,6 +126,7 @@ class RiskSnapshotPersistenceTest {
         try (var context = open()) {
             var platform = context.getBean(PlatformService.class);
             platform.createFiscalPeriod(ADMIN, 1, "FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+            platform.createLocalPersona(ADMIN, APPROVER.id(), "Procurement approver", Actor.Role.ADMIN);
             var crm = context.getBean(CrmService.class);
             supplierId = crm.createAccount(ADMIN, 1, "PERSIST-SUP", "Persisted supplier",
                     org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, null, "PERSIST-VENDOR");
@@ -146,7 +148,7 @@ class RiskSnapshotPersistenceTest {
                     java.util.List.of(new org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest(
                             skuId, new BigDecimal("10"), "RKE", new BigDecimal("50"), null)));
             procurement.submitPurchaseOrder(ADMIN, 1, orderId);
-            procurement.approvePurchaseOrder(ADMIN, 1, orderId, "Approved");
+            procurement.approvePurchaseOrder(APPROVER, 1, orderId, "Approved");
             procurement.acknowledgePurchaseOrder(ADMIN, 1, orderId, "PERSIST-ACK", DATE);
             var ap = context.getBean(PayablesService.class);
             invoiceId = ap.createSupplierInvoice(ADMIN, 1, "PERSIST-AP", "PERSIST-AP-KEY", supplierId,
@@ -281,12 +283,18 @@ class RiskSnapshotPersistenceTest {
                     LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
             pricing.setFxRate(ADMIN, 1, "USD", "EUR", DATE, new BigDecimal("0.800000"));
             var receivables = context.getBean(ReceivablesService.class);
+            var jdbc = context.getBean(JdbcTemplate.class);
             receivables.configurePaymentTerms(ADMIN, 1, 30);
             invoiceId = receivables.createManualInvoice(ADMIN, 1, "PERSIST-FX-INVOICE",
                     "PERSIST-FX-INVOICE-KEY", customerId, "USD", DATE, "DE",
                     java.util.List.of(new ManualInvoiceLineRequest(null, "Foreign-currency receivable",
                             BigDecimal.ONE, new BigDecimal("100.00"), "PERSIST-FX-VAT")));
+            String functionalCurrency = platform.legalEntity(ADMIN, 1).currency();
+            jdbc.update("UPDATE receivables_invoice SET currency = ? WHERE entity_id = 1 AND id = ?",
+                    functionalCurrency, invoiceId);
             receivables.postInvoice(ADMIN, 1, invoiceId);
+            jdbc.update("UPDATE receivables_invoice SET currency = 'USD' WHERE entity_id = 1 AND id = ?",
+                    invoiceId);
             var risk = context.getBean(RiskService.class);
             assertEquals(new BigDecimal("96.00"), risk.exposure(VIEWER, 1, customerId, DATE).openArFunctional());
             var scenario = risk.runStress(ADMIN, 1, "PERSIST-FX-SCENARIO", DATE,

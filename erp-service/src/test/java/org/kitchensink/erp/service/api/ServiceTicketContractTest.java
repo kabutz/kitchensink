@@ -102,6 +102,9 @@ class ServiceTicketContractTest {
         assertInvalidTicket(values -> values.warrantyEvidenceReference = " ");
         assertInvalidTicket(values -> values.slaEvidenceReference = " ");
         assertInvalidTicket(values -> values.history = List.of());
+        TicketValues missingSkillSnapshot = new TicketValues();
+        missingSkillSnapshot.skillSnapshot = null;
+        assertThrows(NullPointerException.class, missingSkillSnapshot::build);
         assertInvalidTicket(values -> values.warrantyCoverage = coverage(99, 60, "SERIAL-1", "LEAK", OPENED_ON));
         assertInvalidTicket(values -> values.warrantyCoverage = coverage(50, 99, "SERIAL-1", "LEAK", OPENED_ON));
         assertInvalidTicket(values -> values.warrantyCoverage = coverage(50, 60, "OTHER", "LEAK", OPENED_ON));
@@ -170,13 +173,15 @@ class ServiceTicketContractTest {
         private String slaEvidenceReference = "SLA-DOC";
         private List<ServiceTicketHistoryEntry> history = new ArrayList<>(List.of(
                 history(1, "open", "OPENED", null, ServiceTicketState.OPEN, "Ticket opened", "admin")));
+        private ServiceTicketSkillSnapshot skillSnapshot = new ServiceTicketSkillSnapshot(
+                ServiceTicketSkillSnapshot.MappingStatus.UNRESOLVED, null, List.of());
 
         private ServiceTicket build() {
             return new ServiceTicket(id, entityId, reference, assetId, customerAccountId, customerReference,
                     customerName, skuId, skuCode, skuName, serialCode, sourceSalesOrderId,
                     sourceSalesOrderReference, sourceShipmentId, sourceShipmentReference, issueCode, description,
                     openedAt, openedOn, state, warrantyCoverage, warrantyEvidenceReference, slaPolicy,
-                    businessHoursCalendar, slaEvidenceReference, history);
+                    businessHoursCalendar, slaEvidenceReference, history, skillSnapshot);
         }
     }
 }

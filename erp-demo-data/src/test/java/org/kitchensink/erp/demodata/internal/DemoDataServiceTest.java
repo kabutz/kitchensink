@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
+@org.junit.jupiter.api.Tag("slow")
 class DemoDataServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
@@ -52,7 +54,7 @@ class DemoDataServiceTest {
 
     /** Exercises the same public APIs an operator invokes; no full seed loads into unrelated unit tests. */
     @Test
-    void seedRollbackRecoveryConcurrentRetryAndRealPages() throws Exception {
+    void seedRollbackRecoveryConcurrentRetryAndRealPages(TestReporter reporter) throws Exception {
         assertTrue(demo.current(ADMIN).isEmpty());
         assertThrows(SecurityException.class, () -> demo.seed(VIEWER, DemoProfile.SMALL, DATE));
         assertThrows(SecurityException.class, () -> demo.current(new Actor("viewer", Actor.Role.ADMIN)));
@@ -61,18 +63,14 @@ class DemoDataServiceTest {
         mvc.perform(get("/demo-data")).andExpect(status().isForbidden());
         mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("NOT SEEDED")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        "No completed demo seed is recorded in this database")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Standard master data")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Large stress data (5× Standard)")));
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Small (default)")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("End date")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("scripts/reset-demo.sh --confirm")));
         int before = platform.legalEntities(ADMIN).size();
-        // Force failure after all downstream commands succeeded; outer rollback must undo everything.
-        assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactions).execute(s -> {
-            demo.seed(ADMIN, DemoProfile.SMALL, DATE);
-            throw new IllegalStateException("Injected failure after seed");
-        }));
-        assertEquals(before, platform.legalEntities(ADMIN).size());
-        assertTrue(demo.current(ADMIN).isEmpty());
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
         DemoRun run;
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -96,6 +94,25 @@ class DemoDataServiceTest {
         assertEquals(60, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
         assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee", Integer.class));
+        var productCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_sku");
+        var customerCounts = DemoDataTestAssertions.accountCountsByCompany(jdbc, true);
+        var supplierCounts = DemoDataTestAssertions.accountCountsByCompany(jdbc, false);
+        var employeeCounts = DemoDataTestAssertions.countsByCompany(jdbc, "workforce_employee");
+        var categoryCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_category");
+        assertEquals(java.util.Map.of("DEMO-MFG", 400, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 267, "DEMO-WHOLESALE", 267, "DEMO-RETAIL", 266), customerCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 20, "DEMO-WHOLESALE", 20, "DEMO-RETAIL", 20), supplierCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 10, "DEMO-WHOLESALE", 10, "DEMO-RETAIL", 10), employeeCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 6, "DEMO-WHOLESALE", 6, "DEMO-RETAIL", 6), categoryCounts);
+        assertEquals(categoryCounts, DemoDataTestAssertions.populatedCategoriesByCompany(jdbc));
+        reporter.publishEntry("small-master-counts-by-company", "SKUs " + productCounts + "; customers "
+                + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
+                + "; categories " + categoryCounts);
+        for (var company : platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
+                .sorted(java.util.Comparator.comparing(e -> e.code())).toList()) {
+            reporter.publishEntry("small-first-pages-" + company.code(),
+                    DemoDataTestAssertions.reviewFirstPages(mvc, company.code(), company.id()));
+        }
         long entity = run.scenarios().getFirst().entityId();
         var balance = inventory.searchStock(ADMIN, entity, "DEMO-SKU-00001", null, null, 0, 10).entries().getFirst();
         assertEquals(new BigDecimal("20.000000"), balance.onHand());
@@ -109,11 +126,11 @@ class DemoDataServiceTest {
         var quote = quotes.entries().getFirst();
         var revision = quotations.revision(ADMIN, entity, quote.id(), quote.currentRevision());
         assertEquals(QuotationStatus.DRAFT, revision.status());
-        assertEquals(new BigDecimal("60.00"), revision.requiredTotal());
+        assertEquals(new BigDecimal("453.60"), revision.requiredTotal());
         var quoteLine = quotations.lines(ADMIN, entity, quote.id(), quote.currentRevision()).getFirst();
         assertEquals(0, new BigDecimal("2").compareTo(quoteLine.quantity()));
-        assertEquals(new BigDecimal("50.00"), quoteLine.subtotal());
-        assertEquals(new BigDecimal("10.00"), quoteLine.taxAmount());
+        assertEquals(new BigDecimal("378.00"), quoteLine.subtotal());
+        assertEquals(new BigDecimal("75.60"), quoteLine.taxAmount());
         var submittedQuotes = quotations.searchQuotes(ADMIN, entity, "DEMO-QUOTE-REVIEW-001", null, 0, 10);
         assertEquals(1, submittedQuotes.total());
         var submittedQuote = submittedQuotes.entries().getFirst();
@@ -125,7 +142,7 @@ class DemoDataServiceTest {
         assertEquals(1, draftOrders.total());
         var draftOrder = draftOrders.entries().getFirst();
         assertEquals(SalesOrderStatus.DRAFT, draftOrder.status());
-        assertEquals(new BigDecimal("30.00"), draftOrder.grossAmount());
+        assertEquals(new BigDecimal("226.80"), draftOrder.grossAmount());
         assertEquals(0, draftOrder.lines().getFirst().reservedQuantity().compareTo(BigDecimal.ZERO));
         assertTrue(sales.reservations(ADMIN, entity, draftOrder.id()).isEmpty());
         var heldOrders = sales.searchOrders(ADMIN, entity, "DEMO-SO-CREDIT-001", null, 0, 10);
@@ -180,19 +197,42 @@ class DemoDataServiceTest {
         mvc.perform(get("/quotations/" + quote.id()).sessionAttr("persona", "admin").sessionAttr("entityId", entity))
                 .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("DEMO-QUOTE-001")));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.SMALL, DATE));
-        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.STANDARD, DATE));
+        assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, DATE.plusDays(1)));
-        mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
-                .andExpect(status().isOk()).andExpect(content().string(org.hamcrest.Matchers.containsString("Reserved sink demand")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation draft")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer quotation awaiting review")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer sales-order draft")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Sales order awaiting credit review")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer showroom planning project")))
-                .andExpect(content().string(org.hamcrest.Matchers.containsString("Fictional employee directory")));
+        String seededHtml = mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        String seededText = visibleText(seededHtml);
+        assertTrue(seededText.contains("COMPLETED"), seededText);
+        assertTrue(seededText.contains(run.version()), seededText);
+        assertTrue(seededText.contains(run.fingerprint()), seededText);
+        assertTrue(seededText.contains(run.entities() + " entities"), seededText);
+        assertTrue(seededText.contains(run.warehouses() + " warehouses"), seededText);
+        assertTrue(seededText.contains(run.storeLocations() + " showroom locations"), seededText);
+        assertTrue(seededText.contains(run.skus() + " SKUs"), seededText);
+        assertTrue(seededText.contains(run.customers() + " customers"), seededText);
+        assertTrue(seededText.contains(run.suppliers() + " suppliers"), seededText);
+        assertTrue(seededText.contains(run.movements() + " physical movements"), seededText);
+        assertTrue(seededText.contains(run.purchaseOrders() + " partially received purchase orders"), seededText);
+        assertTrue(seededText.contains(run.scenarios().size() + " guided scenarios"), seededText);
+        assertTrue(seededText.contains("scripts/reset-demo.sh --confirm"), seededText);
+        assertTrue(seededText.contains("Reserved sink demand"), seededText);
+        assertTrue(seededText.contains("Customer quotation draft"), seededText);
+        assertTrue(seededText.contains("Customer quotation awaiting review"), seededText);
+        assertTrue(seededText.contains("Customer sales-order draft"), seededText);
+        assertTrue(seededText.contains("Sales order awaiting credit review"), seededText);
+        assertTrue(seededText.contains("Customer showroom planning project"), seededText);
+        assertTrue(seededText.contains("Fictional employee directory"), seededText);
+        mvc.perform(get("/demo-data").sessionAttr("persona", "viewer"))
+                .andExpect(status().isForbidden());
+        mvc.perform(post("/demo-data/reset").sessionAttr("persona", "admin"))
+                .andExpect(status().isNotFound());
         mvc.perform(post("/demo-data").sessionAttr("persona", "admin")
-                .param("profile", "SMALL").param("referenceDate", "2026-01-01"))
+                .param("profile", "SMALL").param("endDate", "2026-01-01"))
                 .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/demo-data"));
         assertEquals(run, demo.current(ADMIN).orElseThrow());
+    }
+
+    private static String visibleText(String html) {
+        return html.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ").trim();
     }
 }

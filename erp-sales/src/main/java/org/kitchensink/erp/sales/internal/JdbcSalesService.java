@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.HexFormat;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -46,9 +47,12 @@ import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
 import org.kitchensink.erp.sales.api.SalesBillingLine;
 import org.kitchensink.erp.sales.api.SalesBacklogLine;
+import org.kitchensink.erp.sales.api.SalesCheckoutOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesCheckoutOrderRequest;
 import org.kitchensink.erp.sales.api.SalesCommission;
 import org.kitchensink.erp.sales.api.SalesHistory;
 import org.kitchensink.erp.sales.api.SalesOrder;
+import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
@@ -60,6 +64,7 @@ import org.kitchensink.erp.sales.api.SalesReturnLine;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -72,6 +77,7 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public final class JdbcSalesService implements SalesService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    private static final int CHECKOUT_SOURCE_VERSION = 1;
     private static final BigDecimal DEFAULT_COMMISSION = new BigDecimal("5.000");
     private static final int MAX_PAGE = 1000;
     private static final int MAX_SIZE = 100;
@@ -266,6 +272,77 @@ public final class JdbcSalesService implements SalesService {
         audit(actor, "Sales order draft created from quotation: " + ref);
         appendOrderHistory(actor, entityId, orderId, null, SalesOrderStatus.DRAFT,
                 "Accepted quotation conversion " + conversion.reference() + " recorded.");
+        return orderId;
+    }
+
+    @Override
+    @Transactional
+    public long createOrderFromCheckout(Actor actor, long entityId, String orderReference,
+                                        SalesCheckoutOrderRequest request) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        String reference = code(orderReference, 30, "sales order reference");
+        SalesCheckoutOrderRequest source = checkoutSourceRequest(actor, request);
+        String hash = checkoutPayloadHash(reference, source);
+        CheckoutOrder prior = existingCheckoutOrder(entityId, source.sourceCheckoutId());
+        if (prior != null) {
+            if (prior.reference().equals(reference) && prior.payloadHash().equals(hash)) {
+                return prior.orderId();
+            }
+            throw new IllegalArgumentException("Checkout source was already used with a different order payload.");
+        }
+        Long existing = existingOrderId(entityId, reference, hash, "CHECKOUT");
+        if (existing != null) {
+            throw new IllegalStateException("Checkout order is missing its persisted source snapshot.");
+        }
+
+        String entityCurrency = checkoutCurrency(platform.legalEntity(actor, entityId).currency(),
+                "entity functional currency");
+        if (!source.currency().equals(entityCurrency) || !source.functionalCurrency().equals(entityCurrency)) {
+            throw new IllegalArgumentException("Checkout target and functional currencies must match the entity.");
+        }
+        CrmAccount account = customer(actor, entityId, source.accountId());
+        if (account.creditStatus() != CreditStatus.APPROVED) {
+            throw new IllegalArgumentException("CRM credit must be APPROVED before a checkout order can reserve stock.");
+        }
+        PricingPriceBook book = pricing.priceBook(actor, entityId, source.priceBookId());
+        if (!book.currency().equals(source.sourceCurrency())
+                || book.customerAccountId() != null && book.customerAccountId() != source.accountId()) {
+            throw new IllegalArgumentException("Checkout source price book does not match its captured customer/currency.");
+        }
+
+        List<CatalogSku> skus = new ArrayList<>();
+        for (SalesCheckoutOrderLineRequest line : source.lines()) {
+            CatalogSku sku = sellableSku(actor, entityId, line.skuId());
+            if (!sku.sku().equals(line.skuCode()) || !sku.unitCode().equals(line.unitCode())) {
+                throw new IllegalArgumentException("Checkout SKU code or base unit no longer matches the source.");
+            }
+            skus.add(sku);
+        }
+
+        long orderId = createHeader(actor, entityId, reference, hash, account, source.accountReference(),
+                source.accountName(), source.currency(), source.pricedOn(), source.priceBookId(),
+                "CHECKOUT", null, null, null, source.lines().size());
+        for (int index = 0; index < source.lines().size(); index++) {
+            SalesCheckoutOrderLineRequest line = source.lines().get(index);
+            LineAmounts amounts = new LineAmounts(line.targetSubtotal(), line.targetDiscount(),
+                    line.netAmount(), line.taxAmount(), line.grossAmount());
+            insertCheckoutOrderLine(entityId, orderId, skus.get(index), line, amounts);
+        }
+        insertCheckoutSource(entityId, orderId, source);
+        insertCheckoutSourceLines(entityId, orderId, source.lines());
+        recalculateCommission(entityId, orderId);
+        audit(actor, "Sales order draft created from checkout: " + reference);
+        appendOrderHistory(actor, entityId, orderId, null, SalesOrderStatus.DRAFT,
+                "Checkout source " + source.sourceCheckoutId() + " snapshot version "
+                        + source.sourceSnapshotVersion() + " captured.");
+        submitOrder(actor, entityId, orderId);
+        LocalDate reservedOn = LocalDate.now(clock);
+        for (SalesCheckoutOrderLineRequest line : source.lines()) {
+            reserveLine(actor, entityId, orderId, line.lineNumber(),
+                    "CHECKOUT-" + source.sourceCheckoutId() + "-" + line.lineNumber(),
+                    line.quantity(), reservedOn, null, null);
+        }
         return orderId;
     }
 
@@ -528,15 +605,36 @@ public final class JdbcSalesService implements SalesService {
     @Override
     @Transactional
     public long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey) {
+        return fulfillReservation(actor, entityId, reservationId, fulfillmentKey, null, false);
+    }
+
+    @Override
+    @Transactional
+    public long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey,
+                                   LocalDate shippedOn) {
+        return fulfillReservation(actor, entityId, reservationId, fulfillmentKey, shippedOn, true);
+    }
+
+    private long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey,
+                                    LocalDate shippedOn, boolean dateAware) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         String key = code(fulfillmentKey, 60, "fulfillment retry key");
+        LocalDate shipmentDate = dateAware ? requiredDate(shippedOn, "shipment date") : null;
         Long prior = jdbc.query("SELECT id FROM sales_order_reservation WHERE entity_id = ? AND fulfillment_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
         if (prior != null) {
             SalesReservation completed = reservationRow(entityId, prior);
             if (completed.id() == reservationId) {
-                return completed.inventoryMovementId();
+                if (!dateAware) {
+                    return completed.inventoryMovementId();
+                }
+                long movementId = inventory.fulfillReservation(actor, entityId,
+                        completed.inventoryReservationId(), shipmentDate);
+                if (completed.inventoryMovementId() == null || completed.inventoryMovementId() != movementId) {
+                    throw new IllegalStateException("Sales fulfillment does not match its Inventory movement.");
+                }
+                return movementId;
             }
             throw new IllegalArgumentException("Fulfillment retry key already belongs to another reservation.");
         }
@@ -557,7 +655,9 @@ public final class JdbcSalesService implements SalesService {
             throw new IllegalArgumentException("Credit-held or inactive orders cannot be fulfilled.");
         }
         SalesOrderLine line = requireLine(entityId, reservation.orderId(), reservation.lineNumber());
-        long movementId = inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId());
+        long movementId = dateAware
+                ? inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId(), shipmentDate)
+                : inventory.fulfillReservation(actor, entityId, reservation.inventoryReservationId());
         jdbc.update("UPDATE sales_order_reservation SET status = 'FULFILLED', fulfillment_key = ?, "
                         + "inventory_movement_id = ? WHERE entity_id = ? AND id = ? AND status = 'ACTIVE'",
                 key, movementId, entityId, reservationId);
@@ -859,6 +959,14 @@ public final class JdbcSalesService implements SalesService {
     private long createHeader(Actor actor, long entityId, String reference, String hash, CrmAccount account,
                               String currency, LocalDate orderDate, long priceBookId, String sourceType,
                               Long quotationId, Integer quotationRevision, Long conversionId, int lineCount) {
+        return createHeader(actor, entityId, reference, hash, account, account.reference(), account.name(), currency,
+                orderDate, priceBookId, sourceType, quotationId, quotationRevision, conversionId, lineCount);
+    }
+
+    private long createHeader(Actor actor, long entityId, String reference, String hash, CrmAccount account,
+                              String accountReference, String accountName, String currency, LocalDate orderDate,
+                              long priceBookId, String sourceType, Long quotationId,
+                              Integer quotationRevision, Long conversionId, int lineCount) {
         if (lineCount < 1 || lineCount > 40) {
             throw new IllegalArgumentException("A sales order must contain 1–40 lines.");
         }
@@ -868,7 +976,7 @@ public final class JdbcSalesService implements SalesService {
                         + "source_type, quotation_id, quotation_revision, quotation_conversion_id, "
                         + "credit_status, sales_rep_id, commission_rate, commission_estimate, created_by) "
                         + "VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
-                entityId, reference, hash, account.id(), account.reference(), account.name(), currency,
+                entityId, reference, hash, account.id(), accountReference, accountName, currency,
                 orderDate, priceBookId, sourceType, quotationId, quotationRevision, conversionId,
                 account.creditStatus().name(), actor.id(), rate, actor.id());
     }
@@ -888,6 +996,84 @@ public final class JdbcSalesService implements SalesService {
                 priceSource, negotiationReason, quotationLineNumber);
     }
 
+    private void insertCheckoutOrderLine(long entityId, long orderId, CatalogSku sku,
+                                         SalesCheckoutOrderLineRequest source, LineAmounts amounts) {
+        jdbc.update("INSERT INTO sales_order_line (entity_id, order_id, line_number, sku_id, sku_code, "
+                        + "description, unit_code, original_quantity, ordered_quantity, unit_price, subtotal, "
+                        + "discount, net_amount, tax_amount, gross_amount, tax_category, tax_rate, tax_inclusive, "
+                        + "price_source, negotiation_reason, quotation_line_number) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PRICING', NULL, NULL)",
+                entityId, orderId, source.lineNumber(), sku.id(), source.skuCode(), source.description(),
+                source.unitCode(), source.quantity(), source.quantity(), source.targetEffectiveUnitPrice(),
+                amounts.subtotal(), amounts.discount(), amounts.net(), amounts.tax(), amounts.gross(),
+                source.taxCategory(), source.taxRatePercent(), source.taxInclusive());
+    }
+
+    private void insertCheckoutSource(long entityId, long orderId, SalesCheckoutOrderRequest source) {
+        SalesOrderAddressSnapshot billTo = source.billTo();
+        SalesOrderAddressSnapshot shipTo = source.shipTo();
+        SalesShippingSnapshot shipping = source.shipping();
+        Object[] values = {
+                entityId, orderId, source.sourceCheckoutId(), source.sourceActorId(), source.sourceSnapshotVersion(),
+                source.accountId(), source.accountReference(), source.accountName(), source.priceBookId(),
+                source.pricedOn(), source.sourceCurrency(), source.currency(), source.functionalCurrency(),
+                source.fxRate(), source.fxAsOf(),
+                billTo.sourceCrmAddressId(), billTo.sourceCrmRevision(), billTo.line1(), billTo.line2(),
+                billTo.city(), billTo.region(), billTo.postalCode(), billTo.countryCode(),
+                shipTo.sourceCrmAddressId(), shipTo.sourceCrmRevision(), shipTo.line1(), shipTo.line2(),
+                shipTo.city(), shipTo.region(), shipTo.postalCode(), shipTo.countryCode(),
+                shipping.optionCode(), shipping.methodCode(), shipping.description(),
+                shipping.sourceNet(), shipping.sourceTax(), shipping.sourceGross(), shipping.netAmount(),
+                shipping.taxAmount(), shipping.grossAmount(), shipping.taxCategory(), shipping.taxRuleId(),
+                shipping.taxRatePercent(), shipping.taxInclusive(),
+                source.sourceMerchandiseNet(), source.sourceMerchandiseTax(), source.sourceMerchandiseGross(),
+                source.sourceTotal(), source.merchandiseNet(), source.merchandiseTax(),
+                source.merchandiseGross(), source.total()
+        };
+        String columns = "entity_id, order_id, source_checkout_id, source_actor_id, source_snapshot_version, "
+                + "account_id, account_reference, account_name, price_book_id, priced_on, source_currency, "
+                + "currency, functional_currency, fx_rate, fx_as_of, bill_to_address_id, bill_to_revision, "
+                + "bill_to_line1, bill_to_line2, bill_to_city, bill_to_region, bill_to_postal_code, "
+                + "bill_to_country_code, ship_to_address_id, ship_to_revision, ship_to_line1, ship_to_line2, "
+                + "ship_to_city, ship_to_region, ship_to_postal_code, ship_to_country_code, shipping_option_code, "
+                + "shipping_method_code, shipping_description, shipping_source_net, shipping_source_tax, "
+                + "shipping_source_gross, shipping_net, shipping_tax, shipping_gross, shipping_tax_category, "
+                + "shipping_tax_rule_id, shipping_tax_rate, shipping_tax_inclusive, source_merchandise_net, "
+                + "source_merchandise_tax, source_merchandise_gross, source_total, merchandise_net, "
+                + "merchandise_tax, merchandise_gross, total";
+        int inserted = jdbc.update("INSERT INTO sales_order_checkout_source (" + columns + ") VALUES ("
+                + placeholders(values.length) + ")", values);
+        if (inserted != 1) {
+            throw new IllegalStateException("Checkout source snapshot was not persisted.");
+        }
+    }
+
+    private void insertCheckoutSourceLines(long entityId, long orderId,
+                                           List<SalesCheckoutOrderLineRequest> lines) {
+        String columns = "entity_id, order_id, line_number, sku_id, sku_code, description, unit_code, quantity, "
+                + "source_base_unit_price, source_effective_unit_price, source_subtotal, "
+                + "source_promotion_discount, source_coupon_discount, source_discount, source_net_amount, "
+                + "source_tax_amount, source_gross_amount, target_base_unit_price, target_effective_unit_price, "
+                + "target_subtotal, target_discount, tax_category, tax_rule_id, tax_rate, tax_inclusive, "
+                + "promotion_code, coupon_code";
+        for (SalesCheckoutOrderLineRequest line : lines) {
+            Object[] values = {
+                    entityId, orderId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                    line.unitCode(), line.quantity(), line.sourceBaseUnitPrice(), line.sourceEffectiveUnitPrice(),
+                    line.sourceSubtotal(), line.sourcePromotionDiscount(), line.sourceCouponDiscount(),
+                    line.sourceDiscount(), line.sourceNetAmount(), line.sourceTaxAmount(), line.sourceGrossAmount(),
+                    line.targetBaseUnitPrice(), line.targetEffectiveUnitPrice(), line.targetSubtotal(),
+                    line.targetDiscount(), line.taxCategory(), line.taxRuleId(), line.taxRatePercent(),
+                    line.taxInclusive(), line.promotionCode(), line.couponCode()
+            };
+            int inserted = jdbc.update("INSERT INTO sales_order_checkout_source_line (" + columns + ") VALUES ("
+                    + placeholders(values.length) + ")", values);
+            if (inserted != 1) {
+                throw new IllegalStateException("Checkout source line snapshot was not persisted.");
+            }
+        }
+    }
+
     private Long existingOrderId(long entityId, String reference, String hash, String sourceType) {
         List<Long> matches = jdbc.query("SELECT id FROM sales_order WHERE entity_id = ? AND reference = ? "
                         + "AND payload_hash = ? AND source_type = ?",
@@ -901,6 +1087,14 @@ public final class JdbcSalesService implements SalesService {
             throw new IllegalArgumentException("Sales order reference already belongs to a different request.");
         }
         return null;
+    }
+
+    private CheckoutOrder existingCheckoutOrder(long entityId, long sourceCheckoutId) {
+        return jdbc.query("SELECT o.id, o.reference, o.payload_hash FROM sales_order_checkout_source s "
+                        + "JOIN sales_order o ON o.entity_id = s.entity_id AND o.id = s.order_id "
+                        + "WHERE s.entity_id = ? AND s.source_checkout_id = ?",
+                (rs, row) -> new CheckoutOrder(rs.getLong("id"), rs.getString("reference"),
+                        rs.getString("payload_hash")), entityId, sourceCheckoutId).stream().findFirst().orElse(null);
     }
 
     private OrderHeader header(long entityId, long orderId) {
@@ -1207,6 +1401,316 @@ public final class JdbcSalesService implements SalesService {
         return List.copyOf(normalized);
     }
 
+    private SalesCheckoutOrderRequest checkoutSourceRequest(Actor actor, SalesCheckoutOrderRequest request) {
+        if (request == null) {
+            throw new IllegalArgumentException("A complete checkout source is required.");
+        }
+        if (request.sourceCheckoutId() < 1 || request.accountId() < 1 || request.priceBookId() < 1) {
+            throw new IllegalArgumentException("Checkout, customer and price-book identifiers must be positive.");
+        }
+        String sourceActorId = required(request.sourceActorId(), 40, "source actor ID");
+        if (!sourceActorId.equals(actor.id())) {
+            throw new IllegalArgumentException("Checkout source must be consumed by its original persona.");
+        }
+        if (request.sourceSnapshotVersion() != CHECKOUT_SOURCE_VERSION) {
+            throw new IllegalArgumentException("Checkout source snapshot version is not supported.");
+        }
+        String accountReference = snapshotText(request.accountReference(), 40, "source account reference", false);
+        String accountName = snapshotText(request.accountName(), 120, "source account name", false);
+        LocalDate pricedOn = requiredDate(request.pricedOn(), "checkout pricing date");
+        String sourceCurrency = checkoutCurrency(request.sourceCurrency(), "source currency");
+        String currency = checkoutCurrency(request.currency(), "target currency");
+        String functionalCurrency = checkoutCurrency(request.functionalCurrency(), "functional currency");
+        if (!currency.equals(functionalCurrency)) {
+            throw new IllegalArgumentException("Checkout target and captured functional currencies must match.");
+        }
+        BigDecimal fxRate = checkoutRate(request.fxRate());
+        LocalDate fxAsOf = request.fxAsOf();
+        if (sourceCurrency.equals(currency)) {
+            if (fxRate.compareTo(BigDecimal.ONE) != 0 || fxAsOf != null) {
+                throw new IllegalArgumentException("Same-currency checkout sources require a unit FX rate and no FX date.");
+            }
+        } else if (fxAsOf == null || fxAsOf.isAfter(pricedOn)) {
+            throw new IllegalArgumentException("Foreign-currency checkout sources require an effective FX date.");
+        }
+
+        SalesOrderAddressSnapshot billTo = checkoutAddress(request.billTo(), "billing");
+        SalesOrderAddressSnapshot shipTo = checkoutAddress(request.shipTo(), "shipping");
+        SalesShippingSnapshot shipping = checkoutShipping(request.shipping());
+        List<SalesCheckoutOrderLineRequest> lines = checkoutLines(request.lines());
+        BigDecimal sourceMerchandiseNet = checkoutAmount(request.sourceMerchandiseNet(), "source merchandise net");
+        BigDecimal sourceMerchandiseTax = checkoutAmount(request.sourceMerchandiseTax(), "source merchandise tax");
+        BigDecimal sourceMerchandiseGross = checkoutAmount(request.sourceMerchandiseGross(),
+                "source merchandise gross");
+        BigDecimal sourceTotal = checkoutAmount(request.sourceTotal(), "source total");
+        BigDecimal merchandiseNet = checkoutAmount(request.merchandiseNet(), "target merchandise net");
+        BigDecimal merchandiseTax = checkoutAmount(request.merchandiseTax(), "target merchandise tax");
+        BigDecimal merchandiseGross = checkoutAmount(request.merchandiseGross(), "target merchandise gross");
+        BigDecimal total = checkoutAmount(request.total(), "target total");
+
+        BigDecimal lineNet = ZERO;
+        BigDecimal lineTax = ZERO;
+        BigDecimal lineGross = ZERO;
+        for (SalesCheckoutOrderLineRequest line : lines) {
+            if (line.sourceNetAmount().add(line.sourceTaxAmount()).compareTo(line.sourceGrossAmount()) != 0) {
+                throw new IllegalArgumentException("Source-currency line net, tax and gross do not reconcile.");
+            }
+            lineNet = lineNet.add(line.sourceNetAmount());
+            lineTax = lineTax.add(line.sourceTaxAmount());
+            lineGross = lineGross.add(line.sourceGrossAmount());
+        }
+        if (lineNet.compareTo(sourceMerchandiseNet) != 0 || lineTax.compareTo(sourceMerchandiseTax) != 0
+                || lineGross.compareTo(sourceMerchandiseGross) != 0
+                || sourceMerchandiseNet.add(sourceMerchandiseTax).compareTo(sourceMerchandiseGross) != 0
+                || sourceTotal.compareTo(sourceMerchandiseGross.add(shipping.sourceGross())) != 0
+                || shipping.sourceNet().add(shipping.sourceTax()).compareTo(shipping.sourceGross()) != 0) {
+            throw new IllegalArgumentException("Checkout source-currency merchandise or shipping totals are inconsistent.");
+        }
+        return new SalesCheckoutOrderRequest(request.sourceCheckoutId(), sourceActorId,
+                request.sourceSnapshotVersion(), request.accountId(), accountReference, accountName,
+                request.priceBookId(), pricedOn, sourceCurrency, currency, functionalCurrency, fxRate, fxAsOf,
+                billTo, shipTo, shipping, lines, sourceMerchandiseNet, sourceMerchandiseTax,
+                sourceMerchandiseGross, sourceTotal, merchandiseNet, merchandiseTax, merchandiseGross, total);
+    }
+
+    private SalesOrderAddressSnapshot checkoutAddress(SalesOrderAddressSnapshot address, String label) {
+        if (address == null || address.sourceCrmAddressId() < 1 || address.sourceCrmRevision() < 1) {
+            throw new IllegalArgumentException("Checkout " + label + " address identity and revision are required.");
+        }
+        return new SalesOrderAddressSnapshot(address.sourceCrmAddressId(), address.sourceCrmRevision(),
+                snapshotText(address.line1(), 160, label + " address line 1", false),
+                snapshotText(address.line2(), 160, label + " address line 2", true),
+                snapshotText(address.city(), 120, label + " address city", false),
+                snapshotText(address.region(), 120, label + " address region", true),
+                snapshotText(address.postalCode(), 40, label + " address postal code", true),
+                country(address.countryCode()));
+    }
+
+    private SalesShippingSnapshot checkoutShipping(SalesShippingSnapshot shipping) {
+        if (shipping == null) {
+            throw new IllegalArgumentException("Complete shipping estimate evidence is required.");
+        }
+        String optionCode = required(shipping.optionCode(), 40, "shipping option code").toUpperCase(Locale.ROOT);
+        String methodCode = code(shipping.methodCode(), 40, "shipping method code");
+        if (!optionCode.equals("STANDARD_DELIVERY") || !methodCode.equals("DELIVERY")) {
+            throw new IllegalArgumentException("Only the captured STANDARD_DELIVERY estimate is supported.");
+        }
+        String description = snapshotText(shipping.description(), 160, "shipping description", false);
+        String taxCategory = snapshotText(shipping.taxCategory(), 30, "shipping tax category", false);
+        if (shipping.taxRuleId() < 1) {
+            throw new IllegalArgumentException("Shipping tax-rule identity must be positive.");
+        }
+        return new SalesShippingSnapshot(optionCode, methodCode, description,
+                checkoutAmount(shipping.sourceNet(), "source shipping net"),
+                checkoutAmount(shipping.sourceTax(), "source shipping tax"),
+                checkoutAmount(shipping.sourceGross(), "source shipping gross"),
+                checkoutAmount(shipping.netAmount(), "target shipping net"),
+                checkoutAmount(shipping.taxAmount(), "target shipping tax"),
+                checkoutAmount(shipping.grossAmount(), "target shipping gross"), taxCategory,
+                shipping.taxRuleId(), checkoutTaxRate(shipping.taxRatePercent()), shipping.taxInclusive());
+    }
+
+    private List<SalesCheckoutOrderLineRequest> checkoutLines(List<SalesCheckoutOrderLineRequest> requested) {
+        if (requested == null || requested.isEmpty() || requested.size() > 40) {
+            throw new IllegalArgumentException("A checkout order needs 1–40 complete source lines.");
+        }
+        Set<Long> skuIds = new HashSet<>();
+        List<SalesCheckoutOrderLineRequest> lines = new ArrayList<>();
+        for (int index = 0; index < requested.size(); index++) {
+            SalesCheckoutOrderLineRequest line = requested.get(index);
+            if (line == null || line.lineNumber() != index + 1 || line.skuId() < 1
+                    || !skuIds.add(line.skuId()) || line.taxRuleId() < 1) {
+                throw new IllegalArgumentException("Checkout lines need contiguous numbers and distinct positive SKU/tax IDs.");
+            }
+            BigDecimal quantity = checkoutQuantity(line.quantity());
+            String skuCode = snapshotText(line.skuCode(), 60, "source SKU code", false);
+            String description = snapshotText(line.description(), 160, "source item description", false);
+            String unitCode = snapshotText(line.unitCode(), 20, "source unit code", false);
+            String taxCategory = snapshotText(line.taxCategory(), 30, "line tax category", false);
+            String promotionCode = optionalText(line.promotionCode());
+            String couponCode = optionalText(line.couponCode());
+            if (promotionCode.length() > 40 || couponCode.length() > 40) {
+                throw new IllegalArgumentException("Promotion and coupon codes must be at most 40 characters.");
+            }
+            lines.add(new SalesCheckoutOrderLineRequest(line.lineNumber(), line.skuId(), skuCode, description,
+                    unitCode, quantity,
+                    checkoutAmount(line.sourceBaseUnitPrice(), "source base unit price"),
+                    checkoutAmount(line.sourceEffectiveUnitPrice(), "source effective unit price"),
+                    checkoutAmount(line.sourceSubtotal(), "source subtotal"),
+                    checkoutAmount(line.sourcePromotionDiscount(), "source promotion discount"),
+                    checkoutAmount(line.sourceCouponDiscount(), "source coupon discount"),
+                    checkoutAmount(line.sourceDiscount(), "source discount"),
+                    checkoutAmount(line.sourceNetAmount(), "source line net"),
+                    checkoutAmount(line.sourceTaxAmount(), "source line tax"),
+                    checkoutAmount(line.sourceGrossAmount(), "source line gross"),
+                    checkoutAmount(line.targetBaseUnitPrice(), "target base unit price"),
+                    checkoutAmount(line.targetEffectiveUnitPrice(), "target effective unit price"),
+                    checkoutAmount(line.targetSubtotal(), "target subtotal"),
+                    checkoutAmount(line.targetDiscount(), "target discount"),
+                    checkoutAmount(line.netAmount(), "target line net"),
+                    checkoutAmount(line.taxAmount(), "target line tax"),
+                    checkoutAmount(line.grossAmount(), "target line gross"), taxCategory,
+                    line.taxRuleId(), checkoutTaxRate(line.taxRatePercent()), line.taxInclusive(),
+                    promotionCode, couponCode));
+        }
+        return List.copyOf(lines);
+    }
+
+    private BigDecimal checkoutQuantity(BigDecimal value) {
+        if (value == null || value.compareTo(new BigDecimal("999.999")) > 0
+                || value.stripTrailingZeros().scale() > 3) {
+            throw new IllegalArgumentException("Checkout quantity must be positive and within Storefront precision.");
+        }
+        return positiveQuantity(value, "checkout quantity");
+    }
+
+    private BigDecimal checkoutAmount(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException(label + " must be non-negative with at most two decimals.");
+        }
+        BigDecimal normalized = value.setScale(2, RoundingMode.UNNECESSARY);
+        if (normalized.precision() > 19) {
+            throw new IllegalArgumentException(label + " exceeds the supported currency amount precision.");
+        }
+        return normalized;
+    }
+
+    private BigDecimal checkoutRate(BigDecimal value) {
+        if (value == null || value.signum() <= 0 || value.stripTrailingZeros().scale() > 8) {
+            throw new IllegalArgumentException("Checkout FX rate must be positive with at most eight decimals.");
+        }
+        BigDecimal normalized = value.setScale(8, RoundingMode.UNNECESSARY);
+        if (normalized.precision() > 19) {
+            throw new IllegalArgumentException("Checkout FX rate exceeds supported precision.");
+        }
+        return normalized;
+    }
+
+    private BigDecimal checkoutTaxRate(BigDecimal value) {
+        if (value == null || value.signum() < 0 || value.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException("Checkout tax rate must be non-negative with at most four decimals.");
+        }
+        BigDecimal normalized = value.setScale(4, RoundingMode.UNNECESSARY);
+        if (normalized.precision() > 9) {
+            throw new IllegalArgumentException("Checkout tax rate exceeds supported precision.");
+        }
+        return normalized;
+    }
+
+    private String checkoutCurrency(String value, String label) {
+        String normalized = required(value, 3, label).toUpperCase(Locale.ROOT);
+        if (normalized.length() != 3) {
+            throw new IllegalArgumentException(label + " must be a three-letter ISO currency.");
+        }
+        try {
+            Currency.getInstance(normalized);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException(label + " must be a three-letter ISO currency.", ex);
+        }
+        return normalized;
+    }
+
+    private String snapshotText(String value, int maxLength, String label, boolean allowBlank) {
+        if (value == null || value.length() > maxLength || !allowBlank && value.isBlank()) {
+            throw new IllegalArgumentException(label + " is incomplete or exceeds " + maxLength + " characters.");
+        }
+        return value;
+    }
+
+    private String checkoutPayloadHash(String reference, SalesCheckoutOrderRequest source) {
+        List<Object> parts = new ArrayList<>();
+        parts.add(reference);
+        parts.add(source.sourceCheckoutId());
+        parts.add(source.sourceActorId());
+        parts.add(source.sourceSnapshotVersion());
+        parts.add(source.accountId());
+        parts.add(source.accountReference());
+        parts.add(source.accountName());
+        parts.add(source.priceBookId());
+        parts.add(source.pricedOn());
+        parts.add(source.sourceCurrency());
+        parts.add(source.currency());
+        parts.add(source.functionalCurrency());
+        parts.add(source.fxRate());
+        parts.add(source.fxAsOf());
+        appendAddressParts(parts, source.billTo());
+        appendAddressParts(parts, source.shipTo());
+        SalesShippingSnapshot shipping = source.shipping();
+        parts.add(shipping.optionCode());
+        parts.add(shipping.methodCode());
+        parts.add(shipping.description());
+        parts.add(shipping.sourceNet());
+        parts.add(shipping.sourceTax());
+        parts.add(shipping.sourceGross());
+        parts.add(shipping.netAmount());
+        parts.add(shipping.taxAmount());
+        parts.add(shipping.grossAmount());
+        parts.add(shipping.taxCategory());
+        parts.add(shipping.taxRuleId());
+        parts.add(shipping.taxRatePercent());
+        parts.add(shipping.taxInclusive());
+        parts.add(source.lines().size());
+        for (SalesCheckoutOrderLineRequest line : source.lines()) {
+            parts.add(line.lineNumber());
+            parts.add(line.skuId());
+            parts.add(line.skuCode());
+            parts.add(line.description());
+            parts.add(line.unitCode());
+            parts.add(line.quantity());
+            parts.add(line.sourceBaseUnitPrice());
+            parts.add(line.sourceEffectiveUnitPrice());
+            parts.add(line.sourceSubtotal());
+            parts.add(line.sourcePromotionDiscount());
+            parts.add(line.sourceCouponDiscount());
+            parts.add(line.sourceDiscount());
+            parts.add(line.sourceNetAmount());
+            parts.add(line.sourceTaxAmount());
+            parts.add(line.sourceGrossAmount());
+            parts.add(line.targetBaseUnitPrice());
+            parts.add(line.targetEffectiveUnitPrice());
+            parts.add(line.targetSubtotal());
+            parts.add(line.targetDiscount());
+            parts.add(line.netAmount());
+            parts.add(line.taxAmount());
+            parts.add(line.grossAmount());
+            parts.add(line.taxCategory());
+            parts.add(line.taxRuleId());
+            parts.add(line.taxRatePercent());
+            parts.add(line.taxInclusive());
+            parts.add(line.promotionCode());
+            parts.add(line.couponCode());
+        }
+        parts.add(source.sourceMerchandiseNet());
+        parts.add(source.sourceMerchandiseTax());
+        parts.add(source.sourceMerchandiseGross());
+        parts.add(source.sourceTotal());
+        parts.add(source.merchandiseNet());
+        parts.add(source.merchandiseTax());
+        parts.add(source.merchandiseGross());
+        parts.add(source.total());
+        StringBuilder canonical = new StringBuilder("CHECKOUT");
+        for (Object part : parts) {
+            String value = part instanceof BigDecimal amount ? decimal(amount) : part == null ? null : part.toString();
+            if (value == null) {
+                canonical.append("-1:");
+            } else {
+                canonical.append(value.length()).append(':').append(value);
+            }
+        }
+        return payloadHash(canonical.toString());
+    }
+
+    private void appendAddressParts(List<Object> parts, SalesOrderAddressSnapshot address) {
+        parts.add(address.sourceCrmAddressId());
+        parts.add(address.sourceCrmRevision());
+        parts.add(address.line1());
+        parts.add(address.line2());
+        parts.add(address.city());
+        parts.add(address.region());
+        parts.add(address.postalCode());
+        parts.add(address.countryCode());
+    }
+
     private BigDecimal positiveQuantity(BigDecimal value, String label) {
         BigDecimal normalized = quantity(value, label);
         if (normalized.signum() <= 0) {
@@ -1314,6 +1818,10 @@ public final class JdbcSalesService implements SalesService {
         }
     }
 
+    private String placeholders(int count) {
+        return String.join(", ", java.util.Collections.nCopies(count, "?"));
+    }
+
     private String shortHash(String value) {
         return payloadHash(value).substring(0, 32);
     }
@@ -1354,6 +1862,8 @@ public final class JdbcSalesService implements SalesService {
                                Long quotationId, Integer quotationRevision, Long quotationConversionId,
                                String creditStatus, String holdReason, String salesRepId,
                                BigDecimal commissionRate, BigDecimal commissionEstimate, Instant createdAt) {}
+
+    private record CheckoutOrder(long orderId, String reference, String payloadHash) {}
 
     private record ReturnHeader(long id, long orderId, String reference, String sourceKey,
                                 SalesReturnStatus status, String reason, String decisionReason, Instant createdAt) {}

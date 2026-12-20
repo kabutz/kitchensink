@@ -7,7 +7,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 
 /**
- * Entity-owned asset snapshot linked to Catalog with an explicit non-posted ledger status.
+ * Entity-owned asset snapshot linked to Catalog with ledger status derived from capitalization evidence.
  * @param id stable entity-scoped Assets identifier
  * @param entityId owning legal entity
  * @param reference entity-unique fictional asset reference
@@ -26,7 +26,7 @@ import java.time.LocalDate;
  * @param currency entity functional currency
  * @param costCenterId optional same-entity Accounting cost center
  * @param status operational asset lifecycle
- * @param ledgerStatus always explicitly NOT_POSTED in this slice
+ * @param ledgerStatus derived from immutable capitalization evidence; estimate previews do not affect it
  * @param disposedOn effective month-end disposal date, null until disposed
  * @param disposalProceeds non-posting proceeds estimate, null until disposed
  * @param disposalReference entity-scoped disposal preview reference, null until disposed

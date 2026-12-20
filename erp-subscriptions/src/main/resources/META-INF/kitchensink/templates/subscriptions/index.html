@@ -81,7 +81,8 @@
 
   <section class="mb-4">
     <h2>Contracts</h2>
-    <p>Plan terms are snapshotted at contract start. Plan changes apply on or after the next billing boundary.</p>
+    <p>Plan terms are snapshotted at contract start. A plan change can take effect today or later; a mid-cycle change
+      applies to the current unpreviewed period and is prorated by service days.</p>
     <table class="table table-sm">
       <thead><tr><th>Reference</th><th>Customer ID</th><th>Plan snapshot</th><th>Starts</th><th>Next billing</th><th>Status</th><th>Actions</th></tr></thead>
       <tbody><tr th:each="contract : ${contracts.entries()}">
@@ -98,9 +99,11 @@
             <select class="form-select" th:id="${'plan' + contract.id()}" name="planId">
               <option th:each="plan : ${plans}" th:value="${plan.id()}" th:text="${plan.code() + ' - ' + plan.name()}"></option>
             </select>
-            <input class="form-control" type="date" name="effectiveOn" th:value="${contract.nextBillingDate()}" required>
+            <label class="form-label" th:for="${'effectiveOn' + contract.id()}">Effective date</label>
+            <input class="form-control" type="date" name="effectiveOn" th:id="${'effectiveOn' + contract.id()}"
+                   th:value="${today}" th:min="${today}" required>
             <input class="form-control" name="reason" maxlength="240" placeholder="Reason" required>
-            <button class="btn btn-sm btn-secondary">Schedule change</button>
+            <button class="btn btn-sm btn-secondary">Record plan change</button>
           </form>
           <form method="post" th:action="@{/subscriptions/contracts/cancel}">
             <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
@@ -144,9 +147,10 @@
 
   <section class="mb-4">
     <h2>Renewal queue</h2>
-    <p>Catch-up is deterministic and chronological. Proration uses active service days divided by actual scheduled cycle days,
-      with currency minor-unit HALF_UP rounding after applying monthly minimum and usage overage. Example: a 31-day
-      EUR 31.00 monthly charge cancelled after 10 active days previews EUR 10.00. Previews never post or invoice.</p>
+    <p>Catch-up is deterministic and chronological. Each effective rate prices the whole-period usage for its active days;
+      segment charges are weighted over the actual scheduled cycle days and rounded once to the currency minor unit
+      (HALF_UP). Example: a 31-day EUR 31.00 monthly charge cancelled after 10 active days previews EUR 10.00.
+      Previews never post or invoice.</p>
     <h3>Contracts due for preview</h3>
     <p>This read-only list estimates eligible unpreviewed periods through the selected inclusive date. It does not
       create previews or change contracts; the run below rechecks current data.</p>

@@ -186,18 +186,29 @@ class CrmWorkflowServiceTest {
                 Long.class, opportunityId));
         assertEquals(1, workflows.opportunityHistory(VIEWER, 1, opportunityId).size());
 
+        int auditCountBeforeAmendment = platform.audit(ADMIN).size();
         workflows.amendOpportunity(ADMIN, 1, opportunityId, new BigDecimal("1300.50"),
                 LocalDate.of(2027, 4, 30));
+        int auditCountAfterAmendment = platform.audit(ADMIN).size();
         workflows.amendOpportunity(ADMIN, 1, opportunityId, new BigDecimal("1300.50"),
                 LocalDate.of(2027, 4, 30));
-        assertEquals(1, workflows.opportunityRevisions(VIEWER, 1, opportunityId).size());
-        assertEquals(new BigDecimal("1250.00"),
-                workflows.opportunityRevisions(VIEWER, 1, opportunityId).getFirst().estimatedValue());
-        assertEquals(new BigDecimal("1300.50"), workflows.opportunity(VIEWER, 1, opportunityId).estimatedValue());
+        var revisions = workflows.opportunityRevisions(VIEWER, 1, opportunityId);
+        assertEquals(1, revisions.size());
+        assertEquals(1, revisions.getFirst().revision());
+        assertEquals(new BigDecimal("1250.00"), revisions.getFirst().estimatedValue());
+        assertEquals(LocalDate.of(2027, 3, 31), revisions.getFirst().expectedCloseDate());
+        var amendedOpportunity = workflows.opportunity(VIEWER, 1, opportunityId);
+        assertEquals(new BigDecimal("1300.50"), amendedOpportunity.estimatedValue());
+        assertEquals(LocalDate.of(2027, 4, 30), amendedOpportunity.expectedCloseDate());
+        assertEquals(auditCountBeforeAmendment + 1, auditCountAfterAmendment);
+        assertEquals(auditCountAfterAmendment, platform.audit(ADMIN).size());
+        int auditCountBeforeRejectedChanges = platform.audit(ADMIN).size();
         assertThrows(IllegalArgumentException.class, () -> workflows.amendOpportunity(ADMIN, 1, opportunityId,
                 new BigDecimal("-0.01"), LocalDate.of(2027, 4, 30)));
         assertThrows(IllegalArgumentException.class, () -> workflows.amendOpportunity(ADMIN, 1, opportunityId,
                 new BigDecimal("1.005"), LocalDate.of(2027, 4, 30)));
+        assertThrows(SecurityException.class, () -> workflows.amendOpportunity(VIEWER, 1, opportunityId,
+                BigDecimal.ONE, LocalDate.of(2027, 4, 30)));
         assertThrows(IllegalArgumentException.class, () -> workflows.createOpportunity(ADMIN, 1, accountId,
                 "OPP-BAD", "Bad amount", null, LocalDate.of(2027, 4, 30)));
         assertThrows(IllegalArgumentException.class, () -> workflows.createOpportunity(ADMIN, 1, accountId,
@@ -209,6 +220,9 @@ class CrmWorkflowServiceTest {
         assertThrows(IllegalArgumentException.class, () -> workflows.createOpportunity(ADMIN, 1, accountId,
                 "OPP-LARGE", "Excess precision", new BigDecimal("999999999999999999.99"),
                 LocalDate.of(2027, 4, 30)));
+        assertEquals(amendedOpportunity, workflows.opportunity(VIEWER, 1, opportunityId));
+        assertEquals(1, workflows.opportunityRevisions(VIEWER, 1, opportunityId).size());
+        assertEquals(auditCountBeforeRejectedChanges, platform.audit(ADMIN).size());
 
         workflows.changeOpportunityStage(ADMIN, 1, opportunityId, OpportunityStage.QUALIFICATION);
         assertThrows(IllegalArgumentException.class,

@@ -56,7 +56,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
-      "assessment": "The erp-architecture path and generic persisted-business checklist were erroneous planning. Existing root/app descriptors and namespaced JAR resources provide a concrete independent architecture-verification surface. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "Bounded JPMS review completed at 772bd1a; no confirmed code-boundary violation. The Demo Data dependency-documentation discrepancy was reported, not fixed.",
       "requirements": [
         "Check current named descriptors for internal-package exports/imports, split packages and blanket opens against spec00. Record exact module/package evidence; fix only confirmed Core-owned boundary violations with a regression, or submit bounded review evidence if none exists. Do not register future modules.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -102,8 +102,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_status": "completed",
+      "reconciliation_observed_at": "2026-12-16T22:02:39.780133+00:00",
       "reconciliation_native_dependencies": []
     },
     {

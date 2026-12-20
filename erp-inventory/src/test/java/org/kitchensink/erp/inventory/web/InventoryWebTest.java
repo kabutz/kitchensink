@@ -5,6 +5,7 @@ package org.kitchensink.erp.inventory.web;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.InventoryPage;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -196,6 +197,51 @@ class InventoryWebTest {
         mvc.perform(get("/inventory/receipts/" + receipt).session(session))
                 .andExpect(status().isOk()).andExpect(view().name("inventory/receipt"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("DRAFT")));
+    }
+
+    /** INV-DOC-HISTORY-01: all document detail pages render their persisted status timeline to viewers. */
+    @Test
+    void receiptTransferAndCountDetailsRenderStatusHistory() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "INV-WEB-HISTORY", "Document history entity", "EUR");
+        long entity = platform.legalEntities(admin).stream()
+                .filter(row -> row.code().equals("INV-WEB-HISTORY")).findFirst().orElseThrow().id();
+        platform.setEntityTimeZone(admin, entity, "Europe/Paris");
+        catalog.createFamily(admin, entity, "HISTORY-FAMILY", "History fixtures");
+        catalog.createCategory(admin, entity, "HISTORY-CATEGORY", "History fixtures", null);
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        long sku = catalog.createProduct(admin, entity, "HISTORY-SKU", "History SKU", "HISTORY-FAMILY",
+                "HISTORY-CATEGORY", "EA", TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "HISTORY-WH", "History warehouse", null);
+        long source = inventory.createBin(admin, entity, warehouse, "HISTORY-SRC", "History source");
+        long destination = inventory.createBin(admin, entity, warehouse, "HISTORY-DST", "History destination");
+        var date = java.time.LocalDate.of(2030, 6, 15);
+        var line = new StockItemRequest(sku, BigDecimal.ONE, "EA", new BigDecimal("4"),
+                null, null, java.util.List.of(), "History line");
+
+        long receipt = inventory.createReceipt(admin, entity, "WEB-HISTORY-RCV", source, date,
+                "History receipt", java.util.List.of(line));
+        inventory.cancelReceipt(admin, entity, receipt, "Supplier cancellation reason");
+        long transfer = inventory.createTransfer(admin, entity, "WEB-HISTORY-TR", source, destination, date,
+                "History transfer", java.util.List.of(line));
+        inventory.cancelTransfer(admin, entity, transfer, "Transfer cancellation reason");
+        long count = inventory.createCount(admin, entity, "WEB-HISTORY-COUNT", source, date);
+        inventory.cancelCount(admin, entity, count, "Count cancellation reason");
+
+        MockHttpSession viewer = session("viewer");
+        viewer.setAttribute("entityId", entity);
+        mvc.perform(get("/inventory/receipts/" + receipt).session(viewer))
+                .andExpect(status().isOk()).andExpect(view().name("inventory/receipt"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Document history")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Supplier cancellation reason")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("[Europe/Paris]")));
+        mvc.perform(get("/inventory/transfers/" + transfer).session(viewer))
+                .andExpect(status().isOk()).andExpect(view().name("inventory/transfer"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Transfer cancellation reason")));
+        mvc.perform(get("/inventory/counts/" + count).session(viewer))
+                .andExpect(status().isOk()).andExpect(view().name("inventory/count"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Count cancellation reason")));
     }
 
     /** Every operator screen renders using persisted entity data. */

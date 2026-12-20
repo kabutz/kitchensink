@@ -2,134 +2,108 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
 
-import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
-import java.util.concurrent.TimeUnit;
+import java.util.concurrent.locks.ReentrantLock;
+import org.kitchensink.erp.demodata.api.DemoDataService;
+import org.kitchensink.erp.demodata.api.DemoProfile;
+import org.kitchensink.erp.demodata.api.DemoProgress;
+import org.kitchensink.erp.demodata.api.DemoRun;
+import org.kitchensink.erp.demodata.api.DemoScenario;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
-import org.kitchensink.erp.catalog.api.*;
-import org.kitchensink.erp.crm.api.*;
-import org.kitchensink.erp.pricing.api.*;
-import org.kitchensink.erp.inventory.api.*;
-import org.kitchensink.erp.procurement.api.*;
-import org.kitchensink.erp.quotations.api.*;
-import org.kitchensink.erp.projects.api.ProjectsService;
-import org.kitchensink.erp.workforce.api.WorkforceService;
-import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
-import org.kitchensink.erp.sales.api.SalesService;
-import org.kitchensink.erp.demodata.api.*;
 import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.dao.QueryTimeoutException;
 import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
-/** DEMO-01/02: one serialized transaction owns the manifest and joins public business commands. */
+/**
+ * Demo-data load engine (REQ-0002-R1 to R4). A load is an ordered list of {@link DemoPart}s. Each part runs in its own
+ * transaction together with its persisted status, so it either commits completely or leaves nothing behind. Progress
+ * is committed independently and can be read while a part loads. A failed or interrupted load keeps its committed parts
+ * and is continued by repeating the call; the manifest is written only after every part has committed.
+ * <p>Serialization uses a lock inside this process, which matches the single-process file-H2 deployment.</p>
+ */
 public class JdbcDemoDataService implements DemoDataService {
-    private static final String VERSION = "master-and-scenarios-v9";
-    private static final Duration SEED_LOCK_WAIT_LIMIT = Duration.ofMinutes(10);
-    private final JdbcTemplate jdbc;
-    private final TransactionTemplate transactionTemplate;
-    private final PlatformService platform;
-    private final CrmService crm;
-    private final CatalogService catalog;
-    private final PricingService pricing;
-    private final InventoryService inventory;
-    private final ProcurementService procurement;
-    private final QuotationService quotations;
-    private final SalesService sales;
-    private final ProjectsService projects;
-    private final WorkforceService workforce;
-    private final Clock clock;
+    /** Loader version recorded in the manifest and in the seed fingerprint. */
+    static final String VERSION = "loader-engine-v10";
+    private static final int MAX_FAILURE = 500;
 
-    /** Captures transaction-aware persistence and public business services. */
+    private final JdbcTemplate jdbc;
+    private final TransactionTemplate required;
+    private final TransactionTemplate independent;
+    private final PlatformService platform;
+    private final List<DemoPart> parts;
+    private final Clock clock;
+    private final boolean allowTestOnlySizes;
+    private final ReentrantLock loadLock = new ReentrantLock();
+
+    /**
+     * Captures persistence, the ordered parts and the controlled clock.
+     * @param jdbc transaction-aware JDBC access for the load tables
+     * @param transactionManager transaction manager shared with the owning modules
+     * @param platform administrator check and audit trail
+     * @param parts ordered parts; their keys must be unique and at most 60 characters
+     * @param clock controlled clock; the wall clock is never read directly
+     * @param allowTestOnlySizes whether the test-only TINY size may be loaded (tests only)
+     */
     public JdbcDemoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
-                              PlatformService platform, CrmService crm,
-                              CatalogService catalog, PricingService pricing,
-                              InventoryService inventory, ProcurementService procurement, QuotationService quotations,
-                              SalesService sales, ProjectsService projects, WorkforceService workforce, Clock clock) {
-        this.jdbc = jdbc; this.transactionTemplate = new TransactionTemplate(transactionManager);
-        this.platform = platform; this.crm = crm; this.catalog = catalog;
-        this.pricing = pricing; this.inventory = inventory; this.procurement = procurement; this.quotations = quotations;
-        this.sales = sales; this.projects = projects; this.workforce = workforce;
+                               PlatformService platform, List<DemoPart> parts, Clock clock,
+                               boolean allowTestOnlySizes) {
+        this.jdbc = jdbc;
+        this.required = new TransactionTemplate(transactionManager);
+        this.independent = new TransactionTemplate(transactionManager);
+        this.independent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        this.platform = platform;
+        this.parts = List.copyOf(parts);
         this.clock = clock;
+        this.allowTestOnlySizes = allowTestOnlySizes;
+        if (this.parts.stream().map(DemoPart::key).distinct().count() != this.parts.size()) {
+            throw new IllegalArgumentException("Demo part keys must be unique.");
+        }
     }
 
     /** {@inheritDoc} */
     @Override
-    public DemoRun seed(Actor actor, DemoProfile profile, LocalDate referenceDate) {
+    public DemoRun seed(Actor actor, DemoProfile profile, LocalDate endDate) {
         authorize(actor);
-        if (profile == null || referenceDate == null || referenceDate.getYear() < 2000
-                || referenceDate.getYear() > 2099) {
-            throw new IllegalArgumentException("Select a profile and reference date between 2000 and 2099.");
+        if (profile == null || endDate == null || endDate.getYear() < 2000 || endDate.getYear() > 2099) {
+            throw new IllegalArgumentException("Select a size and an end date between 2000 and 2099.");
         }
-        long deadline = System.nanoTime() + SEED_LOCK_WAIT_LIMIT.toNanos();
-        long retryDelayMillis = 100;
-        while (true) {
-            try {
-                return transactionTemplate.execute(status -> seedWithinTransaction(actor, profile, referenceDate));
-            } catch (SeedControlLockTimeout ex) {
-                long remaining = deadline - System.nanoTime();
-                if (remaining <= 0) {
-                    throw new IllegalStateException("Timed out waiting for the active demo seed to finish.", ex);
-                }
-                try {
-                    TimeUnit.NANOSECONDS.sleep(Math.min(TimeUnit.MILLISECONDS.toNanos(retryDelayMillis), remaining));
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
-                    throw new IllegalStateException("Interrupted while waiting for the active demo seed.", interrupted);
-                }
-                retryDelayMillis = Math.min(retryDelayMillis * 2, 1000);
-            }
+        if (profile.testOnly() && !allowTestOnlySizes) {
+            throw new IllegalArgumentException("The " + profile + " size is for automated tests only.");
         }
-    }
-
-    /** Runs the complete recipe in the same transaction as its manifest and business-service writes. */
-    private DemoRun seedWithinTransaction(Actor actor, DemoProfile profile, LocalDate referenceDate) {
+        if (endDate.isAfter(defaultEndDate())) {
+            throw new IllegalArgumentException("The end date cannot be in the future.");
+        }
+        loadLock.lock();
         try {
-            jdbc.queryForObject("SELECT id FROM demo_seed_control WHERE id = 1 FOR UPDATE", Integer.class);
-        } catch (QueryTimeoutException ex) {
-            throw new SeedControlLockTimeout(ex);
-        }
-        Optional<DemoRun> previous = current(actor);
-        if (previous.isPresent()) {
-            DemoRun run = previous.orElseThrow();
-            if (run.profile() != profile || !run.referenceDate().equals(referenceDate)
-                    || !run.version().equals(VERSION)) {
-                throw new IllegalArgumentException("Demo data already exists with different parameters; use a separate database.");
+            Optional<DemoRun> previous = current(actor);
+            if (previous.isPresent()) {
+                return sameParameters(previous.orElseThrow(), profile, endDate);
             }
-            return run;
+            if (!profile.available()) {
+                throw new IllegalArgumentException("The " + profile + " size is not available yet.");
+            }
+            startOrContinue(profile, endDate);
+            DemoLoadContext context = new DemoLoadContext(actor, profile, endDate, clock, VERSION, this::registerScenario);
+            for (DemoPart part : parts) {
+                runPart(part, context);
+            }
+            return complete(actor, profile, endDate);
+        } finally {
+            loadLock.unlock();
         }
-        int scale = switch (profile) {
-            case SMALL -> 1;
-            case STANDARD -> 10;
-            case LARGE -> 50;
-        };
-        LocalDate minimumQuoteValidity = LocalDate.now(clock).plusDays(30);
-        List<DemoScenario> scenarios = new ArrayList<>();
-        for (int entityIndex = 0; entityIndex < 3; entityIndex++) {
-            populateEntity(actor, entityIndex, scale, referenceDate, minimumQuoteValidity, scenarios);
-        }
-        String fingerprint = fingerprint(profile, referenceDate);
-        jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                VERSION, profile.name(), referenceDate, fingerprint, 3, 1200 * scale, 800 * scale,
-                60 * scale, 6, 4, 66, 3);
-        for (DemoScenario scenario : scenarios) {
-            jdbc.update("INSERT INTO demo_seed_scenario VALUES(?, ?, ?, ?, ?)", scenario.number(),
-                    scenario.entityId(), scenario.title(), scenario.expected(), scenario.path());
-        }
-        platform.recordAuditEvent(actor, "Completed fictional demo seed " + VERSION + " " + profile);
-        return current(actor).orElseThrow();
     }
 
     /** {@inheritDoc} */
@@ -148,194 +122,149 @@ public class JdbcDemoDataService implements DemoDataService {
                 rs.getInt("purchase_orders"), scenarios)).stream().findFirst();
     }
 
-    /** Creates correlated master records and physical-only examples in a new entity. */
-    private void populateEntity(Actor actor, int index, int scale, LocalDate date,
-                                LocalDate minimumQuoteValidity, List<DemoScenario> scenarios) {
-        String[] codes = {"DEMO-MFG", "DEMO-WHOLESALE", "DEMO-RETAIL"};
-        String[] names = {"Everything But the Kitchen Sink Ltd — Manufacturing",
-                "Everything But the Kitchen Sink Ltd — Wholesale", "Everything But the Kitchen Sink Ltd — Retail"};
-        String[] currencies = {"EUR", "GBP", "USD"};
-        platform.createLegalEntity(actor, codes[index], names[index], currencies[index]);
-        long entity = platform.legalEntities(actor).stream().filter(e -> e.code().equals(codes[index]))
-                .findFirst().orElseThrow().id();
-        long operationsTeam = workforce.createTeam(actor, entity, "DEMO-TEAM-OPERATIONS",
-                "Fictional Kitchen Operations");
-        for (int n = 0; n < 10 * scale; n++) {
-            String employeeSuffix = String.format(java.util.Locale.ROOT, "%05d", n + 1);
-            workforce.createEmployee(actor, entity, operationsTeam, "DEMO-EMP-" + employeeSuffix,
-                    "Fictional employee " + employeeSuffix,
-                    BigDecimal.valueOf(18L + n % 7).setScale(4), 25);
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public DemoProgress progress(Actor actor) {
+        authorize(actor);
+        record LoadRow(String state, String failure, Instant startedAt, Instant updatedAt) {}
+        List<LoadRow> load = jdbc.query("SELECT state, failure, started_at, updated_at FROM demo_load WHERE id = 1",
+                (rs, row) -> new LoadRow(rs.getString("state"), rs.getString("failure"),
+                        rs.getTimestamp("started_at").toInstant(), rs.getTimestamp("updated_at").toInstant()));
+        if (load.isEmpty()) {
+            return new DemoProgress("NOT_STARTED", "", 0, 0, 0, 0.0, "", Duration.ZERO);
         }
-        if (catalog.searchUnits(actor, entity, "EA", 0, 100).entries().stream().noneMatch(u -> u.code().equals("EA"))) {
-            catalog.createUnit(actor, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        record PartRow(String title, String status, long items) {}
+        List<PartRow> rows = jdbc.query("SELECT title, status, entities + skus + customers + suppliers + warehouses "
+                        + "+ stores + movements + purchase_orders + items AS total FROM demo_load_part ORDER BY ordinal",
+                (rs, row) -> new PartRow(rs.getString("title"), rs.getString("status"), rs.getLong("total")));
+        int completed = (int) rows.stream().filter(part -> part.status().equals("COMPLETE")).count();
+        long items = rows.stream().filter(part -> part.status().equals("COMPLETE")).mapToLong(PartRow::items).sum();
+        LoadRow currentLoad = load.getFirst();
+        String state = currentLoad.state();
+        String current = rows.stream().filter(part -> !part.status().equals("COMPLETE")).findFirst()
+                .map(PartRow::title).orElse("");
+        double fraction = rows.isEmpty() ? 0.0 : (double) completed / rows.size();
+        String failure = currentLoad.failure() == null ? "" : currentLoad.failure();
+        Instant end = state.equals("IN_PROGRESS") ? clock.instant() : currentLoad.updatedAt();
+        Duration elapsed = Duration.between(currentLoad.startedAt(), end);
+        if (elapsed.isNegative()) elapsed = Duration.ZERO;
+        return new DemoProgress(state, current, completed, rows.size(), items, fraction, failure, elapsed);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    public LocalDate defaultEndDate() {
+        return LocalDate.now(clock);
+    }
+
+    private DemoRun sameParameters(DemoRun run, DemoProfile profile, LocalDate endDate) {
+        if (run.profile() != profile || !run.referenceDate().equals(endDate) || !run.version().equals(VERSION)) {
+            throw new IllegalArgumentException("Demo data already exists with different parameters; use a separate database.");
         }
-        catalog.createFamily(actor, entity, "DEMO-KITCHEN", "Kitchen fixtures and repair parts");
-        catalog.createCategory(actor, entity, "DEMO-SPARES", "Replacement valves, seals and fittings", null);
-        catalog.createCategory(actor, entity, "DEMO-ASSEMBLIES", "Manufactured sink assemblies", null);
-        catalog.createCategory(actor, entity, "DEMO-FIXTURES", "Sinks, taps and accessories", null);
-        List<Long> skus = new ArrayList<>();
-        String[] products = {"Brushed steel sink", "Mixer tap", "Drain assembly", "Valve cartridge", "Silicone seal kit",
-                "Waste trap", "Mounting bracket", "Flexible connector", "Ceramic basin", "Filter housing"};
-        pricing.createTaxCategory(actor, entity, "DEMO-STANDARD", "Illustrative standard tax");
-        pricing.createTaxRule(actor, entity, "DEMO-STANDARD", new BigDecimal("20"), false, date.minusYears(2), date.plusYears(5));
-        pricing.setShippingRule(actor, entity, PricingChannel.WHOLESALE, "GB", currencies[index],
-                BigDecimal.ZERO, BigDecimal.ZERO, null, "DEMO-STANDARD");
-        long book = pricing.createPriceBook(actor, entity, "DEMO-TRADE", "Fictional trade prices",
-                PricingChannel.WHOLESALE, currencies[index], null, BigDecimal.ZERO);
-        long retailBook = pricing.createPriceBook(actor, entity, "DEMO-RETAIL", "Fictional showroom prices",
-                PricingChannel.B2C, currencies[index], null, BigDecimal.ZERO);
-        long publication = catalog.createPublication(actor, entity, "DEMO-SHOP", "Fictional kitchen shop", CatalogChannel.B2C);
-        for (int n = 0; n < 400 * scale; n++) {
-            String category = n < 67 * scale ? "DEMO-SPARES" : n < 84 * scale ? "DEMO-ASSEMBLIES" : "DEMO-FIXTURES";
-            TrackingPolicy tracking = n == 1 ? TrackingPolicy.LOT : n == 2 ? TrackingPolicy.SERIAL : TrackingPolicy.BULK;
-            long sku = catalog.createProduct(actor, entity, "DEMO-SKU-" + String.format(java.util.Locale.ROOT, "%05d", n + 1),
-                    products[n % products.length] + " — model " + (n + 1), "DEMO-KITCHEN", category,
-                    "EA", tracking, null, null, null, null, null, Map.of());
-            boolean channelSku = scale == 1 || n < 400 || n == 67 * scale || n == 84 * scale;
-            if (channelSku) {
-                catalog.changeLifecycle(actor, entity, sku, CatalogLifecycle.ACTIVE);
-                pricing.setBookItem(actor, entity, book, sku, BigDecimal.valueOf(25L + n % 175), "DEMO-STANDARD");
-                pricing.setBookItem(actor, entity, retailBook, sku, BigDecimal.valueOf(35L + n % 175), "DEMO-STANDARD");
-                catalog.includeSku(actor, entity, publication, sku);
+        return run;
+    }
+
+    /** Records a new load, or verifies that an unfinished one has the same size, end date and parts. */
+    private void startOrContinue(DemoProfile profile, LocalDate endDate) {
+        independent.executeWithoutResult(status -> {
+            Timestamp now = Timestamp.from(clock.instant());
+            List<String[]> existing = jdbc.query("SELECT seed_version, profile, end_date FROM demo_load WHERE id = 1",
+                    (rs, row) -> new String[]{rs.getString(1), rs.getString(2), rs.getDate(3).toLocalDate().toString()});
+            if (existing.isEmpty()) {
+                jdbc.update("INSERT INTO demo_load(id, seed_version, profile, end_date, state, started_at, updated_at) "
+                        + "VALUES(1, ?, ?, ?, 'IN_PROGRESS', ?, ?)", VERSION, profile.name(), endDate, now, now);
+                for (int ordinal = 0; ordinal < parts.size(); ordinal++) {
+                    jdbc.update("INSERT INTO demo_load_part(part_key, ordinal, title, status) VALUES(?, ?, ?, 'PENDING')",
+                            parts.get(ordinal).key(), ordinal, parts.get(ordinal).title());
+                }
+                return;
             }
-            skus.add(sku);
-        }
-        pricing.changePriceBookStatus(actor, entity, book, PricingStatus.ACTIVE);
-        pricing.changePriceBookStatus(actor, entity, retailBook, PricingStatus.ACTIVE);
-        catalog.changePublicationStatus(actor, entity, publication, PublicationStatus.ACTIVE);
-        int customers = (800 * scale) / 3 + (index < (800 * scale) % 3 ? 1 : 0);
-        int customersWithDetails = scale == 1 ? customers : Math.min(100, customers);
-        int projectCount = 10 * scale;
-        List<Long> projectCustomers = new ArrayList<>(projectCount);
-        long firstCustomer = 0;
-        for (int n = 0; n < customers; n++) {
-            long account = crm.createAccount(actor, entity, "DEMO-CUST-" + (n + 1),
-                    "Fictional " + new String[]{"Copperbrook", "Willowhaven", "Alderquay", "Cobalt Vale"}[n % 4]
-                            + " Kitchens " + (n + 1), AccountType.ORGANIZATION, null, "DEMO-C-" + (n + 1), null);
-            if (n == 0) firstCustomer = account;
-            if (projectCustomers.size() < projectCount) projectCustomers.add(account);
-            if (n < customersWithDetails) {
-                crm.createContact(actor, entity, account, "Demo buyer " + (n + 1), "Fictional purchasing contact",
-                        "buyer" + (n + 1) + "@example.invalid", "", false);
-                crm.createAddress(actor, entity, account, AddressType.SHIPPING, (n + 1) + " Example Lane", "",
-                        "Fictional Harbour", "", "DEMO1", "GB");
+            String[] started = existing.getFirst();
+            List<String> storedKeys = jdbc.queryForList("SELECT part_key FROM demo_load_part ORDER BY ordinal",
+                    String.class);
+            if (!started[0].equals(VERSION) || !started[1].equals(profile.name())
+                    || !started[2].equals(endDate.toString())
+                    || !storedKeys.equals(parts.stream().map(DemoPart::key).toList())) {
+                throw new IllegalArgumentException(
+                        "An unfinished demo load has different parameters; use a separate database.");
             }
+            jdbc.update("UPDATE demo_load SET state = 'IN_PROGRESS', failure = NULL, updated_at = ? WHERE id = 1", now);
+        });
+    }
+
+    /** Runs one part in its own transaction; a failure rolls the part back and is recorded for the next attempt. */
+    private void runPart(DemoPart part, DemoLoadContext context) {
+        String status = jdbc.queryForObject("SELECT status FROM demo_load_part WHERE part_key = ?", String.class,
+                part.key());
+        if ("COMPLETE".equals(status)) {
+            return;
         }
-        LocalDate quoteValidity = date.plusDays(30);
-        if (quoteValidity.isBefore(minimumQuoteValidity)) quoteValidity = minimumQuoteValidity;
-        long quote = quotations.createQuote(actor, entity, "DEMO-QUOTE-001", firstCustomer, quoteValidity, book,
-                "GB", "STANDARD", List.of(new QuotationLineRequest("STANDARD", "Standard sink", skus.get(0),
-                        new BigDecimal("2"), "EA", false, 14, new BigDecimal("12.50"))));
-        long reviewQuote = quotations.createQuote(actor, entity, "DEMO-QUOTE-REVIEW-001", firstCustomer,
-                quoteValidity, book, "GB", "STANDARD", List.of(new QuotationLineRequest("STANDARD",
-                        "Sink awaiting trade review", skus.get(0), BigDecimal.ONE, "EA", false, 14,
-                        new BigDecimal("12.50"))));
-        quotations.submitRevision(actor, entity, reviewQuote, 1);
-        long salesOrder = sales.createOrder(actor, entity, "DEMO-SO-001", firstCustomer, book, date, "GB",
-                List.of(new SalesOrderLineRequest(skus.get(0), BigDecimal.ONE, null, null)));
-        long creditReviewOrder = sales.createOrder(actor, entity, "DEMO-SO-CREDIT-001", firstCustomer, book,
-                date, "GB", List.of(new SalesOrderLineRequest(skus.get(0), BigDecimal.ONE, null, null)));
-        sales.submitOrder(actor, entity, creditReviewOrder);
-        long scenarioProject = 0;
-        for (int n = 0; n < projectCount; n++) {
-            String projectSuffix = String.format(java.util.Locale.ROOT, "%03d", n + 1);
-            LocalDate projectStart = date.plusDays(n % 30);
-            long project = projects.createProject(actor, entity, "DEMO-PROJECT-" + projectSuffix,
-                    "Fictional kitchen showroom planning " + (n + 1), projectCustomers.get(n), projectStart,
-                    projectStart.plusDays(60), new BigDecimal("1500.00"), "DEMO-PROJECT-SEED-" + projectSuffix);
-            if (n == 0) scenarioProject = project;
-            projects.addTask(actor, entity, project, "DEMO-PROJECT-TASK-" + projectSuffix + "-01",
-                    "Confirm showroom measurements", null, projectStart.plusDays(1), projectStart.plusDays(7),
-                    new BigDecimal("8.00"));
-            projects.addTask(actor, entity, project, "DEMO-PROJECT-TASK-" + projectSuffix + "-02",
-                    "Prepare sink layout and fixture selection", null, projectStart.plusDays(8),
-                    projectStart.plusDays(14), new BigDecimal("6.00"));
-        }
-        long supplier = 0;
-        for (int n = 0; n < 20 * scale; n++) {
-            long account = crm.createAccount(actor, entity, "DEMO-SUP-" + (n + 1),
-                    "Fictional Foundry Supply " + (n + 1), AccountType.ORGANIZATION, null, null, "DEMO-S-" + (n + 1));
-            if (n == 0) supplier = account;
-            if (n < 20) {
-                crm.createContact(actor, entity, account, "Demo supplier desk " + (n + 1), "Order desk",
-                        "supplier" + (n + 1) + "@example.invalid", "", false);
-            }
-        }
-        for (int n = 0; n < (index < 2 ? 2 : 0); n++) {
-            platform.createLocation(actor, entity, "DEMO-STORE-" + (n + 1), "Fictional kitchen showroom " + (n + 1));
-        }
-        long main = inventory.createWarehouse(actor, entity, "DEMO-MAIN", "Main distribution warehouse", null);
-        long branch = inventory.createWarehouse(actor, entity, "DEMO-BRANCH", "Regional replenishment warehouse", null);
-        long bin = inventory.createBin(actor, entity, main, "DEMO-RACK", "Receiving and picking rack");
-        long other = inventory.createBin(actor, entity, branch, "DEMO-RACK", "Branch receiving rack");
-        for (int n = 0; n < 20; n++) {
-            List<String> serials = n == 2 ? List.of("DEMO-SERIAL-001", "DEMO-SERIAL-002") : List.of();
-            long receipt = inventory.createReceipt(actor, entity, "DEMO-OPEN-" + (n + 1), bin,
-                    date.minusDays(30), "Fictional opening stock — physical only, pending accounting",
-                    List.of(new StockItemRequest(skus.get(n), BigDecimal.valueOf(n == 2 ? 2 : 20), "EA",
-                            BigDecimal.valueOf(10L + n), n == 1 ? "DEMO-LOT-001" : null,
-                            n == 1 ? date.plusDays(90) : null, serials, "Opening fixture")));
-            inventory.postReceipt(actor, entity, receipt);
-        }
-        long reservation = inventory.reserve(actor, entity, "DEMO-RESERVED", skus.get(0),
-                BigDecimal.valueOf(5), "EA", date, null, null);
-        long transfer = inventory.createTransfer(actor, entity, "DEMO-IN-TRANSIT", bin, other, date,
-                "Fictional branch replenishment", List.of(new StockItemRequest(skus.get(3),
-                        BigDecimal.valueOf(4), "EA", BigDecimal.ZERO, null, null, List.of(), "Transfer fixture")));
-        inventory.dispatchTransfer(actor, entity, transfer);
-        inventory.issue(actor, entity, "DEMO-PARTIAL-FIFO", bin, date, "Physical-only demonstration issue",
-                List.of(new StockItemRequest(skus.get(4), BigDecimal.valueOf(3), "EA", BigDecimal.ZERO,
-                        null, null, List.of(), "Pending accounting")));
-        inventory.setReorderPoint(actor, entity, bin, skus.get(20), BigDecimal.TEN);
-        long count = inventory.createCount(actor, entity, "DEMO-COUNT-OPEN", bin, date);
-        procurement.configure(actor, entity, new BigDecimal("10000"), BigDecimal.ZERO);
-        procurement.setSupplierCatalogItem(actor, entity, supplier, skus.get(0), "DEMO-SUP-SINK", "EA",
-                new BigDecimal("40"), currencies[index], 7);
-        long po = procurement.createPurchaseOrder(actor, entity, "DEMO-PO-PARTIAL", supplier, currencies[index],
-                date.minusDays(15), List.of(new PurchaseOrderLineRequest(skus.get(0), BigDecimal.TEN, "EA",
-                        new BigDecimal("40"), "Fictional replenishment — purchasing only")));
-        procurement.submitPurchaseOrder(actor, entity, po);
-        if ("SUBMITTED".equals(procurement.purchaseOrder(actor, entity, po).status())) {
-            procurement.approvePurchaseOrder(actor, entity, po, "Demo approval");
-        }
-        procurement.acknowledgePurchaseOrder(actor, entity, po, "DEMO-ACK-001", date.minusDays(14));
-        procurement.recordReceipt(actor, entity, po, "DEMO-DELIVERY-001", "DEMO-PURCHASE-RECEIPT",
-                date.minusDays(10), List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null)));
-        if (index == 0) {
-            scenario(scenarios, entity, "Reserved sink demand", "20 on hand, 5 reserved, 15 available; no journal.", "/inventory/reservations/" + reservation);
-            scenario(scenarios, entity, "Branch goods in transit", "Four valve cartridges dispatched; destination not on hand.", "/inventory/transfers/" + transfer);
-            scenario(scenarios, entity, "Open cycle count", "Opening stock snapshot captured; count is not posted.", "/inventory/counts/" + count);
-            scenario(scenarios, entity, "Partial supplier delivery", "10 ordered, 4 received, 6 outstanding; purchasing only, no stock/journal coupling.", "/procurement/orders/" + po);
-            scenario(scenarios, entity, "Customer quotation draft", "DEMO-QUOTE-001 is a DRAFT for two sinks; gross 60.00 in this entity currency. No order, reservation, or posting.", "/quotations/" + quote);
-            scenario(scenarios, entity, "Customer quotation awaiting review", "DEMO-QUOTE-REVIEW-001 is SUBMITTED for administrator review; no order, reservation, or posting.", "/quotations/" + reviewQuote);
-            scenario(scenarios, entity, "Customer sales-order draft", "DEMO-SO-001 is a priced one-sink DRAFT; it is not submitted, reserved, fulfilled, invoiced, or posted.", "/sales/orders/" + salesOrder);
-            scenario(scenarios, entity, "Sales order awaiting credit review", "DEMO-SO-CREDIT-001 is ON_HOLD because CRM credit is UNASSESSED; it has no reservation or posting.", "/sales/orders/" + creditReviewOrder);
-            scenario(scenarios, entity, "Customer showroom planning project", "DEMO-PROJECT-001 is ACTIVE with two PLANNED tasks and a 1,500.00 functional-currency budget ceiling; no work, billing, cost, invoice, or journal is recorded.", "/projects/" + scenarioProject);
-            scenario(scenarios, entity, "Fictional employee directory", (10 * scale)
-                    + " active fictional employees belong to DEMO-TEAM-OPERATIONS; no timesheets or payroll runs are recorded.",
-                    "/workforce");
-            scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
-            scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
-            scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
-            scenario(scenarios, entity, "Never-stocked reorder shortage", "SKU 21 has zero on hand against threshold 10.", "/inventory?text=DEMO-SKU-00021");
-            scenario(scenarios, entity, "Online kitchen shop", "Active B2C catalog with real products and retail prices; checkout is simulated.", "/storefront");
-            scenario(scenarios, entity, "Trade and showroom price comparison", "Two active price books; illustrative 20% tax, no accounting entries.", "/pricing");
-            scenario(scenarios, entity, "Fictional customer contacts", "Customer organizations have shipping addresses and example.invalid buyer emails.", "/crm/accounts?text=DEMO-CUST");
-            scenario(scenarios, entity, "Supplier sourcing catalog", "First supplier offers sink SKU 1 at 40 each with a seven-day lead time.", "/procurement");
-            scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
-            scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; no fabricated BOM or production order.", "/catalog/sku/" + skus.get(70 * scale));
-            scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
-            scenario(scenarios, entity, "Physical FIFO valuation", "On-hand layer value 7490.00 in this entity currency; 52.00 remains in transit. No journal reconciliation claim.", "/inventory/valuation");
-            scenario(scenarios, entity, "Opening receipt audit", "Twenty historical receipts remain immutable, each with a real source document.", "/inventory/movements?text=DEMO-OPEN");
-            scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
-            scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");
-            scenario(scenarios, entity, "Unstocked online product", "Published SKU 21 has a reorder shortage; catalog publication does not invent availability.", "/catalog/sku/" + skus.get(20));
+        independent.executeWithoutResult(s -> jdbc.update(
+                "UPDATE demo_load_part SET status = 'RUNNING', failure = NULL WHERE part_key = ?", part.key()));
+        try {
+            required.executeWithoutResult(s -> {
+                DemoCounts counts = part.load(context);
+                jdbc.update("UPDATE demo_load_part SET status = 'COMPLETE', entities = ?, skus = ?, customers = ?, "
+                                + "suppliers = ?, warehouses = ?, stores = ?, movements = ?, purchase_orders = ?, "
+                                + "items = ?, failure = NULL, completed_at = ? WHERE part_key = ?",
+                        counts.entities(), counts.skus(), counts.customers(), counts.suppliers(),
+                        counts.warehouses(), counts.stores(), counts.movements(), counts.purchaseOrders(),
+                        counts.items(), Timestamp.from(clock.instant()), part.key());
+            });
+        } catch (RuntimeException failure) {
+            recordFailure(part.key(), failure);
+            throw failure;
         }
     }
 
-    /** Adds a stable, ordered scenario referencing a real entity-owned record. */
-    private static void scenario(List<DemoScenario> scenarios, long entity, String title, String expected, String path) {
-        scenarios.add(new DemoScenario(scenarios.size() + 1, entity, title, expected, path));
+    /** Writes the manifest, after every part has committed, in one transaction with the completion audit. */
+    private DemoRun complete(Actor actor, DemoProfile profile, LocalDate endDate) {
+        try {
+            required.executeWithoutResult(status -> {
+                int[] sums = jdbc.queryForObject("SELECT COALESCE(SUM(entities), 0), COALESCE(SUM(skus), 0), "
+                                + "COALESCE(SUM(customers), 0), COALESCE(SUM(suppliers), 0), "
+                                + "COALESCE(SUM(warehouses), 0), COALESCE(SUM(stores), 0), "
+                                + "COALESCE(SUM(movements), 0), COALESCE(SUM(purchase_orders), 0) FROM demo_load_part",
+                        (rs, row) -> new int[]{rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5),
+                                rs.getInt(6), rs.getInt(7), rs.getInt(8)});
+                jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", VERSION,
+                        profile.name(), endDate, fingerprint(profile, endDate), sums[0], sums[1], sums[2], sums[3],
+                        sums[4], sums[5], sums[6], sums[7]);
+                jdbc.update("UPDATE demo_load SET state = 'COMPLETE', failure = NULL, updated_at = ? WHERE id = 1",
+                        Timestamp.from(clock.instant()));
+                platform.recordAuditEvent(actor, "Completed fictional demo load " + VERSION + " " + profile
+                        + " ending " + endDate);
+            });
+        } catch (RuntimeException failure) {
+            recordFailure(null, failure);
+            throw failure;
+        }
+        return current(actor).orElseThrow();
+    }
+
+    private void recordFailure(String partKey, RuntimeException failure) {
+        String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+        String text = message.length() > MAX_FAILURE ? message.substring(0, MAX_FAILURE) : message;
+        try {
+            independent.executeWithoutResult(status -> {
+                if (partKey != null) {
+                    jdbc.update("UPDATE demo_load_part SET status = 'FAILED', failure = ? WHERE part_key = ?",
+                            text, partKey);
+                }
+                jdbc.update("UPDATE demo_load SET state = 'FAILED', failure = ?, updated_at = ? WHERE id = 1",
+                        text, Timestamp.from(clock.instant()));
+            });
+        } catch (RuntimeException secondary) {
+            failure.addSuppressed(secondary);
+        }
+    }
+
+    /** Adds a numbered guided scenario inside the registering part's transaction. */
+    private void registerScenario(DemoScenario scenario) {
+        jdbc.update("INSERT INTO demo_seed_scenario(scenario_number, entity_id, title, expected_state, path) "
+                + "VALUES((SELECT COALESCE(MAX(scenario_number), 0) + 1 FROM demo_seed_scenario), ?, ?, ?, ?)",
+                scenario.entityId(), scenario.title(), scenario.expected(), scenario.path());
     }
 
     /** Rejects forged/stale administrator personas before reading global seed metadata. */
@@ -352,15 +281,6 @@ public class JdbcDemoDataService implements DemoDataService {
                     .digest((VERSION + "|" + profile + "|" + date).getBytes(StandardCharsets.UTF_8)));
         } catch (NoSuchAlgorithmException ex) {
             throw new IllegalStateException("Required SHA-256 is unavailable.", ex);
-        }
-    }
-
-    /** Signals only lock contention on the seed-control row, which can be retried in a fresh transaction. */
-    private static final class SeedControlLockTimeout extends RuntimeException {
-        private static final long serialVersionUID = 1L;
-
-        private SeedControlLockTimeout(QueryTimeoutException cause) {
-            super("Timed out waiting for the demo seed-control row.", cause);
         }
     }
 }

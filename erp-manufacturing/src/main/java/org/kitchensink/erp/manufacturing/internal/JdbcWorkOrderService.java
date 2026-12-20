@@ -26,6 +26,7 @@ import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderDraftRequest;
 import org.kitchensink.erp.manufacturing.api.WorkOrderHistoryEntry;
 import org.kitchensink.erp.manufacturing.api.WorkOrderMaterial;
+import org.kitchensink.erp.manufacturing.api.WorkOrderOperation;
 import org.kitchensink.erp.manufacturing.api.WorkOrderPage;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderState;
@@ -323,10 +324,18 @@ public class JdbcWorkOrderService implements WorkOrderService {
                 }, entityId, workOrderId);
         List<WorkOrderMaterial> materialSnapshots = materials.stream()
                 .map(material -> toMaterial(material, paths.get(material.lineNumber()))).toList();
+        List<WorkOrderOperation> operations = jdbc.query("SELECT id, entity_id, work_order_id, operation_sequence,"
+                        + " work_center_id, operation_name, routing_revision_id"
+                        + " FROM manufacturing_work_order_operation WHERE entity_id = ? AND work_order_id = ?"
+                        + " ORDER BY operation_sequence",
+                (rs, row) -> new WorkOrderOperation(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getLong("work_order_id"), rs.getInt("operation_sequence"),
+                        rs.getLong("work_center_id"), rs.getString("operation_name"),
+                        rs.getLong("routing_revision_id")), entityId, workOrderId);
         List<WorkOrderHistoryEntry> history = loadHistory(entityId, workOrderId);
         return new WorkOrder(header.id(), header.entityId(), header.reference(), header.skuId(), header.skuCode(),
                 header.skuName(), header.quantity(), header.unitCode(), header.requiredOn(), header.state(),
-                header.createdAt(), materialSnapshots, history);
+                header.createdAt(), materialSnapshots, operations, history);
     }
 
     private WorkOrderMaterial toMaterial(MaterialHeader material, List<PathEntry> path) {
@@ -373,9 +382,6 @@ public class JdbcWorkOrderService implements WorkOrderService {
             parsed = WorkOrderState.valueOf(state.trim().toUpperCase(Locale.ROOT));
         } catch (IllegalArgumentException exception) {
             throw new IllegalArgumentException("Unknown work-order state", exception);
-        }
-        if (parsed != WorkOrderState.DRAFT && parsed != WorkOrderState.CANCELLED) {
-            throw new IllegalArgumentException("Only persisted draft work-order states can be searched");
         }
         return parsed;
     }

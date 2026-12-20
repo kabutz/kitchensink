@@ -21,6 +21,11 @@ Expense invoices skip accrual and post Dr EXPENSE / Dr INPUT_VAT / Cr AP.
 Drafts snapshot supplier, PO line SKU/description/unit/PO unit price and compute
 exclusive tax via Pricing. Match status starts `UNMATCHED`. Duplicate supplier
 invoice numbers per entity+supplier are rejected. `sourceKey` is idempotent.
+Supplier PO invoices, expense invoices and credit notes compare the complete normalized request,
+including the document reference: an exact retry returns the original document ID, while reusing
+the entity-scoped key with a changed reference or other payload value is rejected. Invoice and
+credit posting accept only their eligible states, so repeating a completed post cannot add another
+journal or subledger movement.
 
 `matchInvoice` compares invoice quantity to remaining unmatched received quantity
 (plus quantity-tolerance overage of PO ordered) and invoice unit price to PO unit
@@ -67,6 +72,42 @@ as-of date and the canonical invoice-ID set; exact retries return the existing
 proposal, while changed payloads reject. Existing proposals without a stored
 hash are checked against their saved header and lines on retry.
 
+`reservePaymentProposalForBatch` gives one executable, single-supplier proposal
+an exclusive entity-scoped reservation over its invoice balances. Repeating the
+same reservation reference returns its saved state; a different active batch
+cannot claim any reserved invoice. While reserved, direct proposal execution or
+cancellation and ordinary payment allocation to its invoices are rejected.
+`releasePaymentProposalReservation` records a reason and releases the hold;
+`executeReservedPaymentProposal` revalidates the invoice balances and posts the
+payment, allocations and reservation consumption atomically. Reservation history
+keeps reserved, released and consumed events after an active hold is removed.
+
+`reverseExecutedPaymentProposal` is restricted to that proposal's original
+reserved execution. It asks Accounting to reverse the payment journal and stores
+immutable reversal evidence for each allocation; it restores invoice open
+balances without changing the original payment, its allocations or its journal.
+The public proposal status is derived as `REVERSED` when that evidence exists;
+the legacy stored proposal status remains `EXECUTED` to preserve its existing
+database constraint. Exact reversal retries return the original evidence, while
+retries with a different payload are rejected.
+
+## Functional-currency posting boundary
+
+Expense and purchase-order invoices may be drafted, matched and approved in
+their transaction currency, but `postInvoice` rejects a currency different
+from the legal entity's functional currency before creating a journal or
+changing the AP invoice. New `recordPayment` postings enforce the same rule;
+exact retries of an existing payment source key are resolved first and remain
+idempotent. Payment proposal execution uses `recordPayment`, so a foreign-
+currency proposal stays DRAFT and creates no payment, allocation, journal or
+success audit event. Payables does not convert or re-denominate amounts.
+
+This boundary does not rewrite historical invoices, payments or journals.
+Supplier credits remain the existing correction path for posted invoices, and
+there is no separate supplier-refund API. Posting a credit against a legacy
+foreign-currency invoice is not converted or newly blocked by this change; an
+accepted FX/correction policy for those records remains separate work.
+
 ## Calculations
 
 Money uses two decimal places and HALF_UP. Quantities use six decimals.
@@ -111,3 +152,4 @@ local teaching identities, not production authentication.
 - `V12001__payables_ap.sql` — supplier invoices, payments and settings
 - `V12002__payables_dispute_proposal_expense.sql` — disputes, proposals, expenses and credit notes
 - `V12003__payment_proposal_payload_hash.sql` — stable idempotency for proposal source payloads
+- `V12004__payables_payment_proposal_reservations_and_reversals.sql` — durable proposal reservations and payment reversal evidence

@@ -17,6 +17,9 @@ import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -238,6 +241,78 @@ class QuotationRevisionAcceptanceReplayTest {
         assertEquals(originalLine, quotations.lines(ADMIN, 1, quoteId, 1).getFirst());
         assertEquals(promotionalLine, quotations.lines(ADMIN, 1, quoteId, 2).getFirst());
         assertEquals(acceptedLines, quotations.acceptedLines(ADMIN, 1, quoteId));
+    }
+
+    /** QT-012: Concurrent acceptance and cancellation serialize into exactly one terminal state. */
+    @Test
+    void acceptanceAndCancellationSerializeOnQuoteLock() throws Exception {
+        catalog.createFamily(ADMIN, 1, "QT-CANCEL-RACE-FAMILY", "Cancellation race products");
+        catalog.createCategory(ADMIN, 1, "QT-CANCEL-RACE-CATEGORY", "Cancellation race category", null);
+        if (catalog.searchUnits(ADMIN, 1, "EA", 0, 10).entries().isEmpty()) {
+            catalog.createUnit(ADMIN, 1, "EA", "Each", "COUNT", BigDecimal.ONE);
+        }
+        long customerId = crm.createAccount(ADMIN, 1, "QT-CANCEL-RACE-CUSTOMER", "Cancellation race customer",
+                AccountType.ORGANIZATION, null, "QT-CANCEL-RACE-CUSTOMER", null);
+        long skuId = catalog.createProduct(ADMIN, 1, "QT-CANCEL-RACE-SKU", "Cancellation race SKU",
+                "QT-CANCEL-RACE-FAMILY", "QT-CANCEL-RACE-CATEGORY", "EA", TrackingPolicy.BULK,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, skuId, CatalogLifecycle.ACTIVE);
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "QT-CANCEL-RACE-BOOK", "Cancellation race book",
+                PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("25.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        long quoteId = quotations.createQuote(ADMIN, 1, "QT-CANCEL-RACE-QUOTE", customerId, TODAY,
+                priceBookId, "DE", "BASE", List.of(line("BASE", "Cancellation race", skuId, "1", false)));
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        int historyBefore = quotations.history(ADMIN, 1, quoteId).size();
+        int auditBefore = platform.audit(ADMIN).size();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var cancellation = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Cancellation race did not start");
+                }
+                try {
+                    quotations.cancelQuote(ADMIN, 1, quoteId, "Concurrent withdrawal");
+                    return true;
+                } catch (IllegalArgumentException expected) {
+                    return false;
+                }
+            });
+            var acceptance = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Acceptance race did not start");
+                }
+                try {
+                    quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of());
+                    return true;
+                } catch (IllegalArgumentException expected) {
+                    return false;
+                }
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            boolean cancellationSucceeded = cancellation.get(10, TimeUnit.SECONDS);
+            boolean acceptanceSucceeded = acceptance.get(10, TimeUnit.SECONDS);
+            assertTrue(cancellationSucceeded ^ acceptanceSucceeded);
+        }
+
+        QuotationStatus terminalStatus = quotations.quote(ADMIN, 1, quoteId).status();
+        assertTrue(terminalStatus == QuotationStatus.ACCEPTED || terminalStatus == QuotationStatus.CANCELLED);
+        assertEquals(1, quotations.history(ADMIN, 1, quoteId).size() - historyBefore);
+        assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
+        assertEquals(terminalStatus == QuotationStatus.ACCEPTED ? 1 : 0,
+                jdbc.queryForObject("SELECT COUNT(*) FROM quotation_acceptance "
+                        + "WHERE entity_id = 1 AND quote_id = ?", Integer.class, quoteId));
+        assertEquals(terminalStatus == QuotationStatus.CANCELLED ? 1 : 0,
+                jdbc.queryForObject("SELECT COUNT(*) FROM quotation_cancellation "
+                        + "WHERE entity_id = 1 AND quote_id = ?", Integer.class, quoteId));
     }
 
     /**

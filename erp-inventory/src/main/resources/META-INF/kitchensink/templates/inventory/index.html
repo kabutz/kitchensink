@@ -48,15 +48,15 @@
     <p th:if="${#lists.isEmpty(stock.entries())}">No stock or reorder thresholds match this search.</p>
     <div class="table-responsive">
       <table class="table table-striped">
-        <caption>On-hand, reserved, available and in-transit quantities in SKU base units</caption>
+        <caption>On-hand, reserved, quality-held, available and in-transit quantities in SKU base units</caption>
         <thead><tr><th>SKU</th><th>Warehouse/bin</th><th>Batch/serial</th><th>On hand</th>
-          <th>Reserved</th><th>Available</th><th>In transit</th><th>Reorder point</th></tr></thead>
+          <th>Reserved</th><th>Quality held</th><th>Available</th><th>In transit</th><th>Reorder point</th></tr></thead>
         <tbody>
         <tr th:each="row : ${stock.entries()}">
           <td th:text="${row.sku() + ' - ' + row.productName() + ' (' + row.unitCode() + ')'}"></td>
           <td th:text="${row.warehouseCode() + '/' + row.binCode()}"></td>
           <td th:text="${row.serialCode() == null ? row.batchCode() : row.serialCode()}"></td>
-          <td th:text="${row.onHand()}"></td><td th:text="${row.reserved()}"></td>
+          <td th:text="${row.onHand()}"></td><td th:text="${row.reserved()}"></td><td th:text="${row.qualityHeld()}"></td>
           <td th:text="${row.available()}"></td><td th:text="${row.inTransit()}"></td>
           <td>
             <span th:text="${row.reorderPoint() == null ? '—' : row.reorderPoint()}"></span>

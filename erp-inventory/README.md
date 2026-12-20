@@ -43,13 +43,22 @@ Document transitions:
 | Count | DRAFT → POSTED or CANCELLED | Posting applies recorded variances and records movement/history atomically. |
 | Movement | Immutable after posting | Correct an issue with a bounded return or compensating adjustment/transfer; no posted movement is edited or deleted. |
 
+Receipt, transfer and count detail pages show a revision-ordered status timeline
+from `inventory_document_history`, including the stored actor, event time rendered
+in the entity timezone and reason. `InventoryService.documentHistory(actor, entityId, documentType,
+documentId)` checks entity access and document ownership and returns only these
+three document types; reservation history is not exposed by this query. The
+timeline is lifecycle history, not a new approval gate or a per-field audit of
+draft count-line edits.
+
 Only administrators mutate inventory. Read access is checked through Platform
 for every entity-scoped operation, and each mutation plus its Platform audit
 event shares a local transaction. Entity-row locking serializes balance
 mutations, including concurrent issue attempts. These local personas are a
 teaching convenience, not production authentication.
 
-The module migration is `V06001__inventory_stock_control.sql`. See
+The module migrations are `V06001__inventory_stock_control.sql` and the append-only
+`V06002__inventory_quality_hold.sql` (quality holds, see below). See
 `docs/business-rules.md` for rule-to-test evidence,
 `docs/data-dictionary.md` for schema ownership,
 `docs/data-ownership.md` for transaction and integration boundaries, and
@@ -113,6 +122,7 @@ Changed selections under the same key fail without creating another movement.
 | INV-IDEM-02 | InventoryServiceTest.issueRetryChecksSelectionsAndAggregatesRepeatedSkuLines: grouped quantity retry, changed date/bin/lot/serial rejected |
 | INV-ALLOC-01 | InventoryServiceTest.inactiveStorageCannotSatisfyReservationsAndFailureLeavesNoAllocation: disabled bin/warehouse, no failed reservation, recovery |
 | INV-ALLOC-02 | InventoryServiceTest.concurrentReservationsRejectOversell: synchronized competing requests, one succeeds, exact reserved/available balances |
+| INV-DOC-HISTORY-01 | InventoryServiceTest.documentHistoryReturnsRevisionOrderedReceiptTransferAndCountEvents and documentHistoryRejectsMissingForeignAndInaccessibleDocuments; InventoryWebTest.receiptTransferAndCountDetailsRenderStatusHistory |
 
 Existing tests also cover FIFO partial depletion, conversion, lot expiry, serial
 uniqueness, transfers, counts, adjustments, returns, permission/entity checks and
@@ -241,6 +251,37 @@ identities. Trace data has no stock, audit or journal side effect. Tests cover a
 receipt/issue/transfer reversal/return/depletion chain, identical codes across SKUs,
 retirement, line paging, restock versus scrap, bulk @BULK and rendered links/errors.
 
+## Stable snapshot trace API
+
+The legacy `traceBatch(actor, entityId, skuId, batchCode, page, size)` remains
+for the interactive trace page. Multi-page evidence consumers open
+`openTraceSnapshot(actor, entityId, asOf)` and pass the returned token to the
+snapshot overload for every page. The token binds the entity, inclusive persisted
+`inventory_movement.created_at` cutoff and highest committed movement ID captured
+while holding the entity lock. Every movement writer takes that lock before
+inserting, so later movements cannot shift offsets or change the total in an
+existing snapshot. Membership uses the recorded timestamp and movement-ID
+watermark, never the user-entered movement date; rows retain the legacy stable
+order of movement date descending, movement ID descending and line number
+ascending. Each page rechecks entity access and returns the exact movement-line
+total, `hasNext`, token, `asOf`, watermark and completeness status. The token is
+a cursor, not an authorization credential, and no schema or migration is needed.
+
+`COMPLETE` means all matching rows fit within pages 0–1000 at the requested size;
+follow `hasNext` to exhaust the set. `INCOMPLETE` means the exact total exceeds
+that cap, even when `hasNext` is false at the final permitted page. `UNAVAILABLE`
+means the batch identity exists but has no movement lines at the requested
+cutoff. Missing/foreign identities, malformed or foreign-entity tokens and
+invalid page bounds fail explicitly. A return line missing its persisted
+disposition throws rather than being represented as a complete trace. Bulk
+`@BULK` evidence remains an aggregate and is not lot/serial traceability.
+
+| Rule | Snapshot regression evidence |
+| --- | --- |
+| INV-TRACE-SNAPSHOT-01 | `snapshotPagesRemainStableWhenNewMovementArrivesBetweenPages`: concurrent backdated business-date insertion, unchanged totals/pages, then visible in a later watermark |
+| INV-TRACE-SNAPSHOT-02 | `snapshotUsesRecordedTimeAndRejectsMissingOrForeignEvidence`: depleted/returned movement lines, as-of cutoff, missing evidence, malformed/foreign token and entity access |
+| INV-TRACE-SNAPSHOT-03 | `snapshotReportsIncompleteWhenThePageBoundCannotReachAllEvidence`: explicit cap status at page 1000 and complete traversal with a larger page size |
+
 INV-SERIAL-03: two synchronized, distinct receipt documents for the same SKU and
 serial in different bins have exactly one posting winner. The losing receipt
 stays DRAFT with no movement or FIFO layer; it can be cancelled for supplier
@@ -366,3 +407,48 @@ committed transactions and isolated Flyway/H2 databases: >100 SKUs, >10 reservat
 >20 issues, filters/limits, source scope, role denial, escaping, correction/retries
 and exact stock/FIFO values. No lifecycle, service signature, migration, journal,
 accounting eligibility or shared presentation change is introduced.
+
+## File-backed restart and migration-upgrade evidence
+
+`InventoryFileRestartTest.fileDatabaseReopenPreservesInventoryEvidenceWithoutNewMigrations`
+creates a disposable file-H2 database with the current migration set, writes
+representative Platform, Catalog and Inventory data through public services,
+closes the context, then reopens the same file. It compares source/target
+`flyway_schema_history` rows (rank, version, description, type, script, checksum
+and success) and verifies there are no pending migrations, so reopening is a no-op.
+`InventoryQualityHoldUpgradeTest` separately builds a file database at the licensed
+`V06001` baseline, upgrades it to `V06002`, and proves existing balances gain zero
+held quantity and that holds and partial releases survive a reopen.
+
+The restart assertions preserve entity/SKU/warehouse/bin and document IDs,
+posted receipt state and `DRAFT → POSTED` history, active reservation allocation,
+issue movement lines, on-hand/reserved/available `9/2/7`, receipt/issue values
+`45.00/4.50` and FIFO valuation `40.50`. Exact receipt, reservation and issue
+retries return their original IDs; changed and insufficient issue retries leave
+stock/history untouched. Viewer writes and foreign-entity reads remain denied.
+
+## Quality holds (#376)
+
+Inventory alone owns held quantity. `placeQualityHold`, `releaseQualityHold` and
+`qualityHold` implement the Inventory side of the accepted `docs/agents/logistics/contracts.md`
+hold/release boundary (KS-REC-011, #506). Availability is `onHand - reserved - qualityHeld`
+and `0 <= reserved + qualityHeld <= onHand` (also a database check constraint).
+Reservations, issues, transfer dispatch, negative adjustments and negative count
+variances all use the held-aware check, so held stock cannot be spent; holds and
+releases never change on-hand quantity, FIFO layers or cost and post no journal.
+
+* A hold targets one `(entity, bin, SKU, batch)`: the lot code (LOT), the serial (SERIAL, exactly
+  one base unit) or `@BULK`. Quantity is converted to SKU base units through Catalog.
+* `holdReference` is the entity-scoped idempotency key. An exact retry returns the original hold
+  with no new event or audit; any changed payload is rejected. The line-level `sourceReference` is
+  unique per entity and stock identity, so a new key cannot duplicate a finding.
+* Each partial release has a hold-scoped `releaseReference` with the same retry rules, and
+  cumulative releases cannot exceed the remaining held quantity. Events are append-only
+  (`inventory_quality_hold_event`) with actor and time. Writes are ADMIN-only and entity-scoped,
+  serialize on the entity lock and the balance row, and join the caller's transaction.
+
+Out of scope here (still proposed or owned elsewhere): the inspection-required receipt marker and
+verifier, the pre-commit held receipt post, Workflow/Quality orchestration, any override or scrap
+disposition, and restockable returns. No Inventory-to-Quality dependency exists.
+Tests: `InventoryQualityHoldTest` (availability, retries, serial/lot, authorization, rollback,
+concurrent reserve/release) and `InventoryQualityHoldUpgradeTest` (file-H2 upgrade and restart).

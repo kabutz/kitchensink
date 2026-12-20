@@ -23,6 +23,24 @@ public interface SalesService {
     long createOrderFromQuote(Actor actor, long entityId, String reference, long quotationId,
                               LocalDate orderDate, List<SalesQuoteLineRequest> lines);
 
+    /**
+     * Creates a Sales order from a complete, already-captured checkout snapshot without re-running Pricing.
+     * The caller must be the original source persona. Sales persists the supplied financial/address evidence,
+     * applies the ordinary CRM credit rules, and reserves each line through its existing Inventory-backed API
+     * in this transaction; a failed reservation or source check leaves no partial order. This is the Sales-owned
+     * boundary for a future Workflow mapping and does not read Storefront tables or create payment/AR effects.
+     * @param actor original source administrator
+     * @param entityId owning legal entity
+     * @param orderReference entity-unique Sales order reference
+     * @param request complete immutable source snapshot and its entity-scoped identity
+     * @return persisted Sales order identifier, including on an exact retry
+     * @throws IllegalArgumentException if the actor/source, snapshot, references, currency, credit, stock or retry
+     *         payload is invalid or conflicts with an existing checkout order
+     * @throws SecurityException if the actor cannot change Sales or Inventory in this entity
+     */
+    long createOrderFromCheckout(Actor actor, long entityId, String orderReference,
+                                 SalesCheckoutOrderRequest request);
+
     /** Reads one order and its immutable item and price snapshots. */
     SalesOrder order(Actor actor, long entityId, long orderId);
 
@@ -60,6 +78,24 @@ public interface SalesService {
      * An exact retry with the same fulfillment key returns the original Inventory movement.
      */
     long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey);
+
+    /** Fulfills an active reservation through Inventory using the explicit physical shipment date.
+     * The date is persisted on the Inventory movement. An exact retry with the same fulfillment key and date
+     * returns the original movement; a changed date or reservation is rejected. This operation joins the
+     * caller's REQUIRED transaction so the Sales and Inventory effects roll back together.
+     *
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param reservationId immutable Sales reservation identifier within that entity
+     * @param fulfillmentKey stable retry key for this fulfillment
+     * @param shippedOn explicit physical shipment business date
+     * @return stable Inventory movement identifier, including on exact same-date retries
+     * @throws IllegalArgumentException if the reservation/key is invalid, the date is null, or a retry changes
+     *         its reservation or date
+     * @throws SecurityException if the actor cannot change Sales or Inventory in this entity
+     */
+    long fulfillReservation(Actor actor, long entityId, long reservationId, String fulfillmentKey,
+                            LocalDate shippedOn);
 
     /** Cancels all remaining order quantity, releasing active reservations and never cancelling shipped units. */
     void cancelRemaining(Actor actor, long entityId, long orderId, String reason);

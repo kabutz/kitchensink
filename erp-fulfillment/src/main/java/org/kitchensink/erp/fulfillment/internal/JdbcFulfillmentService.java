@@ -9,10 +9,14 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
@@ -23,14 +27,17 @@ import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.DeliveredEvidenceCompleteness;
+import org.kitchensink.erp.fulfillment.api.DeliveredShipmentEvidence;
+import org.kitchensink.erp.fulfillment.api.DeliveredShipmentEvidencePage;
 import org.kitchensink.erp.fulfillment.api.ExceptionResolution;
+import org.kitchensink.erp.fulfillment.api.FulfillmentDeliveryEvidenceSnapshot;
 import org.kitchensink.erp.fulfillment.api.FulfillmentHistory;
 import org.kitchensink.erp.fulfillment.api.FulfillmentPage;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReturn;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReturnLine;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentStockEffect;
-import org.kitchensink.erp.fulfillment.api.StockEffectType;
 import org.kitchensink.erp.fulfillment.api.Parcel;
 import org.kitchensink.erp.fulfillment.api.ParcelLine;
 import org.kitchensink.erp.fulfillment.api.PickWave;
@@ -39,9 +46,11 @@ import org.kitchensink.erp.fulfillment.api.PickWaveStatus;
 import org.kitchensink.erp.fulfillment.api.ReturnCondition;
 import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.fulfillment.api.Shipment;
+import org.kitchensink.erp.fulfillment.api.ShipmentConfirmation;
 import org.kitchensink.erp.fulfillment.api.ShipmentException;
 import org.kitchensink.erp.fulfillment.api.ShipmentStatus;
 import org.kitchensink.erp.fulfillment.api.ShippingRate;
+import org.kitchensink.erp.fulfillment.api.StockEffectType;
 import org.kitchensink.erp.fulfillment.api.TrackingEvent;
 import org.kitchensink.erp.fulfillment.api.TrackingEventType;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
@@ -73,6 +82,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
     /** Existing DECIMAL(12,2) outer-dimension storage bound in centimetres. */
     private static final BigDecimal MAX_DIMENSION_CM = new BigDecimal("9999999999.99");
     private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_EVIDENCE_PAGE = 1000;
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final InventoryService inventory;
@@ -545,31 +555,44 @@ public class JdbcFulfillmentService implements FulfillmentService {
     @Override
     @Transactional
     public void confirmShipment(Actor actor, long entityId, long shipmentId) {
+        confirmShipment(actor, entityId, shipmentId, null, false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional
+    public ShipmentConfirmation confirmShipment(Actor actor, long entityId, long shipmentId, LocalDate shippedOn) {
+        return confirmShipment(actor, entityId, shipmentId, shippedOn, true);
+    }
+
+    private ShipmentConfirmation confirmShipment(Actor actor, long entityId, long shipmentId,
+                                                  LocalDate shippedOn, boolean dateAware) {
         authorizeWrite(actor, entityId);
+        if (dateAware && shippedOn == null) {
+            throw new IllegalArgumentException("Shipment date is required.");
+        }
         lockEntity(entityId);
         ShipmentHeader shipment = shipmentHeader(entityId, shipmentId);
         if (Set.of("CONFIRMED", "IN_TRANSIT", "EXCEPTION", "DELIVERED").contains(shipment.status())) {
-            return;
+            if (!dateAware) {
+                return new ShipmentConfirmation(false, List.of());
+            }
+            return confirmedShipmentRetry(actor, entityId, shipment, shippedOn);
         }
         requireStatus(shipment.status(), "PACKED", "Only a fully packed shipment can be confirmed.");
         List<ShipmentLineRow> lines = shipmentLines(entityId, shipmentId);
         if (lines.isEmpty()) {
             throw new IllegalArgumentException("Shipment has no reserved order lines.");
         }
+        List<Long> movementIds = new ArrayList<>();
         for (ShipmentLineRow line : lines) {
             SalesReservation reservation = findSalesReservation(actor, entityId,
                     shipment.salesOrderId(), line.salesReservationId());
             if (!"ACTIVE".equals(reservation.status())) {
                 throw new IllegalArgumentException("Shipment line no longer has an active Sales reservation.");
             }
-            String fulfillmentKey = "FUL-" + shipment.reference() + "-" + line.waveLineNumber();
-            long movementId = sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey);
-            InventoryMovement movement = inventory.movement(actor, entityId, movementId);
-            BigDecimal issued = movement.lines().stream().map(row -> row.quantity())
-                    .reduce(BigDecimal.ZERO, BigDecimal::add);
-            if (issued.compareTo(line.quantity()) != 0) {
-                throw new IllegalStateException("Inventory issue quantity does not match the packed reservation.");
-            }
+            InventoryMovement movement = fulfillShipmentLine(actor, entityId, shipment, line, reservation,
+                    shippedOn, dateAware);
             for (var movementLine : movement.lines()) {
                 jdbc.update("INSERT INTO fulfillment_shipment_issue_allocation "
                                 + "(entity_id, shipment_id, wave_line_number, inventory_movement_id, "
@@ -580,7 +603,8 @@ public class JdbcFulfillmentService implements FulfillmentService {
             }
             jdbc.update("UPDATE fulfillment_shipment_line SET inventory_movement_id = ? "
                             + "WHERE entity_id = ? AND shipment_id = ? AND wave_line_number = ?",
-                    movementId, entityId, shipmentId, line.waveLineNumber());
+                    movement.id(), entityId, shipmentId, line.waveLineNumber());
+            movementIds.add(movement.id());
         }
         jdbc.update("UPDATE fulfillment_shipment SET status = 'CONFIRMED', confirmed_at = ? "
                         + "WHERE entity_id = ? AND id = ?",
@@ -588,6 +612,50 @@ public class JdbcFulfillmentService implements FulfillmentService {
         history(actor, entityId, "SHIPMENT", shipmentId, "PACKED", "CONFIRMED",
                 "Inventory was issued and Sales quantities reconciled atomically.");
         audit(actor, "Fulfillment shipment confirmed: " + shipment.reference());
+        return new ShipmentConfirmation(true, movementIds);
+    }
+
+    private ShipmentConfirmation confirmedShipmentRetry(Actor actor, long entityId, ShipmentHeader shipment,
+                                                         LocalDate shippedOn) {
+        List<ShipmentLineRow> lines = shipmentLines(entityId, shipment.id());
+        if (lines.isEmpty()) {
+            throw new IllegalStateException("Confirmed shipment has no reserved order lines.");
+        }
+        List<Long> movementIds = new ArrayList<>();
+        for (ShipmentLineRow line : lines) {
+            SalesReservation reservation = findSalesReservation(actor, entityId,
+                    shipment.salesOrderId(), line.salesReservationId());
+            if (!"FULFILLED".equals(reservation.status()) || reservation.inventoryMovementId() == null
+                    || line.movementId() == null) {
+                throw new IllegalStateException("Confirmed shipment line has no fulfilled Inventory movement.");
+            }
+            InventoryMovement movement = fulfillShipmentLine(actor, entityId, shipment, line, reservation,
+                    shippedOn, true);
+            if (movement.id() != line.movementId() || movement.id() != reservation.inventoryMovementId()) {
+                throw new IllegalStateException("Confirmed shipment does not match its Sales and Inventory movements.");
+            }
+            movementIds.add(movement.id());
+        }
+        return new ShipmentConfirmation(false, movementIds);
+    }
+
+    private InventoryMovement fulfillShipmentLine(Actor actor, long entityId, ShipmentHeader shipment,
+                                                  ShipmentLineRow line, SalesReservation reservation,
+                                                  LocalDate shippedOn, boolean dateAware) {
+        String fulfillmentKey = "FUL-" + shipment.reference() + "-" + line.waveLineNumber();
+        long movementId = dateAware
+                ? sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey, shippedOn)
+                : sales.fulfillReservation(actor, entityId, reservation.id(), fulfillmentKey);
+        InventoryMovement movement = inventory.movement(actor, entityId, movementId);
+        if (dateAware && !shippedOn.equals(movement.movementDate())) {
+            throw new IllegalStateException("Inventory movement date does not match the physical shipment date.");
+        }
+        BigDecimal issued = movement.lines().stream().map(row -> row.quantity())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (issued.compareTo(line.quantity()) != 0) {
+            throw new IllegalStateException("Inventory issue quantity does not match the packed reservation.");
+        }
+        return movement;
     }
 
     /** {@inheritDoc} */
@@ -1149,6 +1217,165 @@ public class JdbcFulfillmentService implements FulfillmentService {
                 total, (page + 1L) * size < total);
     }
 
+    @Override
+    @Transactional
+    public FulfillmentDeliveryEvidenceSnapshot openDeliveredEvidenceSnapshot(Actor actor, long entityId,
+                                                                             Instant asOf) {
+        authorizeRead(actor, entityId);
+        if (asOf == null) {
+            throw new IllegalArgumentException("A delivered-evidence cutoff is required.");
+        }
+        offsetDateTime(asOf);
+        lockEntity(entityId);
+        long eventHighWatermark = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) "
+                + "FROM fulfillment_tracking_event WHERE entity_id = ?", Long.class, entityId);
+        String token = deliveredEvidenceToken(entityId, asOf, eventHighWatermark);
+        return new FulfillmentDeliveryEvidenceSnapshot(entityId, asOf, eventHighWatermark, token);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public DeliveredShipmentEvidencePage searchDeliveredEvidence(Actor actor, long entityId, long skuId,
+                                                                  String batchCode, String serialCode,
+                                                                  String snapshotToken, int page, int size) {
+        authorizeRead(actor, entityId);
+        validateEvidencePage(page, size);
+        DeliverySnapshotClaim snapshot = deliverySnapshotClaim(snapshotToken, entityId);
+        String code = exactIdentityCode(batchCode, "batch/serial code");
+        String serial = serialCode == null ? null : exactIdentityCode(serialCode, "serial code");
+        if (serial != null && !serial.equals(code)) {
+            throw new IllegalArgumentException("Serial trace must use the exact stored batch and serial code.");
+        }
+
+        var inventoryTrace = inventory.traceBatch(actor, entityId, skuId, code, 0, 1);
+        if (inventoryTrace.entries().isEmpty()) {
+            return deliveredEvidencePage(entityId, skuId, code, serial, snapshot, snapshotToken,
+                    page, size, 0, false, DeliveredEvidenceCompleteness.UNAVAILABLE, List.of());
+        }
+        var identity = inventoryTrace.entries().getFirst().line();
+        if (identity.skuId() != skuId || !code.equals(identity.batchCode())
+                || !Objects.equals(serial, identity.serialCode())) {
+            throw new IllegalArgumentException("Batch/serial identity does not match the stored Inventory identity.");
+        }
+        if ("@BULK".equals(code)) {
+            return deliveredEvidencePage(entityId, skuId, code, null, snapshot, snapshotToken,
+                    page, size, 0, false, DeliveredEvidenceCompleteness.UNTRACEABLE, List.of());
+        }
+
+        OffsetDateTime cutoff = offsetDateTime(snapshot.asOf());
+        String from = " FROM fulfillment_shipment_issue_allocation a "
+                + "JOIN fulfillment_shipment_line sl ON sl.entity_id = a.entity_id "
+                + "AND sl.shipment_id = a.shipment_id AND sl.wave_line_number = a.wave_line_number "
+                + "JOIN fulfillment_shipment s ON s.entity_id = a.entity_id AND s.id = a.shipment_id "
+                + "JOIN fulfillment_delivery_proof dp ON dp.entity_id = s.entity_id AND dp.shipment_id = s.id "
+                + "JOIN fulfillment_tracking_event te ON te.entity_id = dp.entity_id "
+                + "AND te.shipment_id = dp.shipment_id AND te.event_type = 'DELIVERED'";
+        String criteria = " WHERE a.entity_id = ? AND sl.sku_code = ? AND a.batch_code = ? "
+                + (serial == null ? "AND a.serial_code IS NULL " : "AND a.serial_code = ? ")
+                + "AND s.status = 'DELIVERED' AND s.confirmed_at <= ? AND te.id <= ? "
+                + "AND te.created_at <= ? AND te.occurred_at <= ? "
+                + "AND dp.delivered_at = te.occurred_at AND dp.recipient_name = te.recipient_name "
+                + "AND dp.proof_reference = te.proof_reference AND dp.detail = te.detail "
+                + "AND te.recipient_name IS NOT NULL AND LENGTH(TRIM(te.recipient_name)) > 0 "
+                + "AND te.proof_reference IS NOT NULL AND LENGTH(TRIM(te.proof_reference)) > 0";
+        List<Object> arguments = new ArrayList<>();
+        arguments.add(entityId);
+        arguments.add(identity.sku());
+        arguments.add(code);
+        if (serial != null) {
+            arguments.add(serial);
+        }
+        arguments.add(cutoff);
+        arguments.add(snapshot.trackingEventHighWatermark());
+        arguments.add(cutoff);
+        arguments.add(cutoff);
+        Object[] queryArguments = arguments.toArray();
+        long total = jdbc.queryForObject("SELECT COUNT(*)" + from + criteria, Long.class, queryArguments);
+        String query = "SELECT s.id AS shipment_id, s.reference AS shipment_reference, "
+                + "s.sales_order_id, s.sales_order_reference, sl.wave_line_number, sl.sales_line_number, "
+                + "a.inventory_movement_id, a.movement_line_number, a.quantity, a.batch_code, a.serial_code, "
+                + "te.id AS delivery_event_id, te.occurred_at AS delivered_at, te.created_at AS evidence_recorded_at, "
+                + "te.recipient_name, te.proof_reference, te.detail AS delivery_detail" + from + criteria
+                + " ORDER BY te.id DESC, s.id DESC, sl.wave_line_number, a.movement_line_number "
+                + "LIMIT ? OFFSET ?";
+        List<Object> pageArguments = new ArrayList<>(arguments);
+        pageArguments.add(size);
+        pageArguments.add((long) page * size);
+        List<DeliveredEvidenceSource> sources = jdbc.query(query, (rs, row) -> new DeliveredEvidenceSource(
+                rs.getLong("shipment_id"), rs.getString("shipment_reference"),
+                rs.getLong("sales_order_id"), rs.getString("sales_order_reference"),
+                rs.getInt("wave_line_number"), rs.getInt("sales_line_number"),
+                rs.getLong("inventory_movement_id"), rs.getInt("movement_line_number"),
+                rs.getBigDecimal("quantity"), rs.getString("batch_code"), rs.getString("serial_code"),
+                rs.getLong("delivery_event_id"), instant(rs, "delivered_at"),
+                instant(rs, "evidence_recorded_at"), rs.getString("recipient_name"),
+                rs.getString("proof_reference"), rs.getString("delivery_detail")), pageArguments.toArray());
+
+        Map<Long, List<FulfillmentStockEffect>> effectsByShipment = new HashMap<>();
+        Map<Long, SalesOrder> ordersById = new HashMap<>();
+        Map<Long, InventoryMovement> movementsById = new HashMap<>();
+        List<DeliveredShipmentEvidence> entries = new ArrayList<>();
+        for (DeliveredEvidenceSource source : sources) {
+            List<FulfillmentStockEffect> effects = effectsByShipment.computeIfAbsent(source.shipmentId(), id -> {
+                try {
+                    return shipmentStockEffects(actor, entityId, id);
+                } catch (IllegalArgumentException ex) {
+                    throw new IllegalStateException("Delivered shipment has inconsistent Inventory issue evidence.", ex);
+                }
+            });
+            FulfillmentStockEffect effect = effects.stream()
+                    .filter(item -> item.inventoryMovementId() == source.inventoryMovementId()
+                            && item.inventoryMovementLineNumber() == source.movementLineNumber())
+                    .findFirst().orElseThrow(() -> new IllegalStateException(
+                            "Delivered shipment link has no matching Inventory issue line."));
+            if (effect.type() != StockEffectType.SHIPMENT_ISSUE || effect.skuId() != skuId
+                    || effect.salesLineNumber() != source.salesLineNumber()
+                    || !effect.batchCode().equals(source.batchCode())
+                    || !Objects.equals(effect.serialCode(), source.serialCode())
+                    || effect.quantity().compareTo(source.quantity()) != 0) {
+                throw new IllegalStateException("Delivered shipment link conflicts with Inventory issue evidence.");
+            }
+            SalesOrder order = ordersById.computeIfAbsent(source.salesOrderId(), id -> deliverySalesOrder(
+                    actor, entityId, id, source.salesOrderReference()));
+            SalesOrderLine orderLine = order.lines().stream()
+                    .filter(line -> line.lineNumber() == source.salesLineNumber()).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Delivered shipment has no matching Sales line."));
+            if (orderLine.skuId() != skuId || !order.reference().equals(source.salesOrderReference())) {
+                throw new IllegalStateException("Delivered shipment link conflicts with its Sales order snapshot.");
+            }
+            if (!orderLine.skuCode().equals(effect.sku())) {
+                throw new IllegalStateException("Delivered shipment SKU conflicts with its Sales line snapshot.");
+            }
+            InventoryMovement movement = movementsById.computeIfAbsent(effect.inventoryMovementId(),
+                    id -> inventory.movement(actor, entityId, id));
+            if (movement.entityId() != entityId || !"RESERVATION".equals(movement.sourceType())) {
+                throw new IllegalStateException("Delivered shipment does not reference an Inventory reservation issue.");
+            }
+            var movementLine = movement.lines().stream()
+                    .filter(line -> line.lineNumber() == effect.inventoryMovementLineNumber()).findFirst()
+                    .orElseThrow(() -> new IllegalStateException("Delivered Inventory issue line disappeared."));
+            if (movementLine.skuId() != skuId || !movementLine.batchCode().equals(code)
+                    || !Objects.equals(movementLine.serialCode(), serial)
+                    || movementLine.quantity().compareTo(source.quantity()) != 0) {
+                throw new IllegalStateException("Delivered Inventory issue line conflicts with the requested identity.");
+            }
+            entries.add(new DeliveredShipmentEvidence(entityId, source.shipmentId(), source.shipmentReference(),
+                    ShipmentStatus.DELIVERED, source.waveLineNumber(), order.id(), order.reference(),
+                    source.salesLineNumber(), order.accountId(), order.accountName(), effect.inventoryMovementId(),
+                    effect.inventoryMovementLineNumber(), effect.skuId(), effect.sku(), movementLine.productName(),
+                    effect.unitCode(), effect.batchCode(), effect.serialCode(), effect.quantity(),
+                    effect.movementDate(), source.deliveryEventId(), source.deliveredAt(),
+                    source.evidenceRecordedAt(), source.recipientName(), source.proofReference(),
+                    source.deliveryDetail()));
+        }
+        boolean hasNext = page < MAX_EVIDENCE_PAGE && (long) (page + 1) * size < total;
+        long maximumRows = (long) (MAX_EVIDENCE_PAGE + 1) * size;
+        DeliveredEvidenceCompleteness completeness = total > maximumRows
+                ? DeliveredEvidenceCompleteness.INCOMPLETE : DeliveredEvidenceCompleteness.COMPLETE;
+        return deliveredEvidencePage(entityId, skuId, code, serial, snapshot, snapshotToken,
+                page, size, total, hasNext, completeness, entries);
+    }
+
     private List<ShippingRate> ratesByKey(Actor actor, long entityId, long shipmentId, String key) {
         authorizeRead(actor, entityId);
         return jdbc.query("SELECT id, carrier, service, currency, amount, formula, quoted_at "
@@ -1404,6 +1631,91 @@ public class JdbcFulfillmentService implements FulfillmentService {
         }
     }
 
+    private static void validateEvidencePage(int page, int size) {
+        if (page < 0 || page > MAX_EVIDENCE_PAGE || size < 1 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("Invalid delivered-evidence page.");
+        }
+    }
+
+    private SalesOrder deliverySalesOrder(Actor actor, long entityId, long orderId, String expectedReference) {
+        SalesOrder order;
+        try {
+            order = sales.order(actor, entityId, orderId);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("Delivered shipment refers to a missing same-entity Sales order.", ex);
+        }
+        if (order.entityId() != entityId || !order.reference().equals(expectedReference)) {
+            throw new IllegalStateException("Delivered shipment conflicts with its Sales order snapshot.");
+        }
+        if (order.accountId() < 1 || order.accountName() == null || order.accountName().isBlank()) {
+            throw new IllegalStateException("Delivered shipment has no valid Sales customer-account snapshot.");
+        }
+        return order;
+    }
+
+    private static DeliveredShipmentEvidencePage deliveredEvidencePage(long entityId, long skuId,
+                                                                         String batchCode, String serialCode,
+                                                                         DeliverySnapshotClaim snapshot,
+                                                                         String snapshotToken, int page, int size,
+                                                                         long total, boolean hasNext,
+                                                                         DeliveredEvidenceCompleteness completeness,
+                                                                         List<DeliveredShipmentEvidence> entries) {
+        return new DeliveredShipmentEvidencePage(entityId, skuId, batchCode, serialCode, snapshot.asOf(),
+                snapshot.trackingEventHighWatermark(), snapshotToken, page, size, total, hasNext,
+                completeness, entries);
+    }
+
+    private static String exactIdentityCode(String value, String field) {
+        if (value == null || value.isBlank() || value.length() > 60 || !value.equals(value.trim())) {
+            throw new IllegalArgumentException("A canonical " + field + " of 1–60 characters is required.");
+        }
+        return value;
+    }
+
+    private static OffsetDateTime offsetDateTime(Instant instant) {
+        try {
+            return instant.atOffset(ZoneOffset.UTC);
+        } catch (DateTimeException ex) {
+            throw new IllegalArgumentException("Delivered-evidence cutoff is outside the supported range.", ex);
+        }
+    }
+
+    private static String deliveredEvidenceToken(long entityId, Instant asOf, long eventHighWatermark) {
+        String payload = "v1|" + entityId + "|" + eventHighWatermark + "|"
+                + asOf.getEpochSecond() + "|" + asOf.getNano();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static DeliverySnapshotClaim deliverySnapshotClaim(String token, long entityId) {
+        if (token == null || token.isBlank() || token.length() > 160) {
+            throw new IllegalArgumentException("Fulfillment delivered-evidence snapshot token is invalid.");
+        }
+        try {
+            String[] fields = new String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8)
+                    .split("\\|", -1);
+            if (fields.length != 5 || !"v1".equals(fields[0])) {
+                throw new IllegalArgumentException("Fulfillment delivered-evidence snapshot token is invalid.");
+            }
+            long tokenEntityId = Long.parseLong(fields[1]);
+            long eventHighWatermark = Long.parseLong(fields[2]);
+            Instant asOf = Instant.ofEpochSecond(Long.parseLong(fields[3]), Integer.parseInt(fields[4]));
+            offsetDateTime(asOf);
+            if (tokenEntityId < 1 || eventHighWatermark < 0 || tokenEntityId != entityId
+                    || !deliveredEvidenceToken(tokenEntityId, asOf, eventHighWatermark).equals(token)) {
+                throw new IllegalArgumentException("Fulfillment delivered-evidence snapshot token is invalid or foreign.");
+            }
+            return new DeliverySnapshotClaim(asOf, eventHighWatermark);
+        } catch (RuntimeException ex) {
+            if (ex instanceof IllegalArgumentException illegalArgumentException
+                    && illegalArgumentException.getMessage() != null
+                    && illegalArgumentException.getMessage().startsWith(
+                            "Fulfillment delivered-evidence snapshot token")) {
+                throw illegalArgumentException;
+            }
+            throw new IllegalArgumentException("Fulfillment delivered-evidence snapshot token is invalid.", ex);
+        }
+    }
+
     private static String reference(String value, String field) {
         String normalized = required(value, 40, field).toUpperCase(Locale.ROOT);
         if (!normalized.matches("[A-Z0-9][A-Z0-9._-]*")) {
@@ -1495,6 +1807,13 @@ public class JdbcFulfillmentService implements FulfillmentService {
     }
 
     private record RateFormula(String carrier, String service, BigDecimal base, BigDecimal perKg) {}
+    private record DeliverySnapshotClaim(Instant asOf, long trackingEventHighWatermark) {}
+    private record DeliveredEvidenceSource(long shipmentId, String shipmentReference, long salesOrderId,
+                                          String salesOrderReference, int waveLineNumber, int salesLineNumber,
+                                          long inventoryMovementId, int movementLineNumber, BigDecimal quantity,
+                                          String batchCode, String serialCode, long deliveryEventId,
+                                          Instant deliveredAt, Instant evidenceRecordedAt,
+                                          String recipientName, String proofReference, String deliveryDetail) {}
     private record WaveHeader(long id, long entityId, String reference, long salesOrderId,
                               String salesOrderReference, String status, Instant createdAt) {}
     private record ShipmentHeader(long id, long entityId, String reference, long waveId, String waveReference,

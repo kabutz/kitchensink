@@ -12,15 +12,19 @@ and [build-tool dependencies](docs/third-party-build-inventory.md), with
 fingerprinted artifact and notice filename inventories for
 [reactor](docs/third-party-runtime-notices.md) and
 [build artifacts](docs/third-party-build-notices.md). None is a completed
-compatibility or attribution review.
+compatibility or attribution review. A bounded, exact-version assessment of
+the five priority runtime questions is in the
+[compatibility evidence report](docs/third-party-compatibility.md); it does
+not establish final binary-distribution clearance.
 
 | Component | Version | License | Source | Use and distribution |
 | --- | --- | --- | --- | --- |
 | Apache Maven Wrapper scripts | 3.3.4 | Apache-2.0 | https://github.com/apache/maven-wrapper | Build tooling; `mvnw` and `mvnw.cmd` retain their upstream notices. |
-| Bootstrap | 5.3.8 | MIT | https://github.com/twbs/bootstrap/tree/v5.3.8 | Bundled runtime WebJar; copyright and license in `scripts/BOOTSTRAP-LICENSE.txt`. See embedded assets below. |
+| Bootstrap WebJar | 5.3.8 | POM metadata: Apache-2.0; Bootstrap payload: MIT | [WebJar POM](https://repo.maven.apache.org/maven2/org/webjars/bootstrap/5.3.8/bootstrap-5.3.8.pom) / [Bootstrap source](https://github.com/twbs/bootstrap/tree/v5.3.8) | Bundled runtime WebJar; copyright and payload license in `scripts/BOOTSTRAP-LICENSE.txt`. See embedded assets below. |
 | Popper | 2.11.8 | MIT | https://github.com/popperjs/popper-core/tree/v2.11.8 | Included in Bootstrap's JavaScript bundles and source maps; [copyright and license](third-party/licenses/Popper-2.11.8-MIT.txt). |
 | RFS | 10.0.0 | MIT | https://github.com/twbs/rfs/tree/v10.0.0 | Vendored in Bootstrap SCSS; [copyright and license](third-party/licenses/RFS-10.0.0-MIT.txt). |
 | Normalize.css | Version of original fork not identified | MIT | https://github.com/necolas/normalize.css | Bootstrap's `_reboot.scss` identifies its manual fork; [copyright and license](third-party/licenses/Normalize-css-MIT.txt). |
+| Inter typeface | 4.1 | OFL-1.1 | https://github.com/rsms/inter/releases/tag/v4.1 | Embedded UI font: `InterVariable.woff2` from the official 4.1 release, subset to the Latin and Latin Extended ranges (`erp-platform/src/main/resources/static/kitchensink/fonts/`), served locally; [copyright and license](third-party/licenses/Inter-4.1-OFL-1.1.txt). The unmodified font name "Inter" is the Reserved Font Name; no Reserved Font Name is declared by the Inter Project, and the subset is distributed under the same OFL-1.1. |
 | HikariCP | 7.1.0 | Apache-2.0 | https://github.com/brettwooldridge/HikariCP/tree/HikariCP-7.1.0 | Runtime JAR; upstream POM identifies Copyright (C) 2013, 2014 Brett Wooldridge. |
 | Flyway Core | 12.11.0 | Apache-2.0 | https://github.com/flyway/flyway/tree/flyway-12.11.0 | Runtime JAR; embedded notice identifies Copyright (C) 2010–2026 Red Gate Software Ltd. |
 | H2 database engine | 2.5.252 | MPL-2.0 OR EPL-1.0 | https://github.com/h2database/h2database/tree/version-2.5.252 | Runtime JAR; Copyright 2004–2026 H2 Group. Applicable distribution obligations remain under review. |
@@ -45,16 +49,19 @@ actually meets the applicable terms.
 `com.h2database:h2:2.5.252` is distributed as a separate JAR; its manifest
 points to the license, but it contains no standard-named embedded license
 file. The [versioned H2 notice and license](https://github.com/h2database/h2database/blob/version-2.5.252/h2/src/docsrc/html/license.html)
-states **MPL-2.0 OR EPL-1.0**. We identify the MPL-2.0 option for this
-distribution. Under MPL 2.0 sections 3.1–3.4, distributors must make the
+states **MPL-2.0 OR EPL-1.0**. Both upstream alternatives are preserved; the
+assessment below examines the MPL route without making an exclusive license
+choice. Under MPL 2.0 sections 3.1–3.4, distributors must make the
 covered source, including covered modifications, available under MPL terms
 and inform recipients how to obtain it; preserve notices. The
 [versioned H2 sources](https://github.com/h2database/h2database/tree/version-2.5.252)
 and [published source JAR](https://repo.maven.apache.org/maven2/com/h2database/h2/2.5.252/h2-2.5.252-sources.jar)
 are upstream sources for this version; a distributor must ensure those links
 remain available or provide an equivalent copy. The unmodified binary and
-the MPL and EPL texts are supplied. H2 is provided **AS IS**, without
-warranty or liability as stated in the applicable license.
+the MPL and EPL texts are supplied. The exact versioned H2 license page is
+also copied unchanged to `third-party/licenses/H2-2.5.252-LICENSE.html`. H2 is
+provided **AS IS**, without warranty or liability as stated in the applicable
+license.
 
 The shipped JAR also contains `org.h2.compress.CompressLZF`. The header in
 the corresponding 2.5.252 source file credits Marc Alexander Lehmann and
@@ -86,11 +93,16 @@ confirmed incompatibility.
 manifests name the EPL-2.0 and LGPL-2.1 licenses; the
 [tagged upstream license](https://github.com/qos-ch/logback/blob/v_1.6.6/logback-classic/LICENSE.txt)
 expressly offers either. We identify the LGPL-2.1 option and supply its full
-text, preserving the alternative. The [FSF license list](https://www.gnu.org/licenses/license-list.en.html#LGPLv2.1)
+text, preserving the alternative. The exact v_1.6.6 `LICENSE.txt` files for
+classic and core are identical and copied unchanged to
+`third-party/licenses/Logback-1.6.6-LICENSE.txt`. The
+[FSF license list](https://www.gnu.org/licenses/license-list.en.html#LGPLv2.1)
 describes LGPL 2.1 as GPLv3-compatible; Logback's
 [licensing guidance](https://logback.qos.ch/license.html) expressly offers
-LGPL for GPL-bound distributors. This supports use with the AGPL application,
-subject to the LGPL conditions rather than a blanket linking exception.
+LGPL for GPL-bound distributors. This establishes an upstream-identified
+licensing option and relevant compatibility evidence, not a conclusion that
+this application's binary distribution satisfies the LGPL conditions or is
+legally compatible with AGPL. No blanket linking exception is asserted.
 
 The [tagged source and build files](https://github.com/qos-ch/logback/tree/v_1.6.6)
 and published source JARs for
@@ -150,9 +162,14 @@ The exact historical version of the Normalize fork is not established; the
 supplied copyright and license are identical in upstream 4.2.0 and 8.0.1.
 The 24 `scss/tests` entries include gzip copies of Bootstrap's own test files;
 the three JavaScript helpers match the Bootstrap v5.3.8 tag and reference
-`sass-true` and Jasmine without embedding those packages. MIT permits
-redistribution subject to retaining copyright and permission notices;
-its terms are compatible with AGPL use of separate project code.
+`sass-true` and Jasmine without embedding those packages. The MIT texts require
+retaining copyright and permission notices; the corresponding notices are
+included in the distribution. The WebJar POM also lists optional
+`org.webjars:popper.js:2.9.3`, which is not resolved or shipped; its MIT terms
+and distinction from embedded Popper 2.11.8 are recorded in the
+[compatibility evidence report](docs/third-party-compatibility.md). This
+finding concerns the reviewed separate assets only and is not a legal
+conclusion about the complete application distribution.
 
 ### Apache-licensed runtime components without complete embedded texts
 
@@ -260,14 +277,15 @@ whether their stated alternatives apply. Those are distinct questions.
 ## License texts and unresolved release blockers
 
 The binary distribution copies `third-party/licenses/`, containing the
-unmodified Apache-2.0, MPL-2.0, GPL-2.0 and LGPL-2.1 texts published by their
-respective licensors, the EPL-1.0 and EPL-2.0 texts from SPDX license-list-data
-v3.27.0, the Classpath exception, component MIT texts and the versioned
-Thymeleaf notice. Their SHA-256 hashes are checked
-by the repository license checker. The packaged Jakarta Annotation API JAR
-itself contains `META-INF/LICENSE.md` and `META-INF/NOTICE.md`; other JARs
-may likewise contain their upstream notices and must remain unmodified.
-Maven Wrapper and Bootstrap retain their own notices and license texts.
+unmodified Apache-2.0, MPL-2.0, GPL-2.0, LGPL-2.1 and component MIT texts,
+the EPL-1.0 and EPL-2.0 texts from SPDX license-list-data v3.27.0, the
+Classpath exception, and versioned component notices. Tomcat's copied
+versioned license also contains the CDDL-1.0 and EPL-2.0 terms. Their
+SHA-256 hashes are checked by the repository license checker. The packaged
+Jakarta Annotation API JAR itself contains `META-INF/LICENSE.md` and
+`META-INF/NOTICE.md`; other JARs may likewise contain their upstream notices
+and must remain unmodified. Maven Wrapper and Bootstrap retain their own
+notices and license texts.
 
 The following questions **block publication of affected binary distributions**
 until resolved. They do not automatically block the project-owned source

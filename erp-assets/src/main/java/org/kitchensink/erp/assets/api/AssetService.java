@@ -5,9 +5,10 @@ package org.kitchensink.erp.assets.api;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Optional;
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Public entity-scoped asset register and non-posting financial preview contract. */
+/** Public entity-scoped asset register, non-posting previews, and immutable ledger-evidence contract. */
 public interface AssetService {
     /**
      * Registers a Catalog SKU acquisition draft; no capitalization journal is created. Exact retries compare the
@@ -27,7 +28,7 @@ public interface AssetService {
      * @param costCenterId optional active same-entity Accounting cost center for new acquisitions; original value on
      *                     replay
      * @param idempotencyKey exact-payload replay key
-     * @return new or existing DRAFT asset ID, always NOT_POSTED; replay never resets the current assignment
+     * @return new or existing DRAFT asset ID; a new asset starts NOT_POSTED and replay never changes evidence
      * @throws IllegalArgumentException if terms are invalid, a new dependency is unavailable, or a replay changes
      *                                  payload
      */
@@ -38,7 +39,7 @@ public interface AssetService {
                              String idempotencyKey);
 
     /**
-     * Activates an operational asset register record while retaining NOT_POSTED status.
+     * Activates an operational asset register record without changing ledger evidence.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId asset to activate
@@ -86,11 +87,14 @@ public interface AssetService {
                                             String idempotencyKey);
 
     /**
-     * Marks a calculation preview accepted for register close; it still has no ledger effect.
+     * Marks a calculation preview accepted for register close; repeated or concurrent confirmation returns the
+     * existing accepted state and does not append a second transition event. It still has no ledger effect.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param previewId depreciation preview to accept
      * @return APPROVED_PREVIEW calculation; never a posted journal
+     * @throws IllegalArgumentException when the preview does not belong to the entity
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     DepreciationPreview approveDepreciationPreview(Actor actor, long entityId, long previewId);
 
@@ -149,11 +153,14 @@ public interface AssetService {
                                             String reference, String reason, String idempotencyKey);
 
     /**
-     * Revalidates and accepts an impairment estimate for future register calculations; no journal is posted.
+     * Revalidates and accepts an impairment estimate for future register calculations. Repeated or concurrent
+     * confirmation returns the existing accepted state without another transition event; no journal is posted.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param impairmentId impairment preview to accept
      * @return accepted non-posting impairment preview
+     * @throws IllegalArgumentException when the preview does not belong to the entity
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     AssetImpairmentPreview approveImpairmentPreview(Actor actor, long entityId, long impairmentId);
 
@@ -223,6 +230,19 @@ public interface AssetService {
     List<AssetCostCenterSummary> costCenterReport(Actor actor, long entityId);
 
     /**
+     * Reconciles supported posted capitalization, depreciation and impairment evidence with mapped ledger balances.
+     * The cutoff is inclusive; unposted previews are excluded and confirmed disposal events are not supported.
+     * @param actor administrator because the result contains financial values
+     * @param entityId owning legal entity
+     * @param asOf inclusive date for both Assets evidence and Accounting balances
+     * @return posted register evidence, mapped ledger balances, and ledger-minus-register variances
+     * @throws IllegalArgumentException if the cutoff date is missing or a ledger mapping is unavailable
+     * @throws IllegalStateException if unsupported evidence/disposal or ambiguous control-account mappings are present
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    AssetLedgerReconciliation ledgerReconciliation(Actor actor, long entityId, LocalDate asOf);
+
+    /**
      * Lists immutable estimate revisions in effective-date/ID order.
      * @param actor administrator
      * @param entityId owning legal entity
@@ -250,6 +270,23 @@ public interface AssetService {
     List<AssetTransfer> transfers(Actor actor, long entityId, long assetId);
 
     /**
+     * Reads stable facts for one approved depreciation/impairment preview or confirmed disposal.
+     * The result includes the historical cost center and a deterministic proposed Accounting source identity; it does
+     * not create a journal or establish positive disposal proceeds as a receivable.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @param eventType source event category
+     * @param eventId persisted entity-scoped source event identifier
+     * @return immutable financial source facts
+     * @throws IllegalArgumentException if the asset or event is not owned by the selected entity/asset
+     * @throws IllegalStateException if a preview is not approved or transfer history cannot establish the assignment
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    AssetPostingSource postingSource(Actor actor, long entityId, long assetId,
+                                     AssetPostingSourceType eventType, long eventId);
+
+    /**
      * Lists maintenance events in service-date/ID order.
      * @param actor administrator
      * @param entityId owning legal entity
@@ -275,6 +312,71 @@ public interface AssetService {
      * @return disposal estimate or null if not disposed
      */
     AssetDisposalPreview disposalPreview(Actor actor, long entityId, long assetId);
+
+    /**
+     * Records immutable capitalization, depreciation or impairment evidence for an Accounting journal already posted
+     * by its owner. Depreciation and impairment must match an approved Assets preview and active capitalization
+     * evidence; Assets never creates or reverses the journal. Calls join the caller's transaction so a coordinator
+     * can commit its posting result and this evidence atomically.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned registered asset
+     * @param request stable event source, Workflow posting ID, and posted journal ID
+     * @return the new or exactly replayed evidence entry
+     * @throws IllegalArgumentException if the asset, source or journal is invalid or a retry changes its payload
+     * @throws IllegalStateException if the journal is not posted or its lines do not match the asset cost or approved
+     *                               preview roles and amount
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    AssetLedgerPosting recordLedgerPosting(Actor actor, long entityId, long assetId,
+                                           AssetLedgerPostingRequest request);
+
+    /**
+     * Records the exact Accounting reversal of one capitalization evidence entry.
+     * Active dependent previews or a confirmed disposal block this operation.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned registered asset
+     * @param originalEvidenceId capitalization evidence being reversed
+     * @param reversalJournalId posted Accounting reversal journal
+     * @param reversalReference Accounting reversal journal reference
+     * @param reversalDate Accounting reversal effective date
+     * @param reason reason used to create the Accounting reversal
+     * @return the new or exactly replayed reversal evidence entry
+     * @throws IllegalArgumentException if the evidence or linked Accounting reversal is invalid
+     * @throws IllegalStateException if dependent asset events remain active
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    AssetLedgerPosting recordCapitalizationReversal(Actor actor, long entityId, long assetId,
+                                                     long originalEvidenceId, long reversalJournalId,
+                                                     String reversalReference, LocalDate reversalDate, String reason);
+
+    /**
+     * Reads one entity- and asset-scoped ledger evidence entry by its stable event key.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @param eventType supported capitalization, depreciation, impairment or capitalization-reversal event type
+     * @param eventSourceType stable event source type
+     * @param eventSourceReference stable event source reference
+     * @return matching evidence, or empty when no evidence has been recorded
+     * @throws IllegalArgumentException if the event key is malformed or unsupported
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    Optional<AssetLedgerPosting> ledgerPosting(Actor actor, long entityId, long assetId,
+                                               AssetLedgerPostingEventType eventType,
+                                               String eventSourceType, String eventSourceReference);
+
+    /**
+     * Lists immutable ledger evidence for one entity-owned asset, ordered by effective date and evidence ID.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId entity-owned asset
+     * @return immutable evidence history
+     * @throws IllegalArgumentException if the asset is not owned by the selected entity
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    List<AssetLedgerPosting> ledgerPostings(Actor actor, long entityId, long assetId);
 
     /**
      * Reviews eligible same-entity transfer facts without changing the register, history or ledger.

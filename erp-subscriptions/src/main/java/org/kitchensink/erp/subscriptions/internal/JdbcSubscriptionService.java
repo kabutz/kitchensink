@@ -8,6 +8,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
+import org.kitchensink.erp.subscriptions.api.SubscriptionBillingSource;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContract;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
 import org.kitchensink.erp.subscriptions.api.SubscriptionDueContract;
@@ -60,6 +61,10 @@ public class JdbcSubscriptionService implements SubscriptionService {
             rs.getDate("cancelled_on") == null ? null : rs.getDate("cancelled_on")
                     .toLocalDate(),
             SubscriptionContractStatus.valueOf(rs.getString("status")));
+    private static final RowMapper<Rate> RATE_ROW = (rs, row) -> new Rate(
+            rs.getDate("effective_on").toLocalDate(), rs.getString("currency"),
+            rs.getBigDecimal("monthly_fee"), rs.getBigDecimal("included_units"),
+            rs.getBigDecimal("fee_per_unit"), rs.getBigDecimal("minimum_commitment"));
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final CrmService crm;
@@ -288,20 +293,10 @@ public class JdbcSubscriptionService implements SubscriptionService {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
         SubscriptionContract contract = lockContract(entityId, contractId);
-        if (contract.status() != SubscriptionContractStatus.ACTIVE) {
-            throw new IllegalArgumentException("Only active contracts can change plans");
-        }
-        if (contract.nextBillingDate().isBefore(LocalDate.now(clock))) {
-            throw new IllegalArgumentException("Generate overdue renewal previews before scheduling a plan change");
-        }
-        if (effectiveOn == null || effectiveOn.isBefore(contract.nextBillingDate())) {
-            throw new IllegalArgumentException("Plan change must be effective on or after the next billing date");
+        if (effectiveOn == null) {
+            throw new IllegalArgumentException("Plan change effective date is required");
         }
         String normalizedReason = requiredText(reason, 240, "Plan change reason");
-        SubscriptionPlan plan = findPlan(entityId, newPlanId);
-        if (!contract.currency().equals(plan.currency())) {
-            throw new IllegalArgumentException("Plan currency must match the contract currency");
-        }
         List<Long> existingRate = jdbc.queryForList("""
                 SELECT plan_id FROM subscription_contract_rate
                 WHERE entity_id = ? AND contract_id = ? AND effective_on = ?
@@ -312,10 +307,31 @@ public class JdbcSubscriptionService implements SubscriptionService {
             }
             throw new IllegalArgumentException("A plan change is already scheduled for that effective date");
         }
+        if (contract.status() != SubscriptionContractStatus.ACTIVE) {
+            throw new IllegalArgumentException("Only active contracts can change plans");
+        }
+        SubscriptionPlan plan = findPlan(entityId, newPlanId);
+        if (!contract.currency().equals(plan.currency())) {
+            throw new IllegalArgumentException("Plan currency must match the contract currency");
+        }
+        LocalDate today = LocalDate.now(clock);
+        if (contract.nextBillingDate().isBefore(today)) {
+            throw new IllegalArgumentException("Generate overdue renewal previews before scheduling a plan change");
+        }
+        if (effectiveOn.isBefore(today)) {
+            throw new IllegalArgumentException("Plan changes cannot be retroactive");
+        }
+        if (effectiveOn.isBefore(contract.nextBillingDate())) {
+            LocalDate currentPeriodStart = latestPeriodStart(entityId, contract);
+            if (effectiveOn.isBefore(currentPeriodStart) || hasPreview(entityId, contractId, currentPeriodStart)) {
+                throw new IllegalArgumentException(
+                        "Mid-cycle plan changes must be effective in the current unpreviewed period");
+            }
+        }
         saveRate(actor, entityId, contractId, effectiveOn, plan);
         history(actor, entityId, contractId, "PLAN_CHANGED",
-                "Plan change scheduled for " + effectiveOn + ": " + normalizedReason);
-        platform.recordAuditEvent(actor, "Subscription plan change scheduled for contract "
+                "Plan change effective " + effectiveOn + ": " + normalizedReason);
+        platform.recordAuditEvent(actor, "Subscription plan change recorded for contract "
                 + contract.reference() + " effective " + effectiveOn);
     }
 
@@ -554,6 +570,33 @@ public class JdbcSubscriptionService implements SubscriptionService {
      */
     @Override
     @Transactional(readOnly = true)
+    public SubscriptionBillingSource resolveBillingSource(Actor actor, long entityId, long previewId) {
+        platform.legalEntity(actor, entityId);
+        if (previewId < 1) {
+            throw new IllegalArgumentException("Billing preview ID must be positive");
+        }
+        return jdbc.query("""
+                        SELECT p.id, p.contract_id, p.contract_reference_snapshot, p.period_start, p.period_end,
+                               p.due_on, p.usage_units, p.amount, p.currency, p.status,
+                               c.account_id AS customer_account_id
+                        FROM subscription_billing_preview p
+                        JOIN subscription_contract c ON c.entity_id = p.entity_id AND c.id = p.contract_id
+                        WHERE p.entity_id = ? AND p.id = ?
+                        """, (rs, row) -> {
+                    SubscriptionBillingPreview preview = PREVIEW_ROW.mapRow(rs, row);
+                    return new SubscriptionBillingSource(entityId, rs.getLong("customer_account_id"), preview,
+                            "SUBSCRIPTION-" + entityId + "-" + preview.id());
+                }, entityId, previewId).stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException(
+                        "Subscription billing preview not found in this entity"));
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true)
     public List<SubscriptionUsage> usage(Actor actor, long entityId, long contractId, LocalDate periodStart) {
         platform.legalEntity(actor, entityId);
         findContract(entityId, contractId);
@@ -690,7 +733,6 @@ public class JdbcSubscriptionService implements SubscriptionService {
 
     private int createPreview(Actor actor, long entityId, SubscriptionContract contract,
                               LocalDate periodStart, LocalDate periodEnd, LocalDate dueOn) {
-        Rate rate = rateFor(entityId, contract.id(), periodStart);
         BigDecimal usage = jdbc.queryForObject("""
                 SELECT COALESCE(SUM(quantity), 0) FROM subscription_usage
                 WHERE entity_id = ? AND contract_id = ? AND period_start = ?
@@ -700,27 +742,51 @@ public class JdbcSubscriptionService implements SubscriptionService {
                     + contract.reference() + " and period " + periodStart
                     + " exceeds DECIMAL(19,6); owner-reviewed data recovery is required");
         }
-        BigDecimal usageCharge = usage.subtract(rate.includedUnits())
-                .max(ZERO)
-                .multiply(rate.feePerUnit());
-        BigDecimal fullMonth = rate.monthlyFee()
-                .add(usageCharge)
-                .max(rate.minimumCommitment());
-        int currencyScale = Currency.getInstance(rate.currency())
-                .getDefaultFractionDigits();
-        BigDecimal fullCharge = fullMonth.setScale(currencyScale, RoundingMode.HALF_UP);
-        if (!decimalFits(fullCharge, 19, 4)) {
-            throw new IllegalArgumentException("Renewal preview cannot be saved: full charge for contract "
-                    + contract.reference() + " and period " + periodStart
-                    + " exceeds DECIMAL(19,4); correct the usage or plan terms");
-        }
-        // A partial cancellation uses the scheduled cycle's actual day count, not a fixed 30-day month.
         LocalDate scheduledDue = nextBoundary(contract, periodStart);
         long fullDays = ChronoUnit.DAYS.between(periodStart, scheduledDue);
-        long activeDays = ChronoUnit.DAYS.between(periodStart, periodEnd) + 1;
-        BigDecimal amount = fullMonth.multiply(BigDecimal.valueOf(activeDays))
-                .divide(BigDecimal.valueOf(fullDays), 12, RoundingMode.HALF_UP)
-                .setScale(currencyScale, RoundingMode.HALF_UP);
+        List<Rate> rates = ratesThrough(entityId, contract.id(), periodEnd);
+        int firstRateIndex = -1;
+        for (int i = 0; i < rates.size(); i++) {
+            if (rates.get(i).effectiveOn().isAfter(periodStart)) {
+                break;
+            }
+            firstRateIndex = i;
+        }
+        if (firstRateIndex < 0) {
+            throw new IllegalStateException("Contract rate snapshot is missing");
+        }
+        String currency = rates.get(firstRateIndex).currency();
+        int currencyScale = Currency.getInstance(currency).getDefaultFractionDigits();
+        BigDecimal weightedCharge = ZERO;
+        for (int i = firstRateIndex; i < rates.size(); i++) {
+            Rate rate = rates.get(i);
+            if (!currency.equals(rate.currency())) {
+                throw new IllegalStateException("Contract rate snapshots use different currencies");
+            }
+            LocalDate segmentStart = rate.effectiveOn().isAfter(periodStart)
+                    ? rate.effectiveOn() : periodStart;
+            LocalDate segmentEnd = i + 1 < rates.size()
+                    ? rates.get(i + 1).effectiveOn().minusDays(1) : periodEnd;
+            long segmentDays = ChronoUnit.DAYS.between(segmentStart, segmentEnd) + 1;
+            if (segmentDays <= 0) {
+                continue;
+            }
+            BigDecimal usageCharge = usage.subtract(rate.includedUnits())
+                    .max(ZERO)
+                    .multiply(rate.feePerUnit());
+            BigDecimal fullCycleCharge = rate.monthlyFee()
+                    .add(usageCharge)
+                    .max(rate.minimumCommitment());
+            BigDecimal roundedFullCharge = fullCycleCharge.setScale(currencyScale, RoundingMode.HALF_UP);
+            if (!decimalFits(roundedFullCharge, 19, 4)) {
+                throw new IllegalArgumentException("Renewal preview cannot be saved: full charge for contract "
+                        + contract.reference() + " and period " + periodStart
+                        + " exceeds DECIMAL(19,4); correct the usage or plan terms");
+            }
+            weightedCharge = weightedCharge.add(fullCycleCharge.multiply(BigDecimal.valueOf(segmentDays)));
+        }
+        BigDecimal amount = weightedCharge.divide(BigDecimal.valueOf(fullDays), currencyScale,
+                RoundingMode.HALF_UP);
         if (!decimalFits(amount, 19, 4)) {
             throw new IllegalArgumentException("Renewal preview cannot be saved: prorated charge for contract "
                     + contract.reference() + " and period " + periodStart
@@ -732,7 +798,7 @@ public class JdbcSubscriptionService implements SubscriptionService {
                          usage_units, amount, currency, created_by)
                         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """, entityId, contract.id(), contract.reference(), periodStart, periodEnd,
-                dueOn, usage, amount, rate.currency(), actor.id());
+                dueOn, usage, amount, currency, actor.id());
         history(actor, entityId, contract.id(), "PREVIEW_CREATED",
                 "Non-posting billing preview created for period " + periodStart + " through " + periodEnd);
         platform.sendNotification(actor, entityId, actor.id(),
@@ -761,16 +827,23 @@ public class JdbcSubscriptionService implements SubscriptionService {
 
     private Rate rateFor(long entityId, long contractId, LocalDate periodStart) {
         return jdbc.query("""
-                        SELECT currency, monthly_fee, included_units, fee_per_unit, minimum_commitment
+                        SELECT effective_on, currency, monthly_fee, included_units, fee_per_unit, minimum_commitment
                         FROM subscription_contract_rate
                         WHERE entity_id = ? AND contract_id = ? AND effective_on <= ?
                         ORDER BY effective_on DESC, id DESC LIMIT 1
-                        """, (rs, row) -> new Rate(rs.getString("currency"), rs.getBigDecimal("monthly_fee"),
-                        rs.getBigDecimal("included_units"), rs.getBigDecimal("fee_per_unit"),
-                        rs.getBigDecimal("minimum_commitment")), entityId, contractId, periodStart)
+                        """, RATE_ROW, entityId, contractId, periodStart)
                 .stream()
                 .findFirst()
                 .orElseThrow(() -> new IllegalStateException("Contract rate snapshot is missing"));
+    }
+
+    private List<Rate> ratesThrough(long entityId, long contractId, LocalDate effectiveThrough) {
+        return jdbc.query("""
+                SELECT effective_on, currency, monthly_fee, included_units, fee_per_unit, minimum_commitment
+                FROM subscription_contract_rate
+                WHERE entity_id = ? AND contract_id = ? AND effective_on <= ?
+                ORDER BY effective_on, id
+                """, RATE_ROW, entityId, contractId, effectiveThrough);
     }
 
     private void saveRate(Actor actor, long entityId, long contractId, LocalDate effectiveOn,
@@ -943,7 +1016,7 @@ public class JdbcSubscriptionService implements SubscriptionService {
                              boolean cancellationInside, boolean alreadyPreviewed) {
     }
 
-    private record Rate(String currency, BigDecimal monthlyFee,
+    private record Rate(LocalDate effectiveOn, String currency, BigDecimal monthlyFee,
                         BigDecimal includedUnits,
                         BigDecimal feePerUnit, BigDecimal minimumCommitment) {
     }

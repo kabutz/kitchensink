@@ -20,6 +20,12 @@ class WorkOrderContractsTest {
             WorkOrderState.DRAFT, null, "admin", NOW);
     private static final WorkOrderHistoryEntry CANCELLED = new WorkOrderHistoryEntry(2,
             WorkOrderState.DRAFT, WorkOrderState.CANCELLED, "Demand withdrawn", "admin", NOW);
+    private static final WorkOrderHistoryEntry RELEASED = new WorkOrderHistoryEntry(2,
+            WorkOrderState.DRAFT, WorkOrderState.RELEASED, "Ready for production", "admin", NOW);
+    private static final WorkOrderHistoryEntry IN_PROGRESS = new WorkOrderHistoryEntry(3,
+            WorkOrderState.RELEASED, WorkOrderState.IN_PROGRESS, "First component issue run", "admin", NOW);
+    private static final WorkOrderHistoryEntry COMPLETED = new WorkOrderHistoryEntry(4,
+            WorkOrderState.IN_PROGRESS, WorkOrderState.COMPLETED, null, "admin", NOW);
     private static final ExplodedComponent COMPONENT = new ExplodedComponent(2, "EA", BigDecimal.ONE,
             1, List.of(1L, 2L), List.of(3L), List.of(1));
 
@@ -36,6 +42,26 @@ class WorkOrderContractsTest {
         assertEquals(1, workOrder.history().size());
         assertEquals(List.of(workOrder), new WorkOrderPage(List.of(workOrder), 0, 1, false).entries());
         assertThrows(UnsupportedOperationException.class, () -> workOrder.materials().clear());
+
+        List<WorkOrderOperation> operations = new ArrayList<>(List.of(
+                new WorkOrderOperation(11, 1, 1, 10, 21, "Assembly", 31)));
+        WorkOrder withOperations = orderWithOperations(1, 1, 1, "WO-OPS", "FG", "Finished", BigDecimal.ONE,
+                "EA", WorkOrderState.RELEASED, List.of(), operations, List.of(CREATED, RELEASED));
+        operations.clear();
+        assertEquals(1, withOperations.operations().size());
+        assertThrows(UnsupportedOperationException.class, () -> withOperations.operations().clear());
+
+        WorkOrder released = order(2, 1, 1, "WO-2", "FG", "Finished", BigDecimal.ONE,
+                "EA", WorkOrderState.RELEASED, List.of(), List.of(CREATED, RELEASED));
+        WorkOrder inProgress = order(3, 1, 1, "WO-3", "FG", "Finished", BigDecimal.ONE,
+                "EA", WorkOrderState.IN_PROGRESS, List.of(), List.of(CREATED, RELEASED, IN_PROGRESS));
+        WorkOrder completed = orderWithOperations(4, 1, 1, "WO-4", "FG", "Finished", BigDecimal.ONE,
+                "EA", WorkOrderState.COMPLETED, List.of(), List.of(
+                        new WorkOrderOperation(12, 1, 4, 10, 21, "Assembly", 31)),
+                List.of(CREATED, RELEASED, IN_PROGRESS, COMPLETED));
+        assertEquals(WorkOrderState.RELEASED, released.state());
+        assertEquals(WorkOrderState.IN_PROGRESS, inProgress.state());
+        assertEquals(WorkOrderState.COMPLETED, completed.state());
     }
 
     @Test
@@ -85,6 +111,12 @@ class WorkOrderContractsTest {
                 () -> new WorkOrderHistoryEntry(3, WorkOrderState.DRAFT, WorkOrderState.CANCELLED,
                         "reason", "admin", NOW));
         assertThrows(IllegalArgumentException.class,
+                () -> new WorkOrderHistoryEntry(4, WorkOrderState.RELEASED, WorkOrderState.COMPLETED,
+                        null, "admin", NOW));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkOrderHistoryEntry(3, WorkOrderState.DRAFT, WorkOrderState.IN_PROGRESS,
+                        "reason", "admin", NOW));
+        assertThrows(IllegalArgumentException.class,
                 () -> new WorkOrderHistoryEntry(1, null, WorkOrderState.DRAFT, null, " ", NOW));
         assertThrows(IllegalArgumentException.class,
                 () -> new WorkOrderHistoryEntry(1, null, WorkOrderState.DRAFT, null, "a".repeat(81), NOW));
@@ -127,10 +159,20 @@ class WorkOrderContractsTest {
                         "EA", WorkOrderState.CANCELLED, List.of(), List.of(CREATED)));
         assertThrows(IllegalArgumentException.class,
                 () -> order(1, 1, 1, "WO-1", "FG", "Finished", BigDecimal.ONE,
+                        "EA", WorkOrderState.COMPLETED, List.of(), List.of(CREATED)));
+        assertThrows(IllegalArgumentException.class,
+                () -> order(1, 1, 1, "WO-1", "FG", "Finished", BigDecimal.ONE,
                         "EA", WorkOrderState.DRAFT, List.of(new WorkOrderMaterial(2, COMPONENT)), List.of(CREATED)));
         assertThrows(IllegalArgumentException.class,
                 () -> order(1, 1, 1, "WO-1", "FG", "Finished", BigDecimal.ONE,
                         "EA", WorkOrderState.CANCELLED, List.of(), List.of(CANCELLED, CREATED)));
+        assertThrows(IllegalArgumentException.class,
+                () -> orderWithOperations(1, 1, 1, "WO-1", "FG", "Finished", BigDecimal.ONE, "EA",
+                        WorkOrderState.RELEASED, List.of(),
+                        List.of(new WorkOrderOperation(11, 1, 2, 10, 21, "Assembly", 31)),
+                        List.of(CREATED, RELEASED)));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkOrderOperation(0, 1, 1, 10, 21, "Assembly", 31));
         assertThrows(IllegalArgumentException.class, () -> new WorkOrderMaterial(0, COMPONENT));
     }
 
@@ -155,7 +197,15 @@ class WorkOrderContractsTest {
     private WorkOrder order(long id, long entityId, long skuId, String reference, String skuCode, String skuName,
                             BigDecimal quantity, String unitCode, WorkOrderState state,
                             List<WorkOrderMaterial> materials, List<WorkOrderHistoryEntry> history) {
+        return orderWithOperations(id, entityId, skuId, reference, skuCode, skuName, quantity, unitCode, state,
+                materials, List.of(), history);
+    }
+
+    private WorkOrder orderWithOperations(long id, long entityId, long skuId, String reference, String skuCode,
+                                          String skuName, BigDecimal quantity, String unitCode, WorkOrderState state,
+                                          List<WorkOrderMaterial> materials, List<WorkOrderOperation> operations,
+                                          List<WorkOrderHistoryEntry> history) {
         return new WorkOrder(id, entityId, reference, skuId, skuCode, skuName, quantity, unitCode,
-                REQUIRED_ON, state, NOW, materials, history);
+                REQUIRED_ON, state, NOW, materials, operations, history);
     }
 }

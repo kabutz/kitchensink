@@ -31,18 +31,20 @@ is not a production security boundary or an ERP feature baseline.
 | accounting | PARTIAL: entity-scoped chart/dimensions, balanced drafts and source-idempotent posting, immutable reversals, atomic idempotent multi-journal posting batches, trial balance/P&amp;L/balance sheet, fiscal close overlay, recurring accrual drafts and non-posting multi-entity consolidation. Issue #81 adds read-only CSV exports over the existing reports, exact totals and spreadsheet-safe text, plus the explicit balance-check label. PR #324 merged the class-level `@Transactional` correction in `AccountingWebTest`; five focused Accounting tests, 36 full Accounting module tests and 18 packaged `DistributionIT` tests passed. No migration or alternate posting/query path was added. Cross-module posting/reconciliation remains pending Workflow; see Finance handoff for coverage and test evidence. |
 | inventory | Prompt 06 stock control: entity-scoped warehouses/bins, unit conversion, receipt/issue, FIFO layers and valuation, lots/serials, FEFO reservations, atomic transfers, counts, adjustments, returns, reorder thresholds and searchable document/movement history. Six service/database and two MVC tests plus packaged module-path/restart acceptance. `JdbcInventoryService` coverage is 941/1088 lines (86.5%) and 263/459 branches (57.3%); no coverage gate is defined. Financial and commercial orchestration remains deferred to prompt 23. |
 | manufacturing | PARTIAL: the standalone module provides deterministic multilevel BOM explosion with inclusive effectivity, cycle validation and yield/scrap quantity calculations, plus entity-scoped persisted BOM revisions and MRP input/result snapshots with `PLANNED` suggestions through V14004. `BomExplosionCalculatorTest` and `BomRevisionServiceTest` cover BOM boundaries, cycles and rollback; `MrpPlanServiceTest` covers exact quantity netting, input reload, idempotent/concurrent retries, Catalog/entity/role checks, date paging and transaction rollback (5 focused tests pass). Java 25 standalone `./mvnw -B -f erp-manufacturing/pom.xml clean verify javadoc:javadoc` passes all 76 tests and generates Javadoc. The module remains outside the root reactor and canonical app; live Inventory/Procurement integration, WIP and accounting effects remain deferred to their owning modules. |
-| app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP |
+| app | Composition, session, security, dashboard and controls for implemented platform and Subscriptions features; tested via HTTP. Issue #545 adds real-filter-chain coverage for all Procurement detail submit/decision routes, including CSRF, role and entity boundaries. |
 | acceptance-tests | Named test module; packaged-JVM HTTP/restart and notification delivery-boundary tests, plus overall, platform, CRM, Catalog, Pricing, Accounting, Inventory, Procurement, Quotations, Sales and Subscriptions integration coverage |
 | distribution | Flat jar directory and Unix/Windows launch/reset scripts; Unix launch and reset guard checked |
 | procurement | PARTIAL: supplier controls/contracts/catalog, requisitions, RFQs and bid comparisons, sourcing decisions, purchase orders, amendments, acknowledgments, partial receipts, returns, landed-cost estimates, ratings, lifecycle history and audit are implemented. Purchasing receipts/returns still do not create Inventory or Accounting effects; see Logistics handoff for current tests and coverage. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; seven service/database tests, two MVC tests and one revision/replay HTTP+service regression, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 454/491 lines (92.5%) and 157/224 branches (70.1%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
-| sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Six service/database tests, one concurrency test, one MVC test and packaged module-path/restart acceptance; `JdbcSalesService` coverage is 736/803 lines (91.7%) and 249/384 branches (64.8%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
+| sales | Prompt 09 baseline: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Issue #484 adds versioned checkout-source order persistence without Storefront or Workflow dependencies. The pre-#484 `JdbcSalesService` coverage was 736/803 lines (91.7%) and 249/384 branches (64.8%); no module-specific coverage gate is defined. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain deferred to their owners and Workflow prompt 23. |
 | quotations | Prompt 08 complete: entity-scoped quotes/revisions, alternatives and optional lines, Pricing snapshots, CRM credit review, discount/margin overrides, approval inbox, revision diff, local HTML proposals, acceptance snapshots and partial conversion eligibility; five service/database and two MVC tests, plus packaged module-path/restart acceptance. `JdbcQuotationService` coverage is 453/491 lines (92.3%) and 153/224 branches (68.3%); no numeric gate is defined. Sales order, stock reservation and financial effects are safely deferred to Workflow prompt 23. |
 | sales | Prompt 09 complete: entity-scoped direct and accepted-quote multi-line orders, Pricing/customer/SKU snapshots, credit holds, amendments, negotiated pricing, quantity reconciliation, Inventory reservations/partial shipments/cancellations, return authorization, commission estimates and shipped-quantity billing allocation. Seven service/database tests, three concurrency tests, one MVC test and packaged module-path/restart acceptance; billing failure recovery verifies rejected allocations leave source keys reusable and exact retries create no duplicate history or audit. `JdbcSalesService` coverage is 746/803 lines (92.9%) and 258/384 branches (67.2%), with no module-specific coverage gate. Receivables invoices, return receipts/refunds, payroll commissions and ledger postings remain explicitly deferred to owning modules and Workflow prompt 23. |
 | fulfillment | PARTIAL: registered module, V10001 migration, public service, implementation and screens are present. Physical shipment/return reads and service/MVC behavior are tested; accounting orchestration and the complete owner acceptance remain open. |
 | receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Receivables module verification passes 31 tests; JaCoCo is 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. Shared Workflow and Treasury statement reconciliation remain open; see Finance handoff. |
+| payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary. Issue #569 adds a fail-closed functional-currency check for new invoice and payment journals while retaining foreign draft visibility and exact payment retries; all 46 selected Payables tests and the module package pass. No FX conversion is implemented, historical foreign-currency corrections remain separate, and no Payables-specific packaged/restart test exists; see Finance handoff. |
+| receivables | PARTIAL: invoice/credit/debit, payment/allocation/refund, aging, collections, dunning, pro forma, posting preview and print are implemented. Issue #127 adds exact-reference invoice/credit replay and rollback/recovery coverage; issue #130 verifies reference-bound payment retries, entity-scoped CASH/AR posting, Viewer denial and late-audit rollback/recovery without changing stored hashes or migrations. Issue #557 rejects new invoice/payment journals outside the entity's functional currency while preserving drafts and exact retries; all 44 Receivables tests and the targeted packaged Sales restart pass. Risk FX tests use explicit legacy-record fixtures; no Risk production code changed. JaCoCo baseline remains 84.4% line / 81.2% branch for the module and 95.7% / 86.8% for `internal`. No FX conversion or historical correction was added; shared Workflow and Treasury statement reconciliation remain open. |
 | payables | PARTIAL: invoice/match/approval, credit/payment/allocation, disputes, proposals, expenses and statements are implemented. Issue #138 adds regression coverage for source-linked invoice and credit journals, exact debit/credit amounts, persisted Accounting reversal links, Viewer/entity boundaries, and the AP subledger correction boundary; all 35 Payables tests pass. Generic Accounting reversals remain ledger-only; supplier credit notes adjust the AP subledger. Receipt-accrual/stock coupling and Workflow-level arbitrary-reversal orchestration remain open. No Payables-specific packaged/restart test exists; see Finance handoff. |
-| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
+| treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. Issue #144 adds an additive Treasury-owned executable payment-batch lifecycle through V13003 while preserving legacy immediate-`SETTLED` reference batches; Payables continues to own reservation/payment/reversal effects and Workflow owns orchestration. Issue #146 verifies date-bounded open charge/transfer reconciliation targets, partial-match remainders, entity isolation, and packaged statement/match persistence across restart. Cross-module settlement and full financial acceptance remain open; see Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. 24 Risk tests pass; module coverage is 83.16% line / 83.61% branch; internal is 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | treasury | PARTIAL: simulated bank accounts, CSV preview/import, matching, charges, FX transfers, forecast, reconciliation and payment batches are implemented. QA-0001 is VERIFIED after the Treasury fix; end-to-end financial acceptance remains open. See Finance and QA handoffs. |
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices, and verifies customer/supplier retry, credit, settlement and reload behavior. Issue #201 adds opt-in mitigation approval history and ordered, idempotent scenario comparison history through V22003; 27 focused Risk tests, file-backed restart, and all 19 packaged `DistributionIT` tests pass. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
@@ -50,13 +52,183 @@ is not a production security boundary or an ERP feature baseline.
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
 | assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
-| manufacturing, quality, service | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sampling/recall previews and adds issue #161's persisted nonconformance, CAPA and supplier complaint history through module-local V15001–V15002; 22 focused tests cover state, retry, entity, role, rollback and file reload. Quality validates new supplier complaints through Procurement and records no stock or monetary effects. Quality's migrations remain outside app Flyway discovery because they are lower than V25001 and the upgrade path is pending. Service includes delivered-shipment installed-asset and diagnostic-ticket/SLA snapshots with migrations V16001–V16004, also below V25001. Registration awaits contract review and an owner-approved migration-upgrade path. |
+| manufacturing, quality | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sample/recall previews, issue #335's persisted nonconformance/CAPA/supplier history through V15001–V15002, and issue #362's receipt-linked finding-only inspection plans/results through V15003–V15004; all 31 Quality tests pass, and findings do not release or quarantine stock. |
+| service | PARTIAL: registered in the root reactor and canonical app through V16001–V16007. Includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history, Inventory-backed ticket-part links, and issue #544's entity-scoped RMA workbench. All 82 Service tests pass; canonical app RMA route and CSRF behavior pass focused web tests. Inventory remains the sole physical/FIFO-cost owner; previous-`V25001` upgrade verification remains a Core/Integration gate under the configured out-of-order policy. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
-| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. |
+| storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
-| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting has a proposed read-only ledger dashboard contract but no implementation or registration. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
+| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting now has an accepted read-only ledger dashboard contract and a standalone first-service implementation, but remains outside root/app registration pending Core issue #360. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Treasury executable payment-batch lifecycle — issue #144 — 2026-12-17
+
+Treasury now persists an additive executable-batch lifecycle, immutable proposal
+and invoice snapshots, entity-scoped source keys, transition history, and verified
+payment/reversal result identifiers through `V13003`. Drafts require matching
+Payables reservations; Treasury does not reserve proposals or create Payables or
+Accounting effects. Workflow retains transaction ownership for reservation and
+execution/reversal orchestration. The legacy immediate-`SETTLED` reference-batch
+API remains unchanged.
+
+`./mvnw -B -pl erp-treasury -am -Dtest=TreasuryServiceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 21 tests with 0 failures,
+errors, or skips. `scripts/check-licenses.sh` inspected 1,634 files with 0 errors;
+`git diff --check` passed. Packaged `DistributionIT` ran all 23 tests, including
+`treasuryPartialTransferReconciliationPersistsAcrossPackagedRestart`, with no
+behavioral assertion failures; its `@AfterAll` coverage check failed at 79.83%
+line coverage against the 80% floor because only Treasury unit tests were selected.
+A standard reactor run stopped earlier in untouched `erp-app` tests:
+`ModuleRegistrationConsistencyTest` found an undocumented `erp-reporting` →
+`erp-risk` dependency, and `ServiceFlywayRegistrationTest` found migration
+`V16008` beyond its expected range. No passing full packaged coverage result is
+claimed.
+
+### Payables functional-currency posting guard — issue #569 — 2026-12-16
+
+New invoice and payment postings now require the currency to match the owning
+entity's Platform functional currency. Foreign expense and PO invoices remain
+available as drafts through approval but cannot post; a new foreign payment
+rejects before writing the payment, journal or success audit. Exact payment
+source-key retries resolve before the new-posting currency check, preserving
+existing idempotency. Payment-proposal execution uses the same guarded payment
+path and a rejected legacy foreign-currency proposal remains DRAFT with no
+payment, allocation, journal or success audit effect.
+
+`PayablesQaFunctionalCurrencyGuardTest` verifies the USD-draft refusals in a
+EUR entity, USD payment success and EUR refusal in a USD entity, matching-EUR
+payment replay and changed-payload conflict, and no-effect proposal rollback
+against a previously posted legacy invoice. The existing credit-note correction
+path is unchanged; historical foreign-currency credits and FX support remain
+separate work, and no supplier-refund API was added.
+
+`./mvnw -B -pl erp-payables -am -Dtest='*Payables*Test'
+-Dsurefire.failIfNoSpecifiedTests=false package` passed all 46 selected Payables
+tests and packaged the module. The focused four-case regression passed after
+failing on the unmodified baseline. `scripts/check-licenses.sh` inspected 1,581
+files with 0 errors. No distribution restart test or foreign-currency
+conversion was performed.
+
+### Quality receipt-line inspection plans and findings — issue #362 — 2026-12-15
+
+`QualityInspectionPlanService` opens receipt-line sampling plans and appends
+evidence-backed cumulative results using the existing pure sample calculator.
+It reads only actual posted Inventory receipts through `InventoryService`;
+Quality persists plan/policy/result evidence under `V15003`–`V15004`, but does not
+change Inventory availability. `SAMPLE_ACCEPTABLE` is not release and
+`SAMPLE_REJECTED` is not quarantine. The service is a module API with no
+Quality HTTP route.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-quality/pom.xml verify javadoc:javadoc` passed all 31 Quality tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+applied the Platform/Catalog/Inventory/Quality migrations through `V15004` in
+temporary databases. `QualityInspectionPlanServiceTest` verifies actual receipt
+ownership, partial/accepted/rejected results, evidence, retries, role/entity
+checks, audit rollback/recovery, concurrency, paging, stock invariance and
+file-backed restart. The app still lacks Quality composition and an explicit
+Flyway location; Core must register and verify fresh and prior-`V25001` schema
+equivalence under the configured out-of-order policy.
+
+`scripts/check-licenses.sh` inspected 1,473 files with 0 errors. All new
+Quality files carry SPDX/provenance headers.
+
+### Service RMA and covered-charge candidates — issue #169 — 2026-12-15
+
+`ServiceRmaService` adds entity-scoped RMA creation, detail/search and
+authorization/decline/receipt/close history linked to immutable Service ticket
+snapshots. Estimates use exact input amounts and preserve labor/part
+conservation; warranty/customer allocations remain provisional review
+candidates. Catalog parts are validated through the public Catalog API. No
+Fulfillment, Inventory, Sales, billing or Accounting tables are written.
+
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-service/pom.xml verify javadoc:javadoc` passed all 69 Service tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+validated/applied 30 Platform/Service migrations through `V16005`, including
+file-backed restart coverage. `scripts/check-licenses.sh` inspected 1,426
+files with 0 errors. Root app startup, HTTP/CSRF behavior and upgrade from the
+integrated `V25001` revision were not run because Service is unregistered and
+the required deterministic migration plan is not approved.
+### Service ticket part consumption — issue #170 / PR #382 — 2026-12-15
+`ServicePartConsumptionService.consumeParts` now delegates physical quantity
+issues and FIFO valuation to `InventoryService.issue`, then stores a
+ticket/entity-scoped request fingerprint and movement link. Successful issues
+start or resume the Service ticket in the same transaction as the Service
+link and Platform audit. Exact retries read the existing movement; changed
+payloads, invalid roles/entities, inactive SKUs, terminal tickets or
+insufficient stock do not create another movement. `V16006` owns the link and
+`V16007` provides compact Inventory-safe issue references; Inventory remains
+the stock and cost owner.
+Java 25 `./mvnw -B -Dstyle.color=never
+-Dmaven.repo.local=/tmp/junie-session-261215-163942-lgv7/maven-repo
+-f erp-service/pom.xml verify javadoc:javadoc` passed all 77 Service tests
+(0 failures, errors or skips), generated the standalone JAR/Javadocs, and
+applied all 34 Platform/Catalog/Inventory/Service migrations through
+`V16007`. `ServicePartConsumptionServiceTest` provides eight focused
+integration regressions for FIFO, explicit lot/serial, shortage/audit rollback,
+retry, permissions, concurrency and file-backed shutdown/reopen. The full
+module suite also passes existing SLA and preventive-maintenance history
+tests. Root app startup, HTTP/CSRF, and upgrade from the prior integrated
+`V25001` revision remain unverified because Service is unregistered and Core/
+Integration have not approved the required migration plan.
+`scripts/check-licenses.sh` inspected 1,451 files but exited 1 for the
+pre-existing missing SPDX header in unchanged `scripts/look-for-issues.sh`
+(reported once for the working tree and once for the staged index); see issue
+#337. All new Service files carry the required license/provenance headers.
+### Service ticket lifecycle and technician scheduling — issue #168 — 2026-12-19
+
+Verification checkpoint for KS-16-002 at `origin/master` `186f0d89`. The Service
+ticket lifecycle is implemented, and actual technician scheduling is now
+available through Workflow: `ServiceAppointmentWorkflowService` (#398, PR #758)
+books and cancels real Workforce appointments (#397) for same-entity tickets
+using their resolved skill snapshots. Service's optional transition guard blocks
+commands that would make a booked ticket unbookable. No Service-to-Workforce
+edge, duplicate calendar or visit-proposal substitute was added. Documentation
+only; no application code changed.
+
+`./mvnw -B -pl erp-workflow -am test -Dtest='org.kitchensink.erp.service.**.*Test,*Appointment*Test,ServiceBillingWorkflowTest' -Dsurefire.failIfNoSpecifiedTests=false -Djacoco.skip=true`
+passed: Service 100/100 (including `ServiceTicketLifecycleTest` and
+`ServiceTicketTransitionConflictWebTest`), Workforce 14/14
+(`WorkforceServiceAppointmentTest`, `WorkforceAppointmentMigrationUpgradeTest`),
+and Workflow 21/21 (`ServiceAppointmentWorkflowTest` 9, `ServiceBillingWorkflowTest` 12).
+No booking UI is claimed.
+
+### Service RMA workbench — issue #544 — 2026-12-16
+
+`ServiceRmaController` and the `service/rmas` templates now provide
+entity-scoped literal/status search and paging, source-ticket detail, immutable
+warranty/estimate/candidate displays, and append-only RMA history. Administrators
+can open an RMA from a non-cancelled same-entity ticket and submit only the
+transition allowed by its current state; viewers remain read-only. The existing
+Service, Catalog and Platform contracts own validation, lifecycle, evidence and
+audit. RMA actions do not create stock, repair scheduling, billing or accounting
+effects.
+
+Java 25 `./mvnw -pl erp-service -am test` passed all 82 Service tests (0
+failures, errors or skips). `./mvnw -pl erp-app -am
+-Dtest=UiWebTest,PlatformAdministrationReachabilityWebTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 12 tests across 26
+reactor projects, including canonical app RMA rendering and CSRF rejection of a
+tokenless POST. Previous-`V25001` upgrade verification remains a Core/Integration
+gate; this issue adds no migration.
+
+### Service billable-work source contract — issue #399 — 2026-12-15
+
+Service inspection confirms that tickets, part-consumption movements and
+covered-charge estimates exist, but none is an approved billable-work source.
+The proposed contract in `docs/agents/manufacturing/service-ticket-contract.md`
+defines immutable completion evidence, actual labor/part links, coverage and
+zero-charge outcomes, customer/currency/tax evidence, source-key retries and
+corrections. `ReceivableInvoiceSourceType` remains `SALES`/`MANUAL`; no Service
+invoice, direct Receivables edge or journal path is implemented. Finance and
+Integration acceptance remains pending; #168 stays blocked on #398 actual
+Workforce/Workflow appointment booking, and the cited reconciliation file was
+not present at the audited source SHA. No build/tests were run for this
+documentation-only decision; `git diff --check` and license verification are
+recorded in the Manufacturing status checkpoint.
 
 ### Quality nonconformance, CAPA and supplier complaint history — issue #161 — 2026-12-15
 
@@ -375,6 +547,41 @@ at `DistributionIT.java:392`. This is tracked in issue #50: the test creates
 entity two, which initially grants Viewer access under PL-022, but expects
 fallback without revoking that access. It does not establish a Platform
 behavior defect; no Platform or acceptance-test files changed.
+
+### Receivables functional-currency posting boundary — issue #557 — 2026-12-16
+
+`JdbcReceivablesService.postInvoice` now compares invoice currency to the
+entity's Platform functional currency before Accounting or Sales writes.
+`recordPayment` applies the same guard to new payments after checking the
+existing entity/source-key retry, preserving exact replay and changed-payload
+conflict behavior. No FX conversion is inferred. Foreign manual and Sales
+drafts remain visible, but rejection leaves invoice status, history, journal,
+audit and Sales billed quantity unchanged; matching-currency invoices and
+payments continue to post, including USD when the entity is USD.
+
+Regression coverage includes entity isolation, Viewer denial, matching and
+mismatched currency, exact retries, conflicting retries, zero-effect rejection,
+Sales billed-quantity preservation, and an unchanged legacy posted invoice.
+`ReceivablesPaymentAllocationReferenceTest` and the Risk FX normalization,
+inverse-quote, missing-rate and file-restart fixtures now model foreign
+currency as already-posted data: they post using the entity currency, then set
+the stored document currency to the historical foreign currency. Their
+business assertions remain unchanged; no Risk production code or historical
+record is migrated. Existing credit, debit, write-off and refund posting paths
+remain unchanged; correcting historical foreign-currency records requires a
+separate accepted owner policy.
+
+`./mvnw -B -pl erp-receivables -am
+-Dtest=ReceivablesAgingDunningEdgeTest,ReceivablesDunningRecoveryTest,ReceivablesPaymentAllocationReferenceTest,ReceivablesQaStatementLeapDayRangeTest,ReceivablesReplayBoundaryTest,ReceivablesServiceTest,ReceivablesWebTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed all 44 Receivables tests.
+`./mvnw -B -pl erp-risk -am
+-Dtest=RiskCurrencyNormalizationTest,RiskQaInverseFxConversionTest,RiskServiceTest,RiskSnapshotPersistenceTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 31 focused Risk tests.
+`scripts/check-licenses.sh` inspected 1,580 files with 0 errors. Packaged verification
+`./mvnw -B -pl erp-acceptance-tests -am
+-Dit.test=DistributionIT#salesOrderPersistsAcrossRestart
+-Dfailsafe.failIfNoSpecifiedTests=false verify` passed its restart acceptance
+(1/1) across all 28 reactor modules. No migration or FX conversion was added.
 
 ### Receivables-to-cash payment handoff — issue #130 — 2026-12-14
 
@@ -819,6 +1026,40 @@ are intentionally registered for Workflow prompt 23 and remain pending;
 synthetic integrated demo fixtures remain in prompt 25. Mutation testing,
 dependency-license review and Windows distribution validation are outstanding.
 
+## Accepted checkout-source order import — issue #484
+
+After the accepted KS-REC-081 source contract, Sales exposes
+`SalesService.createOrderFromCheckout` and persists the captured version-1
+source in Sales-owned V09002 tables. The command preserves source/target amount,
+currency, FX, tax, shipping, discount, address-revision and source-identity
+snapshots; it does not call Pricing to reprice or reconvert. It validates the
+original source persona, entity functional currency, current customer/credit,
+price-book source currency and current SKU code/unit, then creates the ordinary
+Sales order and reserves every line through Inventory in the same transaction.
+Exact same-source/reference retries return the original order; conflicting
+payloads, unapproved credit, insufficient stock or caller rollback leave no
+partial order, source snapshot, reservation, history or audit. Legacy direct
+and quote order creation retain their existing behavior. Sales adds no
+Storefront, Workflow or Receivables dependency and creates no payment, invoice,
+refund or posting. The Workflow source mapping and complete paid/refunded
+acceptance #381/#406 remain separate work and are not implemented here.
+
+`./mvnw -B -pl erp-sales -am verify javadoc:javadoc` passed all nine reactor
+modules, including all 17 Sales tests, with zero failures, errors or skips;
+Javadocs generated successfully. The app
+`ManufacturingFlywayRegistrationTest` passed (1/1 across 27 modules) with V09002
+discovered by Flyway. `scripts/check-licenses.sh` passed (1,600 files, zero
+errors). The targeted packaged
+`DistributionIT.salesOrderPersistsAcrossRestart` test also passed (1/1) in a
+28-module reactor build; no other Failsafe tests were selected.
+
+Root `./mvnw -B verify` stops in unchanged `erp-risk` before app and packaged
+acceptance tests: `RiskServiceTest.missingFxMarkedExplicitly` errors because
+`JdbcPayablesService.requireFunctionalCurrency` rejects the test's USD invoice
+for the EUR entity. The other 32/33 Risk tests pass; `erp-risk` and
+`erp-payables` match `origin/master` exactly. This unrelated failure was not
+changed or masked; the full packaged paid/refunded scenario remains unverified.
+
 ## Prompt 02 completion and integration boundary
 
 CRM migrations V02001–V02002 and the requested local account and engagement
@@ -1013,6 +1254,42 @@ still has the single known issue #50 failure at
 skips. The test expects Viewer fallback immediately after creating entity two,
 although PL-022 grants Viewer access by default; no Platform or acceptance-test
 files changed for issue #192.
+
+## Complete checkout financial source — issue #404
+
+The accepted #483 proposal now has a Storefront-owned source producer/read API.
+The complete-source overload requires an unmerged same-entity customer, current
+billing and shipping address revisions, and target currency equal to the
+entity's functional currency. It stores version-1 customer/address, pricing,
+tax, shipping and source/target FX evidence in the V21003 extension tables;
+earlier simulation rows are not reconstructed. Reads require the original
+persona/entity, exact request retries return the immutable source, and changed
+payloads fail. Approval remains `APPROVED_PENDING_WORKFLOW`; the source API
+creates no Sales order, payment or stock reservation. The web checkout still
+uses the original simulation API. The Sales consumer, Workflow orchestration,
+settlement, allocated refund and full end-to-end paid/refunded scenario remain
+separate work packages and are not implemented or verified by #404.
+
+`./mvnw -B -pl erp-storefront -am test` passed all eight reactor modules;
+Storefront reported 16 tests with zero failures, errors or skips. The source
+tests cover persisted readback, both foreign- and same-currency quotes,
+functional-currency and missing-FX rejection, CRM address immutability,
+catalog-lifecycle retry, legacy and persona/entity denial, declined attempts,
+changed/exact retries, rollback and concurrent exact creation.
+
+`./mvnw -B -pl erp-storefront -am package javadoc:javadoc` succeeded. The
+focused app command
+`./mvnw -B -pl erp-app -am -Dtest=ManufacturingFlywayRegistrationTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed its 1/1 test across the
+27-module reactor and applied all configured migrations, including V21003.
+Root `./mvnw -B verify` did not reach Storefront: it stopped in the unchanged
+`erp-risk` module when `RiskServiceTest.missingFxMarkedExplicitly` errored at
+`RiskServiceTest.java:522`; `JdbcPayablesService.requireFunctionalCurrency`
+rejects the test's USD AP invoice in the EUR entity despite the FX rate set by
+the test. No Risk or Payables files were changed, and the focused app migration
+test separately passed. Full root verification and packaged paid/refunded
+acceptance remain outstanding; the latter also requires the separate
+Sales/Workflow/Receivables owner work.
 
 ## Issue #80 fiscal-close and reversal controls
 
@@ -1366,3 +1643,29 @@ work now calls for proportionate targeted verification and immediate
 independent reassignment after a verified PR; Integration and CI own
 full-reactor verification. No application source or runtime behavior changed.
 This checkout has no `.junie/` directory or `scripts/launch-junie-agents.sh`.
+
+## Platform fiscal-year calendar — issue #874 — 2026-12-19
+
+Against integrated baseline `b3a7198c89ea71a0dee550ec8980c08090a429c6`, issue
+#874 implements the accepted explicit fiscal-year boundary in Platform on its
+issue branch; it is not yet integrated. The new `FiscalYear` API supports
+entity-scoped listing ordered by start date and ID, and inclusive date lookup;
+administrator creation validates names and dates, rejects inclusive
+overlaps under an entity lock, and commits its audit event atomically. Platform
+migration V01026 adds the entity-owned table without inferred or default rows.
+Fiscal-year definitions remain immutable through the API. No Reporting,
+Revenue YTD, or UI behavior is implemented; the previously documented
+`NOT_YET_REPORTED` behavior for uncovered dates remains unchanged.
+
+`./mvnw -B -pl erp-app -am
+-Dtest=DatabaseTest,NumberSeriesConcurrencyTest,FiscalYearServiceTest,PlatformFlywayRegistrationTest,ModuleRegistrationConsistencyTest
+-Dsurefire.failIfNoSpecifiedTests=false test` passed 63 tests across 28 reactor
+modules with 0 failures, errors or skips. This covers Platform persistence and
+concurrency regressions, new inclusive/entity/authorization/rollback/restart
+cases, module registration, and V01026 on fresh and pre-V01026 databases with
+later module migrations already applied.
+Flyway validated and recorded 115 migrations through V25002. The focused run
+reported environment/library warnings for Jansi's non-executable `/tmp`, the
+H2/Flyway version combination, and deprecated JDK instrumentation; none caused
+test failures. `scripts/check-licenses.sh` inspected 1859 files with 0 errors;
+`git diff --check` passed.

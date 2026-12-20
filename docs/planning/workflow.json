@@ -55,10 +55,10 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
-      "assessment": "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required.",
+      "objective": "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice #372. Migration policy #305/#384 is complete; do not register an empty module or guess a contract, and retain the original registration/migration/runtime acceptance.",
+      "assessment": "Owner-merged #384 supplies canonical out-of-order and validate-on-migrate policy, and #305 is closed. Issues #391/#392 are closed; closure alone is not test evidence and their exact evidence remains on those issues. #372 is now ready after its dated Fulfillment producer and accepted contract integrated, but its Workflow transaction implementation is not yet integrated.",
       "requirements": [
-        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance."
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice #372. Migration policy #305/#384 is complete; do not register an empty module or guess a contract, and retain the original registration/migration/runtime acceptance."
       ],
       "preserve": [
         "Existing public contracts and module boundaries",
@@ -83,7 +83,7 @@
         "docs/agents/integration/workflow-shipment-posting-contract.md"
       ],
       "acceptance": [
-        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice and #305. No empty module or guessed contract; retain original registration/migration/runtime acceptance.",
+        "Core-owned canonical Workflow registration follows the actual standalone shipment posting slice #372. Migration policy #305/#384 is complete; do not register an empty module or guess a contract, and retain the original registration/migration/runtime acceptance.",
         "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
@@ -99,14 +99,14 @@
       },
       "depends_on": [],
       "gates": [
-        "Owner-merged #384 (4f78879) supplies canonical out-of-order=true and validate-on-migrate=true. Its missing shared upgrade/equivalence/checksum proof is tracked by #391, and the reported subscription suite failure by #392; neither is being falsely declared passed. The remaining accepted mapping/source/Workflow/hold producer is still required."
+        "The dated conditional Fulfillment producer and accepted shipment-posting contract are integrated; #372 is ready but not yet integrated. Do not register an empty Workflow module before the real producer and transaction implementation land. Issues #391/#392 are closed; closure alone is not test evidence and their specific evidence remains in those issue records."
       ],
       "kind": "implementation",
       "external_depends_on": [
         "KS-REC-016"
       ],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_observed_at": "2026-12-17T16:32:44Z",
       "reconciliation_native_dependencies": [
         372
       ]
@@ -120,10 +120,11 @@
         "specs/00-architecture.md",
         "docs/implementation-status.md"
       ],
-      "objective": "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
-      "assessment": "Full quote-to-cash/purchase-to-pay orchestration lacks real Workflow source consumption, receipt accrual and approved Procurement valuation/transaction contract. Existing AR/AP journals alone do not provide it. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "objective": "Implement only the cross-module Workflow orchestration for complete quote-to-cash and purchase-to-pay transactions, consuming approved public producers and preserving their authorities. The accepted Procurement identity/date handoff #98 is integrated; the separate executable payment-batch lifecycle is #625.",
+      "assessment": "PR #630 closes #98 after bounded Finance/Integration acceptance of Procurement receipt/return identity and event-date metadata. It does not provide valuation, FX, tax, landed cost, account mapping, journal-date policy or posting authority. Full orchestration still requires Workflow registration #207 and the stock-cost/source slice #209; use public APIs and do not implement producer code in Procurement/Payables/Inventory under this Integration issue.",
       "requirements": [
-        "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+        "Orchestrate the remaining quote-to-cash and purchase-to-pay transactions only through registered Workflow and public producer APIs; the accepted #98 receipt/return metadata contract is integrated, but it does not make valuation or posting available. Do not write foreign tables or change producer APIs.",
+        "Keep Treasury executable payment-batch lifecycle in #624/#144/#625 and stock-cost producer ownership in #209. Do not duplicate those work packages or edit erp-procurement source.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
       ],
       "preserve": [
@@ -138,7 +139,7 @@
       ],
       "role": "08",
       "coordination": [
-        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
+        "Integration owns orchestration only. Consume public producer APIs; do not modify erp-procurement, erp-payables, erp-inventory, or erp-fulfillment producer code. Treasury payment-batch orchestration is separately tracked by #625. Respect active/review claims and only use dispatcher assignments."
       ],
       "modules": [
         "module:workflow"
@@ -146,10 +147,11 @@
       "files": [
         "docs/agents/integration/workflow-shipment-posting-contract.md",
         "docs/financial-postings.md",
-        "erp-procurement/src/main/java"
+        "erp-workflow/src/main/java/org/kitchensink/erp/workflow",
+        "erp-workflow/src/test/java/org/kitchensink/erp/workflow"
       ],
       "acceptance": [
-        "Retain real complete commercial financial workflows; require registered Workflow, stock-cost slice and accepted receipt handoff. Split further by actual transaction when #98 resolves; no direct foreign writes.",
+        "Complete the scoped Workflow orchestration using registered Workflow, approved source contracts and public producer APIs; preserve no-direct-foreign-write boundaries and do not duplicate #625 payment-batch work.",
         "Verify entity/permission, retry/rollback and persistence boundaries where applicable; report actual tests/evidence and exact tested SHA. No unrelated behavior changes."
       ],
       "regressions": [
@@ -168,16 +170,13 @@
         "KS-23-003"
       ],
       "gates": [
-        "Full quote-to-cash/purchase-to-pay orchestration lacks real Workflow source consumption, receipt accrual and approved Procurement valuation/transaction contract. Existing AR/AP journals alone do not provide it."
+        "Workflow registration #207 and stock-cost/source capabilities #209 are not integrated. The accepted #98 metadata handoff is available but does not supply valuation, FX, tax, landed cost, or posting authority; existing AR/AP journals alone do not complete these workflows."
       ],
       "kind": "implementation",
-      "external_depends_on": [
-        "KS-07-004"
-      ],
+      "external_depends_on": [],
       "reconciliation_status": "blocked",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_observed_at": "2026-12-17T16:52:15Z",
       "reconciliation_native_dependencies": [
-        98,
         207,
         209
       ]
@@ -208,14 +207,16 @@
       ],
       "role": "08",
       "coordination": [
-        "Respect active/review claims and existing published branches. Use separately named tests/reports as scoped; no shared global-status edit is required. Only the dispatcher assigns work."
+        "Integration owns cross-module Workflow orchestration and atomic failure recovery only. Consume public producer APIs; do not modify erp-fulfillment, erp-inventory, erp-manufacturing, erp-payables, or Accounting producer code. Preserve the existing review and branch claims; only the dispatcher assigns work."
       ],
       "modules": [
         "module:workflow"
       ],
       "files": [
         "docs/agents/integration/workflow-shipment-posting-contract.md",
-        "erp-fulfillment/src/main/java"
+        "docs/financial-postings.md",
+        "erp-workflow/src/main/java/org/kitchensink/erp/workflow",
+        "erp-workflow/src/test/java/org/kitchensink/erp/workflow"
       ],
       "acceptance": [
         "Track complete stock-cost/batch recovery acceptance via the bounded first shipment COGS implementation and registered Workflow. Returns/receipt/WIP posting remain explicit follow-ups, not a claim that the first slice completes all cost flows.",

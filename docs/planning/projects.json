@@ -173,7 +173,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Add milestone billing replay and project profitability reports",
-      "assessment": "Projects has registered project, task, milestone, resource and billing-preview slices. Accepted upstream integrations and packaged upgrade evidence remain open.",
+      "assessment": "Projects billing replay and profitability verification #433 is integrated; packaged file-backed restart checks passed. Separate persistent upgrade evidence remains #178.",
       "requirements": [
         "Complete add milestone billing replay and project profitability reports without bypassing module ownership",
         "Preserve existing public APIs and observable behavior",
@@ -218,8 +218,8 @@
       },
       "depends_on": [],
       "gates": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_status": "completed",
+      "reconciliation_observed_at": "2026-12-16T22:02:39.780133+00:00",
       "external_depends_on": [],
       "reconciliation_native_dependencies": []
     },
@@ -233,7 +233,7 @@
         "docs/implementation-status.md"
       ],
       "objective": "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
-      "assessment": "This existing ready issue has the same formerly unspecified upgrade-baseline ambiguity as blocked module peers. Clarify the licensed baseline now; no new migration, posting contract or late-location ordering policy is authorized. Evidence source: a2e13184e51acdba656fe682c559585e868d0d1e. Full reconciliation: docs/planning/reconciliation/2026-12-15.json.",
+      "assessment": "#495 integrated the bounded unchanged-schema Projects file-H2 reopen regression at 69749bb1664c553dd0c1963299e68aab17502f68; the author reported one passing focused test at fb06aad. This does not claim forward migration or packaged testing of that fixture; #246 separately records local packaged release checks.",
       "requirements": [
         "Verify a disposable file-H2 fixture from the licensed #306 canonical baseline (26f26aa), preserving project/task/dependency/imported-cost identities and amounts across current module reopen. Record exact source/target histories and explicitly label unchanged-schema upgrades. Use a separate Projects-owned fixture/test, not the active #177 billing implementation or shared DistributionIT.",
         "Preserve original acceptance in linked residual work; no speculative interfaces, duplicate authorities or unrelated changes."
@@ -278,8 +278,8 @@
       "gates": [],
       "kind": "test",
       "external_depends_on": [],
-      "reconciliation_status": "review",
-      "reconciliation_observed_at": "2026-12-16T07:53:39.245649+00:00",
+      "reconciliation_status": "closed",
+      "reconciliation_observed_at": "2026-12-16T22:21:09Z",
       "reconciliation_native_dependencies": []
     }
   ]

@@ -45,6 +45,8 @@ class SubscriptionConcurrencyTest {
     private CrmService crm;
     @Autowired
     private JdbcTemplate jdbc;
+    @Autowired
+    private SubscriptionTestApplication.TestClock clock;
 
     /**
      * Concurrent equal plan and contract commands must return one persisted identity each.
@@ -86,6 +88,56 @@ class SubscriptionConcurrencyTest {
                 .count());
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM subscription_plan "
                 + "WHERE entity_id = 1 AND code = 'SUB-CONCURRENT-CONFLICT'", Integer.class));
+    }
+
+    /** Concurrent changes serialize exact retries and reject a conflicting rate on the same effective date. */
+    @Test
+    void concurrentMidCycleRateChangesSerializeRetriesAndConflicts() throws Exception {
+        clock.setDate(START_DATE);
+        platform.legalEntity(ADMIN, 1);
+        long accountId = crm.createAccount(ADMIN, 1, "SUB-CONCURRENT-RATE-CUSTOMER",
+                "Subscription Rate Concurrency Customer", AccountType.ORGANIZATION, null,
+                "SUB-CONCURRENT-RATE-CUSTOMER-ID", null);
+        long initialPlan = subscriptions.createPlan(ADMIN, 1, "SUB-CONCURRENT-RATE-INITIAL",
+                "Initial Rate", new BigDecimal("30.00"), "EUR", BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
+        long exactPlan = subscriptions.createPlan(ADMIN, 1, "SUB-CONCURRENT-RATE-EXACT",
+                "Exact Rate", new BigDecimal("40.00"), "EUR", BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
+        long firstConflictPlan = subscriptions.createPlan(ADMIN, 1, "SUB-CONCURRENT-RATE-A",
+                "Conflicting Rate A", new BigDecimal("50.00"), "EUR", BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
+        long secondConflictPlan = subscriptions.createPlan(ADMIN, 1, "SUB-CONCURRENT-RATE-B",
+                "Conflicting Rate B", new BigDecimal("60.00"), "EUR", BigDecimal.ZERO,
+                BigDecimal.ZERO, BigDecimal.ZERO);
+        long contractId = subscriptions.createContract(ADMIN, 1, "SUB-CONCURRENT-RATE-CONTRACT",
+                accountId, initialPlan, START_DATE.minusDays(20));
+
+        var exactRetries = concurrently(
+                () -> changePlanIfAccepted(contractId, exactPlan, START_DATE, "Exact mid-cycle retry"),
+                () -> changePlanIfAccepted(contractId, exactPlan, START_DATE, "Exact mid-cycle retry"));
+        assertTrue(exactRetries.stream().allMatch(Boolean::booleanValue));
+
+        LocalDate conflictEffectiveOn = START_DATE.plusDays(1);
+        var conflictingChanges = concurrently(
+                () -> changePlanIfAccepted(contractId, firstConflictPlan, conflictEffectiveOn, "Conflicting rate"),
+                () -> changePlanIfAccepted(contractId, secondConflictPlan, conflictEffectiveOn, "Conflicting rate"));
+        assertEquals(1, conflictingChanges.stream()
+                .filter(Boolean::booleanValue)
+                .count());
+        assertEquals(3, subscriptions.rateHistory(ADMIN, 1, contractId).size());
+        assertEquals(2, subscriptions.history(ADMIN, 1, contractId).stream()
+                .filter(event -> event.eventType().equals("PLAN_CHANGED"))
+                .count());
+    }
+
+    private boolean changePlanIfAccepted(long contractId, long planId, LocalDate effectiveOn, String reason) {
+        try {
+            subscriptions.changePlan(ADMIN, 1, contractId, planId, effectiveOn, reason);
+            return true;
+        } catch (IllegalArgumentException expected) {
+            return false;
+        }
     }
 
     private boolean createPlanIfAccepted(String name) {

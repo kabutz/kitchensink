@@ -48,12 +48,17 @@ remains failed. See the [acceptance matrix](docs/acceptance-matrix.md). The
 local `package` command above is for launching the app, not a release
 verification.
 
+What runs when: agents run focused tests per issue; a nightly GitHub Actions run does the
+full `./mvnw -B verify` (plus license and Python checks) only when a build input changed
+since the last success; a manual full run is needed only for release candidates. See
+[Nightly verification](docs/nightly-verification.md).
+
 The app stores its H2 file in the repository's `data/` directory when run from
 the build; a separately relocated distribution stores it in its own `data/`
 directory. Ordinary startup does not seed demo data. For an explicit local
-dataset, choose the `admin` persona, open `/demo-data`, choose Small or Standard,
+dataset, choose the `admin` persona, open `/demo-data`, choose Small or Medium,
 and submit the form. Small creates 1,200 SKUs, 800 customers and 60 suppliers;
-Standard creates 12,000 SKUs, 8,000 customers and 600 suppliers. Both have
+Medium creates 4,000 SKUs, 2,500 customers and 200 suppliers. Both have
 curated examples, not full financial history; see the
 [Demo Data module guide](erp-demo-data/README.md).
 
@@ -97,11 +102,14 @@ certified for production use. Improvements and contributions back to the
 [original project](https://github.com/kabutz/kitchensink) are encouraged.
 See [LICENSE](LICENSE) for the complete license terms.
 
-Deployments can configure `erp.license.corresponding-source-url` to an
+The About page offers the corresponding source through
+`erp.license.corresponding-source-url`, which defaults to the project
+repository `https://github.com/kabutz/kitchensink` in
+`erp-app/src/main/resources/application.properties`. Deployments override
+it, for example with `--erp.license.corresponding-source-url=<URL>`, to an
 absolute HTTP(S) URL offering the source corresponding to the deployed
-version. The About page distinguishes it from the upstream repository and
-shows it as unconfigured by default; do not point modified deployments at
-an unrelated upstream revision. The application serves the full license at
+version; an explicitly blank value shows the offer as unconfigured. Do not
+leave modified deployments pointing at an unrelated upstream revision. The application serves the full license at
 `/license`. Under AGPL section 13, modified versions that support remote
 network interaction must offer their corresponding source to those users
 under the conditions of the license. A source archive must include the
@@ -111,6 +119,8 @@ build scripts and other material constituting Corresponding Source.
 
 The eight implementation roles are defined in [the agent specifications](specs/agents/README.md)
 and use [the issue dispatcher and safe home lifecycle](README-automatic-assignment.md).
+New overall requirements go to [the Architect](specs/agents/00-architect.md), who records them
+in [`specs/requirements`](specs/requirements/README.md) for Planning to break into issues.
 Independent QA is role `qa`, spec `03-qa.md`, ownership `agent:qa`, parking branch
 `feature/qa` and worktree `kitchensink-qa`; its port remains 8082. Existing QA
 issues, tests and responsibilities keep their identities. The [rename rollout](docs/planning/qa-role-rename-rollout.md)

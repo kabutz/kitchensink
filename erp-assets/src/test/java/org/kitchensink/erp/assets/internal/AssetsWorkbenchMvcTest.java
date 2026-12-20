@@ -12,6 +12,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.api.AssetStatus;
 import org.kitchensink.erp.assets.api.DepreciationMethod;
@@ -139,6 +140,89 @@ class AssetsWorkbenchMvcTest {
     }
 
     @Test
+    void assetDetailsRenderHistoriesAndAllowOnlyAuthorizedImpairmentAcceptance() throws Exception {
+        long entityId = newEntity();
+        long otherEntity = newEntity();
+        long currentCenter = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional Service Center");
+        long targetCenter = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional Workshop");
+        long assetId = activeAsset(entityId, currentCenter);
+        long blankAssetId = activeAsset(entityId, null);
+        long otherAssetId = activeAsset(otherEntity, null);
+        String assetReference = assets.asset(ADMIN, entityId, assetId).reference();
+        String blankAssetReference = assets.asset(ADMIN, entityId, blankAssetId).reference();
+        String otherAssetReference = assets.asset(ADMIN, otherEntity, otherAssetId).reference();
+
+        var december = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 12, 1), LocalDate.of(2028, 12, 31), "history-december-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, december.id());
+        assets.transferAsset(ADMIN, entityId, assetId, targetCenter, LocalDate.of(2029, 1, 15),
+                "Fictional workshop transfer", "history-transfer-" + UUID.randomUUID());
+        assets.recordMaintenance(ADMIN, entityId, assetId, LocalDate.of(2029, 1, 20), "INSPECTION",
+                "Fictional service record", "AP-MAINT-HISTORY", "history-maintenance-" + UUID.randomUUID());
+        assets.reviseEstimates(ADMIN, entityId, assetId, LocalDate.of(2029, 1, 1), new BigDecimal("100.00"),
+                12, DepreciationMethod.STRAIGHT_LINE, null, "Fictional residual update",
+                "history-revision-" + UUID.randomUUID());
+        var impairment = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2029, 1, 1),
+                new BigDecimal("100.00"), reference("IMP"), "Fictional damage <script>alert(1)</script>",
+                "history-impairment-" + UUID.randomUUID());
+
+        MockHttpSession adminSession = session(entityId);
+        String page = mvc.perform(get("/assets").session(adminSession))
+                .andExpect(status().isOk()).andExpect(view().name("assets/index"))
+                .andReturn().getResponse().getContentAsString();
+        assertTrue(page.contains("Impairment history"), page);
+        assertTrue(page.contains("Estimate revision history"), page);
+        assertTrue(page.contains("Transfer history"), page);
+        assertTrue(page.contains("Maintenance history"), page);
+        assertTrue(page.contains("2029-01-01"), page);
+        assertTrue(page.contains("EUR 100.00"), page);
+        assertTrue(page.contains("Fictional residual update"), page);
+        assertTrue(page.contains("Fictional Service Center"), page);
+        assertTrue(page.contains("Fictional Workshop"), page);
+        assertTrue(page.contains("Fictional workshop transfer"), page);
+        assertTrue(page.contains("AP-MAINT-HISTORY"), page);
+        assertTrue(page.contains("Fictional service record"), page);
+        assertTrue(page.contains("&lt;script&gt;alert(1)&lt;/script&gt;"), page);
+        assertFalse(page.contains("<script>alert(1)</script>"), page);
+        assertTrue(page.contains(blankAssetReference));
+        assertTrue(page.contains("No depreciation history."), page);
+        assertTrue(page.contains("No impairment history."), page);
+        assertTrue(page.contains("No estimate revision history."), page);
+        assertTrue(page.contains("No transfer history."), page);
+        assertTrue(page.contains("No maintenance history."), page);
+        assertFalse(page.contains(otherAssetReference));
+        assertTrue(page.contains("/assets/impairments/" + impairment.id() + "/approve"), page);
+        assertEquals(AssetLedgerStatus.NOT_POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
+
+        MockHttpSession viewerSession = session(entityId);
+        viewerSession.setAttribute("persona", "viewer");
+        String viewerPage = mvc.perform(get("/assets").session(viewerSession))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertFalse(viewerPage.contains(assetReference));
+        assertFalse(viewerPage.contains("Impairment history"));
+        mvc.perform(post("/assets/impairments/{id}/approve", impairment.id()).session(viewerSession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        assertEquals("PREVIEW", assets.impairmentPreviews(ADMIN, entityId, assetId).getFirst().status().name());
+
+        MockHttpSession otherEntitySession = session(otherEntity);
+        mvc.perform(post("/assets/impairments/{id}/approve", impairment.id()).session(otherEntitySession))
+                .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+        assertEquals("PREVIEW", assets.impairmentPreviews(ADMIN, entityId, assetId).getFirst().status().name());
+
+        mvc.perform(post("/assets/impairments/{id}/approve", impairment.id()).session(adminSession))
+                .andExpect(status().is3xxRedirection()).andExpect(redirectedUrl("/assets"))
+                .andExpect(flash().attributeExists("message"));
+        String acceptedPage = mvc.perform(get("/assets").session(adminSession))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(acceptedPage.contains("APPROVED_PREVIEW"), acceptedPage);
+        assertFalse(acceptedPage.contains("/assets/impairments/" + impairment.id() + "/approve"), acceptedPage);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2029, 1, 1), LocalDate.of(2029, 1, 31), "history-january-" + UUID.randomUUID());
+        assertEquals(new BigDecimal("100.00"), january.impairmentAmount());
+        assertEquals(AssetLedgerStatus.NOT_POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
+    }
+
+    @Test
     void transfersRequireReviewCanBeCancelledAndConfirmOnlyOnce() throws Exception {
         long entityId = newEntity();
         long otherEntity = newEntity();
@@ -152,7 +236,7 @@ class AssetsWorkbenchMvcTest {
         assertTrue(review.contains("Current test center"));
         assertTrue(review.contains("Target test center"));
         assertTrue(review.contains("2029-01-10"));
-        assertTrue(review.contains("NOT_POSTED"));
+        assertTrue(review.contains("does not create an Accounting journal or alter capitalization evidence"));
         assertFalse(review.contains("name=\"targetCostCenterId\""));
         assertTrue(assets.transfers(ADMIN, entityId, assetId).isEmpty());
         assertEquals(currentCenter, assets.asset(ADMIN, entityId, assetId).costCenterId());
@@ -212,7 +296,7 @@ class AssetsWorkbenchMvcTest {
         assertTrue(review.contains("Estimated gain/loss"));
         assertTrue(review.contains("EUR 1110.00"), review);
         assertTrue(review.contains("EUR -985.00"), review);
-        assertTrue(review.contains("does not post to the ledger"));
+        assertTrue(review.contains("does not create an Accounting journal or alter capitalization evidence"));
         assertFalse(review.contains("name=\"proceeds\""));
         assertEquals(AssetStatus.IN_SERVICE, assets.asset(ADMIN, entityId, assetId).status());
         assertNull(assets.disposalPreview(ADMIN, entityId, assetId));

@@ -1,0 +1,88 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print inventory aging | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/inventory-aging(asOf=${agingReport.assessment().asOf()},daysSinceLastMovement=${agingReport.assessment().daysSinceReceipt()})}">Back to report</a>
+      · <a th:href="@{/reporting/overdue-balances(asOf=${agingReport.assessment().asOf()})}">Overdue balances</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Inventory aging</h1>
+    <p>
+      <strong>Entity:</strong> <span th:text="${agingReport.entity().name()}">Legal entity</span>
+      (<span th:text="${agingReport.entity().code()}">ENTITY</span>)
+      · <strong>Functional currency:</strong> <span th:text="${agingReport.entity().currency()}">EUR</span>
+    </p>
+    <p th:text="${'Inclusive as of ' + agingReport.assessment().asOf().toString()
+                  + ' · obsolete at ' + agingReport.assessment().daysSinceReceipt()
+                  + ' days since last movement (inclusive)'}">Assessment filters</p>
+    <p>Unknown movement age remains unknown and is not classified as obsolete.</p>
+    <p><strong>Risk limitation:</strong>
+      <span th:text="${agingReport.assessment().limitationNote()}">Assessment limitation</span>
+    </p>
+
+    <table class="table table-sm">
+      <caption class="visually-hidden">Risk inventory valuation and last-movement age for the selected entity</caption>
+      <thead>
+        <tr>
+          <th scope="col">SKU</th>
+          <th scope="col">Product</th>
+          <th scope="col" class="text-end">Quantity</th>
+          <th scope="col" class="text-end">Value</th>
+          <th scope="col">Last movement</th>
+          <th scope="col" class="text-end">Days since movement</th>
+          <th scope="col">Obsolete</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr th:if="${#lists.isEmpty(agingReport.assessment().lines())}">
+          <td colspan="7">No inventory rows are available for this entity.</td>
+        </tr>
+        <tr th:each="row : ${agingReport.assessment().lines()}">
+          <td th:text="${row.skuCode()}">SKU-1</td>
+          <td th:text="${row.productName()}">Product</td>
+          <td class="text-end" th:text="${row.quantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${agingReport.entity().currency() + ' ' + row.value().toPlainString()}">EUR 0.00</td>
+          <td th:text="${row.lastMovementDate() == null ? 'Unknown' : row.lastMovementDate().toString()}">Unknown</td>
+          <td class="text-end" th:text="${row.daysSinceMovement() == null ? 'Unknown' : row.daysSinceMovement().toString()}">Unknown</td>
+          <td th:text="${row.obsolete() ? 'Yes' : 'No'}">No</td>
+        </tr>
+      </tbody>
+      <tfoot>
+        <tr>
+          <th scope="row" colspan="3">Total valuation</th>
+          <td class="text-end" th:text="${agingReport.entity().currency() + ' '
+                       + agingReport.assessment().totalValuation().toPlainString()}">EUR 0.00</td>
+          <td colspan="3"></td>
+        </tr>
+        <tr>
+          <th scope="row" colspan="3">Obsolete value</th>
+          <td class="text-end" th:text="${agingReport.entity().currency() + ' '
+                       + agingReport.assessment().obsoleteValue().toPlainString()}">EUR 0.00</td>
+          <td colspan="3"></td>
+        </tr>
+      </tfoot>
+    </table>
+    <footer class="border-top mt-4 pt-3 text-muted">
+      Values, movement ages and obsolete classifications are supplied by Risk; no currency conversion is applied.
+    </footer>
+  </main>
+</body>
+</html>

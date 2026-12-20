@@ -283,14 +283,19 @@ public interface ProjectsService {
                                      LocalDate acceptedOn, String acceptanceNote, String idempotencyKey);
 
     /**
-     * Captures one idempotent, non-posting eligibility snapshot for an accepted positive-amount milestone.
+     * Captures one non-posting eligibility snapshot for an accepted, positive-amount milestone.
+     * An exact retry with the same entity, project, milestone and key returns the stored snapshot. Reusing the key
+     * for another milestone or requesting a second preview for the same milestone is rejected. This never creates
+     * an invoice, receivable, journal or payment.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param projectId active project
      * @param milestoneId accepted milestone
-     * @param idempotencyKey stable preview replay key
+     * @param idempotencyKey stable preview replay key scoped to the entity
      * @return existing or newly created PREVIEW-only snapshot
-     * @throws IllegalStateException unless milestone is accepted and positive-amount
+     * @throws IllegalArgumentException when the key is invalid or belongs to another milestone
+     * @throws IllegalStateException when the milestone is not accepted, has no positive amount, or already has
+     *                               a preview
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectBillingPreview createMilestoneBillingPreview(Actor actor, long entityId, long projectId,
@@ -314,6 +319,7 @@ public interface ProjectsService {
      * @param entityId owning legal entity
      * @param projectId active project
      * @param taskId project task for the approved work
+     * @param sourceKind must be {@link ProjectCostSourceKind#TIME_ENTRY}; part of the durable source identity
      * @param timesheetId Workforce source timesheet ID
      * @param timesheetLineId Workforce source line ID
      * @param timesheetReference stable Workforce timesheet reference
@@ -330,7 +336,7 @@ public interface ProjectsService {
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectCostSnapshot recordApprovedTimeSnapshot(Actor actor, long entityId, long projectId, long taskId,
-                                                    long timesheetId, long timesheetLineId,
+                                                    ProjectCostSourceKind sourceKind, long timesheetId, long timesheetLineId,
                                                     String timesheetReference, String employeeReference,
                                                     LocalDate serviceDate, BigDecimal hours, BigDecimal costAmount,
                                                     String currency, String approvalReference, String approvedBy,
@@ -342,6 +348,7 @@ public interface ProjectsService {
      * @param entityId owning legal entity
      * @param projectId active project
      * @param taskId optional same-project task allocation
+     * @param sourceKind must be {@link ProjectCostSourceKind#EXPENSE_CLAIM}; part of the durable source identity
      * @param claimId Workforce source expense-claim ID
      * @param claimLineId Workforce source expense-line ID
      * @param claimReference stable Workforce claim reference
@@ -357,7 +364,7 @@ public interface ProjectsService {
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectCostSnapshot recordApprovedExpenseSnapshot(Actor actor, long entityId, long projectId, Long taskId,
-                                                       long claimId, long claimLineId, String claimReference,
+                                                       ProjectCostSourceKind sourceKind, long claimId, long claimLineId, String claimReference,
                                                        String expenseCategory, LocalDate incurredOn,
                                                        BigDecimal amount, String currency,
                                                        String approvalReference, String approvedBy,
@@ -377,7 +384,7 @@ public interface ProjectsService {
      * @param negativeHours negative exact hours for time, or zero for expense correction
      * @param negativeAmount negative exact cost correction at scale 2
      * @param idempotencyKey stable correction replay key
-     * @return existing or newly recorded correction snapshot
+     * @return existing or newly recorded correction snapshot with source kind {@link ProjectCostSourceKind#CORRECTION}
      * @throws IllegalArgumentException for cross-project references or over-correction
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
@@ -401,11 +408,15 @@ public interface ProjectsService {
                                                           int page, int size);
 
     /**
-     * Calculates non-posting budget variance and accepted-milestone margin estimates.
+     * Calculates entity-scoped management estimates from the project budget, approved cost snapshots and
+     * accepted milestone amounts. Budget variance is approved cost minus budget; remaining budget is budget minus
+     * approved cost; estimated margin is accepted milestone amount minus approved cost. All values use the project
+     * currency with no conversion, and the result does not represent accounting profit or post entries.
      * @param actor administrator, because the result includes employee-cost totals
      * @param entityId owning legal entity
      * @param projectId owning project
-     * @return exact functional-currency management estimates, not accounting profit
+     * @return exact functional-currency estimates, with zero cost or milestone totals when their rows are absent
+     * @throws IllegalArgumentException when the project does not belong to the selected entity
      * @throws SecurityException when the actor is not an administrator or cannot access the entity
      */
     ProjectCostSummary costSummary(Actor actor, long entityId, long projectId);

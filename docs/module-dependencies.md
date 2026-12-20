@@ -6,9 +6,9 @@ AI-generated educational example. Not production software.
 ## Registered runtime graph
 
 The root Maven reactor currently registers foundation, platform, CRM, Catalog,
-Pricing, Projects, Accounting, Workforce, Assets, Inventory, Procurement,
-Quotations, Sales, Fulfillment, Subscriptions, Storefront, Receivables, Payables,
-Treasury, Risk, Demo Data, app and acceptance-tests.
+Manufacturing, Quality, Pricing, Projects, Accounting, Reporting, Workforce, Assets, Inventory,
+Procurement, Quotations, Sales, Fulfillment, Workflow, Service, Subscriptions,
+Storefront, Receivables, Payables, Treasury, Risk, Demo Data, app and acceptance-tests.
 Its direct first-party JPMS edges are:
 
 | Module | Direct first-party dependencies |
@@ -17,9 +17,12 @@ Its direct first-party JPMS edges are:
 | platform | foundation |
 | crm | foundation, platform |
 | catalog | foundation, platform |
+| manufacturing | foundation, platform, catalog |
+| quality | foundation, platform, inventory, procurement, catalog |
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
+| reporting | foundation, platform, accounting, risk, projects |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -27,21 +30,37 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory, assets |
+| service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
 | receivables | foundation, platform, crm, catalog, pricing, accounting, sales, fulfillment |
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement |
-| app | foundation, platform, crm, catalog, pricing, projects, accounting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
-| acceptance-tests | app, catalog |
+| demo-data | foundation, platform, crm, catalog, pricing, inventory, procurement, quotations, sales, projects, workforce |
+| app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
+| acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
+
+Maven tests run `ModuleRegistrationConsistencyTest` in `erp-app` to verify every
+registered JPMS edge against this table, check app Maven/JPMS/configuration
+wiring, and fail on cycles in either declared dependency graph. App Failsafe
+runs `ModuleResourceCollisionIT` after packaging to check first-party JARs in
+`target/distribution/lib` for duplicate namespaced `META-INF/kitchensink`
+resources; the shared root `META-INF/kitchensink/LICENSE` is intentionally
+excluded.
 
 These are direct dependencies declared in module descriptors, not transitive
 permission to access another module's internal packages or tables. The current
 feature modules use public APIs and keep their own persistence. Procurement's
-Inventory dependency is reserved for Workflow prompt 23; its receipts and
-returns do not currently create stock movements. Quotations' Inventory
+Inventory dependency remains reserved for future Workflow procurement
+integration; its receipts and returns do not currently create stock movements.
+Workflow's current slices coordinate shipment stock-cost posting, Service
+billing, approved Workforce payroll and reimbursement posting, and fixed-asset
+capitalization of verified Payables expense lines through the public Payables,
+Accounting and Assets APIs (Workflow depends on Assets; Assets never depends on
+Workflow).
+Quotations' Inventory
 dependency is likewise reserved for future orchestration; quote acceptance
 does not reserve stock. Inventory owns physical quantities and cost layers.
 Sales records order and reservation references through Inventory's public
@@ -53,44 +72,72 @@ from Accounting, Receivables and Payables; Risk consumes public read APIs only.
 Finance module implementation and ownership evidence is recorded in
 `docs/agents/finance/handoff.md`. Demo Data is registered as an opt-in,
 fictional seed module; it writes through public module commands in a shared
-transaction and owns only its seed manifest. Workflow and Reporting are not
-registered. Projects owns its project/task and cost-snapshot records;
-Workforce owns workforce operations and illustrative non-posting payroll;
-Assets owns its asset register and non-posting accounting previews. These
-modules are registered and present, but their remaining workflow, financial
-posting and packaged-acceptance requirements are tracked in
-`docs/agents/operations/status.md`. Subscriptions owns immutable entity-scoped service plans,
-CRM-linked contracts, effective-dated rate snapshots, usage, lifecycle history
-and non-posting renewal previews. These previews do not create receivables or
-journals; Workflow and Receivables own any future invoice/posting integration.
+transaction and owns only its seed manifest. Workflow coordinates shipment
+confirmation and stock-cost posting with Fulfillment and Accounting, Service
+billing through Service, Pricing and Receivables, and approved payroll and
+reimbursement posting through Workforce and Accounting.
+Reporting is registered as a read-only consumer of public Foundation, Platform,
+Accounting, Risk and Projects APIs. Projects owns its project/task and
+cost-snapshot records. Workforce owns workforce operations and immutable
+payroll and reimbursement snapshots; payroll calculations are illustrative,
+and Workflow posts only approved snapshots to Accounting. Assets owns its asset
+register and non-posting accounting previews, and records append-only evidence
+for already-posted capitalization journals through Accounting's public API.
+Only capitalization and its exact Accounting reversal are recordable; Assets
+does not create journals or depend on Workflow. Subscriptions owns immutable
+entity-scoped service plans, CRM-linked contracts, effective-dated rate
+snapshots, usage, lifecycle history and non-posting renewal previews. These
+previews do not create receivables or journals; Workflow and Receivables own
+future Subscription invoice/posting integration.
 Storefront reads Catalog, CRM and Inventory through their public APIs and uses
 Pricing for authoritative quote calculations. It currently has no Sales edge:
 approved simulations remain pending and create neither Sales orders nor
 Inventory reservations until Workflow owns checkout orchestration.
+Service records installed-asset lineage, tickets, maintenance plans, RMAs and
+ticket-linked parts through Service-owned tables and public module APIs; it
+delegates physical stock issues to Inventory and does not write Inventory
+tables directly. Service also exposes completed billable work and owns the
+immutable invoice/no-charge link created by Workflow; it does not depend on
+Receivables or create invoices itself.
 Third-party JPMS edges are omitted from this first-party graph.
 
-## Standalone module additions in this checkout
+## Registered Quality module
 
-`erp-quality` remains outside the root reactor and canonical application. Its
-standalone POM and JPMS descriptor declare first-party dependencies on
-Foundation, Platform and Procurement. The persisted history slice consumes
-Procurement's public supplier lookup and writes only Quality-owned tables; it
-does not add Quality to the app dependency graph or Flyway locations.
+Quality is registered in the root reactor and canonical application.
+`QualityConfiguration` is explicitly imported by the app; Quality's `V15001`–
+`V15004` migrations are discovered through its unique Flyway resource path.
+Receipt inspection reads posted receipts through `InventoryService.receipt`;
+Procurement remains the public supplier identity owner. Quality writes only its
+own plan/results.
 
-Integration has proposed a shipment-posting Workflow contract in
-`docs/agents/integration/workflow-shipment-posting-contract.md`, but it is not
-accepted or registered. Spec 00 labels its module map as the direct allowed
-dependency graph, so a phased Workflow implementation may declare only the
-allowed edges it actually uses; it need not declare unused edges merely to
-match the eventual full orchestrator. The current proposed Foundation,
-Platform, Fulfillment and Accounting edges are all in that graph. Registration
-still waits for Finance/Logistics contract acceptance, the Fulfillment UI route
-handoff, available module source and a verified migration plan. Workflow's
-reserved migration range is V23001–V23999; no Workflow migration exists.
-Integration has also proposed a read-only ledger dashboard in
-`docs/agents/integration/reporting-ledger-dashboard-contract.md`, with direct
-edges Foundation, Platform and Accounting and no migration requirement. It
-remains unaccepted and unregistered.
+## Registered Reporting module
+
+Reporting is registered in the root reactor and canonical application. Its
+Spring Boot auto-configuration metadata exposes the actual `ReportingService`
+from the named module; the read-only dashboard composes Platform, Accounting,
+Risk and Projects public queries without owning migrations or depending on
+Workflow.
+
+## Registered Workflow module
+
+Core registers the standalone Workflow module and application composition for
+the implemented shipment-posting, Service-billing, and Workforce-posting
+slices. Its configuration is discovered from
+`AutoConfiguration.imports`; the public API is exported by the named module,
+and the app includes the Workflow JPMS dependency and `V23001` Flyway location.
+The shipment workflow consumes Fulfillment effects and Accounting journals;
+the Service workflow consumes Service, Pricing and Receivables public APIs;
+the Workforce workflow posts approved payroll and reimbursement snapshots
+through Accounting and records durable markers through Workforce's API. The
+production-run workflow issues work-order components through Inventory's
+public `issue` API and records the verified run through Manufacturing's
+`WorkOrderProductionService`; Workflow also supplies Manufacturing's
+`ProductionIssueEvidence` port over `InventoryService.movement`, so
+Manufacturing gains no Inventory edge
+(`docs/agents/manufacturing/quality-recall-contract.md`, issue #720). It
+adds no Workflow-owned persistence; owner-specific module migrations remain
+discovered by their owning modules. The shipment contract is recorded in
+`docs/agents/integration/workflow-shipment-posting-contract.md`.
 
 ## Shared public contracts
 
@@ -107,9 +154,13 @@ The shared APIs available in this checkout include:
 
 * `PlatformService`: `LegalEntity legalEntity(Actor, long)`,
   `void recordAuditEvent(Actor, String)` and
-  `FiscalPeriod requireOpenFiscalPeriodForPosting(Actor, long, LocalDate)`.
-  The fiscal guard locks the matching inclusive open period in the caller's
-  transaction.
+  `FiscalPeriod requireOpenFiscalPeriodForPosting(Actor, long, LocalDate)`,
+  `List<FiscalYear> fiscalYears(Actor, long)`,
+  `Optional<FiscalYear> fiscalYearOn(Actor, long, LocalDate)` and
+  `void createFiscalYear(Actor, long, String, LocalDate, LocalDate)`. Fiscal
+  years are explicit entity-owned ranges, independent of posting periods, with
+  no calendar-year fallback. The fiscal guard locks the matching inclusive
+  open period in the caller's transaction.
 * `AccountingService.postBalancedBatch(Actor, long, PostingBatchRequest)` returns
   a `PostingBatch` for one entity and journal date. It accepts 1–100 balanced
   journals, uses a stable entity/source-type/source-reference key for the full
@@ -203,30 +254,57 @@ registered module is not thereby considered complete.
 
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
-are Platform V01025, CRM V02002, Catalog V03001, Pricing V04001, Accounting
+are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
-Treasury V13001–V13002, Projects V17001–V17005,
-Workforce V18001–V18005, Assets V19001,
-Subscriptions V20001, Risk V22001 and Demo Data V25001. Applied migrations are
-immutable; add a new version for corrections. Storefront owns V21001–V21999 and
-currently ends at V21002. Coordinate deterministic global discovery and fresh
-database plus upgrade verification. Do not enable out-of-order discovery,
-repair, baseline or migration rewrites to conceal an ordering problem.
+Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
+Projects V17001–V17005,
+Workforce V18001–V18005, Assets V19001–V19002, Subscriptions V20001, Risk V22001 and
+Demo Data V25001. Applied migrations are immutable; add a new version for
+corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
+canonical application uses
+`spring.flyway.out-of-order=true` with migration validation and checksum
+validation enabled. This permits a newly registered migration in a lower
+reserved range to apply after higher-version migrations already present in an
+upgraded database; a fresh database still applies all discovered migrations in
+version order, while the late migration is recorded as `OUT_OF_ORDER` on the
+upgrade path.
+
+Out-of-order execution does not relax migration ownership or immutability.
+Within its reserved range, each module's migrations remain append-only and
+strictly increasing, and a new version must be greater than every migration
+already published for that module on `master`. A migration may reference only
+objects owned by its module or by lower-range modules in its declared
+dependencies; it must not rely on tables owned by a later-range module. Seed
+and data migrations, including Demo Data V25001, must work whether a late
+lower-range migration runs before them on a fresh install or after them on an
+upgrade.
+
+Before registering a late-arriving module, verify both a fresh install and an
+upgrade from the previous integrated revision. Their schemas must have the same
+tables, columns, types, nullability, defaults, constraints and indexes,
+ignoring Flyway `installed_rank`, timestamps and `OUT_OF_ORDER` state. Keep
+validation enabled so edits to applied migrations fail checksum validation;
+never rename, renumber or edit an applied migration. Do not use
+`ignore-migration-patterns`, `repair`, `baseline`, `clean` or production target
+overrides to bypass migration history. The Manufacturing registration in this
+Core slice uses this policy for V14001–V14004, and Service uses it for
+V16001–V16007; neither registration changes its applied migrations.
 
 The prior integrated revision already included Projects V17001–V17005,
 Workforce V18001 and Assets V19001, as well as Demo Data V25001. Accounting
 V05003 and Workforce V18002–V18005 arrived after that higher version. The Java
 25 clean verify at `f238226` applied 63 registered migrations on a fresh
-packaged database, through V25001. Fresh-database startup does not prove that an
-existing database whose history already includes V25001 will receive these
-later-arriving lower-version migrations; previous-revision upgrade behavior
-remains unverified.
-Manufacturing V14001–V14004 and Service V16001–V16004 are not registered and
-are lower still; their standalone module directories and migrations exist in
-this checkout. Issue #161 adds Quality `V15001`–`V15002` under its namespaced
-resource path, but these module-local migrations are not in canonical app
-Flyway discovery. Do not register these additional lower-version migrations
-or change Flyway ordering until Core, Integration and the owning module agree
-on a deterministic upgrade path and verify it against both a fresh database
-and the previous integrated revision.
+packaged database, through V25001; that run did not test a late-migration
+upgrade. `ManufacturingFlywayRegistrationTest` compares fresh and licensed
+V25001-baseline Manufacturing DDL and validates out-of-order history on restart.
+`ServiceFlywayRegistrationTest` compares fresh and licensed V25001-baseline
+Service DDL, checks migration checksums and validates out-of-order history on
+restart. Manufacturing V14001–V14004 and Service V16001–V16007 are registered
+in the root app and explicit Flyway locations. Quality V15001–V15004 remains
+unregistered. Quality V15003–V15004 add receipt-line plan/result evidence and
+remove an unused cost copy; Service V16005–V16007 add RMA and Inventory issue
+links.
+Verify both fresh and previous-`V25001` schema equivalence when registering
+each module; keep validation enabled and never edit an applied migration or
+use `repair`/`baseline` as a workaround.

@@ -1,5 +1,24 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 /* AI-generated educational example. Not production software. */
+/* Inter variable font (SIL OFL 1.1), served locally; see THIRD-PARTY-NOTICES.md. */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter-latin-ext-variable.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("../fonts/inter-latin-variable.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 :root,
 [data-bs-theme="dark"] {
   color-scheme: dark;
@@ -21,15 +40,37 @@
   --ks-on-notification: #0b1220;
   --ks-danger-text: #ff8585;
   --ks-purple: #a855f7;
-  --ks-purple-text: #c69aff;
+  --ks-purple-text: #d3b0ff;
   --ks-focus: #7eeaff;
-  --ks-radius-sm: 6px;
-  --ks-radius: 12px;
+  --ks-radius-sm: 8px;
+  --ks-radius: 10px;
   --ks-radius-lg: 16px;
   --ks-sidebar-width: 248px;
-  --ks-sidebar-compact-width: 72px;
+  --ks-sidebar-collapsed: 72px;
+  --ks-sidebar-compact-width: var(--ks-sidebar-collapsed);
   --ks-topbar-height: 64px;
-  --ks-font: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ks-gutter: 16px;
+  --ks-link: #6cbcff;
+  --ks-caption: #c4ccd8;
+  /* Tone channels, for use as rgb(var(--ks-tone-teal) / 16%) */
+  --ks-tone-teal: 36 224 200;
+  --ks-tone-blue: 59 167 255;
+  --ks-tone-green: 34 197 94;
+  --ks-tone-amber: 245 158 11;
+  --ks-tone-red: 239 68 68;
+  --ks-tone-purple: 168 85 247;
+  --ks-tone-neutral: 148 163 184;
+  /* Readable text in each tone, on tinted or dark surfaces */
+  --ks-teal-text: #5ff0dd;
+  --ks-blue-text: #8accff;
+  --ks-green-text: #6ee79a;
+  --ks-amber-text: #fbc25c;
+  --ks-red-text: #ff9d9d;
+  --ks-neutral-text: #cbd5e1;
+  /* Depth */
+  --ks-edge-light: inset 0 1px 0 rgb(255 255 255 / 5%);
+  --ks-shadow: 0 8px 24px rgb(0 0 0 / 22%);
+  --ks-font: "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   --ks-space-1: 4px;
   --ks-space-2: 8px;
   --ks-space-3: 12px;
@@ -43,8 +84,10 @@
   --bs-border-color: var(--ks-border);
   --bs-primary: var(--ks-primary);
   --bs-primary-rgb: 36, 224, 200;
-  --bs-link-color: #75eadd;
-  --bs-link-hover-color: var(--ks-primary-hover);
+  --bs-link-color: var(--ks-link);
+  --bs-link-hover-color: var(--ks-focus);
+  --bs-body-font-family: var(--ks-font);
+  --bs-tertiary-bg: var(--ks-surface-raised);
   --bs-success: var(--ks-success);
   --bs-warning: var(--ks-warning);
   --bs-danger: var(--ks-danger);
@@ -61,7 +104,10 @@ html {
 body {
   min-width: 320px;
   margin: 0;
-  background: var(--ks-bg);
+  background:
+    radial-gradient(ellipse at 100% 0%, rgb(var(--ks-tone-teal) / 7%), transparent 60%) fixed,
+    radial-gradient(ellipse at 0% 100%, rgb(var(--ks-tone-blue) / 5%), transparent 60%) fixed,
+    var(--ks-bg);
   color: var(--ks-text);
   font-family: var(--ks-font);
   font-size: 0.9375rem;
@@ -69,11 +115,11 @@ body {
 }
 
 a {
-  color: #75eadd;
+  color: var(--ks-link);
 }
 
 a:hover {
-  color: var(--ks-primary-hover);
+  color: var(--ks-focus);
 }
 
 ::selection {
@@ -99,7 +145,62 @@ a:hover {
   --bs-btn-disabled-color: #52616f;
   --bs-btn-disabled-bg: #263445;
   --bs-btn-disabled-border-color: #263445;
+  background-image: linear-gradient(180deg, #3cebd4, #1fcfb9);
+  box-shadow: 0 4px 16px rgb(36 224 200 / 22%);
   font-weight: 650;
+}
+
+.btn-primary:hover,
+.btn-primary:active {
+  background-image: none;
+}
+
+.btn-primary:disabled,
+.btn-primary.disabled {
+  background-image: none;
+  box-shadow: none;
+}
+
+.btn-secondary,
+.btn-outline-secondary {
+  --bs-btn-color: var(--ks-text);
+  --bs-btn-bg: var(--ks-surface-raised);
+  --bs-btn-border-color: var(--ks-border-control);
+  --bs-btn-hover-color: var(--ks-text);
+  --bs-btn-hover-bg: var(--ks-surface-hover);
+  --bs-btn-hover-border-color: var(--ks-border-control);
+  --bs-btn-active-color: var(--ks-text);
+  --bs-btn-active-bg: var(--ks-surface-hover);
+  --bs-btn-active-border-color: var(--ks-border-control);
+}
+
+.btn-danger,
+.btn-outline-danger {
+  --bs-btn-color: var(--ks-danger-text);
+  --bs-btn-bg: rgb(var(--ks-tone-red) / 12%);
+  --bs-btn-border-color: rgb(var(--ks-tone-red) / 65%);
+  --bs-btn-hover-color: var(--ks-danger-text);
+  --bs-btn-hover-bg: rgb(var(--ks-tone-red) / 22%);
+  --bs-btn-hover-border-color: rgb(var(--ks-tone-red) / 65%);
+  --bs-btn-active-color: var(--ks-danger-text);
+  --bs-btn-active-bg: rgb(var(--ks-tone-red) / 22%);
+  --bs-btn-active-border-color: rgb(var(--ks-tone-red) / 65%);
+}
+
+.btn,
+.form-control,
+.form-select {
+  transition: color 150ms, background-color 150ms, border-color 150ms, box-shadow 150ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn,
+  .form-control,
+  .form-select,
+  .ks-nav-link,
+  .ks-module-links a {
+    transition: none;
+  }
 }
 
 .btn-outline-primary {
@@ -115,15 +216,17 @@ a:hover {
 
 .form-control,
 .form-select {
+  min-height: 40px;
   color: var(--ks-text);
-  background-color: var(--ks-surface-raised);
+  background-color: var(--ks-surface);
   border-color: var(--ks-border-control);
+  border-radius: var(--ks-radius);
 }
 
 .form-control:focus,
 .form-select:focus {
   color: var(--ks-text);
-  background-color: var(--ks-surface-raised);
+  background-color: var(--ks-surface);
   border-color: var(--ks-focus);
   box-shadow: 0 0 0 0.2rem rgb(126 234 255 / 22%);
 }
@@ -144,6 +247,10 @@ a:hover {
   --bs-table-striped-bg: rgb(255 255 255 / 2.5%);
   --bs-table-hover-bg: var(--ks-surface-hover);
   --bs-table-hover-color: var(--ks-text);
+}
+
+.table > thead > tr > * {
+  background-image: linear-gradient(rgb(29 43 61 / 45%), rgb(29 43 61 / 45%));
 }
 
 @media (max-width: 991.98px) {
