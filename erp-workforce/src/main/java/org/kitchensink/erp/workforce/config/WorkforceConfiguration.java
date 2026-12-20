@@ -3,8 +3,14 @@
 package org.kitchensink.erp.workforce.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.workforce.internal.JdbcWorkforceService;
@@ -44,5 +50,16 @@ public class WorkforceConfiguration {
     public WorkforceService workforceService(JdbcTemplate jdbc, PlatformService platform, AccountingService accounting,
                                               @Qualifier("workforceClock") Clock clock) {
         return new JdbcWorkforceService(jdbc, platform, accounting, clock);
+    }
+
+    /**
+     * Registers the implemented Workforce page in the shared application navigation.
+     * @return the Workforce navigation contributor
+     */
+    @Bean
+    public ModuleNavigationContributor workforceNavigationContributor() {
+        return () -> List.of(new NavigationEntry("workforce", "workforce", NavigationGroup.PEOPLE_PROJECTS, 1,
+                "Workforce", "/workforce", "customers", List.of("/workforce"), Actor.Role.VIEWER,
+                NavigationAvailability.AVAILABLE));
     }
 }
