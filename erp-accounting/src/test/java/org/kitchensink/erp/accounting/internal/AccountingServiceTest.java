@@ -138,6 +138,38 @@ class AccountingServiceTest {
                 AccountRole.EMPLOYEE_REIMBURSEMENT_EXPENSE).id());
     }
 
+    /** Keeps production roles unmapped until explicitly configured to the required account types. */
+    @Test
+    @Transactional
+    void productionRolesRequireExplicitTypedMappings() {
+        List<AccountRole> roles = List.of(AccountRole.WORK_IN_PROGRESS, AccountRole.PRODUCTION_SCRAP_EXPENSE);
+        List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.EXPENSE);
+        assertEquals(10, accounting.accountMappings(VIEWER, 1).size());
+
+        for (int i = 0; i < roles.size(); i++) {
+            AccountRole role = roles.get(i);
+            AccountType expectedType = expectedTypes.get(i);
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.requireMappedAccount(VIEWER, 1, role));
+
+            long wrongTypeAccount = accounting.createAccount(ADMIN, 1, "PROD-ROLE-WRONG-" + i,
+                    "Wrong type for " + role, expectedType == AccountType.ASSET
+                            ? AccountType.EXPENSE : AccountType.ASSET, null);
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.mapAccount(ADMIN, 1, role, wrongTypeAccount));
+            assertThrows(IllegalArgumentException.class,
+                    () -> accounting.requireMappedAccount(VIEWER, 1, role));
+
+            long accountId = accounting.createAccount(ADMIN, 1, "PROD-ROLE-" + i,
+                    "Configured account for " + role, expectedType, null);
+            accounting.mapAccount(ADMIN, 1, role, accountId);
+            var mapped = accounting.requireMappedAccount(VIEWER, 1, role);
+            assertEquals(accountId, mapped.id());
+            assertEquals(expectedType, mapped.type());
+        }
+        assertEquals(12, accounting.accountMappings(VIEWER, 1).size());
+    }
+
     /** Resolves each fixed-asset role from the selected entity chart and rejects invalid mappings. */
     @Test
     @Transactional

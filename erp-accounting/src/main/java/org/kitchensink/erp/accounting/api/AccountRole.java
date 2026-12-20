@@ -16,6 +16,8 @@ public enum AccountRole {
     ACCOUNTS_PAYABLE,
     /** On-hand inventory asset. */
     INVENTORY,
+    /** Asset balance for production costs not yet released to completed output or scrap. */
+    WORK_IN_PROGRESS,
     /** Goods received not invoiced (receipt accrual). */
     RECEIPT_ACCRUAL,
     /** Recoverable input VAT / sales tax asset. */
@@ -30,6 +32,8 @@ public enum AccountRole {
     EXPENSE,
     /** Gross expense for approved payroll runs. */
     PAYROLL_EXPENSE,
+    /** Expense for costs assigned to accepted production scrap. */
+    PRODUCTION_SCRAP_EXPENSE,
     /** Illustrative payroll withholding liability; this is not a tax determination. */
     ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE,
     /** Net amount payable to employees from approved payroll runs. */
