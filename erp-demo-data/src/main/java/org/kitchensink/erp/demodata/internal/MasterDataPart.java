@@ -293,13 +293,14 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
             scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; no fabricated BOM or production order.", "/catalog/sku/" + skus.get(sampleAssembly));
             scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
-            scenario(scenarios, entity, "Physical FIFO valuation", "On-hand layer value 7490.00 in this entity currency; 52.00 remains in transit. No journal reconciliation claim.", "/inventory/valuation");
+            scenario(scenarios, entity, "Physical FIFO valuation", "The master-data part leaves 7490.00 on hand and 52.00 in transit; later B2B receipts add separate trade stock. No journal reconciliation claim.", "/inventory/valuation");
             scenario(scenarios, entity, "Opening receipt audit", "Twenty historical receipts remain immutable, each with a real source document.", "/inventory/movements?text=DEMO-OPEN");
             scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
             scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");
             scenario(scenarios, entity, "Unstocked online product", "Published SKU 21 has a reorder shortage; catalog publication does not invent availability.", "/catalog/sku/" + skus.get(20));
         }
-        return new DemoCounts(1, productCount, customers, supplierCount, 2, index < 2 ? 2 : 0, 22, 1, 0);
+        return new DemoCounts(1, productCount, customers, supplierCount, 2, index < 2 ? 2 : 0,
+                22, 1, 2, 0, 0, 0);
     }
 
     private Actor demoApprover(Actor actor) {

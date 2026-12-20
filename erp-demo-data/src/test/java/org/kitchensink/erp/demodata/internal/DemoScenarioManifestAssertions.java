@@ -76,8 +76,8 @@ final class DemoScenarioManifestAssertions {
                         "Serial policy is explicit on SKU 3, independent of physical serial history.",
                         "/catalog/sku/[1-9][0-9]*"),
                 new ExpectedScenario("Physical FIFO valuation",
-                        "On-hand layer value 7490.00 in this entity currency; 52.00 remains in transit. "
-                                + "No journal reconciliation claim.",
+                        "The master-data part leaves 7490.00 on hand and 52.00 in transit; later B2B receipts add "
+                                + "separate trade stock. No journal reconciliation claim.",
                         "/inventory/valuation"),
                 new ExpectedScenario("Opening receipt audit",
                         "Twenty historical receipts remain immutable, each with a real source document.",

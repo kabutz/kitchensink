@@ -12,6 +12,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,21 +31,26 @@ import org.springframework.transaction.PlatformTransactionManager;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** File-H2 restart regressions for rejecting completed and interrupted v10 recipes. */
+/** File-H2 restart regressions for rejecting completed and interrupted v10/v11 recipes. */
 class DemoDataLegacyRecipeTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
-    private static final String LEGACY_VERSION = "loader-engine-v10";
+    private static final String LEGACY_V10 = "loader-engine-v10";
+    private static final String LEGACY_V11 = "loader-engine-v11";
     private static final DemoProfile PROFILE = DemoProfile.SMALL;
     private static final LocalDate END_DATE = LocalDate.of(2026, 1, 1);
     private static final Clock CLOCK = Clock.fixed(Instant.parse("2026-01-02T00:00:00Z"), ZoneOffset.UTC);
-    private static final List<String> LEGACY_PART_KEYS = List.of(
+    private static final List<String> V10_PART_KEYS = List.of(
             "MASTER-DEMO-MFG", "MASTER-DEMO-WHOLESALE", "MASTER-DEMO-RETAIL");
+    private static final List<String> V11_PART_KEYS = List.of(
+            "MASTER-DEMO-MFG", "MASTER-DEMO-WHOLESALE", "MASTER-DEMO-RETAIL",
+            "FISCAL-OPEN-DEMO-MFG", "FISCAL-OPEN-DEMO-WHOLESALE", "FISCAL-OPEN-DEMO-RETAIL");
     private static final String FLYWAY_LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
             + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+            + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
@@ -65,45 +71,55 @@ class DemoDataLegacyRecipeTest {
         }
     }
 
-    /** Completed and interrupted v10 records both require a fresh database after restart. */
+    /** Completed and interrupted v10/v11 records both require a fresh database after restart. */
     @Test
-    void completedAndInterruptedV10LoadsAreRejectedWithoutWritesAfterRestart() throws Exception {
-        assertLegacyLoadRejected("completed-v10", true);
-        assertLegacyLoadRejected("interrupted-v10", false);
+    void completedAndInterruptedPreviousRecipesAreRejectedWithoutWritesAfterRestart() throws Exception {
+        assertLegacyLoadRejected("completed-v10", LEGACY_V10, V10_PART_KEYS, true);
+        assertLegacyLoadRejected("interrupted-v10", LEGACY_V10, V10_PART_KEYS, false);
+        assertLegacyLoadRejected("completed-v11", LEGACY_V11, V11_PART_KEYS, true);
+        assertLegacyLoadRejected("interrupted-v11", LEGACY_V11, V11_PART_KEYS, false);
     }
 
-    private void assertLegacyLoadRejected(String databaseName, boolean completed) throws Exception {
+    private void assertLegacyLoadRejected(String databaseName, String version, List<String> partKeys,
+                                          boolean completed) throws Exception {
         Path database = database(databaseName);
-        List<String> statuses = completed ? List.of("COMPLETE", "COMPLETE", "COMPLETE")
-                : List.of("COMPLETE", "RUNNING", "PENDING");
+        List<String> statuses = completed ? partKeys.stream().map(ignored -> "COMPLETE").toList()
+                : interruptedStatuses(version, partKeys);
         try (ConfigurableApplicationContext initial = application(database).run()) {
             JdbcTemplate jdbc = initial.getBean(JdbcTemplate.class);
             PlatformService platform = initial.getBean(PlatformService.class);
             long manufacturing = createLegacyEntity(platform, "DEMO-MFG");
-            if (completed) {
+            if (completed || version.equals(LEGACY_V11)) {
                 createLegacyEntity(platform, "DEMO-WHOLESALE");
                 createLegacyEntity(platform, "DEMO-RETAIL");
+            }
+            if (completed) {
                 jdbc.update("INSERT INTO demo_seed_scenario(scenario_number, entity_id, title, expected_state, path) "
                                 + "VALUES(1, ?, 'Reserved sink demand', 'Five units reserved', '/inventory/workbench')",
                         manufacturing);
             }
-            insertLegacyLoad(jdbc, completed ? "COMPLETE" : "IN_PROGRESS", statuses);
-            if (completed) insertLegacyManifest(jdbc);
+            insertLegacyLoad(jdbc, version, completed ? "COMPLETE" : "IN_PROGRESS", partKeys, statuses);
+            if (completed) insertLegacyManifest(jdbc, version);
         }
 
         try (ConfigurableApplicationContext restarted = application(database).run()) {
             JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
             AtomicInteger partCalls = new AtomicInteger();
-            JdbcDemoDataService loader = loader(restarted, partCalls);
+            JdbcDemoDataService loader = loader(restarted, partCalls, partKeys);
             DemoRun manifestBefore = loader.current(ADMIN).orElse(null);
             if (completed) {
                 assertNotNull(manifestBefore);
-                assertEquals(LEGACY_VERSION, manifestBefore.version());
-                assertEquals(legacyFingerprint(PROFILE, END_DATE), manifestBefore.fingerprint());
+                assertEquals(version, manifestBefore.version());
+                assertEquals(legacyFingerprint(version, PROFILE, END_DATE), manifestBefore.fingerprint());
             } else {
                 assertNull(manifestBefore);
             }
             DemoProgress progressBefore = loader.progress(ADMIN);
+            assertEquals(statuses.stream().filter("COMPLETE"::equals).count(), progressBefore.partsCompleted());
+            if (!completed) {
+                int currentPart = Math.toIntExact(progressBefore.partsCompleted());
+                assertEquals("Legacy part " + partKeys.get(currentPart), progressBefore.currentPart());
+            }
             int entityCount = count(jdbc, "legal_entity");
             int scenarioCount = count(jdbc, "demo_seed_scenario");
             int manifestCount = count(jdbc, "demo_seed_run");
@@ -127,26 +143,30 @@ class DemoDataLegacyRecipeTest {
         }
     }
 
-    private static JdbcDemoDataService loader(ConfigurableApplicationContext context, AtomicInteger partCalls) {
-        List<DemoPart> parts = LEGACY_PART_KEYS.stream()
+    private static JdbcDemoDataService loader(ConfigurableApplicationContext context, AtomicInteger partCalls,
+                                              List<String> partKeys) {
+        List<DemoPart> parts = partKeys.stream()
                 .<DemoPart>map(key -> new CountingPart(key, partCalls)).toList();
         return new JdbcDemoDataService(context.getBean(JdbcTemplate.class),
                 context.getBean(PlatformTransactionManager.class), context.getBean(PlatformService.class),
                 parts, CLOCK, false);
     }
 
-    private void insertLegacyManifest(JdbcTemplate jdbc) {
-        jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, 3, 1200, 800, 60, 6, 4, 66, 3)",
-                LEGACY_VERSION, PROFILE.name(), END_DATE, legacyFingerprint(PROFILE, END_DATE));
+    private void insertLegacyManifest(JdbcTemplate jdbc, String version) {
+        jdbc.update("INSERT INTO demo_seed_run (id, seed_version, profile, reference_date, fingerprint, entities, "
+                        + "skus, customers, suppliers, warehouses, stores, movements, purchase_orders) "
+                        + "VALUES(1, ?, ?, ?, ?, 3, 1200, 800, 60, 6, 4, 66, 3)",
+                version, PROFILE.name(), END_DATE, legacyFingerprint(version, PROFILE, END_DATE));
     }
 
-    private void insertLegacyLoad(JdbcTemplate jdbc, String state, List<String> statuses) {
+    private void insertLegacyLoad(JdbcTemplate jdbc, String version, String state, List<String> partKeys,
+                                  List<String> statuses) {
         Timestamp now = Timestamp.from(CLOCK.instant());
         jdbc.update("INSERT INTO demo_load(id, seed_version, profile, end_date, state, started_at, updated_at) "
                         + "VALUES(1, ?, ?, ?, ?, ?, ?)",
-                LEGACY_VERSION, PROFILE.name(), END_DATE, state, now, now);
-        for (int ordinal = 0; ordinal < LEGACY_PART_KEYS.size(); ordinal++) {
-            String key = LEGACY_PART_KEYS.get(ordinal);
+                version, PROFILE.name(), END_DATE, state, now, now);
+        for (int ordinal = 0; ordinal < partKeys.size(); ordinal++) {
+            String key = partKeys.get(ordinal);
             String status = statuses.get(ordinal);
             jdbc.update("INSERT INTO demo_load_part(part_key, ordinal, title, status, completed_at) VALUES(?, ?, ?, ?, ?)",
                     key, ordinal, "Legacy part " + key, status,
@@ -154,10 +174,19 @@ class DemoDataLegacyRecipeTest {
         }
     }
 
-    /** Computes the persisted v10 fingerprint fixture for the supplied historical recipe parameters. */
-    static String legacyFingerprint(DemoProfile profile, LocalDate endDate) {
+    private List<String> interruptedStatuses(String version, List<String> partKeys) {
+        int completed = version.equals(LEGACY_V11) ? 4 : 1;
+        List<String> statuses = new ArrayList<>(partKeys.size());
+        for (int item = 0; item < partKeys.size(); item++) {
+            statuses.add(item < completed ? "COMPLETE" : item == completed ? "RUNNING" : "PENDING");
+        }
+        return List.copyOf(statuses);
+    }
+
+    /** Computes a persisted v10/v11 fingerprint fixture for historical recipe parameters. */
+    static String legacyFingerprint(String version, DemoProfile profile, LocalDate endDate) {
         try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest((LEGACY_VERSION + "|" + profile + "|" + endDate)
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest((version + "|" + profile + "|" + endDate)
                     .getBytes(StandardCharsets.UTF_8));
             return HexFormat.of().formatHex(digest);
         } catch (NoSuchAlgorithmException exception) {

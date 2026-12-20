@@ -30,8 +30,10 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
-                + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
+                + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/fulfillment/db/migration,"
+                + "classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+                + "classpath:META-INF/kitchensink/receivables/db/migration,"
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"})

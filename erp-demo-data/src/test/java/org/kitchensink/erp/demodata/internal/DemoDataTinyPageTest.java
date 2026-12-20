@@ -28,6 +28,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
                 + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+                + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true"})
@@ -90,6 +91,9 @@ class DemoDataTinyPageTest {
         var run = demo.current(ADMIN).orElseThrow();
         assertEquals(defaultEndDate, run.endDate());
         assertEquals(66, run.skus());
+        assertEquals(27, run.salesOrders());
+        assertEquals(19, run.receivableInvoices());
+        assertEquals(19, run.receivablePayments());
         Instant completedAt = startedAt.plusMillis(123_456);
         jdbc.update("UPDATE demo_load SET started_at = ?, updated_at = ? WHERE id = 1",
                 Timestamp.from(startedAt), Timestamp.from(completedAt));
@@ -98,7 +102,7 @@ class DemoDataTinyPageTest {
                 .andReturn().getResponse().getContentAsString().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ");
         assertTrue(done.contains("Time taken 2 min 3.456 s"), done);
         assertTrue(done.contains(defaultEndDate.toString()) && done.contains("66 SKUs"), done);
-        assertTrue(done.contains("stock does not reconcile to its ledger balance")
+        assertTrue(done.contains("stock does not reconcile to the ledger")
                 && done.contains("profit has no cost of sales"), done);
         for (String story : java.util.List.of("A supplier whose deliveries are getting later",
                 "A failed inspection and its consequences", "A large customer who has stopped paying",
@@ -107,8 +111,11 @@ class DemoDataTinyPageTest {
             assertTrue(done.contains(story), story);
         }
         assertTrue(done.contains("26 guided scenarios") && done.contains("Reserved sink demand"), done);
-        assertTrue(done.contains("Only a balanced opening cash-in-hand/equity journal is posted")
-                && done.contains("stock differs from its ledger account")
+        assertTrue(done.contains("Stage 1 posts one opening cash-in-hand/equity journal")
+                && done.contains("B2B Sales invoices and payments")
+                && done.contains("no Treasury bank account")
                 && done.contains("profit has no cost of sales"), done);
+        assertTrue(done.contains("27 Sales orders") && done.contains("19 posted B2B invoices")
+                && done.contains("19 allocated customer payments"), done);
     }
 }

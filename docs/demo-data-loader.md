@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
-#826.
+#826 and B2B Sales/Receivables parts from #828.
 
 ## Sizes and end date
 
@@ -40,7 +40,7 @@ The manifest (`demo_seed_run`) is written only after every part has committed.
 count, records loaded and the completed fraction; it is committed independently, so it can
 be read while a part is running.
 
-## Fiscal periods and opening balances
+## Fiscal periods, opening balances and B2B history
 
 The three `MasterDataPart` beans run at orders 100–102; `FiscalOpeningPart` runs at
 orders 200–202, after all three demo entities exist. For each entity it creates one
@@ -57,7 +57,26 @@ transaction, stock-cost, receivable or payable posting; it asserts no bank balan
 Stock remains unreconciled until goods receipts post to the ledger, as described
 by REQ-0002-R13.
 
-Recipe `loader-engine-v11` adds these ordered parts; earlier recipe rows are not
+`B2BSalesHistoryPart` runs at orders 300–301 for Manufacturing and Wholesale only.
+It uses existing approved B2B customers (excluding the separate master-data held
+customer), the active `DEMO-TRADE` book and
+public CRM, Inventory, Sales, Fulfillment, Receivables and Accounting operations.
+It receives planned quantities for up to twelve new active bulk trade SKUs into
+the main warehouse, creates the profile's B2B Sales-order allocation, fulfills
+completed orders and posts one Receivables invoice per completed shipment. Loadable
+Small/Medium runs leave posted balances in all five standard AR aging buckets, with
+20% of open receivables overdue. Tiny pays its invoices in full for the normal-build
+determinism fixture. Retail retains only its two master-data Sales examples; no Retail
+B2B, purchase invoices or COGS/stock-cost journals are created.
+
+| B2B records | Tiny | Small | Medium |
+| --- | ---: | ---: | ---: |
+| Sales orders across all three entities | 27 | 827 | 4,127 |
+| Posted B2B invoices (MFG / Wholesale) | 19 | 798 | 4,002 |
+| Allocated payments (MFG / Wholesale) | 19 | 636 | 3,223 |
+| Physical inventory movement rows | 87 | 868 | 4,072 |
+
+Recipe `loader-engine-v12` adds these ordered parts; earlier recipe rows are not
 upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism
@@ -73,7 +92,10 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small load, three master-data parts incl. 26 scenarios (`DemoDataDeterminismTest`, two loads) | about 20 s each |
-| Medium load, three master-data parts (`DemoDataMediumProfileTest`, including context start) | about 21 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 29.004 s |
+| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 57.726 s total |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 54.195 s |
 
-The framework adds no measurable cost; the Small budget is spent in the content parts.
+Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
+container; they include the stated assertions and are not isolated seed-only timings.
+The framework adds no measurable cost; most of the time is spent in the content parts.

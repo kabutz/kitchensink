@@ -5,6 +5,8 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Import;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
+import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
@@ -20,7 +22,8 @@ import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
-        AccountingConfiguration.class, PricingConfiguration.class, InventoryConfiguration.class, ProcurementConfiguration.class,
+        AccountingConfiguration.class, PricingConfiguration.class, InventoryConfiguration.class,
+        FulfillmentConfiguration.class, ReceivablesConfiguration.class, ProcurementConfiguration.class,
         QuotationConfiguration.class, SalesConfiguration.class, ProjectsConfiguration.class,
         WorkforceConfiguration.class, DemoDataConfiguration.class})
 public class DemoDataTestApplication {

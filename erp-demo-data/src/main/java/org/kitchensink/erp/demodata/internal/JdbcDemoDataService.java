@@ -36,7 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public class JdbcDemoDataService implements DemoDataService {
     /** Loader version recorded in the manifest and in the seed fingerprint. */
-    static final String VERSION = "loader-engine-v11";
+    static final String VERSION = "loader-engine-v12";
     private static final int MAX_FAILURE = 500;
 
     private final JdbcTemplate jdbc;
@@ -119,7 +119,8 @@ public class JdbcDemoDataService implements DemoDataService {
                 rs.getDate("reference_date").toLocalDate(), rs.getString("fingerprint"),
                 rs.getInt("entities"), rs.getInt("skus"), rs.getInt("customers"), rs.getInt("suppliers"),
                 rs.getInt("warehouses"), rs.getInt("stores"), rs.getInt("movements"),
-                rs.getInt("purchase_orders"), scenarios)).stream().findFirst();
+                rs.getInt("purchase_orders"), rs.getInt("sales_orders"), rs.getInt("receivable_invoices"),
+                rs.getInt("receivable_payments"), scenarios)).stream().findFirst();
     }
 
     /** {@inheritDoc} */
@@ -136,7 +137,8 @@ public class JdbcDemoDataService implements DemoDataService {
         }
         record PartRow(String title, String status, long items) {}
         List<PartRow> rows = jdbc.query("SELECT title, status, entities + skus + customers + suppliers + warehouses "
-                        + "+ stores + movements + purchase_orders + items AS total FROM demo_load_part ORDER BY ordinal",
+                        + "+ stores + movements + purchase_orders + sales_orders + receivable_invoices "
+                        + "+ receivable_payments + items AS total FROM demo_load_part ORDER BY ordinal",
                 (rs, row) -> new PartRow(rs.getString("title"), rs.getString("status"), rs.getLong("total")));
         int completed = (int) rows.stream().filter(part -> part.status().equals("COMPLETE")).count();
         long items = rows.stream().filter(part -> part.status().equals("COMPLETE")).mapToLong(PartRow::items).sum();
@@ -207,9 +209,11 @@ public class JdbcDemoDataService implements DemoDataService {
                 DemoCounts counts = part.load(context);
                 jdbc.update("UPDATE demo_load_part SET status = 'COMPLETE', entities = ?, skus = ?, customers = ?, "
                                 + "suppliers = ?, warehouses = ?, stores = ?, movements = ?, purchase_orders = ?, "
+                                + "sales_orders = ?, receivable_invoices = ?, receivable_payments = ?, "
                                 + "items = ?, failure = NULL, completed_at = ? WHERE part_key = ?",
                         counts.entities(), counts.skus(), counts.customers(), counts.suppliers(),
                         counts.warehouses(), counts.stores(), counts.movements(), counts.purchaseOrders(),
+                        counts.salesOrders(), counts.receivableInvoices(), counts.receivablePayments(),
                         counts.items(), Timestamp.from(clock.instant()), part.key());
             });
         } catch (RuntimeException failure) {
@@ -225,12 +229,17 @@ public class JdbcDemoDataService implements DemoDataService {
                 int[] sums = jdbc.queryForObject("SELECT COALESCE(SUM(entities), 0), COALESCE(SUM(skus), 0), "
                                 + "COALESCE(SUM(customers), 0), COALESCE(SUM(suppliers), 0), "
                                 + "COALESCE(SUM(warehouses), 0), COALESCE(SUM(stores), 0), "
-                                + "COALESCE(SUM(movements), 0), COALESCE(SUM(purchase_orders), 0) FROM demo_load_part",
+                                + "COALESCE(SUM(movements), 0), COALESCE(SUM(purchase_orders), 0), "
+                                + "COALESCE(SUM(sales_orders), 0), COALESCE(SUM(receivable_invoices), 0), "
+                                + "COALESCE(SUM(receivable_payments), 0) FROM demo_load_part",
                         (rs, row) -> new int[]{rs.getInt(1), rs.getInt(2), rs.getInt(3), rs.getInt(4), rs.getInt(5),
-                                rs.getInt(6), rs.getInt(7), rs.getInt(8)});
-                jdbc.update("INSERT INTO demo_seed_run VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", VERSION,
+                                rs.getInt(6), rs.getInt(7), rs.getInt(8), rs.getInt(9), rs.getInt(10), rs.getInt(11)});
+                jdbc.update("INSERT INTO demo_seed_run (id, seed_version, profile, reference_date, fingerprint, "
+                                + "entities, skus, customers, suppliers, warehouses, stores, movements, purchase_orders, "
+                                + "sales_orders, receivable_invoices, receivable_payments) "
+                                + "VALUES(1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", VERSION,
                         profile.name(), endDate, fingerprint(profile, endDate), sums[0], sums[1], sums[2], sums[3],
-                        sums[4], sums[5], sums[6], sums[7]);
+                        sums[4], sums[5], sums[6], sums[7], sums[8], sums[9], sums[10]);
                 jdbc.update("UPDATE demo_load SET state = 'COMPLETE', failure = NULL, updated_at = ? WHERE id = 1",
                         Timestamp.from(clock.instant()));
                 platform.recordAuditEvent(actor, "Completed fictional demo load " + VERSION + " " + profile
