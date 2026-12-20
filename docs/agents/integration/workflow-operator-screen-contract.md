@@ -149,3 +149,66 @@ visual consistency.**
 This documentation-only proposal creates no migration or runtime change. Any
 future persisted job state remains owned by Workflow and must follow its
 coordinated migration sequence; PR #1027’s `V23008` is not integrated yet.
+
+## 6. Review correction — integrated baseline and implementation guidance
+
+This append-only correction supersedes the fixed-asset integration and required-
+shape statements in §§1–2 above and the migration-status sentence immediately
+before this section. Its integrated baseline is `origin/master`
+`a6c3352c817cd4996792711792d146b0969d19b4`; the earlier baseline recorded in §1
+is historical. PR #1027 merged as `48ad34e8c9e326d5226d3392e8318a63918adb43`.
+Its `V23008` migration is integrated as well.
+The proposal remains **PROPOSED**: this update does not make a screen, route or
+navigation entry available.
+
+### Integrated fixed-asset job contract
+
+`FixedAssetDepreciationJobService` is integrated in Workflow. Its public
+operations are `previewBatch`, `executeBatch(requestKey, items)`,
+`job(jobId)` and `recoverJob(jobId)`, each scoped to an administrator and legal
+entity. Preview is read-only. Execution persists a durable job; an exact
+same-entity request-key retry returns that job, while changed normalized input
+is rejected. `job` reads one known same-entity job; neither job family provides
+a cross-job search/list operation. Recovery retries only pending, interrupted
+or failed items, never resubmitting posted items.
+
+The persisted `FixedAssetDepreciationJob` carries overall and per-item states,
+attempt counts, bounded failure detail, timestamps and ordered history. Posted
+items retain their exact amount, functional currency, posting date, Workflow
+charge, Accounting journal/reference, source reference and Assets evidence ID.
+Preview readiness is `READY`, `NOT_APPROVED`, `ZERO_CHARGE` or `NOT_FOUND`, with
+the available source amount, currency and posting date. These are integrated
+service results, not a future required shape; the original single-job history
+boundary remains unchanged.
+
+### Placement, ownership and proposed module wiring
+
+Feature-specific controllers and templates belong in `erp-workflow`, in
+`org.kitchensink.erp.workflow.web` and the namespaced Workflow templates—not in
+`erp-app`; Workflow already has the required first-party module edges, so this
+adds no new one. Integration implements those screens; UI reviews accessibility
+and the appropriate use of the shared platform layout/fragments. Use the
+existing local Bootstrap/Thymeleaf conventions and ordinary accessible
+forms/tables.
+
+The proposed module wiring is direct `spring-boot-starter-webmvc` and
+`spring-boot-starter-thymeleaf` dependencies, plus
+`spring-boot-starter-webmvc-test` in test scope. The module descriptor requires
+`spring.web`, `spring.webmvc` and `org.apache.tomcat.embed.core`; open only
+`org.kitchensink.erp.workflow.web` to `spring.beans`, `spring.context`,
+`spring.core`, `spring.web` and `spring.webmvc`. Do not export the web package
+or broaden other opens. Discover the controller through the existing
+`WorkflowConfiguration` auto-configuration (import it there); add no root
+component scanning, app import or auto-configuration discovery entry.
+
+### Future Workflow navigation
+
+The Workflow navigation entry belongs in Management between Risk and Reports,
+with `minimumRole=ADMIN`. A future provider returns its complete metadata from
+`ModuleNavigationContributor.navigationEntries()`; `NavigationRegistry`
+validates and resolves exact `pageRoutePatterns` and applies `minimumRole` for
+visibility. Mark the entry `AVAILABLE` only after a real GET landing route and
+its exact implemented page patterns exist, with the landing route included
+among those patterns. This navigation provider is a later slice, not part of
+#1009 unless that issue's accepted scope explicitly includes it. Planning should
+publish fresh exact-blob UI and Core re-reviews after this correction merges.
