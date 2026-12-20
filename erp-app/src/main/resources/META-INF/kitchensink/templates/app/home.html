@@ -2,13 +2,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
-      th:replace="~{platform/layout :: legacyPage('Platform Workspace', 'settings', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+      th:replace="~{platform/layout :: page('Platform Workspace', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <title>KitchenSink ERP</title>
 </head>
 <body>
-<main id="page-content" class="container py-4 ks-settings-content">
+<div id="page-content" class="container py-4 ks-settings-content">
   <h1>Platform workspace</h1>
   <p>Manage the current local organization, legal entity and platform settings.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
@@ -402,6 +402,6 @@
       <a th:href="@{/jobs}">Configuration snapshot history</a>
     </section>
     <p class="mt-4">Personas are for local demonstration only, not authentication.</p>
-  </main>
+  </div>
 </body>
 </html>

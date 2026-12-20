@@ -5,6 +5,7 @@ package org.kitchensink.erp.subscriptions.internal;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
+import org.kitchensink.erp.subscriptions.web.SubscriptionTestShellContextAdvice;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -23,7 +24,8 @@ import java.time.ZoneOffset;
  */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import({PlatformConfiguration.class, CrmConfiguration.class, SubscriptionConfiguration.class})
+@Import({PlatformConfiguration.class, CrmConfiguration.class, SubscriptionConfiguration.class,
+        SubscriptionTestShellContextAdvice.class})
 public class SubscriptionTestApplication {
     /**
      * Creates the integration-test application configuration.

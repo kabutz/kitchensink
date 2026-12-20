@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Unit conversion', ~{::#page-content})}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Unit conversion | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<body>
+  <div id="page-content" class="container py-4">
   <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog}">Products</a> · <a th:href="@{/catalog/publications}">Publications</a></nav>
   <h1>Unit conversion</h1>
   <p>Conversions require matching dimensions. Factors express base units per configured unit; results are rounded to six decimal places, HALF_UP.</p>
@@ -27,4 +28,5 @@
     <tr th:each="unit : ${units}"><td th:text="${unit.code()}"></td><td th:text="${unit.name()}"></td><td th:text="${unit.dimension()}"></td><td th:text="${unit.factorToBase()}"></td></tr>
   </tbody></table>
   <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
-</main></body></html>
+  </div>
+</body></html>

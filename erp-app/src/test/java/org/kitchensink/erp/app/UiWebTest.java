@@ -75,6 +75,7 @@ class UiWebTest {
         }
     }
 
+
     @Test
     void deniedAndMissingRoutesUseTheSharedSafeErrorView() throws Exception {
         assertErrorPage("/personas/search", 403, "Access denied");
@@ -147,7 +148,7 @@ class UiWebTest {
 
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("KitchenSink <strong>ERP</strong>"));
-        assertTrue(response.body().contains("/kitchensink/css/ks-module-pages.css"));
+        assertTrue(response.body().contains("/kitchensink/css/ks-shell.css"));
         assertTrue(response.body().contains("aria-label=\"Main navigation\""));
         assertTrue(response.body().contains("/crm/accounts"));
     }

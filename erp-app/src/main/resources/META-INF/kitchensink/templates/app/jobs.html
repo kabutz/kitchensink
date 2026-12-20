@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Job console', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta charset="utf-8">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+  <div id="page-content" class="container py-4">
   <h1>Job console</h1>
   <p><a th:href="@{/}">Back to dashboard</a></p>
   <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
@@ -36,7 +36,8 @@
     <span th:text="${'Page ' + (page + 1)}"></span>
     <a th:if="${result.hasNext()}" th:href="@{/jobs(page=${page + 1})}">Next</a>
   </nav>
-</main>
+
 <footer>AI-generated educational example. Not production software.</footer>
+  </div>
 </body>
 </html>

@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('CRM territories', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>CRM territories - KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<body>
+  <div id="page-content" class="container py-4">
   <h1>Sales territories</h1><p><a th:href="@{/crm/accounts}">Accounts</a> · <a th:href="@{/crm/opportunities}">Pipeline</a> · <a th:href="@{/}">Dashboard</a></p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <form method="get" th:action="@{/crm/territories}" class="row g-2 mb-3">
@@ -50,4 +51,5 @@
     <a th:if="${territories.hasNext()}"
        th:href="@{/crm/territories(text=${text},active=${active},page=${page + 1})}">Next</a></nav>
   <p class="text-muted">Territory assignment is organizational metadata only; it does not allocate sales or stock.</p>
-</main></body></html>
+  </div>
+</body></html>

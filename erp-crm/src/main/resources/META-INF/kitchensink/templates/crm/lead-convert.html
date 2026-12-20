@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Convert CRM lead', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Convert CRM lead - KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<body>
+  <div id="page-content" class="container py-4">
   <h1>Lead conversion review</h1><p><a th:href="@{/crm/leads/{id}(id=${lead.id()})}">Back to lead</a></p>
   <p class="alert alert-info" th:if="${existingAccountId != null}">This lead is already converted; retrying returns the same account.</p>
   <dl class="row"><dt class="col-sm-3">Lead</dt><dd class="col-sm-9" th:text="${lead.name()}"></dd>
@@ -20,4 +21,5 @@
     <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
     <button class="btn btn-primary" type="submit" th:disabled="${lead.status().name() != 'QUALIFIED'}">Confirm conversion</button>
   </form>
-</main></body></html>
+  </div>
+</body></html>

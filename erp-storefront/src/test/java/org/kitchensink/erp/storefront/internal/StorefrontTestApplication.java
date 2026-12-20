@@ -8,6 +8,7 @@ import org.kitchensink.erp.inventory.config.InventoryConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.storefront.config.StorefrontConfiguration;
+import org.kitchensink.erp.storefront.web.StorefrontTestShellContextAdvice;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Import;
@@ -16,7 +17,8 @@ import org.springframework.context.annotation.Import;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
-        PricingConfiguration.class, InventoryConfiguration.class, StorefrontConfiguration.class})
+        PricingConfiguration.class, InventoryConfiguration.class, StorefrontConfiguration.class,
+        StorefrontTestShellContextAdvice.class})
 public class StorefrontTestApplication {
     /** Creates the integration-test application configuration. */
     public StorefrontTestApplication() {}

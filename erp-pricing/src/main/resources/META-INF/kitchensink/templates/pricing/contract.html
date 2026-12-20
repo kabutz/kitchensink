@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Contract price', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+  <div id="page-content" class="container py-4">
   <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/pricing}">Pricing workbench</a></nav>
   <h1 th:text="${'Contract price #' + contract.id()}"></h1>
   <dl class="row">
@@ -26,6 +26,7 @@
   </dl>
   <p>Contract records are immutable and non-overlapping. Create a new date range for a future negotiated price.</p>
   <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
-</main>
+
+  </div>
 </body>
 </html>

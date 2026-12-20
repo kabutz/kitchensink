@@ -2,10 +2,10 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
-      th:replace="~{platform/layout :: legacyPage('Checkout History', 'storefront', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+      th:replace="~{platform/layout :: page('Checkout History', ~{::#page-content})}">
 <head><meta charset="utf-8"><title>Checkout History</title></head>
 <body>
-<main id="page-content" class="container py-4">
+<div id="page-content" class="container py-4">
   <p><a th:href="@{/storefront}">Back to Online Store</a></p>
   <h1>Checkout history</h1>
   <p class="alert alert-info">These are local payment simulations, not posted payments or Sales orders.</p>
@@ -38,6 +38,6 @@
     <a class="btn btn-outline-secondary" th:if="${checkouts.hasNext()}"
        th:href="@{/storefront/orders(page=${page + 1})}">Next</a>
   </nav>
-</main>
+</div>
 </body>
 </html>

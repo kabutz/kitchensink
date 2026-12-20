@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Catalog publications', ~{::#page-content})}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Catalog publications | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<body>
+  <div id="page-content" class="container py-4">
   <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog}">Products</a> · <a th:href="@{/catalog/import}">CSV import</a> · <a th:href="@{/catalog/convert}">Unit conversion</a></nav>
   <h1>Catalog publications</h1><p class="alert alert-danger" th:if="${error}" th:text="${error}"></p><p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <form method="get" th:action="@{/catalog/publications}" class="row g-2 mb-4">
@@ -36,4 +37,5 @@
   </form>
   <h2 class="mt-4">Active channel catalogs</h2><div class="d-flex gap-2 flex-wrap"><a class="btn btn-outline-secondary" th:each="item : ${channels}" th:href="@{/catalog/channel(channel=${item})}" th:text="${item}"></a></div>
   <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
-</main></body></html>
+  </div>
+</body></html>
