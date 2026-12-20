@@ -293,6 +293,13 @@ public class JdbcInventoryService implements InventoryService {
             throw new IllegalArgumentException("Only a draft receipt can be posted.");
         }
         bin(actor, entityId, receipt.binId(), true);
+        for (InventoryReceiptLine line : receipt.lines()) {
+            for (String savedSerial : line.serialNumbers()) {
+                if (!serial(savedSerial).equals(savedSerial)) {
+                    throw new IllegalArgumentException("Saved receipt serial numbers must already be canonical.");
+                }
+            }
+        }
         Map<Long, Set<String>> receiptSerials = new HashMap<>();
         for (InventoryReceiptLine line : receipt.lines()) {
             CatalogSku sku = requireSku(actor, entityId, line.skuId(), true);

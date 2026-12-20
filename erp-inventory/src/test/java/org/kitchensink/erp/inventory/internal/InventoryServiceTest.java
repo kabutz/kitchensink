@@ -2310,7 +2310,51 @@ class InventoryServiceTest {
         assertEquals(2, inventory.movement(VIEWER, entityId, event).lines().size());
     }
 
-    /** INV-SERIAL-04: identical serial text is valid on different SKUs, with independent captured costs. */
+    /** INV-SERIAL-04: posting rejects normalized duplicates in persisted receipt lines without effects. */
+    @Test
+    void receiptPostingRejectsNormalizedLegacySerialDuplicateBeforeEffects() {
+        String serial = "LEGACY-NORMALIZED-" + suffix;
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SER-NORM", bin, DATE,
+                "Legacy normalized serial receipt", List.of(
+                        item(serialSku, "1", "EA", "11", null, null, List.of(serial)),
+                        item(serialSku, "1", "EA", "17", null, null, List.of(serial + "-B"))));
+        jdbc.update("UPDATE inventory_receipt_serial SET serial_code = ? "
+                        + "WHERE entity_id = ? AND receipt_id = ? AND line_number = ?",
+                " " + serial + " ", entityId, receipt, 2);
+        var original = inventory.receipt(VIEWER, entityId, receipt);
+        int auditBefore = platform.audit(ADMIN).size();
+        var effectsBefore = receiptPostingEffects();
+
+        assertThrows(IllegalArgumentException.class, () -> inventory.postReceipt(ADMIN, entityId, receipt));
+
+        assertEquals(original, inventory.receipt(VIEWER, entityId, receipt));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(effectsBefore, receiptPostingEffects());
+    }
+
+    /** INV-SERIAL-04: imported noncanonical values cannot bypass an existing serial identity. */
+    @Test
+    void receiptPostingRejectsImportedNoncanonicalSerialBeforeExistingSerialCheck() {
+        String serial = "LEGACY-EXISTING-" + suffix;
+        receive(serialSku, "SER-EXIST", "1", "11", null, null, List.of(serial));
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SER-IMPORT", bin, DATE,
+                "Imported noncanonical serial receipt", List.of(
+                        item(serialSku, "1", "EA", "17", null, null, List.of(serial + "-NEW"))));
+        jdbc.update("UPDATE inventory_receipt_serial SET serial_code = ? "
+                        + "WHERE entity_id = ? AND receipt_id = ? AND line_number = ?",
+                " " + serial + " ", entityId, receipt, 1);
+        var original = inventory.receipt(VIEWER, entityId, receipt);
+        int auditBefore = platform.audit(ADMIN).size();
+        var effectsBefore = receiptPostingEffects();
+
+        assertThrows(IllegalArgumentException.class, () -> inventory.postReceipt(ADMIN, entityId, receipt));
+
+        assertEquals(original, inventory.receipt(VIEWER, entityId, receipt));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertEquals(effectsBefore, receiptPostingEffects());
+    }
+
+    /** INV-SERIAL-04: mixed receipts retain SKU-scoped serial identity and captured costs. */
     @Test
     void receiptSerialIdentityIsSkuScopedAndRepeatedSkuLinesRetainCost() {
         long otherSku = catalog.createProduct(ADMIN, entityId, "SER-OTHER-" + suffix,
@@ -2322,14 +2366,16 @@ class InventoryServiceTest {
                 "Distinct serial identities", List.of(
                         item(serialSku, "1", "EA", "11", null, null, List.of(serial)),
                         item(serialSku, "1", "EA", "17", null, null, List.of(serial + "-B")),
-                        item(otherSku, "1", "EA", "23", null, null, List.of(serial))));
+                        item(otherSku, "1", "EA", "23", null, null, List.of(serial)),
+                        item(bulkSku, "1", "EA", "4", null, null, List.of())));
         long event = inventory.postReceipt(ADMIN, entityId, receipt);
         var movement = inventory.movement(VIEWER, entityId, event);
-        assertEquals(3, movement.lines().size());
+        assertEquals(4, movement.lines().size());
         assertEquals(new BigDecimal("11.00"), movement.lines().get(0).extendedCost());
         assertEquals(new BigDecimal("17.00"), movement.lines().get(1).extendedCost());
         assertEquals(new BigDecimal("23.00"), movement.lines().get(2).extendedCost());
-        assertEquals(new BigDecimal("51.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(new BigDecimal("4.00"), movement.lines().get(3).extendedCost());
+        assertEquals(new BigDecimal("55.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
         assertEquals(3, inventory.searchSerials(VIEWER, entityId, serial, 0, 10).entries().size());
         assertEquals(event, inventory.postReceipt(ADMIN, entityId, receipt));
         assertEquals(1, inventory.searchMovements(VIEWER, entityId, "SER-IDENTITIES", 0, 10).entries().size());
@@ -2466,6 +2512,27 @@ class InventoryServiceTest {
         } catch (IllegalArgumentException ex) {
             return false;
         }
+    }
+
+    private record ReceiptPostingEffects(int movements, int movementLines, int batches, int balances,
+                                         int layers, int serialStates, int documentHistory) {}
+
+    private ReceiptPostingEffects receiptPostingEffects() {
+        return new ReceiptPostingEffects(
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ?",
+                        Integer.class, entityId),
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement_line WHERE entity_id = ?",
+                        Integer.class, entityId),
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_batch WHERE entity_id = ?",
+                        Integer.class, entityId),
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_balance WHERE entity_id = ?",
+                        Integer.class, entityId),
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?",
+                        Integer.class, entityId),
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_serial_state WHERE entity_id = ?",
+                        Integer.class, entityId),
+                jdbc.queryForObject("SELECT COUNT(*) FROM inventory_document_history WHERE entity_id = ?",
+                        Integer.class, entityId));
     }
 
     private void receive(long sku, String reference, String quantity, String unitCost,
