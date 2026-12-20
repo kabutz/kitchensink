@@ -777,3 +777,9 @@ Integrated source: `origin/master` `ff76aafb5ca59f09a4180293e74ee2343c046ced`. L
 - Owner decision D2: ON_HOLD orders count as open (recorded on #801).
 - Published #874 [KS-REQ0001-27] (Core, S): implement Platform fiscal years per accepted blob `1227673e`. Unblocks the Revenue YTD card chain after the dashboard contracts are accepted.
 - Promoted #797 (UI components I): #795 and #796 merged, no native blockers, no overlapping open PR. #798/#799 follow it.
+
+## Reconciliation pass — 2026-12-20 (master ef52eb6b)
+
+- Open PRs: none. Ready before the pass: 0 for every role. Promoted #828 (KS-REQ0002-05, Integration): #822 (#837), #825 (#889), #826 (#958) and #859 (#865) are merged and no native blocker is open; the implementer adds the Fulfillment and Receivables module edges. #829 to #831 stay serialized behind it.
+- Merged PROPOSED documents #928 to #931 had no exact-blob reviews. Published #960 to #970 (KS-REC-268..278, ready, docs-only): posting roles blob `53489a8c` (Manufacturing, Integration); WIP disposition blob `43aff8a4` (Manufacturing, Integration, Finance); output report blob `9e7ee57d` (Logistics, Finance, Integration); serial receipt lines blob `0a647380` (Manufacturing, Finance, Integration). #742 stays blocked until these are accepted and corrections integrated.
+- Remaining blockers, all genuine: #916 (Operations) is gated on verified acceptance of the Assets contract (#881 closed, but #916 states the verified-acceptance gate; Integration to confirm); #803 and #802 (Core, UI) wait on #869 and #801 re-reviews (Integration, status:review); #898/#210 wait on #886 (in progress); #209 waits on #914/#925 (reviews); #531 needs an owner path because the agent token lacks the workflow scope; #218 reports lack accepted semantics. Last used: KS-REC 278.
