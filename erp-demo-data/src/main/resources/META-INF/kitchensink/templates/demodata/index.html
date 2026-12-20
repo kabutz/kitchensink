@@ -13,21 +13,25 @@
 <span th:if="${run != null}" class="badge text-bg-success">COMPLETED</span></p>
 <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
 <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
-<p class="alert alert-warning">This profile includes real catalog, CRM, prices, warehouses, physical stock and purchasing examples.
-Stock fixtures and supplier receipts are pending accounting integration. No journals, invoices, manufacturing orders or service tickets are seeded.</p>
-<section th:if="${progress.state() == 'IN_PROGRESS' or progress.state() == 'FAILED'}"><h2>Load progress</h2>
-<p>State <span th:text="${progress.state()}"></span>: <span th:text="${progress.partsCompleted()}"></span> of <span th:text="${progress.partCount()}"></span> parts complete; next: <span th:text="${progress.currentPart()}"></span>. <span th:text="${progress.failure()}"></span></p></section>
+<p class="alert alert-warning">Stage 1 stock movements and receipts do not post to the ledger. Until that integration is available, stock does not reconcile to its ledger balance and profit has no cost of sales; supplier invoices and shipment costs are deliberately omitted (REQ-0002-R13).</p>
+<section th:if="${progress.state() == 'IN_PROGRESS' or progress.state() == 'FAILED'}" aria-labelledby="load-progress-title">
+<h2 id="load-progress-title">Load progress</h2>
+<p>State <span th:text="${progress.state()}"></span>: <span th:text="${progress.partsCompleted()}"></span> of <span th:text="${progress.partCount()}"></span> parts complete; next: <span th:text="${progress.currentPart()}"></span>.</p>
+<progress class="w-100" max="1" th:value="${progress.fraction()}" aria-label="Demo load progress"></progress>
+<p>Elapsed time: <span th:text="${elapsedTime}"></span></p>
+<p class="alert alert-danger" th:if="${!progress.failure().isEmpty()}" th:text="${progress.failure()}"></p></section>
 <section th:if="${run == null}"><h2>Load a dataset</h2>
 <p>No completed demo seed is recorded in this database.</p>
 <p>Creates three new DEMO entities, six warehouses and four showroom locations. Existing records are preserved.
 Small: 1,200 SKUs, 800 customers, 60 suppliers. Medium: about three times the master records. Big and Huge are configured but not loadable until their content packages exist. History covers 24 months up to the end date. All sizes include 26 guided examples.
 The load runs in named parts, each in its own transaction; an interrupted load is continued by repeating it with the same size and end date.</p>
 <form method="post" th:action="@{/demo-data}"><label for="profile">Size</label>
-<select class="form-select mb-3" id="profile" name="profile"><option value="SMALL">Small (default)</option><option value="MEDIUM">Medium</option></select>
+<select class="form-select mb-3" id="profile" name="profile"><option value="SMALL" selected>Small (default)</option><option value="MEDIUM">Medium</option></select>
 <label for="endDate">End date (not in the future)</label><input class="form-control mb-3" id="endDate" name="endDate" type="date" th:value="${defaultEndDate}" th:max="${defaultEndDate}" required>
 <button class="btn btn-primary" type="submit">Load fictional demo data</button></form></section>
 <section th:if="${run != null}"><h2>Completed load</h2>
-<dl><dt>Size / end date</dt><dd><span th:text="${run.profile()}"></span> / <span th:text="${run.referenceDate()}"></span></dd>
+<dl><dt>Size / end date</dt><dd><span th:text="${run.profile()}"></span> / <span th:text="${run.endDate()}"></span></dd>
+<dt>Time taken</dt><dd th:text="${elapsedTime}"></dd>
 <dt>Records created at completion</dt><dd><span th:text="${run.entities()}"></span> entities,
 <span th:text="${run.warehouses()}"></span> warehouses, <span th:text="${run.storeLocations()}"></span> showroom locations,
 <span th:text="${run.skus()}"></span> SKUs, <span th:text="${run.customers()}"></span> customers,
@@ -39,6 +43,16 @@ The load runs in named parts, each in its own transaction; an interrupted load i
 <p>Choose the scenario's entity in the entity switcher before following its link. These are initial states; normal operations can change them.</p>
 <div class="table-responsive"><table class="table"><caption>Guided fictional scenarios</caption><thead><tr><th scope="col">Scenario</th><th scope="col">Entity ID</th><th scope="col">Expected initial state</th></tr></thead>
 <tbody><tr th:each="scenario : ${run.scenarios()}"><th scope="row"><a th:href="${scenario.path()}" th:text="${scenario.title()}"></a></th><td th:text="${scenario.entityId()}"></td><td th:text="${scenario.expected()}"></td></tr></tbody></table></div>
+<section class="alert alert-warning mt-3" aria-labelledby="unavailable-stories-title">
+<h3 id="unavailable-stories-title">Stage 1 data not yet available</h3>
+<p>This is not a complete 24-month posted transaction history: Revenue trend and receivables aging are incomplete, and full order-to-invoice-to-payment and purchase-to-invoice-to-payment histories are absent. Risk alerts, production orders, inspections and service-ticket histories are not seeded. The stock and ledger limitation above remains in effect.</p>
+<h4>Stories not yet seeded</h4>
+<ul><li>A supplier whose deliveries are getting later.</li>
+<li>A failed inspection and its consequences.</li>
+<li>A large customer who has stopped paying.</li>
+<li>A product that repeatedly runs out.</li>
+<li>A customer who returns goods unusually often.</li>
+<li>A project running over budget.</li></ul></section>
 </section><h2>Repeat or start over</h2><p>The same profile/date returns its original manifest without recreating stock.
 For another dataset, use a separate database. Existing reset scripts require explicit confirmation; this page never deletes records.</p>
 <section class="mt-4" aria-labelledby="local-reset-title"><h2 id="local-reset-title">Reset the local default database</h2>
