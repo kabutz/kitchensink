@@ -5,13 +5,16 @@ package org.kitchensink.erp.workflow.internal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -35,6 +38,10 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingResult;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingBatchItemRequest;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingBatchPreview;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingJob;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingJobService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
@@ -46,7 +53,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
-/** Verifies atomic Subscription-preview-to-Receivables billing, no-charge results, retries and rollback. */
+/** Verifies atomic single and batched Subscription billing, durable outcomes, recovery and rollback. */
 @SpringBootTest(classes = SubscriptionBillingWorkflowTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -79,6 +86,7 @@ class SubscriptionBillingWorkflowTest {
     @Autowired private SubscriptionService subscriptions;
     @Autowired private ReceivablesService receivables;
     @Autowired private AccountingService accounting;
+    @Autowired private SubscriptionBillingJobService billingJobs;
     @Autowired private SubscriptionBillingWorkflowService workflow;
     @Autowired private JdbcTemplate jdbc;
 
@@ -86,6 +94,7 @@ class SubscriptionBillingWorkflowTest {
     private long customerId;
     private String currency;
     private String taxCategory;
+    private int previewNumber;
 
     /** Registers an isolated file-H2 database and every owner-module migration location. */
     @DynamicPropertySource
@@ -103,6 +112,7 @@ class SubscriptionBillingWorkflowTest {
     @BeforeEach
     void setUpFixture() {
         suffix = Integer.toString(RUN.incrementAndGet());
+        previewNumber = 0;
         currency = platform.legalEntity(ADMIN, ENTITY_ID).currency();
         ensurePeriod("SB-FY29", LocalDate.of(2029, 1, 1), LocalDate.of(2029, 12, 31), false);
         ensurePeriod("SB-FY30", LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31), false);
@@ -181,6 +191,200 @@ class SubscriptionBillingWorkflowTest {
         assertEquals(invoicesBefore, invoiceCount());
         assertEquals(journalsBefore, journalCount());
         assertEquals(1, resultRows(preview.id()));
+    }
+
+    /** Batch preview reports per-item readiness without creating job, invoice, journal or result rows. */
+    @Test
+    void batchPreviewIsReadOnlyAndReportsPerItemTaxReadiness() {
+        SubscriptionBillingPreview ready = preview("36.00", LocalDate.of(2030, 5, 1));
+        SubscriptionBillingPreview taxRequired = preview("24.00", LocalDate.of(2030, 5, 1));
+        SubscriptionBillingPreview noCharge = preview("0.00", LocalDate.of(2030, 5, 1));
+        String missingCategory = "SBMISSING" + suffix;
+        List<SubscriptionBillingBatchItemRequest> requests = List.of(
+                new SubscriptionBillingBatchItemRequest(taxRequired.id(), "NL", missingCategory),
+                new SubscriptionBillingBatchItemRequest(noCharge.id(), null, null),
+                new SubscriptionBillingBatchItemRequest(ready.id(), "nl", taxCategory));
+        int invoicesBefore = invoiceCount();
+        int journalsBefore = journalCount();
+        int jobsBefore = jobCount();
+        int auditEventsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        assertThrows(IllegalArgumentException.class, () -> billingJobs.previewBatch(ADMIN, ENTITY_ID, List.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> billingJobs.previewBatch(ADMIN, ENTITY_ID, List.of(requests.getFirst(), requests.getFirst())));
+        SubscriptionBillingBatchPreview batch = billingJobs.previewBatch(ADMIN, ENTITY_ID, requests);
+
+        assertEquals(3, batch.items().size());
+        var readyItem = batchItem(batch, ready.id());
+        var taxItem = batchItem(batch, taxRequired.id());
+        var noChargeItem = batchItem(batch, noCharge.id());
+        assertEquals(SubscriptionBillingBatchPreview.Readiness.READY, readyItem.readiness());
+        assertEquals("NL", readyItem.countryCode());
+        assertEquals(taxCategory, readyItem.taxCategoryCode());
+        assertEquals(SubscriptionBillingBatchPreview.Readiness.TAX_RULE_REQUIRED, taxItem.readiness());
+        assertTrue(taxItem.detail().contains("Tax category not found in this entity."), taxItem.detail());
+        assertEquals(SubscriptionBillingBatchPreview.Readiness.NO_CHARGE, noChargeItem.readiness());
+        assertNull(noChargeItem.countryCode());
+        assertNull(noChargeItem.taxCategoryCode());
+        assertEquals(invoicesBefore, invoiceCount());
+        assertEquals(journalsBefore, journalCount());
+        assertEquals(jobsBefore, jobCount());
+        assertEquals(auditEventsBefore, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertEquals(0, resultRows(ready.id()));
+        assertEquals(0, resultRows(taxRequired.id()));
+        assertEquals(0, resultRows(noCharge.id()));
+    }
+
+    /** A mixed job retains successes, records a tax failure and recovers it after file-H2 reload. */
+    @Test
+    void mixedBatchIsDurableRecoverableAndIdempotent() {
+        SubscriptionBillingPreview ready = preview("36.00", LocalDate.of(2030, 5, 1));
+        SubscriptionBillingPreview taxRequired = preview("24.00", LocalDate.of(2030, 5, 1));
+        SubscriptionBillingPreview noCharge = preview("0.00", LocalDate.of(2030, 5, 1));
+        String missingCategory = "SBMISSING" + suffix;
+        List<SubscriptionBillingBatchItemRequest> requests = List.of(
+                new SubscriptionBillingBatchItemRequest(ready.id(), "NL", taxCategory),
+                new SubscriptionBillingBatchItemRequest(taxRequired.id(), "NL", missingCategory),
+                new SubscriptionBillingBatchItemRequest(noCharge.id(), null, null));
+        String requestKey = "SB-BATCH-" + suffix;
+        int invoicesBefore = invoiceCount();
+        int journalsBefore = journalCount();
+        int auditEventsBefore = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        SubscriptionBillingJob partial = billingJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests);
+
+        assertEquals(SubscriptionBillingJob.State.PARTIAL, partial.state());
+        assertEquals(3, partial.totalItems());
+        var invoicedItem = jobItem(partial, ready.id());
+        var failedItem = jobItem(partial, taxRequired.id());
+        var noChargeItem = jobItem(partial, noCharge.id());
+        assertEquals(SubscriptionBillingJob.ItemState.INVOICED, invoicedItem.state());
+        assertEquals(SubscriptionBillingJob.ItemState.FAILED, failedItem.state());
+        assertEquals(1, invoicedItem.attempts());
+        assertEquals(1, failedItem.attempts());
+        assertEquals("NL", failedItem.countryCode());
+        assertEquals(missingCategory, failedItem.taxCategoryCode());
+        assertTrue(failedItem.failureMessage().contains("Tax category not found in this entity."),
+                failedItem.failureMessage());
+        assertEquals(SubscriptionBillingJob.ItemState.NO_CHARGE, noChargeItem.state());
+        assertEquals(1, noChargeItem.attempts());
+        assertNull(noChargeItem.invoiceId());
+        assertEquals(invoicesBefore + 1, invoiceCount());
+        assertEquals(journalsBefore + 1, journalCount());
+        assertEquals(1, resultRows(ready.id()));
+        assertEquals(0, resultRows(taxRequired.id()));
+        assertEquals(1, resultRows(noCharge.id()));
+        assertEquals(1, historyEventCount(partial, SubscriptionBillingJob.EventType.JOB_CREATED));
+        assertEquals(1, historyEventCount(partial, SubscriptionBillingJob.EventType.ITEM_FAILED));
+        assertEquals(Instant.parse("2030-06-15T10:00:00Z"), partial.history().getFirst().occurredAt());
+        assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit WHERE description LIKE ?",
+                Integer.class, "Subscription billing job " + partial.id() + " created%") > 0);
+        assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class) > auditEventsBefore);
+
+        SubscriptionBillingJob duplicate = billingJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests);
+        assertEquals(partial.id(), duplicate.id());
+        assertThrows(IllegalArgumentException.class, () -> billingJobs.executeBatch(ADMIN, ENTITY_ID, requestKey,
+                List.of(new SubscriptionBillingBatchItemRequest(ready.id(), "DE", taxCategory), requests.get(1),
+                        requests.get(2))));
+        assertEquals(invoicesBefore + 1, invoiceCount());
+        assertEquals(journalsBefore + 1, journalCount());
+
+        try (ConfigurableApplicationContext reloaded = reloadApplication()) {
+            PricingService reloadedPricing = reloaded.getBean(PricingService.class);
+            reloadedPricing.createTaxCategory(ADMIN, ENTITY_ID, missingCategory, "Recovered subscription tax " + suffix);
+            reloadedPricing.createTaxRule(ADMIN, ENTITY_ID, missingCategory, new BigDecimal("20.00"), false,
+                    LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+            SubscriptionBillingJobService reloadedJobs = reloaded.getBean(SubscriptionBillingJobService.class);
+            SubscriptionBillingJob persisted = reloadedJobs.billingJob(ADMIN, ENTITY_ID, partial.id());
+            assertEquals(SubscriptionBillingJob.State.PARTIAL, persisted.state());
+            assertEquals(invoicedItem.invoiceId(), jobItem(persisted, ready.id()).invoiceId());
+            assertEquals(1, historyEventCount(persisted, SubscriptionBillingJob.EventType.ITEM_FAILED));
+
+            SubscriptionBillingJob completed = reloadedJobs.recoverBillingJob(ADMIN, ENTITY_ID, partial.id());
+
+            assertEquals(SubscriptionBillingJob.State.COMPLETED, completed.state());
+            assertEquals(2, completed.invoicedItems());
+            assertEquals(1, completed.noChargeItems());
+            assertEquals(0, completed.failedItems());
+            assertEquals(SubscriptionBillingJob.ItemState.INVOICED, jobItem(completed, taxRequired.id()).state());
+            assertEquals(1, jobItem(completed, ready.id()).attempts());
+            assertEquals(1, jobItem(completed, noCharge.id()).attempts());
+            assertEquals(2, jobItem(completed, taxRequired.id()).attempts());
+            assertEquals(1, historyEventCount(completed, SubscriptionBillingJob.EventType.JOB_CREATED));
+            assertEquals(1, historyEventCount(completed, SubscriptionBillingJob.EventType.JOB_RECOVERY_STARTED));
+            assertEquals(1, historyEventCount(completed, SubscriptionBillingJob.EventType.ITEM_RECOVERY_STARTED));
+            assertEquals(invoicesBefore + 2, reloaded.getBean(ReceivablesService.class)
+                    .searchInvoices(ADMIN, ENTITY_ID, "SUB-", null, 0, 100).entries().size());
+            assertEquals(journalsBefore + 2, reloaded.getBean(JdbcTemplate.class).queryForObject(
+                    "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? AND status = 'POSTED'",
+                    Integer.class, ENTITY_ID));
+
+            assertEquals(completed, reloadedJobs.recoverBillingJob(ADMIN, ENTITY_ID, partial.id()));
+            assertEquals(invoicesBefore + 2, reloaded.getBean(ReceivablesService.class)
+                    .searchInvoices(ADMIN, ENTITY_ID, "SUB-", null, 0, 100).entries().size());
+        }
+    }
+
+    /** Concurrent exact batch submissions create one durable job and one invoice. */
+    @Test
+    void concurrentExactBatchRequestsCreateOneJobAndInvoice() throws Exception {
+        SubscriptionBillingPreview preview = preview("36.00", LocalDate.of(2030, 5, 1));
+        List<SubscriptionBillingBatchItemRequest> requests = List.of(
+                new SubscriptionBillingBatchItemRequest(preview.id(), "NL", taxCategory));
+        String requestKey = "SB-CONCURRENT-" + suffix;
+        int invoicesBefore = invoiceCount();
+        int journalsBefore = journalCount();
+        int jobsBefore = jobCount();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            CompletableFuture<SubscriptionBillingJob> first = CompletableFuture.supplyAsync(
+                    () -> executeBatchAtGate(ready, start, requestKey, requests), executor);
+            CompletableFuture<SubscriptionBillingJob> second = CompletableFuture.supplyAsync(
+                    () -> executeBatchAtGate(ready, start, requestKey, requests), executor);
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            long firstId = first.get(30, TimeUnit.SECONDS).id();
+            long secondId = second.get(30, TimeUnit.SECONDS).id();
+            assertEquals(firstId, secondId);
+            assertEquals(SubscriptionBillingJob.State.COMPLETED,
+                    billingJobs.billingJob(ADMIN, ENTITY_ID, firstId).state());
+            assertEquals(invoicesBefore + 1, invoiceCount());
+            assertEquals(journalsBefore + 1, journalCount());
+            assertEquals(jobsBefore + 1, jobCount());
+            assertEquals(1, resultRows(preview.id()));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+
+    /** Batch preview, execution, inspection and recovery remain administrator-only and entity-scoped. */
+    @Test
+    void batchCommandsDenyViewersAndForeignEntities() {
+        SubscriptionBillingPreview preview = preview("36.00", LocalDate.of(2030, 5, 1));
+        List<SubscriptionBillingBatchItemRequest> requests = List.of(
+                new SubscriptionBillingBatchItemRequest(preview.id(), "NL", taxCategory));
+        int jobsBefore = jobCount();
+        int invoicesBefore = invoiceCount();
+        assertThrows(SecurityException.class, () -> billingJobs.previewBatch(VIEWER, ENTITY_ID, requests));
+        assertThrows(SecurityException.class,
+                () -> billingJobs.executeBatch(VIEWER, ENTITY_ID, "SB-VIEWER-" + suffix, requests));
+        SubscriptionBillingJob job = billingJobs.executeBatch(ADMIN, ENTITY_ID, "SB-ISOLATE-" + suffix, requests);
+        assertThrows(SecurityException.class, () -> billingJobs.billingJob(VIEWER, ENTITY_ID, job.id()));
+        assertThrows(SecurityException.class, () -> billingJobs.recoverBillingJob(VIEWER, ENTITY_ID, job.id()));
+
+        long foreignEntity = createEntity("SBFOR" + suffix);
+        assertThrows(IllegalArgumentException.class,
+                () -> billingJobs.previewBatch(ADMIN, foreignEntity, requests));
+        assertThrows(IllegalArgumentException.class,
+                () -> billingJobs.billingJob(ADMIN, foreignEntity, job.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> billingJobs.recoverBillingJob(ADMIN, foreignEntity, job.id()));
+        assertEquals(jobsBefore + 1, jobCount());
+        assertEquals(invoicesBefore + 1, invoiceCount());
     }
 
     /** Missing, malformed, unknown and inclusive tax inputs leave no invoice and no Workflow result. */
@@ -311,6 +515,54 @@ class SubscriptionBillingWorkflowTest {
         assertEquals(0, resultRows(preview.id()));
     }
 
+    private SubscriptionBillingBatchPreview.Item batchItem(SubscriptionBillingBatchPreview preview, long previewId) {
+        return preview.items().stream().filter(item -> item.source().preview().id() == previewId)
+                .findFirst().orElseThrow();
+    }
+
+    private SubscriptionBillingJob.Item jobItem(SubscriptionBillingJob job, long previewId) {
+        return job.items().stream().filter(item -> item.previewId() == previewId).findFirst().orElseThrow();
+    }
+
+    private long historyEventCount(SubscriptionBillingJob job, SubscriptionBillingJob.EventType eventType) {
+        return job.history().stream().filter(entry -> entry.eventType() == eventType).count();
+    }
+
+    private int jobCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM workflow_subscription_billing_job WHERE entity_id = ?",
+                Integer.class, ENTITY_ID);
+    }
+
+    private long createEntity(String code) {
+        platform.createLegalEntity(ADMIN, code, "Foreign subscription entity " + suffix, "EUR");
+        return platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals(code))
+                .findFirst().orElseThrow().id();
+    }
+
+    private SubscriptionBillingJob executeBatchAtGate(CountDownLatch ready, CountDownLatch start,
+                                                      String requestKey,
+                                                      List<SubscriptionBillingBatchItemRequest> requests) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting to release concurrent billing batches.");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting to execute a billing batch.", exception);
+        }
+        return billingJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests);
+    }
+
+    private ConfigurableApplicationContext reloadApplication() {
+        return new SpringApplicationBuilder(SubscriptionBillingWorkflowTestApplication.class)
+                .web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=" + databaseUrl(), "spring.datasource.username=sa",
+                        "spring.datasource.password=", "spring.flyway.locations=" + MIGRATIONS,
+                        "spring.flyway.out-of-order=true", "spring.flyway.validate-on-migrate=true",
+                        "spring.aop.proxy-target-class=false", "spring.main.banner-mode=off").run();
+    }
+
     private SubscriptionBillingResult billAtGate(CountDownLatch ready, CountDownLatch start,
                                                  SubscriptionBillingPreview preview) {
         ready.countDown();
@@ -327,9 +579,10 @@ class SubscriptionBillingWorkflowTest {
 
     /** Creates a contract starting on {@code startsOn} and returns its earliest persisted renewal preview. */
     private SubscriptionBillingPreview preview(String monthlyFee, LocalDate startsOn) {
-        long planId = subscriptions.createPlan(ADMIN, ENTITY_ID, "SBPLAN-" + suffix, "Plan " + suffix,
+        String previewSuffix = suffix + "-" + ++previewNumber;
+        long planId = subscriptions.createPlan(ADMIN, ENTITY_ID, "SBPLAN-" + previewSuffix, "Plan " + previewSuffix,
                 new BigDecimal(monthlyFee), currency, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
-        String reference = "SBSUB-" + suffix;
+        String reference = "SBSUB-" + previewSuffix;
         subscriptions.createContract(ADMIN, ENTITY_ID, reference, customerId, planId, startsOn);
         subscriptions.previewRenewals(ADMIN, ENTITY_ID, LocalDate.of(2030, 6, 15));
         return subscriptions.searchBillingPreviews(ADMIN, ENTITY_ID, reference, 0, 100).entries().stream()
