@@ -3,8 +3,14 @@
 package org.kitchensink.erp.procurement.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -41,5 +47,18 @@ public class ProcurementConfiguration {
     public ProcurementService procurementService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
                                                    CatalogService catalog, PricingService pricing, Clock clock) {
         return new JdbcProcurementService(jdbc, platform, crm, catalog, pricing, clock);
+    }
+
+    /**
+     * Contributes the procurement landing page and its implemented page routes to the shared shell.
+     * @return procurement navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor procurementNavigationContributor() {
+        return () -> List.of(new NavigationEntry("procurement", "procurement", NavigationGroup.OPERATIONS,
+                1, "Procurement", "/procurement", "procurement", List.of(
+                "/procurement", "/procurement/requisitions/{id}", "/procurement/rfqs/{id}",
+                "/procurement/orders/{id}", "/procurement/receipts/{id}"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
     }
 }
