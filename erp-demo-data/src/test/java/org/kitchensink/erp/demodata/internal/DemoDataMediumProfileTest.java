@@ -10,12 +10,15 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
@@ -43,6 +46,9 @@ class DemoDataMediumProfileTest {
     @Autowired DemoDataService demo;
     @Autowired CrmService crm;
     @Autowired PlatformService platform;
+    @Autowired CatalogService catalog;
+    @Autowired InventoryService inventory;
+    @Autowired ProcurementService procurement;
     @Autowired SalesService sales;
     @Autowired ReceivablesService receivables;
     @Autowired AccountingService accounting;
@@ -55,10 +61,13 @@ class DemoDataMediumProfileTest {
     @Test
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
+        var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
+                procurement, receivables);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
+        reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
 
-        assertEquals("loader-engine-v13", run.version());
+        assertEquals("loader-engine-v14", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -69,8 +78,8 @@ class DemoDataMediumProfileTest {
         assertEquals(7_375, run.receivableInvoices());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
-        assertEquals(7_446, run.movements());
-        assertEquals(3, run.purchaseOrders());
+        assertEquals(7_746, run.movements());
+        assertEquals(1_500, run.purchaseOrders());
         assertEquals(26, run.scenarios().size());
         assertEquals(4_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(18, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));

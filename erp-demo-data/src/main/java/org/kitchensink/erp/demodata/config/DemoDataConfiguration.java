@@ -8,6 +8,7 @@ import org.kitchensink.erp.demodata.internal.FiscalOpeningPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
+import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -120,6 +121,36 @@ public class DemoDataConfiguration {
             FulfillmentService fulfillment, ReceivablesService receivables, AccountingService accounting) {
         return new RetailSalesHistoryPart(platform, crm, catalog, pricing, inventory, storefront, sales, fulfillment,
                 receivables, accounting);
+    }
+
+    /** Registers Manufacturing's purchase orders and physical supplier receipts after Sales history. */
+    @Bean
+    @Order(400)
+    public DemoPart manufacturingPurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            ReceivablesService receivables) {
+        return new PurchaseHistoryPart(0, "DEMO-MFG", "MFG", platform, crm, catalog, pricing, inventory,
+                procurement, receivables);
+    }
+
+    /** Registers Wholesale's purchase orders and physical supplier receipts after Sales history. */
+    @Bean
+    @Order(401)
+    public DemoPart wholesalePurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            ReceivablesService receivables) {
+        return new PurchaseHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory,
+                procurement, receivables);
+    }
+
+    /** Registers Retail's purchase orders and physical supplier receipts after Sales history. */
+    @Bean
+    @Order(402)
+    public DemoPart retailPurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            ReceivablesService receivables) {
+        return new PurchaseHistoryPart(2, "DEMO-RETAIL", "RTL", platform, crm, catalog, pricing, inventory,
+                procurement, receivables);
     }
 
     /** Wires the load engine to every registered part, in order. */

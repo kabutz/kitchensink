@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.demodata.internal;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.demodata.api.DemoRun;
+import org.kitchensink.erp.demodata.api.DemoTargets;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.platform.api.LegalEntity;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.procurement.api.PurchaseOrder;
+import org.kitchensink.erp.procurement.api.PurchaseReceipt;
+import org.kitchensink.erp.receivables.api.ReceivableInvoice;
+import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Public-service assertions for purchase volume, lifecycle, stock coverage and modeled coverage ratios. */
+final class PurchaseHistoryAssertions {
+    /** Deterministic document evidence and the measured company-level stock and purchasing ratios. */
+    record Evidence(List<String> documents, List<String> ratios) {
+        /** Copies report values so two independently seeded databases can be compared. */
+        Evidence {
+            documents = List.copyOf(documents);
+            ratios = List.copyOf(ratios);
+        }
+    }
+
+    /** Utility class; instantiate no stateful assertion helpers. */
+    private PurchaseHistoryAssertions() {}
+
+    /** Asserts public Procurement and Inventory behavior and reports measured coverage for each demo company. */
+    static Evidence assertHistory(Actor actor, DemoRun run, PlatformService platform, CatalogService catalog,
+                                  InventoryService inventory, ProcurementService procurement,
+                                  ReceivablesService receivables) {
+        List<LegalEntity> entities = platform.legalEntities(actor).stream()
+                .filter(entity -> entity.code().startsWith("DEMO-"))
+                .sorted(Comparator.comparing(LegalEntity::code)).toList();
+        assertEquals(3, entities.size());
+        List<String> documents = new ArrayList<>();
+        List<String> ratios = new ArrayList<>();
+        List<String> ratioFailures = new ArrayList<>();
+        for (int entityIndex = 0; entityIndex < entities.size(); entityIndex++) {
+            LegalEntity entity = entities.get(entityIndex);
+            List<PurchaseOrder> orders = purchaseOrders(actor, entity.id(), procurement);
+            assertEquals(DemoTargets.share(run.profile().targets().purchaseOrders(), entityIndex), orders.size(),
+                    entity.code() + " purchase order target");
+            assertTrue(orders.stream().anyMatch(order -> order.status().equals("ACKNOWLEDGED")),
+                    entity.code() + " has an acknowledged order without a receipt");
+            assertTrue(orders.stream().anyMatch(order -> order.status().equals("PARTIALLY_RECEIVED")),
+                    entity.code() + " has a partly received order");
+            assertTrue(orders.stream().allMatch(order -> !order.orderDate().isBefore(run.historyStartsOn())
+                            && !order.orderDate().isAfter(run.endDate())),
+                    entity.code() + " purchase dates are inside the history window");
+
+            List<PurchaseReceipt> receipts = purchaseReceipts(actor, entity.id(), procurement);
+            assertFalse(receipts.isEmpty(), entity.code() + " has a recorded supplier receipt");
+            Set<String> receivedCategories = new HashSet<>();
+            for (PurchaseReceipt receipt : receipts) {
+                assertFalse(receipt.receivedOn().isAfter(run.endDate()), entity.code() + " receipt date");
+                for (var line : receipt.lines()) {
+                    receivedCategories.add(catalog.sku(actor, entity.id(), line.skuId()).categoryCode());
+                }
+            }
+            if (!run.profile().testOnly()) {
+                assertTrue(receivedCategories.size() >= 6,
+                        entity.code() + " purchase receipts cover all six categories: " + receivedCategories);
+            }
+
+            var valuation = inventory.valuation(actor, entity.id(), null);
+            Set<String> stockedCategories = new HashSet<>();
+            valuation.rows().stream().filter(row -> row.quantity().signum() > 0)
+                    .forEach(row -> stockedCategories.add(catalog.sku(actor, entity.id(), row.skuId()).categoryCode()));
+            assertTrue(stockedCategories.size() >= 6,
+                    entity.code() + " has physical stock in six categories: " + stockedCategories);
+
+            BigDecimal costOfSales = modeledCostOfSales(actor, run, entity, receivables);
+            BigDecimal openPurchaseValue = orders.stream().flatMap(order -> order.lines().stream())
+                    .map(line -> line.outstandingQuantity().multiply(line.unitPrice()))
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal stockMonths = valuation.totalValue().multiply(BigDecimal.valueOf(12))
+                    .divide(costOfSales, 4, RoundingMode.HALF_UP);
+            BigDecimal openPurchaseWeeks = openPurchaseValue.multiply(BigDecimal.valueOf(52))
+                    .divide(costOfSales, 4, RoundingMode.HALF_UP);
+            if (!run.profile().testOnly()) {
+                if (stockMonths.compareTo(new BigDecimal("2")) < 0
+                        || stockMonths.compareTo(new BigDecimal("4")) > 0) {
+                    ratioFailures.add(entity.code() + " stock coverage in months: " + stockMonths);
+                }
+                if (openPurchaseWeeks.compareTo(new BigDecimal("4")) < 0
+                        || openPurchaseWeeks.compareTo(new BigDecimal("8")) > 0) {
+                    ratioFailures.add(entity.code() + " open purchase coverage in weeks: " + openPurchaseWeeks);
+                }
+            }
+            ratios.add(entity.code() + ": stock " + valuation.totalValue() + " / modeled 12-month cost of sales "
+                    + costOfSales + " = " + stockMonths + " months; outstanding purchase orders "
+                    + openPurchaseValue.setScale(2, RoundingMode.HALF_UP) + " = " + openPurchaseWeeks + " weeks; "
+                    + stockedCategories.size() + " stocked categories and " + receivedCategories.size()
+                    + " receipt categories.");
+            documents.addAll(documentEvidence(entity, orders, receipts, valuation.rows()));
+        }
+        assertTrue(ratioFailures.isEmpty(), String.join("\n", ratioFailures));
+        return new Evidence(documents, ratios);
+    }
+
+    /** Reads all entity purchase orders through bounded public pages. */
+    private static List<PurchaseOrder> purchaseOrders(Actor actor, long entityId, ProcurementService procurement) {
+        List<PurchaseOrder> orders = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = procurement.searchPurchaseOrders(actor, entityId, "", "", page, 100);
+            orders.addAll(result.entries());
+            if (!result.hasNext()) return List.copyOf(orders);
+        }
+    }
+
+    /** Reads all purchasing receipts through bounded public pages. */
+    private static List<PurchaseReceipt> purchaseReceipts(Actor actor, long entityId,
+                                                          ProcurementService procurement) {
+        List<PurchaseReceipt> receipts = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = procurement.searchReceipts(actor, entityId, "", page, 100);
+            receipts.addAll(result.entries());
+            if (!result.hasNext()) return List.copyOf(receipts);
+        }
+    }
+
+    /** Estimates modeled cost of sales from posted sales invoices and the seeded product-cost rates. */
+    private static BigDecimal modeledCostOfSales(Actor actor, DemoRun run, LegalEntity entity,
+                                                  ReceivablesService receivables) {
+        LocalDate firstDay = run.endDate().minusMonths(12).plusDays(1);
+        BigDecimal netSales = BigDecimal.ZERO;
+        for (int page = 0; ; page++) {
+            var result = receivables.searchInvoices(actor, entity.id(), null, null, page, 100);
+            for (ReceivableInvoice invoice : result.entries()) {
+                if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES
+                        && !invoice.invoiceDate().isBefore(firstDay) && !invoice.invoiceDate().isAfter(run.endDate())) {
+                    netSales = netSales.add(invoice.netAmount());
+                }
+            }
+            if (!result.hasNext()) break;
+        }
+        BigDecimal rate = entity.code().equals("DEMO-RETAIL")
+                ? new BigDecimal("0.48") : new BigDecimal("0.65");
+        BigDecimal cost = netSales.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+        assertTrue(cost.signum() > 0, entity.code() + " has modeled cost of sales");
+        return cost;
+    }
+
+    /** Captures stable order, receipt and current valuation values for fresh-database determinism checks. */
+    private static List<String> documentEvidence(LegalEntity entity, List<PurchaseOrder> orders,
+                                                 List<PurchaseReceipt> receipts,
+                                                 List<org.kitchensink.erp.inventory.api.InventoryValuationRow> stock) {
+        List<String> evidence = new ArrayList<>();
+        orders.stream().sorted(Comparator.comparing(PurchaseOrder::reference)).forEach(order -> {
+            String lines = order.lines().stream().map(line -> line.skuCode() + ":"
+                    + decimal(line.orderedQuantity()) + ":" + decimal(line.receivedQuantity()) + ":"
+                    + decimal(line.unitPrice())).collect(java.util.stream.Collectors.joining(","));
+            evidence.add("ORDER|" + entity.code() + "|" + order.reference() + "|" + order.status() + "|"
+                    + order.orderDate() + "|" + lines);
+        });
+        receipts.stream().sorted(Comparator.comparing(PurchaseReceipt::reference)).forEach(receipt -> {
+            String lines = receipt.lines().stream().map(line -> line.skuCode() + ":" + decimal(line.quantity()))
+                    .collect(java.util.stream.Collectors.joining(","));
+            evidence.add("RECEIPT|" + entity.code() + "|" + receipt.reference() + "|" + receipt.sourceKey() + "|"
+                    + receipt.receivedOn() + "|" + receipt.status() + "|" + lines);
+        });
+        stock.stream().sorted(Comparator.comparing(row -> row.sku() + row.warehouseCode() + row.binCode()))
+                .forEach(row -> evidence.add("STOCK|" + entity.code() + "|" + row.sku() + "|"
+                        + decimal(row.quantity()) + "|" + decimal(row.value())));
+        return List.copyOf(evidence);
+    }
+
+    /** Formats a decimal without locale-sensitive output for deterministic evidence. */
+    private static String decimal(BigDecimal value) {
+        return value.stripTrailingZeros().toPlainString();
+    }
+}

@@ -236,9 +236,15 @@ public class MasterDataPart implements DemoPart {
         long other = inventory.createBin(actor, entity, branch, "DEMO-RACK", "Branch receiving rack");
         for (int n = 0; n < 20; n++) {
             List<String> serials = n == 2 ? List.of("DEMO-SERIAL-001", "DEMO-SERIAL-002") : List.of();
+            BigDecimal openingQuantity = switch (n) {
+                case 0 -> BigDecimal.valueOf(20);
+                case 2 -> BigDecimal.valueOf(2);
+                case 3, 4 -> BigDecimal.valueOf(4);
+                default -> BigDecimal.ONE;
+            };
             long receipt = inventory.createReceipt(actor, entity, "DEMO-OPEN-" + (n + 1), bin,
                     date.minusDays(30), "Fictional opening stock — physical only, pending accounting",
-                    List.of(new StockItemRequest(skus.get(n), BigDecimal.valueOf(n == 2 ? 2 : 20), "EA",
+                    List.of(new StockItemRequest(skus.get(n), openingQuantity, "EA",
                             BigDecimal.valueOf(10L + n), n == 1 ? "DEMO-LOT-001" : null,
                             n == 1 ? date.plusDays(90) : null, serials, "Opening fixture")));
             inventory.postReceipt(actor, entity, receipt);
@@ -293,7 +299,7 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
             scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; no fabricated BOM or production order.", "/catalog/sku/" + skus.get(sampleAssembly));
             scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
-            scenario(scenarios, entity, "Physical FIFO valuation", "The master-data part leaves 7490.00 on hand and 52.00 in transit; later B2B receipts add separate trade stock. No journal reconciliation claim.", "/inventory/valuation");
+            scenario(scenarios, entity, "Physical FIFO valuation", "The master-data part leaves 579.00 on hand and 52.00 in transit; later sales and purchase-history receipts add separate stock. No journal reconciliation claim.", "/inventory/valuation");
             scenario(scenarios, entity, "Opening receipt audit", "Twenty historical receipts remain immutable, each with a real source document.", "/inventory/movements?text=DEMO-OPEN");
             scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
             scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");
