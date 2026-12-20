@@ -23,7 +23,6 @@ import org.kitchensink.erp.receivables.internal.ReceivablesTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Exercises receivables screens and one administrator write with PRG. */
@@ -45,7 +44,6 @@ import org.springframework.test.web.servlet.MockMvc;
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
-@Import(ReceivablesTestCsrfAdvice.class)
 class ReceivablesWebTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2030, 6, 15);
@@ -60,6 +58,8 @@ class ReceivablesWebTest {
     void rendersReceivablesWorkbenchAndSavesPaymentTerms() throws Exception {
         mvc.perform(get("/receivables").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("class=\"ks-app-shell\"")))
+                .andExpect(content().string(containsString("aria-current=\"page\"")))
                 .andExpect(content().string(containsString("Receivables")))
                 .andExpect(content().string(containsString("Payment terms")))
                 .andExpect(content().string(containsString("Statements")))
@@ -90,19 +90,25 @@ class ReceivablesWebTest {
                 .andExpect(content().string(containsString("L1")));
     }
 
-    /** Lists a subscription source while retaining the existing text and status filters. */
+    /** Renders subscription invoice detail and lists its source with existing filters. */
     @Test
-    void invoiceListDisplaysSubscriptionSourceWithExistingFilters() throws Exception {
+    void invoiceDetailAndListPreserveExistingFilters() throws Exception {
         long customerId = crm.createAccount(ADMIN, 1, "WEB-SUB-CUSTOMER", "Web Subscription Customer",
                 AccountType.ORGANIZATION, null, "WEB-SUB-CUSTOMER-ID", null);
         pricing.createTaxCategory(ADMIN, 1, "WEB-SUB-VAT", "Web subscription VAT");
         pricing.createTaxRule(ADMIN, 1, "WEB-SUB-VAT", new BigDecimal("20"), false,
                 LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
         String reference = "WEB-SUB-INVOICE";
-        receivables.createSubscriptionInvoice(ADMIN, 1, reference, "WEB-SUB-SOURCE-KEY", customerId,
+        long invoiceId = receivables.createSubscriptionInvoice(
+                ADMIN, 1, reference, "WEB-SUB-SOURCE-KEY", customerId,
                 "EUR", DATE, "DE", List.of(new ManualInvoiceLineRequest(null, "Subscription service",
                         BigDecimal.ONE, new BigDecimal("100.00"), "WEB-SUB-VAT")));
 
+        mvc.perform(get("/receivables/invoices/" + invoiceId).sessionAttr("persona", "admin"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("class=\"ks-app-shell\"")))
+                .andExpect(content().string(containsString(
+                        "<title>Invoice " + reference + " · KitchenSink ERP</title>")));
         mvc.perform(get("/receivables").sessionAttr("persona", "viewer")
                         .param("text", reference).param("status", "DRAFT"))
                 .andExpect(status().isOk())

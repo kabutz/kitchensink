@@ -19,7 +19,6 @@ import org.kitchensink.erp.risk.internal.RiskTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Exercises risk screens and one administrator write with PRG. */
@@ -44,7 +43,6 @@ import org.springframework.test.web.servlet.MockMvc;
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
-@Import(RiskTestCsrfAdvice.class)
 class RiskWebTest {
     @Autowired MockMvc mvc;
     @Autowired RiskService risk;
@@ -54,6 +52,8 @@ class RiskWebTest {
     void rendersRiskWorkbenchAndCreatesItem() throws Exception {
         mvc.perform(get("/risk").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("class=\"ks-app-shell\"")))
+                .andExpect(content().string(containsString("aria-current=\"page\"")))
                 .andExpect(content().string(containsString("Risk")))
                 .andExpect(content().string(containsString("illustrative")))
                 .andExpect(content().string(containsString("FX sensitivity")))

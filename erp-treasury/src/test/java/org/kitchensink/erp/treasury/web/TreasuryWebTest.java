@@ -17,7 +17,6 @@ import org.kitchensink.erp.treasury.internal.TreasuryTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Exercises treasury screens and one administrator write with PRG. */
@@ -41,7 +40,6 @@ import org.springframework.test.web.servlet.MockMvc;
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
-@Import(TreasuryTestCsrfAdvice.class)
 class TreasuryWebTest {
     @Autowired MockMvc mvc;
     @Autowired PlatformService platform;
@@ -56,6 +54,8 @@ class TreasuryWebTest {
         }
         mvc.perform(get("/treasury").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("class=\"ks-app-shell\"")))
+                .andExpect(content().string(containsString("aria-current=\"page\"")))
                 .andExpect(content().string(containsString("Treasury")))
                 .andExpect(content().string(containsString("Never connects to a real bank")))
                 .andExpect(content().string(containsString("Charges")))

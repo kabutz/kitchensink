@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Collections queue', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta charset="utf-8">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<div id="page-content">
   <nav class="mb-3"><a th:href="@{/receivables}">Receivables</a> · <a th:href="@{/receivables/aging}">Aging</a> · <a th:href="@{/}">Home</a></nav>
   <h1>Collections queue</h1>
   <p>Posted invoices with open balance, overdue first.</p>
@@ -38,7 +38,7 @@
     <span th:text="${'Page ' + (page + 1)}"></span>
     <a th:if="${queue.hasNext()}" th:href="@{/receivables/collections(text=${text},page=${page + 1})}">Next</a>
   </nav>
-</main>
+</div>
 <footer>AI-generated educational example. Not production software.</footer>
 </body>
 </html>

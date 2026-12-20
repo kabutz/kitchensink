@@ -9,6 +9,7 @@ import org.kitchensink.erp.inventory.config.InventoryConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.payables.config.PayablesConfiguration;
+import org.kitchensink.erp.payables.web.PayablesTestCsrfAdvice;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -19,7 +20,7 @@ import org.springframework.context.annotation.Import;
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
-        ProcurementConfiguration.class, PayablesConfiguration.class})
+        ProcurementConfiguration.class, PayablesConfiguration.class, PayablesTestCsrfAdvice.class})
 public class PayablesTestApplication {
     /** Creates the payables integration-test application. */
     public PayablesTestApplication() {}

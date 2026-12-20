@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Accounting close checklist', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<div id="page-content">
     <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/accounting}">General ledger</a></nav>
     <h1>Accounting close checklist</h1>
     <p><strong>Entity:</strong> <span th:text="${checklist.entityId()}">1</span> ·
@@ -63,6 +63,6 @@
          th:href="@{/accounting/periods/{id}/checklist(id=${checklist.period().id()},page=${checklistPage + 1})}">Next page</a>
     </nav>
     <p><a th:href="@{/accounting}">Return to Accounting close controls</a></p>
-  </main>
+  </div>
 </body>
 </html>

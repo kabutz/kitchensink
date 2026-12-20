@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{platform/layout :: page('Bank charges', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <title>Bank charges - KitchenSink ERP</title>
   <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
 </head>
 <body>
-<main class="container py-4">
+<div id="page-content">
   <h1>Bank charges</h1>
   <p>Manual bank charges post Dr EXPENSE / Cr CASH and remain matchable until settled on a statement.</p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
@@ -67,6 +68,6 @@
       <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit">Record</button></div>
     </form>
   </section>
-</main>
+</div>
 </body>
 </html>

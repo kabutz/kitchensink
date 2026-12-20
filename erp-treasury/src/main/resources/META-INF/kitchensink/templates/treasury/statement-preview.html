@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{platform/layout :: page('Statement CSV preview', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <title>Statement CSV preview - KitchenSink ERP</title>
   <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
 </head>
 <body>
-<main class="container py-4">
+<div id="page-content">
   <h1>Statement CSV preview</h1>
   <p>Non-persisting validation of a simulated bank statement. Nothing is imported until you confirm.</p>
   <nav class="mb-3">
@@ -90,6 +91,6 @@
   <p th:if="${actor.role().name() != 'ADMIN' or !preview.balanced() or !#lists.isEmpty(preview.problems())}">
     <a class="btn btn-outline-secondary" th:href="@{/treasury}">Back to treasury</a>
   </p>
-</main>
+</div>
 </body>
 </html>

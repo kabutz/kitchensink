@@ -1,14 +1,15 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      th:replace="~{platform/layout :: page('Obsolete inventory', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <title>Obsolete inventory - KitchenSink ERP</title>
   <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
 </head>
 <body>
-<main class="container py-4">
+<div id="page-content">
   <h1>Obsolete inventory</h1>
   <p>Inventory obsolescence using valuation and last movement age when available.</p>
   <nav class="mb-3">
@@ -62,7 +63,7 @@
       </tbody>
     </table>
   </div>
-</main>
+</div>
 <footer>AI-generated educational example. Not production software.</footer>
 </body>
 </html>
