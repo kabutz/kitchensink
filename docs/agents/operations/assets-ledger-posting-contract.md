@@ -428,6 +428,16 @@ does not change disposal gain/loss or clearing.
 | 013 — loss, zero tax | Dr AR 250.00 / Cr clearing 250.00 | Dr accumulated depreciation 900.00; Dr clearing 250.00; Dr disposal loss 50.00; Cr fixed-asset cost 1,200.00. Each side is 1,200.00. |
 | 018 — zero proceeds | No receivable, AR, tax, clearing or cash entry | Dr accumulated depreciation 900.00; Dr disposal loss 300.00; Cr fixed-asset cost 1,200.00. Each side is 1,200.00. |
 
+The disposal `eventAmount` is `NBV`, so a zero-NBV disposal has a valid
+`eventAmount` of `0.00`. These boundary fixtures cover both allowed proceeds
+cases; the zero proceeds case creates no Receivables record, while positive
+proceeds still require Workflow's proposed Receivables verification:
+
+| Zero-NBV fixture | Source amounts | Assets disposal journal |
+| --- | --- | --- |
+| Zero proceeds | Cost 1,200.00; accumulated depreciation 1,200.00; accumulated impairment 0.00; NBV 0.00; proceeds 0.00; gain/loss 0.00. | Dr accumulated depreciation 1,200.00; Cr fixed-asset cost 1,200.00. Each side is 1,200.00; no receivable, clearing, tax or cash entry. |
+| Positive proceeds | Cost 1,200.00; accumulated depreciation 1,200.00; accumulated impairment 0.00; NBV 0.00; proceeds 350.00; gain 350.00; loss 0.00. | Dr accumulated depreciation 1,200.00; Dr disposal clearing 350.00; Cr fixed-asset cost 1,200.00; Cr disposal gain 350.00. Each side is 1,550.00; the separate Receivables effect is outside this Assets journal. |
+
 These fixtures have accumulated impairment `0.00`; when impairment exists its
 exact posted total is an additional debit to `ACCUMULATED_IMPAIRMENT` and is
 included in `NBV` before calculating gain or loss. Example 012T's VAT exists
@@ -481,11 +491,26 @@ disposal reversal field null because reversal is unavailable. Add nullable
 `DECIMAL(19,2)` disposal snapshot columns for cost, accumulated depreciation,
 accumulated impairment, proceeds, gain and loss, plus a nullable positive
 `BIGINT` `proceeds_receivable_id`; set the existing `event_amount` to `NBV`.
-Require the snapshots for `DISPOSAL`, require them to be null for other event
-types, enforce nonnegative exact-currency amounts,
-`NBV = cost - accumulated depreciation - accumulated impairment`, mutually
-exclusive gain/loss with the formulas above, and a receivable ID iff proceeds
-are positive. Preserve the existing unique event-source, Accounting-source,
+Because `V19002` defines `event_amount` with an inline
+`CHECK (event_amount > 0)`, `V19004` must locate and drop that inherited
+positive-only check (by its expression, as `V19003` does for its replaced
+checks) before adding the disposal-specific check below. Do not edit the applied
+migration:
+
+```sql
+ALTER TABLE assets_ledger_posting_evidence
+    ADD CONSTRAINT ck_assets_ledger_event_amount CHECK (
+        (event_type = 'DISPOSAL' AND event_amount >= 0)
+        OR (event_type <> 'DISPOSAL' AND event_amount > 0)
+    );
+```
+
+This permits a zero NBV only for `DISPOSAL`; all other event types retain the
+strictly positive amount rule. Require the snapshots for `DISPOSAL`, require
+them to be null for other event types, and enforce nonnegative exact-currency
+amounts, `NBV = cost - accumulated depreciation - accumulated impairment`,
+mutually exclusive gain/loss with the formulas above, and a receivable ID iff
+proceeds are positive. Preserve the existing unique event-source, Accounting-source,
 journal and reversal constraints; add entity-scoped uniqueness for a non-null
 receivable ID. The Receivables ID is an opaque public reference with no
 cross-module foreign key. Keep entity/asset ownership and history indexes.
@@ -544,9 +569,19 @@ each field independently); retain the existing forward-event and complete
 capitalization-reversal cases, and reject a capitalization reversal missing
 any required field.
 
+The replacement `ck_assets_ledger_event_amount` check must accept a disposal
+with `event_amount = 0.00` and reject a negative disposal amount. For every
+non-disposal event type (`CAPITALIZATION`, `DEPRECIATION`, `IMPAIRMENT` and
+`CAPITALIZATION_REVERSAL`), verify that zero and negative amounts remain
+rejected while positive amounts are accepted. Include both zero-NBV fixtures
+above in the disposal behavior coverage so the `NBV = event_amount = 0.00`
+case is exercised with zero and positive proceeds.
+
 Verify `V19004` on both a fresh install and an upgrade from the previous
 integrated baseline. Where higher-version migrations are already installed,
-assert the normal `OUT_OF_ORDER` application; compare the resulting two check
-constraints across both paths, not only migration success. Do not repair,
-baseline or edit `V19003`. This correction describes proposed persistence
-constraints only and does not claim disposal API or posting availability.
+assert the normal `OUT_OF_ORDER` application; compare the resulting event-type,
+reversal-field and event-amount check constraints across both paths, not only
+migration success, and run the event-amount acceptance/rejection cases against
+each resulting schema. Do not repair, baseline or edit `V19003`. This correction
+describes proposed persistence constraints only and does not claim disposal API
+or posting availability.
