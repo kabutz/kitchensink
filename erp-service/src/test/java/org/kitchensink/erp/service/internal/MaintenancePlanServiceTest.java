@@ -411,7 +411,8 @@ class MaintenancePlanServiceTest {
     @SpringBootConfiguration(proxyBeanMethods = false)
     @EnableAutoConfiguration
     @Import({org.kitchensink.erp.service.config.ServiceConfiguration.class,
-            org.kitchensink.erp.service.web.MaintenancePlanController.class, TestBeans.class})
+            org.kitchensink.erp.service.web.MaintenancePlanController.class, ServiceTestShellContextAdvice.class,
+            TestBeans.class})
     static class TestApplication {}
 
     @TestConfiguration(proxyBeanMethods = false)

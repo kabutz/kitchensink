@@ -1420,7 +1420,7 @@ class InstalledAssetServiceTest {
     @SpringBootConfiguration(proxyBeanMethods = false)
     @EnableAutoConfiguration
     @Import({org.kitchensink.erp.service.config.ServiceConfiguration.class,
-            org.kitchensink.erp.service.web.ServiceController.class,
+            org.kitchensink.erp.service.web.ServiceController.class, ServiceTestShellContextAdvice.class,
             org.kitchensink.erp.service.web.ServiceTicketController.class, TestBeans.class})
     static class TestApplication {}
 

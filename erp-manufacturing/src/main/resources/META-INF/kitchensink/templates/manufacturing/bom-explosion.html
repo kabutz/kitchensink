@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('BOM explosion preview', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta charset="utf-8">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+  <div id="page-content" class="container py-4">
     <h1>Multilevel BOM explosion preview</h1>
     <p>This persisted-revision calculation is read-only. It does not reserve inventory, create work orders, or post costs.</p>
     <nav aria-label="Manufacturing pages" class="mb-3">
@@ -57,6 +57,6 @@
         </table>
       </div>
     </section>
-  </main>
+  </div>
 </body>
 </html>

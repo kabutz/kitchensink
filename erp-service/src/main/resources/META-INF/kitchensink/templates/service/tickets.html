@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Service Desk', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta charset="utf-8">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+  <div id="page-content" class="container py-4">
     <h1>Service Desk</h1>
     <p>Tickets are opened for registered installed equipment and snapshot the cited warranty and SLA evidence.
       This workflow does not assign technicians, reserve/consume parts, or bill.</p>
@@ -93,6 +93,6 @@
       </form>
       <p th:if="${actor.role().name() != 'ADMIN'}">Only an administrator can open or change service tickets.</p>
     </section>
-  </main>
+  </div>
 </body>
 </html>
