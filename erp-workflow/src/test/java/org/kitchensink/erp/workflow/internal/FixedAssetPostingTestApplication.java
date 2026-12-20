@@ -32,6 +32,7 @@ import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
 import org.kitchensink.erp.workflow.config.WorkflowConfiguration;
 import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
 import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
@@ -97,11 +98,12 @@ public class FixedAssetPostingTestApplication {
         };
     }
 
-    /** Supplies the fixed default time source required by Service web components.
+    /** Supplies the fixed time source used by the fixed-asset job integration tests.
      * @return clock fixed in mid-2026
      */
     @Bean
     @Primary
+    @Qualifier("fixedAssetDepreciationJobClock")
     public Clock fixedAssetPostingClock() {
         return Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC);
     }

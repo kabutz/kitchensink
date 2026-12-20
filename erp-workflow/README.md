@@ -103,3 +103,24 @@ markers, and never release consumed claims.
 | `WF-SERVICE-BILL-05` concurrent exact requests post once | `ServiceBillingWorkflowTest.concurrentExactBillingRequestsCreateOneInvoice` |
 | `WF-SERVICE-BILL-06` file-H2 persistence reload | `ServiceBillingWorkflowTest.invoiceAndServiceLinkSurviveFileDatabaseReload` |
 | `WF-SERVICE-BILL-07` role/entity boundaries and tax-rule refusal | `ServiceBillingWorkflowTest.deniesViewerAndForeignEntityRequests`, `ServiceBillingWorkflowTest.rejectsMissingInvoiceDateTaxRule` |
+
+## Fixed-asset depreciation batch jobs
+
+`FixedAssetDepreciationJobService.previewBatch` reads selected Assets depreciation previews without writing a job or
+financial evidence. `executeBatch` persists the normalized selection and delegates each item only to
+`FixedAssetPostingWorkflowService.postDepreciation`; the approved preview supplies the exact amount and month-end date.
+Each item transaction commits the Accounting journal, Assets evidence and Workflow job result together. A failed item
+is retained for explicit recovery without undoing earlier successful postings. The job stores the charge ID, exact
+amount, currency, posting date, Accounting journal ID/reference, source reference and Assets evidence ID. A request
+key replay returns the original job, while changed selections conflict; recovery never resubmits posted items.
+
+Migration `V23008__fixed_asset_depreciation_batch_jobs.sql` owns the durable job, item and append-only history tables.
+No Assets or Accounting tables are written directly, and the feature adds no web route or operator screen.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-FA-DEPR-JOB-01` preview reports approved, pending, zero-charge and missing sources without writes | `FixedAssetChargeWorkflowTest.batchPreviewIsReadOnlyAndReportsReadinessAndBoundaries` |
+| `WF-FA-DEPR-JOB-02` exact request replay posts each selected preview once and persists exact journal evidence | `FixedAssetChargeWorkflowTest.batchPostsApprovedPreviewsOnceAndReplaysExactRequests` |
+| `WF-FA-DEPR-JOB-03` one failed item does not roll back a successful item; recovery retries only unfinished items after file-H2 reload | `FixedAssetChargeWorkflowTest.partialBatchSurvivesReloadAndRecoversOnlyFailedItems` |
+| `WF-FA-DEPR-JOB-04` concurrent identical requests share one durable job and one posting | `FixedAssetChargeWorkflowTest.concurrentExactBatchRequestsCreateOneJobAndCharge` |
+| `WF-FA-DEPR-JOB-05` viewer and foreign-entity access is refused | `FixedAssetChargeWorkflowTest.batchCommandsDenyViewersAndForeignEntities` |

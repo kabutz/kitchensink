@@ -20,6 +20,7 @@ import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
@@ -30,6 +31,7 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
+import org.kitchensink.erp.workflow.internal.FixedAssetDepreciationJobServiceImpl;
 import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
@@ -218,5 +220,30 @@ public class WorkflowConfiguration {
             AssetService assets) {
         return new FixedAssetPostingWorkflowServiceImpl(jdbc, platform, payables, accounting, assets,
                 Clock.systemUTC());
+    }
+
+    /** Supplies the controlled time source for durable Workflow job history.
+     * @return UTC system clock
+     */
+    @Bean("fixedAssetDepreciationJobClock")
+    public Clock fixedAssetDepreciationJobClock() {
+        return Clock.systemUTC();
+    }
+
+    /** Creates the durable fixed-asset depreciation batch coordinator.
+     * @param jdbc transaction-aware access to Workflow-owned batch state
+     * @param platform entity authorization, audit trail and serialization boundary
+     * @param assets read-only source of persisted depreciation previews
+     * @param postings existing atomic fixed-asset posting operation
+     * @param transactions shared transaction manager for per-preview atomic effects
+     * @param clock controlled source for job and item history timestamps
+     * @return public batch preview, execution, inspection and recovery operations
+     */
+    @Bean
+    public FixedAssetDepreciationJobService fixedAssetDepreciationJobService(
+            JdbcTemplate jdbc, PlatformService platform, AssetService assets,
+            FixedAssetPostingWorkflowService postings, PlatformTransactionManager transactions,
+            @Qualifier("fixedAssetDepreciationJobClock") Clock clock) {
+        return new FixedAssetDepreciationJobServiceImpl(jdbc, platform, assets, postings, transactions, clock);
     }
 }
