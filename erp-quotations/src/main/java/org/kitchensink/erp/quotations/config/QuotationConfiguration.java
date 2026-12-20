@@ -3,8 +3,14 @@
 package org.kitchensink.erp.quotations.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -46,5 +52,19 @@ public class QuotationConfiguration {
                                                CatalogService catalog, PricingService pricing,
                                                @Qualifier("quotationClock") Clock clock) {
         return new JdbcQuotationService(jdbc, platform, crm, catalog, pricing, clock);
+    }
+
+    /**
+     * Registers implemented quotation page routes in the shared navigation contract.
+     * The standalone printable proposal is intentionally not a shell page route.
+     * @return complete quotation navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor quotationNavigationContributor() {
+        return () -> List.of(new NavigationEntry("quotations", "quotations", NavigationGroup.CUSTOMERS_SALES, 4,
+                "Quotations", "/quotations", "document", List.of(
+                "/quotations",
+                "/quotations/{id}",
+                "/quotations/{id}/revise"), Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
     }
 }

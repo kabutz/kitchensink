@@ -3,7 +3,13 @@
 package org.kitchensink.erp.subscriptions.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.subscriptions.internal.JdbcSubscriptionService;
@@ -44,5 +50,17 @@ public class SubscriptionConfiguration {
                                                      CrmService crm,
                                                      @Qualifier("subscriptionClock") Clock clock) {
         return new JdbcSubscriptionService(jdbc, platform, crm, clock);
+    }
+
+    /**
+     * Registers implemented subscription page routes in the shared navigation contract.
+     * @return complete subscription navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor subscriptionNavigationContributor() {
+        return () -> List.of(new NavigationEntry("subscriptions", "subscriptions",
+                NavigationGroup.CUSTOMERS_SALES, 7, "Subscriptions", "/subscriptions", "document", List.of(
+                "/subscriptions",
+                "/subscriptions/contracts/{contractId}"), Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
     }
 }

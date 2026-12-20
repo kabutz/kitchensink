@@ -3,9 +3,15 @@
 package org.kitchensink.erp.sales.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -49,5 +55,23 @@ public class SalesConfiguration {
                                      InventoryService inventory, QuotationService quotations,
                                      @Qualifier("salesClock") Clock clock) {
         return new JdbcSalesService(jdbc, platform, crm, catalog, pricing, inventory, quotations, clock);
+    }
+
+    /**
+     * Registers implemented Sales page routes in the shared navigation contract.
+     * @return complete Sales navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor salesNavigationContributor() {
+        return () -> List.of(new NavigationEntry("sales", "sales", NavigationGroup.CUSTOMERS_SALES, 5,
+                "Sales Orders", "/sales", "orders", List.of(
+                "/sales",
+                "/sales/orders/{id}",
+                "/sales/returns/{id}",
+                "/sales/backlog",
+                "/sales/holds",
+                "/sales/returns",
+                "/sales/commissions",
+                "/sales/billing"), Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
     }
 }
