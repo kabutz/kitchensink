@@ -26,7 +26,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
-                + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
+                + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"
+                + "classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
@@ -91,9 +92,9 @@ class DemoDataTinyPageTest {
         var run = demo.current(ADMIN).orElseThrow();
         assertEquals(defaultEndDate, run.endDate());
         assertEquals(66, run.skus());
-        assertEquals(27, run.salesOrders());
-        assertEquals(19, run.receivableInvoices());
-        assertEquals(19, run.receivablePayments());
+        assertEquals(45, run.salesOrders());
+        assertEquals(37, run.receivableInvoices());
+        assertEquals(37, run.receivablePayments());
         Instant completedAt = startedAt.plusMillis(123_456);
         jdbc.update("UPDATE demo_load SET started_at = ?, updated_at = ? WHERE id = 1",
                 Timestamp.from(startedAt), Timestamp.from(completedAt));
@@ -112,10 +113,10 @@ class DemoDataTinyPageTest {
         }
         assertTrue(done.contains("26 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertTrue(done.contains("Stage 1 posts one opening cash-in-hand/equity journal")
-                && done.contains("B2B Sales invoices and payments")
+                && done.contains("B2B and Retail Sales invoices and payments")
                 && done.contains("no Treasury bank account")
                 && done.contains("profit has no cost of sales"), done);
-        assertTrue(done.contains("27 Sales orders") && done.contains("19 posted B2B invoices")
-                && done.contains("19 allocated customer payments"), done);
+        assertTrue(done.contains("45 Sales orders") && done.contains("37 posted Sales invoices")
+                && done.contains("37 allocated customer payments"), done);
     }
 }

@@ -286,7 +286,7 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
             scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
             scenario(scenarios, entity, "Never-stocked reorder shortage", "SKU 21 has zero on hand against threshold 10.", "/inventory?text=DEMO-SKU-00021");
-            scenario(scenarios, entity, "Online kitchen shop", "Active B2C catalog with real products and retail prices; checkout is simulated.", "/storefront");
+            scenario(scenarios, entity, "Online kitchen shop", "Active B2C catalog and retail quotes; curated web orders are recorded through Sales while checkout simulations remain pending Workflow.", "/storefront");
             scenario(scenarios, entity, "Trade and showroom price comparison", "Two active price books; illustrative 20% tax, no accounting entries.", "/pricing");
             scenario(scenarios, entity, "Fictional customer contacts", "Customer organizations have shipping addresses and example.invalid buyer emails.", "/crm/accounts?text=DEMO-CUST");
             scenario(scenarios, entity, "Supplier sourcing catalog", "First supplier offers sink SKU 1 at 40 each with a seven-day lead time.", "/procurement");

@@ -8,6 +8,7 @@ import org.kitchensink.erp.demodata.internal.FiscalOpeningPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
+import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
@@ -21,6 +22,7 @@ import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -108,6 +110,16 @@ public class DemoDataConfiguration {
             ReceivablesService receivables, AccountingService accounting) {
         return new B2BSalesHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory, sales,
                 fulfillment, receivables, accounting);
+    }
+
+    /** Registers Retail's Storefront-backed B2C Sales and Receivables history. */
+    @Bean
+    @Order(302)
+    public DemoPart retailSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, StorefrontService storefront, SalesService sales,
+            FulfillmentService fulfillment, ReceivablesService receivables, AccountingService accounting) {
+        return new RetailSalesHistoryPart(platform, crm, catalog, pricing, inventory, storefront, sales, fulfillment,
+                receivables, accounting);
     }
 
     /** Wires the load engine to every registered part, in order. */

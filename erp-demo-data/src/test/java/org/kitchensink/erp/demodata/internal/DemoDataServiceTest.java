@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.kitchensink.erp.demodata.api.*;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -26,6 +27,7 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.storefront.api.StorefrontService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -37,6 +39,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
         + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
         + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
+        + "classpath:META-INF/kitchensink/storefront/db/migration,"
         + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
         + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
         + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
@@ -59,6 +62,8 @@ class DemoDataServiceTest {
     @Autowired ReceivablesService receivables;
     @Autowired ProjectsService projects;
     @Autowired WorkforceService workforce;
+    @Autowired PricingService pricing;
+    @Autowired StorefrontService storefront;
     @Autowired org.kitchensink.erp.catalog.api.CatalogService catalog;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
@@ -99,8 +104,8 @@ class DemoDataServiceTest {
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
         assertEquals(26, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
-        assertEquals(827, run.salesOrders());
-        assertEquals(798, run.receivableInvoices());
+        assertEquals(1500, run.salesOrders());
+        assertEquals(1471, run.receivableInvoices());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
@@ -123,6 +128,9 @@ class DemoDataServiceTest {
         var paymentCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
         var agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
         var revenueByMonth = DemoDataTestAssertions.assertMonthlyB2bRevenue(ADMIN, run, platform, receivables);
+        var retailHistory = DemoDataTestAssertions.assertRetailSalesHistory(ADMIN, run, platform, sales, receivables);
+        var retailCatalog = DemoDataTestAssertions.assertRetailCatalogHasPricesAndStock(ADMIN, run, platform,
+                storefront, pricing);
         DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
         DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
         assertEquals(java.util.Map.of("DEMO-MFG", 400, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);
@@ -138,9 +146,11 @@ class DemoDataServiceTest {
         reporter.publishEntry("small-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
                 + "; categories " + categoryCounts);
-        reporter.publishEntry("small-b2b-counts-by-company", "Sales orders " + salesOrderCounts
+        reporter.publishEntry("small-sales-counts-by-company", "Sales orders " + salesOrderCounts
                 + "; invoices " + invoiceCounts + "; payments " + paymentCounts + "; aging " + agingSummary);
         reporter.publishEntry("small-b2b-revenue-by-month", String.join("\n", revenueByMonth));
+        reporter.publishEntry("small-retail-history", String.join("\n", retailHistory));
+        reporter.publishEntry("small-retail-storefront-catalog", String.join("\n", retailCatalog));
         for (var company : platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .sorted(java.util.Comparator.comparing(e -> e.code())).toList()) {
             reporter.publishEntry("small-first-pages-" + company.code(),
@@ -248,7 +258,7 @@ class DemoDataServiceTest {
         assertTrue(seededText.contains(run.movements() + " physical movements"), seededText);
         assertTrue(seededText.contains(run.purchaseOrders() + " partially received purchase orders"), seededText);
         assertTrue(seededText.contains(run.salesOrders() + " Sales orders"), seededText);
-        assertTrue(seededText.contains(run.receivableInvoices() + " posted B2B invoices"), seededText);
+        assertTrue(seededText.contains(run.receivableInvoices() + " posted Sales invoices"), seededText);
         assertTrue(seededText.contains(run.receivablePayments() + " allocated customer payments"), seededText);
         assertTrue(seededText.contains(run.scenarios().size() + " guided scenarios"), seededText);
         assertTrue(seededText.contains("scripts/reset-demo.sh --confirm"), seededText);

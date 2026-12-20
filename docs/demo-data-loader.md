@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
-#826 and B2B Sales/Receivables parts from #828.
+#826 and B2B Sales/Receivables parts from #828, with Retail history from #829.
 
 ## Sizes and end date
 
@@ -40,7 +40,7 @@ The manifest (`demo_seed_run`) is written only after every part has committed.
 count, records loaded and the completed fraction; it is committed independently, so it can
 be read while a part is running.
 
-## Fiscal periods, opening balances and B2B history
+## Fiscal periods, opening balances and sales history
 
 The three `MasterDataPart` beans run at orders 100–102; `FiscalOpeningPart` runs at
 orders 200–202, after all three demo entities exist. For each entity it creates one
@@ -66,17 +66,32 @@ the main warehouse, creates the profile's B2B Sales-order allocation, fulfills
 completed orders and posts one Receivables invoice per completed shipment. Loadable
 Small/Medium runs leave posted balances in all five standard AR aging buckets, with
 20% of open receivables overdue. Tiny pays its invoices in full for the normal-build
-determinism fixture. Retail retains only its two master-data Sales examples; no Retail
-B2B, purchase invoices or COGS/stock-cost journals are created.
+determinism fixture.
 
-| B2B records | Tiny | Small | Medium |
+`RetailSalesHistoryPart` runs at order 302. It uses published, priced and stocked
+B2C products through Storefront's public catalog, cart and non-posting quote
+operations; completed orders are then created through the public Sales API with
+the active `DEMO-RETAIL` B2C price book and fulfilled through Fulfillment. This
+does not convert a pending Storefront checkout simulation into a Sales order;
+Workflow owns that checkout handoff. Retail's 45% allocation is spread across the
+history months, includes weekend dates and gives December a visible pre-Christmas
+peak. It posts one Receivables invoice per completed shipment, reconciles the
+subledger to account `1100`, and leaves loadable Small/Medium profiles with
+balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
+Stock receipts cover planned Retail demand and a three-month reserve; these physical
+movements do not create Inventory/COGS journals. No Retail B2B, purchase invoices
+or COGS/stock-cost journals are created.
+
+| Seeded Sales records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
-| Sales orders across all three entities | 27 | 827 | 4,127 |
-| Posted B2B invoices (MFG / Wholesale) | 19 | 798 | 4,002 |
-| Allocated payments (MFG / Wholesale) | 19 | 636 | 3,223 |
-| Physical inventory movement rows | 87 | 868 | 4,072 |
+| Sales orders across all three entities | 45 | 1,500 | 7,500 |
+| Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
+| Allocated customer payments | 37 | date-dependent | date-dependent |
+| Physical inventory movement rows | 105 | 1,542 | 7,446 |
 
-Recipe `loader-engine-v12` adds these ordered parts; earlier recipe rows are not
+Small/Medium payment totals vary with the chosen end date because current and
+overdue balances are intentionally retained; the recipe is deterministic for each
+end date. Recipe `loader-engine-v13` adds Retail's ordered part; earlier recipe rows are not
 upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism

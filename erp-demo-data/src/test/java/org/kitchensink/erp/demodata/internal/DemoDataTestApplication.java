@@ -17,6 +17,7 @@ import org.kitchensink.erp.quotations.config.QuotationConfiguration;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.projects.config.ProjectsConfiguration;
 import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
+import org.kitchensink.erp.storefront.config.StorefrontConfiguration;
 import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
 /** Real public-service wiring with disposable migrated H2. */
 @SpringBootConfiguration
@@ -25,7 +26,7 @@ import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
         AccountingConfiguration.class, PricingConfiguration.class, InventoryConfiguration.class,
         FulfillmentConfiguration.class, ReceivablesConfiguration.class, ProcurementConfiguration.class,
         QuotationConfiguration.class, SalesConfiguration.class, ProjectsConfiguration.class,
-        WorkforceConfiguration.class, DemoDataConfiguration.class})
+        WorkforceConfiguration.class, StorefrontConfiguration.class, DemoDataConfiguration.class})
 public class DemoDataTestApplication {
     /** Creates the test configuration. */
     public DemoDataTestApplication() {}
