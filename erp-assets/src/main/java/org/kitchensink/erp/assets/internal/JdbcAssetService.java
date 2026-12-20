@@ -1126,9 +1126,6 @@ public class JdbcAssetService implements AssetService {
             throw new IllegalArgumentException("A reconciliation cutoff date is required.");
         }
         LegalEntity entity = platform.legalEntity(actor, entityId);
-        if (exists("SELECT id FROM assets_disposal_preview WHERE entity_id = ? AND disposed_on <= ?", entityId, asOf)) {
-            throw new IllegalStateException("Confirmed disposal events are not supported by this reconciliation.");
-        }
 
         List<AssetLedgerPosting> evidence = jdbc.query("""
                 SELECT * FROM assets_ledger_posting_evidence
@@ -1161,7 +1158,8 @@ public class JdbcAssetService implements AssetService {
             if (posting.effectiveOn().isAfter(asOf)) {
                 continue;
             }
-            validateReconciliationEvidence(actor, entity, posting, evidenceById, reversalsByEvidenceId);
+            JournalEntry journal = validateReconciliationEvidence(actor, entity, posting,
+                    evidenceById, reversalsByEvidenceId);
             switch (posting.eventType()) {
                 case CAPITALIZATION -> registerGrossCost = registerGrossCost.add(posting.eventAmount());
                 case DEPRECIATION -> registerAccumulatedDepreciation =
@@ -1169,8 +1167,17 @@ public class JdbcAssetService implements AssetService {
                 case IMPAIRMENT -> registerAccumulatedImpairment =
                         registerAccumulatedImpairment.add(posting.eventAmount());
                 case CAPITALIZATION_REVERSAL -> registerGrossCost = registerGrossCost.subtract(posting.eventAmount());
-                case DISPOSAL -> throw new IllegalStateException(
-                        "Disposal evidence is not supported by this reconciliation.");
+                case DISPOSAL -> {
+                    if ((journal.status() == JournalStatus.POSTED || journal.status() == JournalStatus.REVERSED)
+                            && !disposalReversedAsOf(actor, entity, journal, asOf)) {
+                        AssetDisposalLedgerFacts facts = posting.disposalFacts();
+                        registerGrossCost = registerGrossCost.subtract(facts.costAmount());
+                        registerAccumulatedDepreciation =
+                                registerAccumulatedDepreciation.subtract(facts.accumulatedDepreciation());
+                        registerAccumulatedImpairment =
+                                registerAccumulatedImpairment.subtract(facts.accumulatedImpairment());
+                    }
+                }
             }
         }
 
@@ -1193,12 +1200,9 @@ public class JdbcAssetService implements AssetService {
                 ledgerNetCarryingValue, ledgerNetCarryingValue.subtract(registerNetCarryingValue));
     }
 
-    private void validateReconciliationEvidence(Actor actor, LegalEntity entity, AssetLedgerPosting posting,
-                                                Map<Long, AssetLedgerPosting> evidenceById,
-                                                Map<Long, AssetLedgerPosting> reversalsByEvidenceId) {
-        if (posting.eventType() == AssetLedgerPostingEventType.DISPOSAL) {
-            throw new IllegalStateException("Disposal evidence is not supported by this reconciliation.");
-        }
+    private JournalEntry validateReconciliationEvidence(Actor actor, LegalEntity entity, AssetLedgerPosting posting,
+                                                        Map<Long, AssetLedgerPosting> evidenceById,
+                                                        Map<Long, AssetLedgerPosting> reversalsByEvidenceId) {
         try {
             validateLedgerEventKey(posting.eventType(), posting.eventSourceType(),
                     posting.eventSourceReference(), posting.assetId());
@@ -1206,9 +1210,14 @@ public class JdbcAssetService implements AssetService {
             throw new IllegalStateException("Unsupported or invalid asset ledger evidence source.", ex);
         }
         if (posting.entityId() != entity.id() || posting.workflowPostingId() <= 0 || posting.journalId() <= 0
-                || posting.eventAmount() == null || posting.eventAmount().signum() <= 0
+                || posting.eventAmount() == null || posting.eventAmount().signum() < 0
+                || (posting.eventType() != AssetLedgerPostingEventType.DISPOSAL
+                    && posting.eventAmount().signum() == 0)
                 || !entity.currency().equals(posting.currency())) {
             throw new IllegalStateException("Asset ledger evidence is incomplete or inconsistent with its entity.");
+        }
+        if (posting.eventType() == AssetLedgerPostingEventType.DISPOSAL) {
+            validateDisposalEvidenceFacts(posting);
         }
 
         AssetLedgerPosting reversedEvidence = null;
@@ -1232,8 +1241,7 @@ public class JdbcAssetService implements AssetService {
             case DEPRECIATION -> DEPRECIATION_SOURCE_TYPE;
             case IMPAIRMENT -> IMPAIRMENT_SOURCE_TYPE;
             case CAPITALIZATION_REVERSAL -> "REVERSAL";
-            case DISPOSAL -> throw new IllegalStateException(
-                    "Disposal evidence is not supported by this reconciliation.");
+            case DISPOSAL -> DISPOSAL_SOURCE_TYPE;
         };
         String expectedSourceReference = posting.eventType() == AssetLedgerPostingEventType.CAPITALIZATION_REVERSAL
                 ? "JOURNAL-" + reversedEvidence.journalId() : posting.eventSourceReference();
@@ -1278,9 +1286,66 @@ public class JdbcAssetService implements AssetService {
                     || !Objects.equals(posting.reversalReference(), journal.reference())) {
                 throw new IllegalStateException("Accounting journal is not the posted reversal in Assets evidence.");
             }
+        } else if (posting.eventType() == AssetLedgerPostingEventType.DISPOSAL) {
+            if (journal.status() == JournalStatus.POSTED || journal.status() == JournalStatus.REVERSED) {
+                requireBalancedJournal(journal);
+            }
         } else if (journal.status() != JournalStatus.POSTED) {
             throw new IllegalStateException("Depreciation and impairment evidence requires a posted journal.");
         }
+        return journal;
+    }
+
+    private void validateDisposalEvidenceFacts(AssetLedgerPosting posting) {
+        AssetDisposalLedgerFacts facts = posting.disposalFacts();
+        if (facts == null || facts.costAmount() == null || facts.accumulatedDepreciation() == null
+                || facts.accumulatedImpairment() == null || facts.proceeds() == null
+                || facts.gain() == null || facts.loss() == null || facts.costAmount().signum() <= 0
+                || facts.accumulatedDepreciation().signum() < 0 || facts.accumulatedImpairment().signum() < 0
+                || facts.proceeds().signum() < 0 || facts.gain().signum() < 0 || facts.loss().signum() < 0) {
+            throw new IllegalStateException("Disposal evidence has incomplete or invalid financial facts.");
+        }
+        BigDecimal netBookValue = facts.costAmount()
+                .subtract(facts.accumulatedDepreciation()).subtract(facts.accumulatedImpairment());
+        BigDecimal gainOrLoss = facts.proceeds().subtract(netBookValue);
+        if (netBookValue.signum() < 0 || !sameAmount(posting.eventAmount(), netBookValue)
+                || !sameAmount(facts.gain(), gainOrLoss.max(BigDecimal.ZERO))
+                || !sameAmount(facts.loss(), gainOrLoss.negate().max(BigDecimal.ZERO))
+                || (facts.proceeds().signum() > 0
+                    && (facts.proceedsReceivableId() == null || facts.proceedsReceivableId() <= 0))
+                || (facts.proceeds().signum() == 0 && facts.proceedsReceivableId() != null)) {
+            throw new IllegalStateException("Disposal evidence facts do not balance to its carrying value.");
+        }
+    }
+
+    private boolean disposalReversedAsOf(Actor actor, LegalEntity entity, JournalEntry disposalJournal,
+                                         LocalDate asOf) {
+        if (disposalJournal.status() != JournalStatus.REVERSED) {
+            return false;
+        }
+        if (disposalJournal.reversedById() == null) {
+            throw new IllegalStateException("Reversed disposal journal does not identify its Accounting reversal.");
+        }
+        JournalEntry reversal;
+        try {
+            reversal = accounting.journal(actor, entity.id(), disposalJournal.reversedById());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("Disposal reversal references a missing Accounting journal.", ex);
+        }
+        if (reversal.entityId() != entity.id() || reversal.status() != JournalStatus.POSTED
+                || !Objects.equals(reversal.reversalOfId(), disposalJournal.id())
+                || !Objects.equals(disposalJournal.reversedById(), reversal.id())
+                || !entity.currency().equals(reversal.currency())
+                || !"REVERSAL".equals(reversal.sourceType())
+                || !("JOURNAL-" + disposalJournal.id()).equals(reversal.sourceReference())
+                || reversal.journalDate().isBefore(disposalJournal.journalDate())) {
+            throw new IllegalStateException("Accounting journal does not identify a valid posted disposal reversal.");
+        }
+        requireBalancedJournal(reversal);
+        if (!exactOppositeLines(disposalJournal, reversal)) {
+            throw new IllegalStateException("Disposal reversal journal does not exactly reverse its original journal.");
+        }
+        return !reversal.journalDate().isAfter(asOf);
     }
 
     private BigDecimal trialBalanceBalance(List<TrialBalanceRow> trialBalance, long accountId, boolean creditNormal) {

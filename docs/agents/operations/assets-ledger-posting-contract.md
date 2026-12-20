@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 
 **Work package:** KS-REC-209 / issue #764
 
-**Status:** **PARTIALLY IMPLEMENTED** by issues #780, #790 and #916; capitalization, approved depreciation/impairment evidence, exact capitalization reversal and the Assets disposal evidence record/read/status/validation surface are available. Coordinated Workflow posting, Receivables verification and disposal reconciliation remain unavailable.
+**Status:** **PARTIALLY IMPLEMENTED** by issues #780, #790, #916 and #1060; capitalization, approved depreciation/impairment evidence, exact capitalization reversal, disposal evidence and disposal-aware general-ledger reconciliation are available. Coordinated Workflow posting, Receivables verification and an Assets disposal-reversal operation remain unavailable.
 
 ## Purpose and ownership
 
@@ -16,10 +16,12 @@ Issue #780 implements the Assets evidence API and `V19002` persistence for
 capitalization and its exact Accounting reversal. Issue #790 extends evidence
 to approved depreciation and impairment previews with `V19003` persistence.
 Issue #916 adds confirmed-disposal evidence, immutable disposal facts, status
-derivation and validation with `V19004`. `AssetService.postingSource` remains a
-read-only handoff for approved previews and confirmed disposal facts. Assets
-still exposes no journal-creation path or Workflow coordinator; the accepted
-Workflow/Receivables posting flow and disposal reconciliation remain unavailable.
+derivation and validation with `V19004`; issue #1060 adds inclusive-cutoff
+reconciliation of posted disposal facts against mapped fixed-asset controls.
+`AssetService.postingSource` remains a read-only handoff for approved previews
+and confirmed disposal facts. Assets still exposes no journal-creation path or
+Workflow coordinator, and the accepted Workflow/Receivables posting flow
+remains unavailable.
 
 Workflow owns the transaction coordinating source validation, Accounting's
 journal, Assets evidence and Workflow's result. Accounting alone creates and
@@ -88,7 +90,18 @@ Optional<AssetLedgerPosting> ledgerPosting(
         String eventSourceType, String eventSourceReference);
 
 List<AssetLedgerPosting> ledgerPostings(Actor actor, long entityId, long assetId);
+
+AssetLedgerReconciliation ledgerReconciliation(Actor actor, long entityId, LocalDate asOf);
 ```
+
+Reconciliation is administrator-only and entity-scoped, with an inclusive
+cutoff for both Assets evidence and Accounting balances. A posted disposal
+subtracts its saved cost, accumulated depreciation and accumulated impairment
+from the respective fixed-asset control totals; proceeds, gain and loss do not
+enter those balances. A confirmed disposal without recorded posted evidence
+does not reduce the register. If Accounting has reversed a disposal journal,
+the disposal remains reflected in cutoffs before the reversal date and its
+register amounts are restored on the inclusive reversal date.
 
 For capitalization, Assets derives the amount and currency from the
 entity-owned asset and the effective date from the matching posted journal.
@@ -554,10 +567,11 @@ implementation does not add a Workflow coordinator, Receivables integration,
 UI registration or changes to the applied migrations preceding `V19004`.
 
 The Assets signatures, `DISPOSAL_POSTED`, `V19004`, evidence snapshots and
-exact validation surface are implemented by issue #916. The coordinated
-Workflow posting and Receivables verification above remain **PROPOSED**; this
-Assets implementation does not complete issue #263's end-to-end Workflow path
-or add UI registration, account roles or mappings.
+exact validation surface are implemented by issue #916; issue #1060 adds
+disposal-aware general-ledger reconciliation without changing persistence.
+The coordinated Workflow posting and Receivables verification above remain
+**PROPOSED**; this Assets implementation does not complete issue #263's
+end-to-end Workflow path or add UI registration, account roles or mappings.
 
 ### V19004 check correction and verification (#891)
 
