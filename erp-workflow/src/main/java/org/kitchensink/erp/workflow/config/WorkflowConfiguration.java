@@ -25,6 +25,7 @@ import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingJobService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
@@ -37,13 +38,16 @@ import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImp
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.SubscriptionBillingJobServiceImpl;
 import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkforcePostingWorkflowServiceImpl;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 
 /** Explicit Workflow composition using public contracts of adjacent modules. */
 @AutoConfiguration
@@ -92,6 +96,24 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, PricingService pricing,
             ReceivablesService receivables, SubscriptionService subscriptions) {
         return new SubscriptionBillingWorkflowServiceImpl(jdbc, platform, pricing, receivables, subscriptions);
+    }
+
+    /** Creates the durable Subscription billing batch job coordinator.
+     * @param jdbc transaction-aware access to Workflow-owned batch state
+     * @param platform entity authorization and serialization boundary
+     * @param pricing invoice-date tax-rule preview
+     * @param subscriptions read-only preview source owner
+     * @param billing existing atomic single-preview billing operation
+     * @param transactions shared transaction manager for per-preview atomic effects
+     * @param clock controlled source for job and item history timestamps
+     * @return public batch preview, execution, inspection and recovery operations
+     */
+    @Bean
+    public SubscriptionBillingJobService subscriptionBillingJobService(
+            JdbcTemplate jdbc, PlatformService platform, PricingService pricing, SubscriptionService subscriptions,
+            SubscriptionBillingWorkflowService billing, PlatformTransactionManager transactions,
+            @Qualifier("subscriptionClock") Clock clock) {
+        return new SubscriptionBillingJobServiceImpl(jdbc, platform, pricing, subscriptions, billing, transactions, clock);
     }
 
     /** Creates the atomic Workforce-to-Accounting posting and reversal handoff.
