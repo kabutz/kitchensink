@@ -6,6 +6,7 @@ import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
 import org.kitchensink.erp.inventory.internal.JdbcInventoryService;
 import org.kitchensink.erp.inventory.web.InventoryController;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
@@ -13,6 +14,7 @@ import org.kitchensink.erp.platform.api.NavigationAvailability;
 import org.kitchensink.erp.platform.api.NavigationEntry;
 import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -30,11 +32,13 @@ public class InventoryConfiguration {
      * @param jdbc transaction-aware database access
      * @param platform entity access and shared audit contract
      * @param catalog public product identity and unit-conversion contract
+     * @param verifier optional trusted Workflow source-link verifier
      * @return public inventory use cases
      */
     @Bean
-    public InventoryService inventoryService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog) {
-        return new JdbcInventoryService(jdbc, platform, catalog);
+    public InventoryService inventoryService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+                                             ObjectProvider<InventoryWipSourceVerifier> verifier) {
+        return new JdbcInventoryService(jdbc, platform, catalog, verifier.getIfAvailable());
     }
 
     /**

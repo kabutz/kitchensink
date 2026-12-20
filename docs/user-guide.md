@@ -187,7 +187,9 @@ quantities and post to create audited variance movements, or cancel the draft.
 Positive adjustments require a unit cost; negative adjustments consume stock.
 Returns must reference an issued movement line and are capped at its unreturned
 quantity. Restockable returns restore the original FIFO cost; non-restockable
-returns are recorded without adding available stock.
+returns are recorded without adding available stock. The ordinary return form
+accepts only verified-unlinked issue lines; WIP-linked and unknown legacy lines
+are rejected, including exact retries.
 
 Movement history, lot expiry, serial status and the FIFO valuation report are
 available from the dashboard. A worked FIFO case is in
