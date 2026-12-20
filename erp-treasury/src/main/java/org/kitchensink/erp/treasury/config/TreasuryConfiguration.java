@@ -2,8 +2,14 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.treasury.config;
 
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
@@ -20,6 +26,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class TreasuryConfiguration {
     /** Creates the Treasury module composition. */
     public TreasuryConfiguration() {}
+
+    /**
+     * Registers Treasury pages in the shared application navigation.
+     * @return Treasury navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor treasuryNavigationContributor() {
+        return () -> List.of(new NavigationEntry("treasury", "treasury", NavigationGroup.FINANCE, 4,
+                "Treasury", "/treasury", "treasury",
+                List.of("/treasury", "/treasury/accounts/{id}", "/treasury/statements/{id}",
+                        "/treasury/charges", "/treasury/charges/{id}", "/treasury/batches",
+                        "/treasury/batches/{id}", "/treasury/transfers", "/treasury/fx-differences",
+                        "/treasury/transfers/{id}", "/treasury/forecast", "/treasury/reconcile"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
+    }
 
     /**
      * Creates the entity-scoped Treasury service.
