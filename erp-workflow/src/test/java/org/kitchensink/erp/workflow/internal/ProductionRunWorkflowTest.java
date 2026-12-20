@@ -12,6 +12,7 @@ import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -28,6 +29,9 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceClassification;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceResolution;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.manufacturing.api.BomComponent;
 import org.kitchensink.erp.manufacturing.api.BomRevisionRequest;
@@ -42,6 +46,7 @@ import org.kitchensink.erp.manufacturing.api.WorkOrderMaterial;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderState;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.ProductionIssueCommand;
 import org.kitchensink.erp.workflow.api.ProductionIssueLine;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
@@ -92,6 +97,8 @@ class ProductionRunWorkflowTest {
     @Autowired private WorkOrderProductionService production;
     @Autowired private ProductionIssueEvidence evidence;
     @Autowired private ProductionRunWorkflowService workflow;
+    @Autowired private InventoryWipSourceVerifier wipSourceVerifier;
+    @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
 
     private int suffix;
@@ -192,14 +199,35 @@ class ProductionRunWorkflowTest {
         assertEquals(new BigDecimal("2"), onHand(secondBin, componentB));
         assertEquals(BigDecimal.ZERO, onHand(secondBin, componentA));
         assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID, order.id()).state());
-        assertEquals(auditsBefore + 3, count("organization_audit"), "two Inventory issues and one run");
+        assertEquals(auditsBefore + 8, count("organization_audit"),
+                "two Inventory issues, five WIP links and one run");
+        assertEquals(5, countRunSources(run.id()));
+        assertEquals(5, countLinkedSources(run.id()));
+        Set<Long> sourceEvents = run.lines().stream().map(line -> {
+            InventoryWipSourceResolution resolution = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                    line.movementId(), line.movementLineNumber());
+            assertEquals(InventoryWipSourceClassification.LINKED, resolution.classification());
+            assertEquals(order.id(), resolution.workOrderId());
+            assertEquals(run.id(), resolution.productionRunId());
+            assertEquals(line.materialLineNumber(), resolution.materialLineNumber());
+            return resolution.workflowEventId();
+        }).collect(java.util.stream.Collectors.toSet());
+        assertEquals(5, sourceEvents.size(), "each issued Inventory line has its own stable Workflow event");
+        ProductionRunLine linkedLine = run.lines().getFirst();
+        long returnRowsBefore = count("inventory_return");
+        assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, ENTITY_ID,
+                "PRW-LINK-RETURN-" + suffix, linkedLine.movementId(), linkedLine.movementLineNumber(),
+                linkedLine.fromBinId(), linkedLine.quantity(), ISSUE_DATE.plusDays(1), true,
+                "A linked WIP line cannot use an ordinary return."));
+        assertEquals(returnRowsBefore, count("inventory_return"));
 
         ProductionRun replay = workflow.issueComponents(ADMIN, ENTITY_ID, order.id(),
                 new ProductionIssueCommand("RUN-A1", ISSUE_DATE, command.lines()));
         assertEquals(run, replay);
         assertEquals(first.description(), movement("MFGI-RUN-A1-1").description());
         assertEquals(movementsBefore + 2, count("inventory_movement"));
-        assertEquals(auditsBefore + 3, count("organization_audit"));
+        assertEquals(auditsBefore + 8, count("organization_audit"));
+        assertEquals(5, countRunSources(run.id()), "an exact retry reuses source event identities");
         assertEquals(new BigDecimal("1"), onHand(firstBin, componentA));
         assertEquals(1, production.searchProductionRuns(ADMIN, ENTITY_ID, order.id(), 0, 10).entries().size());
     }
@@ -238,6 +266,48 @@ class ProductionRunWorkflowTest {
                 new ProductionIssueCommand("reuse", ISSUE_DATE,
                         List.of(new ProductionIssueLine(other.line(component), firstBin, new BigDecimal("2"))))));
         assertEquals(before, snapshot(firstBin, secondBin, component));
+    }
+
+    /** Source verification is entity-scoped, denies viewers and authorizes only the exact persisted link. */
+    @Test
+    void sourceVerifierScopesLinksAndDeniesUnauthorizedOrMismatchedEvidence() {
+        long component = product("W");
+        Order order = releasedOrder("5", component);
+        long bin = bin();
+        receive(bin, component, "5", "1.25");
+        ProductionRun run = workflow.issueComponents(ADMIN, ENTITY_ID, order.id(), new ProductionIssueCommand(
+                "VERIFY", ISSUE_DATE, List.of(new ProductionIssueLine(order.line(component), bin,
+                new BigDecimal("2")))));
+        ProductionRunLine line = run.lines().getFirst();
+        InventoryWipSourceResolution resolution = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                line.movementId(), line.movementLineNumber());
+        long eventId = resolution.workflowEventId();
+
+        assertEquals(InventoryWipSourceClassification.UNKNOWN, wipSourceVerifier.resolveWipSourceLink(ADMIN,
+                ENTITY_ID, line.movementId(), line.movementLineNumber() + 1).classification());
+        var authorization = wipSourceVerifier.authorizeWipDisposition(ADMIN, ENTITY_ID, eventId,
+                line.movementId(), line.movementLineNumber(), "PRODUCTION", "a".repeat(64));
+        assertEquals(InventoryWipSourceClassification.LINKED, authorization.classification());
+        assertEquals(eventId, authorization.workflowEventId());
+        assertEquals("PRODUCTION", authorization.kind());
+        assertEquals("a".repeat(64), authorization.requestHash());
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, eventId + 1, line.movementId(), line.movementLineNumber(), "PRODUCTION", "a".repeat(64)));
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, eventId, line.movementId(), line.movementLineNumber() + 1, "PRODUCTION", "a".repeat(64)));
+        assertThrows(SecurityException.class, () -> wipSourceVerifier.resolveWipSourceLink(VIEWER, ENTITY_ID,
+                line.movementId(), line.movementLineNumber()));
+        assertThrows(SecurityException.class, () -> wipSourceVerifier.authorizeWipDisposition(VIEWER, ENTITY_ID,
+                eventId, line.movementId(), line.movementLineNumber(), "PRODUCTION", "a".repeat(64)));
+
+        String foreignCode = "WF-PRW-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, foreignCode, "Foreign WIP verifier test", "USD");
+        long foreignEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(foreignCode)).findFirst().orElseThrow().id();
+        assertEquals(InventoryWipSourceClassification.UNKNOWN, wipSourceVerifier.resolveWipSourceLink(ADMIN,
+                foreignEntityId, line.movementId(), line.movementLineNumber()).classification());
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                foreignEntityId, eventId, line.movementId(), line.movementLineNumber(), "PRODUCTION", "a".repeat(64)));
     }
 
     /** Invalid requests fail before any Inventory call, so no movement, run or audit appears. */
@@ -343,6 +413,7 @@ class ProductionRunWorkflowTest {
         for (Runnable arm : List.<Runnable>of(
                 () -> ProductionRunTestApplication.failAfterAudit("Inventory issue posted: MFGI-ROLLBACK-2"),
                 () -> ProductionRunTestApplication.failAfterAudit("Manufacturing component issue run"),
+                () -> ProductionRunTestApplication.failAfterAudit("Inventory WIP source link established:"),
                 () -> ProductionRunTestApplication.failAfter("recordComponentIssueRun"))) {
             arm.run();
             assertThrows(IllegalStateException.class,
@@ -374,6 +445,10 @@ class ProductionRunWorkflowTest {
         assertEquals(1, competing.stream().filter(ProductionRun.class::isInstance).count(), competing.toString());
         assertEquals(1, competing.stream().filter(IllegalArgumentException.class::isInstance).count(),
                 competing.toString());
+        ProductionRun winningRun = competing.stream().filter(ProductionRun.class::isInstance)
+                .map(ProductionRun.class::cast).findFirst().orElseThrow();
+        assertEquals(1, countRunSources(winningRun.id()));
+        assertEquals(1, countLinkedSources(winningRun.id()));
         assertEquals(movementsBefore + 1, count("inventory_movement"));
         assertEquals(new BigDecimal("14"), onHand(bin, component));
 
@@ -383,6 +458,9 @@ class ProductionRunWorkflowTest {
                 () -> workflow.issueComponents(ADMIN, ENTITY_ID, order.id(), same));
         assertTrue(identical.stream().allMatch(ProductionRun.class::isInstance), identical.toString());
         assertEquals(identical.get(0), identical.get(1));
+        ProductionRun replay = (ProductionRun) identical.getFirst();
+        assertEquals(1, countRunSources(replay.id()));
+        assertEquals(1, countLinkedSources(replay.id()));
         assertEquals(movementsBefore + 2, count("inventory_movement"));
         assertEquals(new BigDecimal("10"), onHand(bin, component));
         assertEquals(2, production.searchProductionRuns(ADMIN, ENTITY_ID, order.id(), 0, 10).entries().size());
@@ -515,13 +593,29 @@ class ProductionRunWorkflowTest {
         return jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Long.class);
     }
 
+    private long countRunSources(long runId) {
+        return countRunSources(jdbc, runId);
+    }
+
+    private long countRunSources(JdbcTemplate template, long runId) {
+        return template.queryForObject("SELECT COUNT(*) FROM workflow_wip_source_event WHERE entity_id = ? "
+                + "AND production_run_id = ?", Long.class, ENTITY_ID, runId);
+    }
+
+    private long countLinkedSources(long runId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM inventory_wip_disposition_state WHERE entity_id = ? "
+                + "AND production_run_id = ? AND source_classification = 'LINKED'", Long.class, ENTITY_ID, runId);
+    }
+
     private Snapshot snapshot(long firstBin, long secondBin, long skuId) {
         return new Snapshot(count("inventory_movement"), count("inventory_movement_line"),
                 count("manufacturing_production_run"), count("manufacturing_production_run_line"),
+                count("workflow_wip_source_event"), count("inventory_wip_disposition_state"),
                 count("organization_audit"), onHand(firstBin, skuId), onHand(secondBin, skuId));
     }
 
-    private record Snapshot(long movements, long movementLines, long runs, long runLines, long audits,
+    private record Snapshot(long movements, long movementLines, long runs, long runLines,
+                            long wipSourceEvents, long wipDispositionStates, long audits,
                             BigDecimal firstBin, BigDecimal secondBin) {}
 
     private record Order(WorkOrder workOrder) {

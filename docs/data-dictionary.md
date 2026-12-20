@@ -288,3 +288,13 @@ and declines have no payment effect. Checkout target-currency amounts are
 stored as returned by Pricing; line discounts remain in the source price-book
 currency, recorded in `source_currency`. Source reads are limited to the
 original persona/entity and never synthesize missing legacy evidence.
+
+Workflow's V23010 migration adds the durable Manufacturing-to-Inventory WIP source event:
+
+| Table | Columns and meaning | Keys, constraints and important semantics |
+| --- | --- | --- |
+| `workflow_wip_source_event` | `id`, `entity_id`, issue movement/line, work-order ID, production-run ID, frozen material-line number, `created_by`, `created_at` | One event per entity/Inventory issue line; entity-scoped with positive source identifiers. Workflow validates and captures the link through public Manufacturing and Inventory operations rather than cross-module foreign keys. Inventory stores the linked classification and event ID in its own provenance state. |
+
+The immutable Workflow event is the durable source reference for Inventory's WIP
+provenance link. It records no stock balance, disposition, finished-goods receipt
+or accounting posting.

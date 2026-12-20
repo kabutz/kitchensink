@@ -150,3 +150,30 @@ No Assets or Accounting tables are written directly, and the feature adds no web
 | `WF-FA-DEPR-JOB-03` one failed item does not roll back a successful item; recovery retries only unfinished items after file-H2 reload | `FixedAssetChargeWorkflowTest.partialBatchSurvivesReloadAndRecoversOnlyFailedItems` |
 | `WF-FA-DEPR-JOB-04` concurrent identical requests share one durable job and one posting | `FixedAssetChargeWorkflowTest.concurrentExactBatchRequestsCreateOneJobAndCharge` |
 | `WF-FA-DEPR-JOB-05` viewer and foreign-entity access is refused | `FixedAssetChargeWorkflowTest.batchCommandsDenyViewersAndForeignEntities` |
+
+## Manufacturing WIP source links
+
+`ProductionRunWorkflowService.issueComponents` issues each component through
+Inventory, records the verified run through Manufacturing, then persists one
+Workflow-owned `workflow_wip_source_event` for each exact issue movement line.
+It asks Inventory to establish the corresponding WIP provenance link before
+the shared `REQUIRED` transaction commits. The event, issue movement, run and
+Inventory link therefore succeed or roll back together. Inventory remains the
+owner of stock and of the linked-line return gate; Workflow does not write
+Inventory or Manufacturing tables, post costs, create finished goods or add a
+WIP disposition command.
+
+The source event is unique per `(entity, issue movement, issue line)` and
+retains the work order, production run and frozen material line identifiers.
+An exact command retry resolves the same event IDs and does not add another
+Inventory link or audit. Unknown or mismatched events fail closed, and ordinary
+Inventory returns are rejected once a line is linked. Migration
+`V23010__production_wip_source_events.sql` owns the durable Workflow records.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-MFG-WIP-SOURCE-01` each verified run line has one exact Workflow event and Inventory link | `ProductionRunWorkflowTest.issuesMultiBinSplitBatchesAndRecordsTheRunAtomically` |
+| `WF-MFG-WIP-SOURCE-02` exact retries and concurrent runs reuse links; mismatches do not create provenance | `ProductionRunWorkflowTest.issuesMultiBinSplitBatchesAndRecordsTheRunAtomically`; `ProductionRunWorkflowTest.concurrentRunsSerializeWithoutDeadlockOrPartialEffects`; `ProductionRunWorkflowTest.changedReuseOfARequestKeyIsRejected` |
+| `WF-MFG-WIP-SOURCE-03` Inventory or audit failure rolls back issue, run, event and link together | `ProductionRunWorkflowTest.participantFailuresRollBackEverything` |
+| `WF-MFG-WIP-SOURCE-04` viewers and foreign-entity callers cannot resolve or authorize another entity's source event | `ProductionRunWorkflowTest.sourceVerifierScopesLinksAndDeniesUnauthorizedOrMismatchedEvidence` |
+| `WF-MFG-WIP-SOURCE-05` a file-H2 restart preserves the link and return gate | `ProductionRunWipSourceRestartTest.sourceLinkSurvivesFileDatabaseRestartAndExactRetry` |
