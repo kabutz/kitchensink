@@ -35,6 +35,16 @@ returns require a verified-unlinked source line; linked and unknown lines are
 rejected before even an exact return retry. Counts snapshot expected balances
 when opened and post only recorded variances.
 
+WIP-linked production allocations and unused-material returns share the
+source line's cumulative base quantity and allocated cents. For an original
+issue quantity `Q` and value `V`, each event receives
+`round(V × cumulative quantity / Q, 2, HALF_UP) − previously allocated value`,
+so event order cannot change total source cost. With five units valued at EUR
+50.00, production of four units and a one-unit return allocate EUR 40.00 and
+EUR 10.00 in either order. A non-restockable WIP return records its source
+cost in the event but creates a zero-value physical movement; zero-cent
+dispositions are persisted as well.
+
 ## WIP source-line provenance
 
 Each new `ISSUE` and fulfilled `RESERVATION` movement line has one Inventory-owned
@@ -47,9 +57,12 @@ any ordinary return has already committed.
 An older issue line without a source-state row is `UNKNOWN`, not implicitly
 unlinked. `V06003` does not backfill legacy lines, and ordinary `receiveReturn`
 and `/inventory/returns` reject `LINKED` and `UNKNOWN` lines before saved-result
-lookup. This slice does not implement Workflow, WIP disposition events, or a
-WIP-linked return command; ordinary returns remain available for verified
-unlinked source lines only.
+lookup. `recordWipProductionDisposition` and `receiveWipLinkedReturn` require
+an exact Workflow authorization from the optional verifier, append durable
+source-line events, and update the shared cumulative totals atomically. The
+canonical app does not yet provide a Workflow disposition adapter, so these
+commands fail closed when no verifier is configured; they create no
+finished-goods movements or accounting journals.
 
 Document transitions:
 
@@ -76,8 +89,9 @@ mutations, including concurrent issue attempts. These local personas are a
 teaching convenience, not production authentication.
 
 The module migrations are `V06001__inventory_stock_control.sql`, the append-only
-`V06002__inventory_quality_hold.sql` (quality holds, see below), and
-`V06003__inventory_wip_disposition_state.sql`. See
+`V06002__inventory_quality_hold.sql` (quality holds, see below),
+`V06003__inventory_wip_disposition_state.sql`, and
+`V06004__inventory_wip_disposition_events.sql`. See
 `docs/business-rules.md` for rule-to-test evidence,
 `docs/data-dictionary.md` for schema ownership,
 `docs/data-ownership.md` for transaction and integration boundaries, and

@@ -241,6 +241,60 @@ public interface InventoryService {
     void establishWipSourceLink(Actor actor, long entityId, long issueMovementId, int issueLineNumber);
 
     /**
+     * Records the Inventory source-cost allocation authorized by one persisted Workflow production event.
+     * The quantity is in the source SKU's base unit. Production and WIP returns share one cumulative
+     * quantity/cents stream; this operation creates no finished-goods movement or accounting journal.
+     * An exact authorized event retry returns its saved evidence without advancing the stream.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity
+     * @param workflowEventId stable Workflow event identifier
+     * @param issueMovementId posted Inventory issue movement
+     * @param issueLineNumber one-based source line within that movement
+     * @param baseQuantity positive quantity consumed by this production event in Catalog base units
+     * @param requestHash canonical hash of the complete Workflow event and operation payload
+     * @return immutable persisted allocation evidence in the entity's functional currency
+     * @throws IllegalArgumentException if the line is not linked, the event is not authorized, the
+     *         quantity exceeds the remaining source quantity, or the event key has a changed payload
+     * @throws IllegalStateException if the Workflow verifier is missing/fails or stored source evidence is inconsistent
+     * @throws SecurityException if the actor cannot change inventory
+     */
+    InventoryWipDispositionEvent recordWipProductionDisposition(Actor actor, long entityId,
+                                                                 long workflowEventId, long issueMovementId,
+                                                                 int issueLineNumber, BigDecimal baseQuantity,
+                                                                 String requestHash);
+
+    /**
+     * Returns unused WIP-linked material through the same shared source-line quantity/cents stream as
+     * production. A restockable return creates a FIFO layer at the allocated source value; a non-restockable
+     * return creates a zero-value physical movement while preserving its source-cost allocation as scrap evidence.
+     * Exact authorized Workflow event retries return the saved result before checking current bin activity.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity
+     * @param reference entity-unique physical return reference
+     * @param workflowEventId stable Workflow event identifier
+     * @param issueMovementId posted Inventory issue movement
+     * @param issueLineNumber one-based source line within that movement
+     * @param destinationBinId active Inventory destination bin for a new return
+     * @param baseQuantity positive returned quantity in Catalog base units
+     * @param date physical return date, no earlier than the source issue
+     * @param restockable whether returned units re-enter available stock
+     * @param reason required physical return explanation
+     * @param requestHash canonical hash of the complete Workflow event and operation payload
+     * @return immutable persisted disposition evidence, including the physical movement identifier
+     * @throws IllegalArgumentException if the line/event is invalid, the quantity exceeds the remaining
+     *         source quantity, the destination is inactive, or the event key has a changed payload
+     * @throws IllegalStateException if the Workflow verifier is missing/fails or stored source evidence is inconsistent
+     * @throws SecurityException if the actor cannot change inventory
+     */
+    InventoryWipDispositionEvent receiveWipLinkedReturn(Actor actor, long entityId, String reference,
+                                                         long workflowEventId, long issueMovementId,
+                                                         int issueLineNumber, long destinationBinId,
+                                                         BigDecimal baseQuantity, LocalDate date,
+                                                         boolean restockable, String reason, String requestHash);
+
+    /**
      * Places a quality hold on unreserved, unheld stock of one bin/SKU/batch. {@code batchCode} is the
      * lot code (LOT), the serial (SERIAL, exactly one base unit) or {@code @BULK}. The hold lowers
      * availability only; on-hand and FIFO cost are unchanged. {@code holdReference} is the entity-scoped

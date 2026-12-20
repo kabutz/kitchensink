@@ -4,8 +4,8 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-263 / issue #929.
-- **Status:** Documentation proposal only. No WIP disposition API, verifier, migration, or posting is available.
-- **Integrated baseline:** `origin/master` `3373479436853a31ce399a8419ba8ea29c1656fa`.
+- **Status:** The cross-module contract remains PROPOSED. The Inventory source-line gate is integrated; the production-disposition/WIP-return API and `V06004` are implemented in the issue #1050 candidate. Workflow has not wired its verifier/caller, and Manufacturing snapshots or finished receipt/post remain unavailable.
+- **Integrated baseline when drafted:** `origin/master` `3373479436853a31ce399a8419ba8ea29c1656fa`.
 - **Review inputs:** Finance proposal blob `5553c6880e030c14bf50b2d67dd76658bb96ff49`; Manufacturing contract blob `ca38beb4658b6db02119d17fb48c28ccc15a5d30`.
 
 ## Integrated behavior and gap
@@ -14,21 +14,19 @@ AI-generated educational example. Not production software.
   quantity, unit cost and `extendedCost` under `(entityId, movementId, lineNumber)`;
   the public movement read states costs are in functional currency, not a journal
   ([line](../../../erp-inventory/src/main/java/org/kitchensink/erp/inventory/api/InventoryMovementLine.java#L7-L12),
-  [read](../../../erp-inventory/src/main/java/org/kitchensink/erp/inventory/api/InventoryService.java#L259-L270)).
+  [read](../../../erp-inventory/src/main/java/org/kitchensink/erp/inventory/api/InventoryService.java)).
 - Workflow's `issueComponents` is `READ_COMMITTED`/`REQUIRED`: it locks the entity,
   issues through Inventory, maps lines, then records Manufacturing `ProductionRunLine`
   evidence ([workflow](../../../erp-workflow/src/main/java/org/kitchensink/erp/workflow/internal/ProductionRunWorkflowServiceImpl.java#L79-L145),
   [line](../../../erp-manufacturing/src/main/java/org/kitchensink/erp/manufacturing/api/ProductionRunLine.java#L8-L28)).
-  #377/#741 supply component issues and #839–#841 operation-cost inputs; no WIP
-  disposition or finished receipt/post is available. The run DTO is authoritative
-  source-line evidence; memo text is not authorization.
-- `receiveReturn` authorizes actor/entity and validates fields, but returns an existing
-  `(entityId, reference)` movement before loading/classifying its source line
-  ([implementation](../../../erp-inventory/src/main/java/org/kitchensink/erp/inventory/internal/JdbcInventoryService.java#L1207-L1257)).
-  It sums only prior return quantities for overdraw and return-only cent allocation;
-  non-restockable rows advance that sum but have zero physical value
-  ([calculation](../../../erp-inventory/src/main/java/org/kitchensink/erp/inventory/internal/JdbcInventoryService.java#L1261-L1308),
-  [schema](../../../erp-inventory/src/main/resources/META-INF/kitchensink/inventory/db/migration/V06001__inventory_stock_control.sql#L351-L364)).
+  #377/#741 supply component issues and #839–#841 operation-cost inputs. Inventory's
+  gated disposition commands now record source-line evidence, but Workflow does not
+  yet wire a caller/verifier and no finished receipt/post is available. The run DTO is
+  authoritative source-line evidence; memo text is not authorization.
+- `receiveReturn` now locks and classifies its source line before retry lookup and
+  accepts only `VERIFIED_UNLINKED` lines. Its cumulative quantity and cents remain
+  ordinary-return-only; WIP-linked rows are distinguished in Inventory and do not
+  advance that ordinary-return cap.
 - `/inventory/returns` calls this public service directly, so enforcement must be inside
   Inventory ([controller](../../../erp-inventory/src/main/java/org/kitchensink/erp/inventory/web/InventoryController.java#L415-L424)).
   Inventory depends only on foundation/platform/catalog; Workflow already depends on
@@ -42,28 +40,32 @@ stream covers production and WIP returns. Manufacturing #774 remains **PROPOSED*
 adds no finished receipt/WIP post ([blob `ca38beb4`](../manufacturing/production-cost-source-contract.md#L254-L280)).
 The independent completion gate [#742](https://github.com/kabutz/kitchensink/issues/742) remains `status:blocked`.
 
-## Proposed Inventory contract
+## Inventory implementation slice (issue #1050)
 
 Inventory owns the shared stream/local link gate; Workflow persists the authorized
-source event/association; Manufacturing accepted evidence; Accounting journals. No duplicate counters.
+source event/association; Manufacturing accepted evidence; Accounting journals. No
+duplicate counters. Issue #1050 implements only the Inventory side; it creates no
+finished-goods movement or accounting journal.
 
-Add proposed `InventoryWipSourceVerifier` to Inventory's public API; Workflow implements
-it and app composition wires it. Candidate methods are `resolveWipSourceLink(actor,
-entityId, issueMovementId, issueLineNumber)` and `authorizeWipDisposition(actor, entityId,
-workflowEventId, issueMovementId, issueLineNumber, kind, requestHash)`. Return immutable
-classification/authorization evidence, not a Boolean. A `LINKED` result binds a posted
-`ISSUE` line to canonical work-order/run/material-line/event IDs. Caller IDs, source
-type/reference, memo or Boolean are never proof; absent/error/indeterminate is `UNKNOWN`.
+Inventory exposes `InventoryWipSourceVerifier`; Workflow may implement and wire it
+without an Inventory-to-Workflow dependency. Its link resolver and exact-event
+authorizer return immutable classification/authorization evidence, not a Boolean. A
+`LINKED` result binds a posted `ISSUE` line to canonical work-order/run/material-line/
+event IDs. Caller IDs, source type/reference, memo or Boolean are never proof;
+absent/error/indeterminate verification fails closed. No verifier is wired in the
+canonical app yet.
 
-Candidate Inventory operations (signatures/result types require owner acceptance):
+The Inventory operations implemented by issue #1050 are:
 
 - `establishWipSourceLink`: verify/persist a one-time link under the line lock; reject
   if any ordinary return has already committed.
 - `recordWipProductionDisposition`: accept a verified event/base quantity and compute
-  the source-cost increment inside Inventory.
+  the source-cost increment inside Inventory, returning immutable
+  `InventoryWipDispositionEvent` evidence.
 - `receiveWipLinkedReturn`: accept a verified unused-material event and disposition.
   Restockable returns create stock/layer value; non-restockable returns create no stock
-  value but retain source cents in the accepted scrap disposition.
+  value but retain source cents in a `SCRAPPED` disposition event. Ordinary returns are
+  marked `wip_linked = FALSE`; WIP return rows are explicitly distinguished.
 - `receiveReturn` remains for `VERIFIED_UNLINKED` lines only; WIP returns use the
   authorized WIP-specific operation.
 
@@ -175,6 +177,8 @@ verified unlinked lines retain the existing returns-only cumulative-cent rule.
   and legacy-line policy. Keep #742's finished receipt gate separate and blocked until
   its own output/receipt evidence and required owner decisions are integrated.
 
-All signatures and behavior above remain **PROPOSED**, not `AVAILABLE`. No application
-code, schema, tests, finished receipt, account selection, or WIP posting is included;
-this documentation-only issue ran no application tests.
+The Inventory API, schema, and module tests in issue #1050 implement this slice; the
+cross-module contract remains **PROPOSED**, not fully `AVAILABLE`. Workflow verifier/
+caller wiring, Manufacturing disposition snapshots, finished receipt, account
+selection, and journals remain out of scope. See the assigned issue and its pull
+request for exact test evidence and remaining integration boundaries.
