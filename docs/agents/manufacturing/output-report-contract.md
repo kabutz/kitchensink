@@ -271,3 +271,28 @@ not caller payload; obtain costs from their authoritative owners. A changed
 canonical payload with the same key conflicts, while an exact replay returns
 the saved result without new effects. This definition is a proposal, not an
 integrated API contract.
+
+## 8. Receipt replay fingerprint correction after Logistics review (PROPOSED, append-only)
+
+This addendum addresses Logistics' blocking finding on exact proposal blob
+`5aeeda7358b2855700e937a0c5865cfe72bbbbaa` recorded in #930 and assigned as
+#1002. It clarifies only section 7's separate receipt fingerprint; report
+replay is unchanged. Logistics requires an accepted `outputEventId` and stable
+event/line evidence before posting
+(`docs/agents/logistics/finished-receipt-valuation.md`, § Proposed trusted
+Workflow boundary).
+
+Include source `outputEventId` and each selected stable output-line ID, mapped
+to its receipt request-line payload, in the receipt fingerprint alongside
+section 7's destination/date, output SKU, base quantity, tracking mode,
+lot/expiry, and normalized serial fields. Canonicalize by stable output-line
+ID and preserve each source-to-receipt association, including split lines;
+do not fingerprint IDs and receipt payloads as unrelated lists. Resolve the
+event and selected lines in the same authorized entity-scoped snapshot.
+
+For the same entity and request key, an exact fingerprint retry returns the
+saved receipt and links without new Inventory effects. A changed source event,
+selected line set, or source-to-receipt association conflicts before receipt
+creation even if destination/item fields are identical. These checks remain
+**PROPOSED** and do not make an output event, receipt workflow, or API
+`AVAILABLE`.
