@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Objects;
+import java.util.Optional;
 
 /** Immutable evidence that an authorized user accepted actual time for a frozen work-order operation.
  *
@@ -25,12 +26,14 @@ import java.util.Objects;
  * @param overheadAmount rounded overhead amount in exact cents
  * @param confirmedAt UTC confirmation timestamp
  * @param confirmedBy authorized actor identifier
+ * @param reversal immutable reversal evidence, if this confirmation was reversed
  */
 public record OperationConfirmation(long id, long entityId, long workOrderId, int operationSequence,
                                      long workCenterId, BigDecimal actualMinutes, LocalDate confirmedOn,
                                      String currency, BigDecimal hourlyRateApplied, BigDecimal overheadPercentApplied,
                                      long laborAllocationId, BigDecimal laborAmount, long overheadAllocationId,
-                                     BigDecimal overheadAmount, Instant confirmedAt, String confirmedBy) {
+                                     BigDecimal overheadAmount, Instant confirmedAt, String confirmedBy,
+                                     Optional<OperationReversal> reversal) {
     /** Validates the persisted confirmation snapshot and its two immutable allocation references. */
     public OperationConfirmation {
         Objects.requireNonNull(actualMinutes, "actualMinutes");
@@ -42,6 +45,7 @@ public record OperationConfirmation(long id, long entityId, long workOrderId, in
         Objects.requireNonNull(overheadAmount, "overheadAmount");
         Objects.requireNonNull(confirmedAt, "confirmedAt");
         Objects.requireNonNull(confirmedBy, "confirmedBy");
+        Objects.requireNonNull(reversal, "reversal");
         if (id < 1 || entityId < 1 || workOrderId < 1 || operationSequence < 1 || workCenterId < 1
                 || laborAllocationId < 1 || overheadAllocationId < 1 || laborAllocationId == overheadAllocationId
                 || !currency.matches("[A-Z]{3}") || actualMinutes.signum() < 0
