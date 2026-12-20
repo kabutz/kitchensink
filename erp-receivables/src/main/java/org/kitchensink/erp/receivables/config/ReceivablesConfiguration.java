@@ -3,10 +3,16 @@
 package org.kitchensink.erp.receivables.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -25,6 +31,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class ReceivablesConfiguration {
     /** Creates the Receivables module composition. */
     public ReceivablesConfiguration() {}
+
+    /**
+     * Registers Receivables pages in the shared application navigation.
+     * @return Receivables navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor receivablesNavigationContributor() {
+        return () -> List.of(new NavigationEntry("receivables", "receivables", NavigationGroup.FINANCE, 0,
+                "Accounts Receivable", "/receivables", "receivables",
+                List.of("/receivables", "/receivables/invoices/{id}", "/receivables/debits/{id}",
+                        "/receivables/credits/{id}", "/receivables/payments", "/receivables/payments/{id}",
+                        "/receivables/aging", "/receivables/collections", "/receivables/statements",
+                        "/receivables/dunning"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
+    }
 
     /** Supplies a UTC clock for invoice, credit and payment dates. */
     @Bean

@@ -2,9 +2,15 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.risk.config;
 
+import java.util.List;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -24,6 +30,21 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class RiskConfiguration {
     /** Creates the Risk module composition. */
     public RiskConfiguration() {}
+
+    /**
+     * Registers Risk pages in the shared application navigation.
+     * @return Risk navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor riskNavigationContributor() {
+        return () -> List.of(new NavigationEntry("risk", "risk", NavigationGroup.MANAGEMENT, 0,
+                "Risk", "/risk", "reports",
+                List.of("/risk", "/risk/items/{id}", "/risk/exposure", "/risk/concentration",
+                        "/risk/overdue", "/risk/fx", "/risk/obsolete", "/risk/incidents",
+                        "/risk/scenarios", "/risk/scenarios/{id}", "/risk/scenario-comparisons",
+                        "/risk/scenario-comparisons/{id}"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
+    }
 
     /**
      * Creates the entity-scoped Risk service.
