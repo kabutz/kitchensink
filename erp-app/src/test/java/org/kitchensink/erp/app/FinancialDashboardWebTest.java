@@ -89,8 +89,9 @@ class FinancialDashboardWebTest {
         assertTrue(html.contains("<td>CURRENT-RESULT</td>"));
         assertTrue(html.contains("Cumulative through " + DATE));
         assertTrue(html.contains(currentResult.amount().toPlainString()));
-        assertTrue(html.contains("Not available"));
-        assertFalse(html.contains("Revenue YTD"));
+        assertTrue(html.contains("Not yet reported"));
+        assertTrue(html.contains("Revenue YTD"));
+        assertFalse(html.contains("<h3>Revenue YTD</h3>"));
         assertFalse(html.contains("Total assets"));
         assertFalse(html.contains("No reporting data is available"));
     }

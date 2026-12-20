@@ -12,12 +12,23 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
+import java.util.stream.Collectors;
+import org.kitchensink.erp.accounting.api.AccountType;
+import org.kitchensink.erp.accounting.api.AccountingAccount;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.FinancialStatement;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.LocalPersona;
 import org.kitchensink.erp.platform.api.Notification;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.AgingBucketCode;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -36,20 +47,39 @@ import org.springframework.web.server.ResponseStatusException;
 public class UiController {
     private static final DateTimeFormatter AS_OF_FORMAT =
             DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm z", Locale.ENGLISH);
+    private static final List<SalesOrderStatus> OPEN_ORDER_STATUSES = List.of(
+            SalesOrderStatus.ON_HOLD,
+            SalesOrderStatus.OPEN,
+            SalesOrderStatus.PARTIALLY_RESERVED,
+            SalesOrderStatus.READY_TO_FULFILL,
+            SalesOrderStatus.PARTIALLY_FULFILLED);
 
     private final PlatformService platform;
+    private final AccountingService accounting;
+    private final SalesService sales;
+    private final InventoryService inventory;
+    private final ReceivablesService receivables;
     private final ReportingService reporting;
     private final String correspondingSourceUrl;
 
     /**
      * Creates the UI controller.
      * @param platform public platform services for the active local persona and entity
+     * @param accounting public entity-scoped ledger queries
+     * @param sales public entity-scoped sales-order queries
+     * @param inventory public entity-scoped inventory valuation query
+     * @param receivables public entity-scoped aging query
      * @param reporting public entity-scoped financial reporting query
      * @param correspondingSourceUrl URL to the source corresponding to this deployment, or blank
      */
-    public UiController(PlatformService platform, ReportingService reporting,
+    public UiController(PlatformService platform, AccountingService accounting, SalesService sales,
+            InventoryService inventory, ReceivablesService receivables, ReportingService reporting,
             @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
         this.platform = platform;
+        this.accounting = accounting;
+        this.sales = sales;
+        this.inventory = inventory;
+        this.receivables = receivables;
         this.reporting = reporting;
         if (!correspondingSourceUrl.isBlank()) {
             URI source = URI.create(correspondingSourceUrl);
@@ -62,7 +92,7 @@ public class UiController {
     }
 
     /**
-     * Displays the selected entity's ledger statements and local notifications.
+     * Displays the selected entity's available business metrics, ledger statements and local notifications.
      * @param startsOn inclusive P&amp;L posting-date start, defaulting to January 1 of {@code asOf}'s year
      * @param endsOn inclusive P&amp;L posting-date end, defaulting to {@code asOf}
      * @param asOf inclusive balance-sheet posting-date cutoff, defaulting to the entity's local date
@@ -100,8 +130,155 @@ public class UiController {
         model.addAttribute("balanceCheckAmount", financialDashboard.balanceSheet().currency() + " "
                 + financialDashboard.balanceSheet().total().toPlainString());
         model.addAttribute("balanceCheckTone", balanceCheckBalanced ? "teal" : "red");
+        DashboardMetrics dashboardMetrics = dashboardMetrics(context, reportAsOf);
+        model.addAttribute("dashboardKpis", dashboardMetrics.kpis());
+        model.addAttribute("notReportedMetrics", dashboardMetrics.notReported());
+        model.addAttribute("notAuthorizedMetrics", dashboardMetrics.notAuthorized());
+        model.addAttribute("receivablesAging", dashboardMetrics.receivablesAging());
         return "app/dashboard";
     }
+
+    private DashboardMetrics dashboardMetrics(ShellContext context, LocalDate asOf) {
+        List<DashboardKpi> kpis = new ArrayList<>();
+        List<String> notReported = new ArrayList<>();
+        List<String> notAuthorized = new ArrayList<>();
+        addRevenueYtd(context, asOf, kpis, notReported, notAuthorized);
+        addOpenOrders(context, kpis, notAuthorized);
+        addInventoryValue(context, kpis, notAuthorized);
+        ChartPresentation.AgingDonut agingChart = addAgingReceivables(context, asOf, kpis, notAuthorized);
+        notReported.addAll(List.of("Purchase Pipeline", "Service Tickets", "Risk Alerts"));
+        return new DashboardMetrics(List.copyOf(kpis), String.join(", ", notReported),
+                String.join(", ", notAuthorized), agingChart);
+    }
+
+    private void addRevenueYtd(ShellContext context, LocalDate asOf, List<DashboardKpi> kpis,
+                               List<String> notReported, List<String> notAuthorized) {
+        Actor actor = context.actor();
+        long entityId = context.selectedEntity().id();
+        try {
+            var fiscalYear = platform.fiscalYearOn(actor, entityId, asOf);
+            if (fiscalYear.isEmpty()) {
+                notReported.add("Revenue YTD");
+                return;
+            }
+            Set<Long> revenueAccounts = accounting.accounts(actor, entityId, false).stream()
+                    .filter(account -> account.type() == AccountType.REVENUE)
+                    .map(AccountingAccount::id)
+                    .collect(Collectors.toSet());
+            FinancialStatement current = accounting.profitAndLoss(actor, entityId,
+                    fiscalYear.get().startsOn(), asOf);
+            BigDecimal currentRevenue = revenueAmount(current, revenueAccounts);
+            LocalDate previousAsOf = asOf.minusYears(1);
+            BigDecimal previousRevenue = platform.fiscalPeriodOn(actor, entityId, previousAsOf).isPresent()
+                    ? revenueAmount(accounting.profitAndLoss(actor, entityId,
+                            fiscalYear.get().startsOn().minusYears(1), previousAsOf), revenueAccounts)
+                    : null;
+            BigDecimal change = previousRevenue == null ? null : currentRevenue.subtract(previousRevenue);
+            String comparator = previousRevenue == null ? "No comparison available"
+                    : "vs prior year (" + currencyAmount(current.currency(), previousRevenue) + ")";
+            String trend = change == null ? null : signedCurrencyAmount(current.currency(), change);
+            String trendDirection = change == null ? null
+                    : change.signum() > 0 ? "up" : change.signum() < 0 ? "down" : "flat";
+            String href = "/reporting/financial-dashboard?startsOn=" + fiscalYear.get().startsOn()
+                    + "&endsOn=" + asOf + "&asOf=" + asOf;
+            kpis.add(new DashboardKpi("Revenue YTD", "reports",
+                    currentRevenue.signum() < 0 ? "red" : "green",
+                    currencyAmount(current.currency(), currentRevenue), trend, trendDirection,
+                    comparator, href, null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Revenue YTD");
+        }
+    }
+
+
+    private void addOpenOrders(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+        try {
+            long total = OPEN_ORDER_STATUSES.stream()
+                    .mapToLong(status -> sales.searchOrders(context.actor(), context.selectedEntity().id(),
+                            "", status, 0, 1).total())
+                    .sum();
+            kpis.add(new DashboardKpi("Open Orders", "orders", "blue", Long.toString(total), null, null,
+                    "Includes orders on credit hold · No comparison available", "/sales", null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Open Orders");
+        }
+    }
+
+    private void addInventoryValue(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+        try {
+            BigDecimal value = inventory.valuation(context.actor(), context.selectedEntity().id(), null).totalValue();
+            String currency = context.selectedEntity().currency();
+            kpis.add(new DashboardKpi("Inventory Value", "inventory", "amber", currencyAmount(currency, value),
+                    null, null, "Current FIFO carrying cost · No comparison available",
+                    "/inventory/valuation", null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Inventory Value");
+        }
+    }
+
+    private ChartPresentation.AgingDonut addAgingReceivables(ShellContext context, LocalDate asOf,
+            List<DashboardKpi> kpis, List<String> notAuthorized) {
+        try {
+            var buckets = receivables.aging(context.actor(), context.selectedEntity().id(), asOf);
+            BigDecimal total = buckets.stream().map(bucket -> bucket.amount())
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal overdue = buckets.stream().filter(bucket -> bucket.code() != AgingBucketCode.CURRENT)
+                    .map(bucket -> bucket.amount()).reduce(BigDecimal.ZERO, BigDecimal::add);
+            String currency = context.selectedEntity().currency();
+            List<ChartPresentation.AgingBucket> chartBuckets = buckets.stream()
+                    .map(bucket -> new ChartPresentation.AgingBucket(agingLabel(bucket.code()), bucket.amount(),
+                            agingTone(bucket.code())))
+                    .toList();
+            ChartPresentation.AgingDonut chart = ChartPresentation.aging("dashboard-receivables-aging",
+                    "Receivables aging", currency, chartBuckets);
+            String href = "/receivables/aging?asOf=" + asOf;
+            kpis.add(new DashboardKpi("Aging Receivables", "receivables",
+                    overdue.signum() > 0 ? "red" : "teal",
+                    currencyAmount(currency, total), null, null,
+                    "Current open balances · overdue " + currencyAmount(currency, overdue)
+                            + " · No comparison available", href, null));
+            return chart;
+        } catch (SecurityException ex) {
+            notAuthorized.add("Aging Receivables");
+            return null;
+        }
+    }
+
+
+    private static String agingLabel(AgingBucketCode code) {
+        return switch (code) {
+            case CURRENT -> "Current";
+            case DAYS_1_30 -> "1–30 days overdue";
+            case DAYS_31_60 -> "31–60 days overdue";
+            case DAYS_61_90 -> "61–90 days overdue";
+            case DAYS_90_PLUS -> "Over 90 days overdue";
+        };
+    }
+
+    private static String agingTone(AgingBucketCode code) {
+        return switch (code) {
+            case CURRENT -> "blue";
+            case DAYS_1_30 -> "teal";
+            case DAYS_31_60 -> "green";
+            case DAYS_61_90 -> "amber";
+            case DAYS_90_PLUS -> "red";
+        };
+    }
+
+    private static String currencyAmount(String currency, BigDecimal amount) {
+        return currency + " " + amount.toPlainString();
+    }
+
+    private static BigDecimal revenueAmount(FinancialStatement statement, Set<Long> revenueAccounts) {
+        return statement.rows().stream().filter(row -> revenueAccounts.contains(row.accountId()))
+                .map(row -> row.amount()).reduce(BigDecimal.ZERO, BigDecimal::add);
+    }
+
+    private static String signedCurrencyAmount(String currency, BigDecimal amount) {
+        return amount.signum() > 0 ? "+" + currencyAmount(currency, amount)
+                : currencyAmount(currency, amount);
+    }
+
 
     /**
      * Displays explicitly fictional examples of the reusable UI components.
@@ -208,5 +385,14 @@ public class UiController {
                                 List<LocalPersona> personaChoices, ZoneId timeZone,
                                 List<Notification> notifications, long unreadCount,
                                 String organization, String error) {
+    }
+
+    /** One source-backed KPI formatted for the dashboard's shared card fragment. */
+    public record DashboardKpi(String title, String icon, String tone, String value, String trend,
+                               String trendDirection, String comparator, String href, String unavailableReason) {
+    }
+
+    private record DashboardMetrics(List<DashboardKpi> kpis, String notReported, String notAuthorized,
+                                    ChartPresentation.AgingDonut receivablesAging) {
     }
 }
