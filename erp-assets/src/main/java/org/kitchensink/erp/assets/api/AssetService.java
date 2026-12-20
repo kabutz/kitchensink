@@ -321,11 +321,11 @@ public interface AssetService {
      * @param actor administrator
      * @param entityId owning legal entity
      * @param assetId entity-owned registered asset
-     * @param request stable event source, Workflow posting ID, and posted journal ID
+     * @param request stable event source, Workflow posting ID, posted journal ID, and disposal receivable identity when required
      * @return the new or exactly replayed evidence entry
      * @throws IllegalArgumentException if the asset, source or journal is invalid or a retry changes its payload
-     * @throws IllegalStateException if the journal is not posted or its lines do not match the asset cost or approved
-     *                               preview roles and amount
+     * @throws IllegalStateException if the journal is not posted or its lines do not match the asset cost, approved
+     *                               preview, or confirmed disposal vector
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     AssetLedgerPosting recordLedgerPosting(Actor actor, long entityId, long assetId,

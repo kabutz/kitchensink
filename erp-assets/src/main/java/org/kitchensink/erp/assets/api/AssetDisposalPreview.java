@@ -19,7 +19,7 @@ import java.time.LocalDate;
  * @param reference entity-unique disposal reference
  * @param reason disposal rationale
  * @param idempotencyKey exact request replay key
- * @param ledgerStatus explicitly NOT_POSTED
+ * @param ledgerStatus NOT_POSTED until disposal ledger evidence is recorded, then DISPOSAL_POSTED
  * @param createdAt disposal preview creation instant
  */
 public record AssetDisposalPreview(long id, long entityId, long assetId, LocalDate disposedOn,

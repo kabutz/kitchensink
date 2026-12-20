@@ -5,7 +5,7 @@ AI-generated educational example. Not production software.
 
 **Work package:** KS-REC-209 / issue #764
 
-**Status:** **PARTIALLY IMPLEMENTED** by issues #780 and #790; capitalization, approved depreciation/impairment evidence and exact capitalization reversal are available. Disposal evidence and coordinated Workflow posting remain unavailable.
+**Status:** **PARTIALLY IMPLEMENTED** by issues #780, #790 and #916; capitalization, approved depreciation/impairment evidence, exact capitalization reversal and the Assets disposal evidence record/read/status/validation surface are available. Coordinated Workflow posting, Receivables verification and disposal reconciliation remain unavailable.
 
 ## Purpose and ownership
 
@@ -15,10 +15,11 @@ requires Assets to retain immutable evidence after Workflow posts a journal.
 Issue #780 implements the Assets evidence API and `V19002` persistence for
 capitalization and its exact Accounting reversal. Issue #790 extends evidence
 to approved depreciation and impairment previews with `V19003` persistence.
-`Asset.ledgerStatus` remains derived only from capitalization evidence;
-`AssetService.postingSource` remains a read-only handoff for approved preview
-and confirmed disposal facts. Assets still exposes no journal-creation path or
-Workflow coordinator, and disposal evidence remains unavailable.
+Issue #916 adds confirmed-disposal evidence, immutable disposal facts, status
+derivation and validation with `V19004`. `AssetService.postingSource` remains a
+read-only handoff for approved previews and confirmed disposal facts. Assets
+still exposes no journal-creation path or Workflow coordinator; the accepted
+Workflow/Receivables posting flow and disposal reconciliation remain unavailable.
 
 Workflow owns the transaction coordinating source validation, Accounting's
 journal, Assets evidence and Workflow's result. Accounting alone creates and
@@ -31,8 +32,9 @@ Accounting or Workflow tables, or depend on Workflow.
 
 The following types and methods are in the exported
 `org.kitchensink.erp.assets.api` package. `recordLedgerPosting` accepts
-`CAPITALIZATION`, `DEPRECIATION` and `IMPAIRMENT`; `DISPOSAL` remains rejected.
-The separate capitalization-reversal method is available.
+`CAPITALIZATION`, `DEPRECIATION`, `IMPAIRMENT` and the confirmed `DISPOSAL`
+event. The separate capitalization-reversal method is available; disposal
+reversal remains unavailable.
 
 ```java
 public enum AssetLedgerPostingEventType {
@@ -44,7 +46,13 @@ public record AssetLedgerPostingRequest(
         String eventSourceType,
         String eventSourceReference,
         long workflowPostingId,
-        long journalId) {}
+        long journalId,
+        Long proceedsReceivableId) {
+    public AssetLedgerPostingRequest(AssetLedgerPostingEventType eventType, String eventSourceType,
+                                    String eventSourceReference, long workflowPostingId, long journalId) {
+        this(eventType, eventSourceType, eventSourceReference, workflowPostingId, journalId, null);
+    }
+}
 
 public record AssetLedgerPosting(
         long id, long entityId, long assetId, AssetLedgerPostingEventType eventType,
@@ -53,7 +61,20 @@ public record AssetLedgerPosting(
         BigDecimal eventAmount, String currency, LocalDate effectiveOn,
         Long reversesEvidenceId, Long reversedJournalId,
         String reversalReference, String reversalReason,
-        String recordedBy, Instant recordedAt) {}
+        String recordedBy, Instant recordedAt, AssetDisposalLedgerFacts disposalFacts) {}
+
+public record AssetDisposalLedgerFacts(
+        BigDecimal costAmount,
+        BigDecimal accumulatedDepreciation,
+        BigDecimal accumulatedImpairment,
+        BigDecimal proceeds,
+        BigDecimal gain,
+        BigDecimal loss,
+        Long proceedsReceivableId) {}
+
+public enum AssetLedgerStatus {
+    NOT_POSTED, PREVIEW_ONLY, POSTED, REVERSED, DISPOSAL_POSTED
+}
 
 AssetLedgerPosting recordLedgerPosting(
         Actor actor, long entityId, long assetId, AssetLedgerPostingRequest request);
@@ -73,10 +94,12 @@ For capitalization, Assets derives the amount and currency from the
 entity-owned asset and the effective date from the matching posted journal.
 For depreciation and impairment, it derives the exact amount, effective date
 and currency from the corresponding approved Assets preview. The request cannot
-override these facts. Disposal amounts described below remain future contract
-scope; a disposal journal, if separately accepted, must be validated against
-the complete cost/contra/proceeds/gain-or-loss vector, not by comparing its
-total debits with carrying value. For a reversal,
+override these facts. For disposal, Assets reads the confirmed source and
+derives net book value only from active capitalization and still-posted
+depreciation/impairment evidence; the request cannot override its cost, contra,
+proceeds, gain/loss, date or currency. It validates the complete mapped
+cost/contra/proceeds/gain-or-loss journal vector, not total debits against
+carrying value. For a reversal,
 `workflowPostingId` identifies the original Workflow posting being reversed;
 the row retains both the original evidence ID and original journal ID as well
 as the new Accounting reversal journal ID. Reversal source keys are derived
@@ -128,8 +151,10 @@ it does not read Payables or trust `acquisitionReference`. For depreciation
 and impairment, use the existing public
 `AssetService.postingSource(actor, entityId, assetId, eventType, eventId)`
 and the corresponding persisted Assets records. Pending previews cannot be
-recorded. Disposal source facts remain read-only and unrecordable. A dependent
-journal cannot be recorded without an active capitalization evidence entry.
+recorded. For disposal, the confirmed source is read-only and recordable only
+after a matching posted Accounting journal exists; Assets does not verify a
+Receivables owner record. A dependent journal cannot be recorded without
+active capitalization evidence.
 
 The exact EUR fixtures in the Finance decision apply:
 
@@ -262,7 +287,7 @@ the unique source/journal constraints are preserved; disposal remains excluded.
   no Workflow dependency. Migration upgrade ordering remains a Core/Integration
   responsibility.
 
-## Append-only proposal: disposal ledger evidence (#791)
+## Accepted Assets disposal evidence slice (#791; implemented by #916)
 
 This addendum extends the evidence boundary above without changing earlier
 review history. It is consistent with the fixed-asset disposal examples and
@@ -271,10 +296,11 @@ Receivables producer proposal in #643 (document blob
 `5bf9a4dcda586c0bfb0708147c9d8e1b633deae8`), and the Assets evidence
 contract baseline blob `97a98fba536dbcd7aa160bb2de4ff6764dbfbd24`, as
 extended by #780 and #790. The examples below are contract fixtures, not
-statutory accounting advice. Every API, state, migration and posting behavior
-in this append remains **PROPOSED**; nothing is declared **AVAILABLE**.
+statutory accounting advice. The Assets API, state, persistence and validation
+surface in this section are implemented by #916. The coordinated Workflow and
+Receivables posting behavior remains **PROPOSED** and unavailable.
 
-### Proposed event and evidence API
+### Confirmed disposal source and evidence API
 
 The disposal source remains the confirmed, entity-owned event returned by
 `AssetService.postingSource(actor, entityId, assetId,
@@ -285,7 +311,7 @@ ID. The confirmed disposal date, currency, proceeds, carrying value and
 estimated gain/loss are read from this source, not supplied again by Workflow.
 `acquisitionReference` remains descriptive and is not source proof.
 
-Proposed Assets write:
+Implemented Assets API surface:
 
 ```java
 public record AssetLedgerPostingRequest(
@@ -310,10 +336,12 @@ public record AssetDisposalLedgerFacts(
 ```
 
 For `DISPOSAL`, require `eventType == DISPOSAL` and the exact `FA-DISPOSAL`
-event source pair above. `proceedsReceivableId` is the Receivables
-`AssetDisposalReceivable.invoiceId` verified by Workflow and is required for
-positive proceeds; it is null for exactly zero proceeds. It is null for all
-other event types. Retain the existing five-argument request constructor as a
+event source pair above. `proceedsReceivableId` is an opaque positive
+Receivables identifier supplied for positive proceeds; the Assets API validates
+its shape and uniqueness but does not verify an owner record. The intended
+Workflow caller verifies the `AssetDisposalReceivable.invoiceId` first; that
+coordinator remains proposed. The ID is null for exactly zero proceeds and for
+all other event types. The existing five-argument request constructor remains a
 compatibility overload. Append nullable `disposalFacts` to
 `AssetLedgerPosting` as its final component, with a compatibility constructor
 for the existing component list; it is null for other event types and contains
@@ -373,9 +401,10 @@ request-bearing operation is required for positive proceeds and rejected for
 zero proceeds. Workflow first verifies the confirmed source through
 `AssetService.postingSource`, then derives the Receivables reference and
 source key from `(entityId, confirmedDisposalId)`; callers cannot supply or
-change either key. Only this Workflow path may invoke the disposal evidence
-write, and only after its public-API verification; an Assets caller cannot
-claim that an arbitrary Receivables ID has been verified. For positive
+change either key. In the proposed Workflow implementation, only a fully
+verified public-API record may be passed to Assets. The current Assets API
+does not identify its caller or verify that an arbitrary positive ID belongs
+to a Receivables record. For positive
 proceeds, Workflow creates and posts the
 Receivables invoice through its public API in the same transaction, then
 verifies the resulting disposal receivable as above before recording Assets
@@ -449,12 +478,12 @@ explicit effective zero-rate/exempt tax rule, not an implicit tax default.
 
 Operational confirmation already sets `AssetStatus.DISPOSED`; that status
 does not prove a posted journal. Until disposal evidence is recorded,
-`AssetLedgerStatus` remains its existing evidence-derived value. Propose a
-new `AssetLedgerStatus.DISPOSAL_POSTED`, derived only after an active disposal
-evidence row is recorded; do not overload `POSTED`, which currently denotes
+`AssetLedgerStatus` remains its capitalization-derived value. The Assets
+implementation adds `AssetLedgerStatus.DISPOSAL_POSTED`, derived only after a
+disposal evidence row is recorded; it does not overload `POSTED`, which denotes
 active capitalization evidence. For a disposed asset, `DISPOSAL_POSTED` takes
-precedence over the capitalization-derived states; the operational status
-remains `DISPOSED` before and after ledger posting. The proposed disposal state has no exit in
+precedence over the capitalization-derived states; operational status remains
+`DISPOSED` before and after ledger posting. The disposal state has no exit in
 this slice: disposal reversal is explicitly unavailable. Neither
 `recordCapitalizationReversal` nor a generic `REVERSAL` journal may reverse a
 disposal. A future reversal requires a separately accepted, atomic
@@ -483,19 +512,17 @@ neither disposal evidence nor an Assets success-history event.
 
 ### Additive persistence and module boundaries
 
-If accepted, use a new append-only
+Issue #916 implements the accepted Assets slice in the append-only
 `V19004__assets_disposal_ledger_evidence.sql` under
-`erp-assets/src/main/resources/META-INF/kitchensink/assets/db/migration/`; do
-not edit `V19002` or `V19003`. Extend the event-type check to include `DISPOSAL` and keep every
-disposal reversal field null because reversal is unavailable. Add nullable
-`DECIMAL(19,2)` disposal snapshot columns for cost, accumulated depreciation,
+`erp-assets/src/main/resources/META-INF/kitchensink/assets/db/migration/`;
+`V19002` and `V19003` remain unchanged. The migration extends the event-type
+check to include `DISPOSAL`, keeps every disposal reversal field null, and adds
+nullable `DECIMAL(19,2)` snapshots for cost, accumulated depreciation,
 accumulated impairment, proceeds, gain and loss, plus a nullable positive
-`BIGINT` `proceeds_receivable_id`; set the existing `event_amount` to `NBV`.
-Because `V19002` defines `event_amount` with an inline
-`CHECK (event_amount > 0)`, `V19004` must locate and drop that inherited
-positive-only check (by its expression, as `V19003` does for its replaced
-checks) before adding the disposal-specific check below. Do not edit the applied
-migration:
+`BIGINT` `proceeds_receivable_id`; `event_amount` stores `NBV`. Because
+`V19002` defines `event_amount` with an inline `CHECK (event_amount > 0)`,
+`V19004` locates and drops that inherited positive-only check by expression
+before adding the disposal-specific check below:
 
 ```sql
 ALTER TABLE assets_ledger_posting_evidence
@@ -505,33 +532,32 @@ ALTER TABLE assets_ledger_posting_evidence
     );
 ```
 
-This permits a zero NBV only for `DISPOSAL`; all other event types retain the
-strictly positive amount rule. Require the snapshots for `DISPOSAL`, require
-them to be null for other event types, and enforce nonnegative exact-currency
+The check permits zero NBV only for `DISPOSAL`; all other event types retain
+the strictly positive amount rule. The schema requires disposal snapshots and
+requires them to be null for other event types, enforces nonnegative exact
 amounts, `NBV = cost - accumulated depreciation - accumulated impairment`,
 mutually exclusive gain/loss with the formulas above, and a receivable ID iff
-proceeds are positive. Preserve the existing unique event-source, Accounting-source,
-journal and reversal constraints; add entity-scoped uniqueness for a non-null
-receivable ID. The Receivables ID is an opaque public reference with no
-cross-module foreign key. Keep entity/asset ownership and history indexes.
+proceeds are positive. It preserves the existing unique event-source,
+Accounting-source, journal and reversal constraints and adds entity-scoped
+uniqueness for a non-null receivable ID. The Receivables ID is an opaque public
+reference with no cross-module foreign key; entity/asset ownership and history
+indexes remain in place.
 
 Assets uses only its existing Accounting public edge; it adds no edge to
-Receivables or Workflow and reads no foreign tables. Workflow verifies both
-owner records through `AssetService` and `ReceivablesService` public APIs. At
-the `origin/master` baseline for this proposal, both
+Receivables or Workflow and reads no foreign tables. Workflow must verify both
+owner records through `AssetService` and `ReceivablesService` public APIs. The
+existing project/module graph includes these direct Maven/JPMS edges:
 `org.kitchensink.erp.workflow -> org.kitchensink.erp.assets` and
-`org.kitchensink.erp.workflow -> org.kitchensink.erp.receivables` already
-exist as direct Maven/JPMS edges; no new edge is proposed. This corrects the
-module boundaries stated above. It does not make the current capitalization-only
-Workflow service a disposal path, add a migration or registration, or change
-any applied migration.
+`org.kitchensink.erp.workflow -> org.kitchensink.erp.receivables`; no new edge
+is needed. This corrects the module boundaries stated above. The Assets
+implementation does not add a Workflow coordinator, Receivables integration,
+UI registration or changes to the applied migrations preceding `V19004`.
 
-All signatures, `DISPOSAL_POSTED`, `V19004`, evidence snapshots, exact
-validation and coordinated posting above remain **PROPOSED** pending the
-required exact-blob owner reviews and separately authorized implementation.
-This documentation does not add application code, a migration, registration,
-account roles or mappings, and does not unblock issue #263 or make disposal
-posting available.
+The Assets signatures, `DISPOSAL_POSTED`, `V19004`, evidence snapshots and
+exact validation surface are implemented by issue #916. The coordinated
+Workflow posting and Receivables verification above remain **PROPOSED**; this
+Assets implementation does not complete issue #263's end-to-end Workflow path
+or add UI registration, account roles or mappings.
 
 ### V19004 check correction and verification (#891)
 
@@ -539,8 +565,8 @@ The source is [`V19003__assets_depreciation_impairment_evidence.sql`](../../../e
 It defines separate `ck_assets_ledger_event_type` and
 `ck_assets_ledger_reversal_fields` checks; extending only the event-type check
 would still reject a disposal row. Because `V19003` is applied and immutable,
-the proposed append-only `V19004` must replace both checks with these
-equivalent expressions. It must drop and recreate
+the append-only `V19004` replaces both checks with these equivalent
+expressions. It drops and recreates
 `ck_assets_ledger_event_type` with:
 
 ```sql
@@ -563,25 +589,21 @@ CHECK (
 
 Thus `DISPOSAL` is accepted only as a forward event with all four reversal
 fields null; only `CAPITALIZATION_REVERSAL` may carry them, and it still
-requires every field. Regression coverage must accept disposal with null
-reversal fields and reject it when any individual field is populated (exercise
-each field independently); retain the existing forward-event and complete
-capitalization-reversal cases, and reject a capitalization reversal missing
-any required field.
+requires every field. `AssetsDisposalLedgerMigrationTest` accepts disposal
+with null reversal fields and rejects it when any individual field is
+populated; it also rejects a capitalization reversal missing each required
+field independently.
 
-The replacement `ck_assets_ledger_event_amount` check must accept a disposal
-with `event_amount = 0.00` and reject a negative disposal amount. For every
+The replacement `ck_assets_ledger_event_amount` check accepts a disposal with
+`event_amount = 0.00` and rejects a negative disposal amount. For every
 non-disposal event type (`CAPITALIZATION`, `DEPRECIATION`, `IMPAIRMENT` and
-`CAPITALIZATION_REVERSAL`), verify that zero and negative amounts remain
-rejected while positive amounts are accepted. Include both zero-NBV fixtures
-above in the disposal behavior coverage so the `NBV = event_amount = 0.00`
-case is exercised with zero and positive proceeds.
+`CAPITALIZATION_REVERSAL`), the migration test rejects zero and negative
+amounts; positive forward events and a complete capitalization reversal are
+accepted. Both zero-NBV fixtures exercise `NBV = event_amount = 0.00` with zero
+and positive proceeds.
 
-Verify `V19004` on both a fresh install and an upgrade from the previous
-integrated baseline. Where higher-version migrations are already installed,
-assert the normal `OUT_OF_ORDER` application; compare the resulting event-type,
-reversal-field and event-amount check constraints across both paths, not only
-migration success, and run the event-amount acceptance/rejection cases against
-each resulting schema. Do not repair, baseline or edit `V19003`. This correction
-describes proposed persistence constraints only and does not claim disposal API
-or posting availability.
+`AssetsDisposalLedgerMigrationTest` verifies `V19004` on a fresh install and
+an upgrade from `V19003` with higher version `20001` already installed. It
+asserts normal `OUT_OF_ORDER` application, compares event-type, reversal-field
+and event-amount check constraints across both paths, and runs acceptance and
+rejection cases against each schema. `V19003` remains unchanged.
