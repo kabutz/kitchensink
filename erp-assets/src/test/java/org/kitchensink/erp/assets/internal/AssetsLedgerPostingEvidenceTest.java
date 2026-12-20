@@ -324,8 +324,14 @@ class AssetsLedgerPostingEvidenceTest {
         assertEquals(AssetStatus.DISPOSED, assets.asset(ADMIN, entityId, assetId).status());
         assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
         assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.disposalPreview(ADMIN, entityId, assetId).ledgerStatus());
-        assertThrows(IllegalStateException.class,
-                () -> assets.ledgerReconciliation(ADMIN, entityId, disposedOn));
+        AssetLedgerReconciliation reconciliation = assets.ledgerReconciliation(ADMIN, entityId, disposedOn);
+        assertEquals(ZERO, reconciliation.registerGrossCost());
+        assertEquals(ZERO, reconciliation.ledgerGrossCost());
+        assertEquals(ZERO, reconciliation.registerAccumulatedDepreciation());
+        assertEquals(ZERO, reconciliation.ledgerAccumulatedDepreciation());
+        assertEquals(ZERO, reconciliation.registerNetCarryingValue());
+        assertEquals(ZERO, reconciliation.ledgerNetCarryingValue());
+        assertEquals(ZERO, reconciliation.netCarryingValueVariance());
         assertEquals(12, evidenceHistoryCount(entityId, assetId));
     }
 
@@ -870,23 +876,169 @@ class AssetsLedgerPostingEvidenceTest {
     }
 
     @Test
-    void rejectsConfirmedDisposalForCutoffsThatIncludeUnsupportedEvent() {
+    void reconcilesDisposalFactsAtInclusiveCutoffWithoutIncludingProceedsOrGain() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long disposedAssetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, disposedAssetId);
+        BigDecimal depreciation = postDepreciationEvidenceThroughMonth(entityId, disposedAssetId, chart, 10);
+        long activeAssetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, activeAssetId);
+
+        LocalDate disposedOn = LocalDate.of(2028, 10, 31);
+        BigDecimal proceeds = new BigDecimal("350.00");
+        var disposal = confirmedDisposal(entityId, disposedAssetId, disposedOn, proceeds);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, disposedAssetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, depreciation, ZERO,
+                proceeds, new BigDecimal("50.00"), ZERO);
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                source.accountingSourceType(), source.accountingSourceReference(), nextId(), journalId, nextId());
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, entityId, disposedAssetId, request);
+
+        AssetLedgerReconciliation beforeDisposal = assets.ledgerReconciliation(ADMIN, entityId,
+                disposedOn.minusDays(1));
+        assertEquals(new BigDecimal("2400.00"), beforeDisposal.registerGrossCost());
+        assertEquals(new BigDecimal("810.00"), beforeDisposal.registerAccumulatedDepreciation());
+        assertEquals(ZERO, beforeDisposal.registerAccumulatedImpairment());
+        assertEquals(new BigDecimal("1590.00"), beforeDisposal.registerNetCarryingValue());
+        assertEquals(ZERO, beforeDisposal.grossCostVariance());
+        assertEquals(ZERO, beforeDisposal.accumulatedDepreciationVariance());
+        assertEquals(ZERO, beforeDisposal.accumulatedImpairmentVariance());
+        assertEquals(ZERO, beforeDisposal.netCarryingValueVariance());
+
+        AssetLedgerReconciliation afterDisposal = assets.ledgerReconciliation(ADMIN, entityId, disposedOn);
+        assertEquals(new BigDecimal("1200.00"), afterDisposal.registerGrossCost());
+        assertEquals(new BigDecimal("1200.00"), afterDisposal.ledgerGrossCost());
+        assertEquals(ZERO, afterDisposal.registerAccumulatedDepreciation());
+        assertEquals(ZERO, afterDisposal.ledgerAccumulatedDepreciation());
+        assertEquals(ZERO, afterDisposal.registerAccumulatedImpairment());
+        assertEquals(ZERO, afterDisposal.ledgerAccumulatedImpairment());
+        assertEquals(new BigDecimal("1200.00"), afterDisposal.registerNetCarryingValue());
+        assertEquals(new BigDecimal("1200.00"), afterDisposal.ledgerNetCarryingValue());
+        assertEquals(ZERO, afterDisposal.grossCostVariance());
+        assertEquals(ZERO, afterDisposal.accumulatedDepreciationVariance());
+        assertEquals(ZERO, afterDisposal.accumulatedImpairmentVariance());
+        assertEquals(ZERO, afterDisposal.netCarryingValueVariance());
+        assertEquals(evidence, assets.recordLedgerPosting(ADMIN, entityId, disposedAssetId, request));
+        assertEquals(afterDisposal, assets.ledgerReconciliation(ADMIN, entityId, disposedOn));
+        assertThrows(SecurityException.class,
+                () -> assets.ledgerReconciliation(VIEWER, entityId, disposedOn));
+
+        long otherEntityId = newEntity();
+        Chart otherChart = chart(otherEntityId);
+        long otherAssetId = asset(otherEntityId, true);
+        capitalizationEvidence(otherEntityId, otherChart, otherAssetId);
+        AssetLedgerReconciliation isolated = assets.ledgerReconciliation(ADMIN, otherEntityId, disposedOn);
+        assertEquals(ASSET_COST, isolated.registerGrossCost());
+        assertEquals(ASSET_COST, isolated.ledgerGrossCost());
+    }
+
+    @Test
+    void reconcilesDisposalWithPreviouslyPostedImpairment() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+        BigDecimal depreciation = postDepreciationEvidenceThroughMonth(entityId, assetId, chart, 9);
+        var impairmentPreview = assets.recordImpairment(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 10, 1), new BigDecimal("60.00"), reference("IMP"),
+                "Fictional prior impairment", "reconcile-prior-impairment-" + UUID.randomUUID());
+        impairmentPreview = assets.approveImpairmentPreview(ADMIN, entityId, impairmentPreview.id());
+        AssetLedgerPosting impairment = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.IMPAIRMENT, impairmentPreview.id());
+        var octoberPreview = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 10, 1), LocalDate.of(2028, 10, 31),
+                "reconcile-impaired-depreciation-" + UUID.randomUUID());
+        octoberPreview = assets.approveDepreciationPreview(ADMIN, entityId, octoberPreview.id());
+        AssetLedgerPosting octoberDepreciation = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, octoberPreview.id());
+        depreciation = depreciation.add(octoberDepreciation.eventAmount());
+        LocalDate disposedOn = LocalDate.of(2028, 10, 31);
+        var disposal = confirmedDisposal(entityId, assetId, disposedOn, ZERO);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        BigDecimal loss = ASSET_COST.subtract(depreciation).subtract(impairment.eventAmount());
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, depreciation, impairment.eventAmount(),
+                ZERO, ZERO, loss);
+        assets.recordLedgerPosting(ADMIN, entityId, assetId, new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference(), nextId(), journalId));
+
+        AssetLedgerReconciliation reconciliation = assets.ledgerReconciliation(ADMIN, entityId, disposedOn);
+
+        assertEquals(ZERO, reconciliation.registerGrossCost());
+        assertEquals(ZERO, reconciliation.ledgerGrossCost());
+        assertEquals(ZERO, reconciliation.registerAccumulatedDepreciation());
+        assertEquals(ZERO, reconciliation.ledgerAccumulatedDepreciation());
+        assertEquals(ZERO, reconciliation.registerAccumulatedImpairment());
+        assertEquals(ZERO, reconciliation.ledgerAccumulatedImpairment());
+        assertEquals(ZERO, reconciliation.registerNetCarryingValue());
+        assertEquals(ZERO, reconciliation.ledgerNetCarryingValue());
+        assertEquals(ZERO, reconciliation.netCarryingValueVariance());
+    }
+
+    @Test
+    void confirmedButUnpostedDisposalDoesNotReduceReconciliation() {
         long entityId = newEntity();
         Chart chart = chart(entityId);
         long assetId = asset(entityId, true);
         capitalizationEvidence(entityId, chart, assetId);
         var preview = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
-                JOURNAL_DATE, "unsupported-disposal-depreciation-" + UUID.randomUUID());
+                JOURNAL_DATE, "unposted-disposal-depreciation-" + UUID.randomUUID());
         assets.approveDepreciationPreview(ADMIN, entityId, preview.id());
-        var review = assets.reviewDisposal(ADMIN, entityId, assetId, JOURNAL_DATE, ZERO);
-        assets.confirmDisposal(ADMIN, entityId, assetId, JOURNAL_DATE, ZERO, reference("DSP"),
-                "Fictional confirmed disposal", "unsupported-disposal-" + UUID.randomUUID(), review.revision());
+        LocalDate disposedOn = JOURNAL_DATE;
+        confirmedDisposal(entityId, assetId, disposedOn, ZERO);
 
-        AssetLedgerReconciliation beforeDisposal = assets.ledgerReconciliation(ADMIN, entityId,
-                JOURNAL_DATE.minusDays(1));
-        assertEquals(ZERO, beforeDisposal.registerGrossCost());
-        assertThrows(IllegalStateException.class,
-                () -> assets.ledgerReconciliation(ADMIN, entityId, JOURNAL_DATE));
+        AssetLedgerReconciliation reconciliation = assets.ledgerReconciliation(ADMIN, entityId, disposedOn);
+
+        assertEquals(ASSET_COST, reconciliation.registerGrossCost());
+        assertEquals(ASSET_COST, reconciliation.ledgerGrossCost());
+        assertEquals(ZERO, reconciliation.registerAccumulatedDepreciation());
+        assertEquals(ZERO, reconciliation.ledgerAccumulatedDepreciation());
+        assertEquals(ASSET_COST, reconciliation.registerNetCarryingValue());
+        assertEquals(ASSET_COST, reconciliation.ledgerNetCarryingValue());
+        assertEquals(ZERO, reconciliation.grossCostVariance());
+        assertEquals(ZERO, reconciliation.netCarryingValueVariance());
+    }
+
+    @Test
+    void reversesDisposalRegisterAmountsOnlyFromTheInclusiveReversalDate() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+        BigDecimal depreciation = postDepreciationEvidenceThroughMonth(entityId, assetId, chart, 10);
+        LocalDate disposedOn = LocalDate.of(2028, 10, 31);
+        var disposal = confirmedDisposal(entityId, assetId, disposedOn, ZERO);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, depreciation, ZERO,
+                ZERO, ZERO, new BigDecimal("300.00"));
+        assets.recordLedgerPosting(ADMIN, entityId, assetId, new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference(), nextId(), journalId));
+        LocalDate reversedOn = LocalDate.of(2028, 11, 30);
+        accounting.reverseJournal(ADMIN, entityId, journalId, reference("REV"), reversedOn,
+                "Fictional disposal reversal");
+
+        AssetLedgerReconciliation atDisposal = assets.ledgerReconciliation(ADMIN, entityId, disposedOn);
+        assertEquals(ZERO, atDisposal.registerGrossCost());
+        assertEquals(ZERO, atDisposal.ledgerGrossCost());
+        assertEquals(ZERO, atDisposal.registerAccumulatedDepreciation());
+        assertEquals(ZERO, atDisposal.ledgerAccumulatedDepreciation());
+        assertEquals(ZERO, atDisposal.netCarryingValueVariance());
+
+        AssetLedgerReconciliation afterReversal = assets.ledgerReconciliation(ADMIN, entityId, reversedOn);
+        assertEquals(ASSET_COST, afterReversal.registerGrossCost());
+        assertEquals(ASSET_COST, afterReversal.ledgerGrossCost());
+        assertEquals(depreciation, afterReversal.registerAccumulatedDepreciation());
+        assertEquals(depreciation, afterReversal.ledgerAccumulatedDepreciation());
+        assertEquals(new BigDecimal("300.00"), afterReversal.registerNetCarryingValue());
+        assertEquals(new BigDecimal("300.00"), afterReversal.ledgerNetCarryingValue());
+        assertEquals(ZERO, afterReversal.grossCostVariance());
+        assertEquals(ZERO, afterReversal.accumulatedDepreciationVariance());
+        assertEquals(ZERO, afterReversal.netCarryingValueVariance());
     }
 
     @Test
