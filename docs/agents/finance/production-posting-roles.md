@@ -182,3 +182,14 @@ entries, identities, evidence links, and behaviors in this correction remain
 **PROPOSED** until their affected owners accept the exact text and required
 producer/runtime work is integrated. This documentation-only correction adds
 no application code or tests and makes no posting capability `AVAILABLE`.
+
+## Role-only implementation update — issue #1048
+
+Issue #1048 adds `WORK_IN_PROGRESS` as an `ASSET` role and
+`PRODUCTION_SCRAP_EXPENSE` as an `EXPENSE` role. Accounting migration `V05006`
+extends only the allowed-role check; it adds no chart accounts or mappings.
+Each entity must configure either role explicitly through `mapAccount`, which
+continues to reject accounts of the wrong type. These roles do not add a
+producer API, journal source, or posting path. The remaining production-cost,
+scrap, return, and workflow behaviors described above remain proposals until
+their separate contracts and runtime functionality are accepted and integrated.

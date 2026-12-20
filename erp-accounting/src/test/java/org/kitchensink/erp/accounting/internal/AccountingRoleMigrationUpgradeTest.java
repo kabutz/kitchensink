@@ -18,7 +18,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Verifies V05004 upgrades existing mappings and seeds only the default demo chart accounts. */
+/** Verifies accounting role migrations preserve configuration and require explicit new mappings. */
 class AccountingRoleMigrationUpgradeTest {
     private static final String[] MIGRATION_LOCATIONS = {
             "classpath:META-INF/kitchensink/db/migration",
@@ -124,7 +124,8 @@ class AccountingRoleMigrationUpgradeTest {
                 + "'ACCUMULATED_IMPAIRMENT', 'IMPAIRMENT_LOSS', 'ASSET_DISPOSAL_CLEARING', "
                 + "'ASSET_DISPOSAL_GAIN', 'ASSET_DISPOSAL_LOSS')", Integer.class));
 
-        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("05005")).load();
         assertEquals(1, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
@@ -156,6 +157,67 @@ class AccountingRoleMigrationUpgradeTest {
                         + "VALUES (1, 'UNKNOWN_ROLE', ?, 'migration-test')", accountId));
     }
 
+    /** Proves V05006 preserves the V05005 file database and adds no production-role mappings. */
+    @Test
+    void v05006AddsProductionRolesWithoutChangingExistingConfiguration() {
+        String databasePath = directory.resolve("accounting-production-role-upgrade").toAbsolutePath().toString();
+        DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:file:" + databasePath,
+                "sa", "");
+        Flyway beforeUpgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("05005")).load();
+        beforeUpgrade.migrate();
+        beforeUpgrade.validate();
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        List<MappingSnapshot> originalMappings = mappingSnapshots(jdbc);
+        List<AccountSnapshot> originalAccounts = accountSnapshots(jdbc);
+        List<JournalSnapshot> originalJournal = createAndReadJournal(jdbc);
+        int originalMigrationCount = beforeUpgrade.info().applied().length;
+        int originalJournalHistoryCount = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal_status_history", Integer.class);
+        assertEquals(10, originalMappings.size());
+        assertEquals(16, originalAccounts.size());
+        assertEquals(64, roleColumnLength(jdbc));
+        assertEquals(0, productionRoleMappingCount(jdbc));
+
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        assertEquals(1, upgrade.info().pending().length);
+        upgrade.migrate();
+        upgrade.validate();
+
+        assertEquals(0, upgrade.info().pending().length);
+        assertEquals(originalMigrationCount + 1, upgrade.info().applied().length);
+        assertEquals(originalMappings, mappingSnapshots(jdbc));
+        assertEquals(originalAccounts, accountSnapshots(jdbc));
+        assertEquals(originalJournal, journalSnapshots(jdbc));
+        assertEquals(originalJournalHistoryCount, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM accounting_journal_status_history", Integer.class));
+        assertEquals(0, productionRoleMappingCount(jdbc));
+        assertEquals(64, roleColumnLength(jdbc));
+        assertNewRolesAcceptedByMappingConstraint(jdbc);
+        assertEquals(originalMappings, mappingSnapshots(jdbc));
+        assertEquals(originalAccounts, accountSnapshots(jdbc));
+    }
+
+    /** Ensures fresh databases accept the same production-role values without implicit mappings. */
+    @Test
+    void freshInstallAcceptsProductionRolesWithoutPreconfiguredMappings() {
+        String databasePath = directory.resolve("accounting-production-role-fresh").toAbsolutePath().toString();
+        DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:file:" + databasePath,
+                "sa", "");
+        Flyway flyway = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        flyway.migrate();
+        flyway.validate();
+
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        assertEquals(0, flyway.info().pending().length);
+        assertEquals(0, productionRoleMappingCount(jdbc));
+        assertEquals(16, accountCount(jdbc));
+        assertNewRolesAcceptedByMappingConstraint(jdbc);
+        assertEquals(16, accountCount(jdbc));
+        assertEquals(10, mappingSnapshots(jdbc).size());
+    }
+
     @TempDir
     Path directory;
 
@@ -164,6 +226,46 @@ class AccountingRoleMigrationUpgradeTest {
                         + "FROM accounting_account_mapping ORDER BY role",
                 (rs, row) -> new MappingSnapshot(rs.getLong("entity_id"), rs.getString("role"),
                         rs.getLong("account_id"), rs.getString("changed_by"), rs.getTimestamp("changed_at")));
+    }
+
+    private static List<AccountSnapshot> accountSnapshots(JdbcTemplate jdbc) {
+        return jdbc.query("SELECT id, entity_id, code, name, account_type, parent_id, active, created_by, created_at "
+                        + "FROM accounting_account WHERE entity_id = 1 ORDER BY id",
+                (rs, row) -> new AccountSnapshot(rs.getLong("id"), rs.getLong("entity_id"),
+                        rs.getString("code"), rs.getString("name"), rs.getString("account_type"),
+                        rs.getObject("parent_id", Long.class), rs.getBoolean("active"),
+                        rs.getString("created_by"), rs.getTimestamp("created_at")));
+    }
+
+    private static int productionRoleMappingCount(JdbcTemplate jdbc) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping "
+                + "WHERE role IN ('WORK_IN_PROGRESS', 'PRODUCTION_SCRAP_EXPENSE')", Integer.class);
+    }
+
+    private static void assertNewRolesAcceptedByMappingConstraint(JdbcTemplate jdbc) {
+        jdbc.update("INSERT INTO accounting_account (entity_id, code, name, account_type, created_by) "
+                        + "VALUES (1, 'ROLE-CHECK-WIP', 'WIP role check', 'ASSET', 'migration-test')");
+        jdbc.update("INSERT INTO accounting_account (entity_id, code, name, account_type, created_by) "
+                        + "VALUES (1, 'ROLE-CHECK-SCRAP', 'Scrap role check', 'EXPENSE', 'migration-test')");
+        long assetId = jdbc.queryForObject("SELECT id FROM accounting_account "
+                + "WHERE entity_id = 1 AND code = 'ROLE-CHECK-WIP'", Long.class);
+        long expenseId = jdbc.queryForObject("SELECT id FROM accounting_account "
+                + "WHERE entity_id = 1 AND code = 'ROLE-CHECK-SCRAP'", Long.class);
+        assertEquals(1, jdbc.update("INSERT INTO accounting_account_mapping "
+                        + "(entity_id, role, account_id, changed_by) VALUES (1, ?, ?, 'migration-test')",
+                "WORK_IN_PROGRESS", assetId));
+        assertEquals(1, jdbc.update("INSERT INTO accounting_account_mapping "
+                        + "(entity_id, role, account_id, changed_by) VALUES (1, ?, ?, 'migration-test')",
+                "PRODUCTION_SCRAP_EXPENSE", expenseId));
+        assertEquals(2, productionRoleMappingCount(jdbc));
+        jdbc.update("DELETE FROM accounting_account_mapping WHERE entity_id = 1 "
+                + "AND role IN ('WORK_IN_PROGRESS', 'PRODUCTION_SCRAP_EXPENSE')");
+        assertEquals(0, productionRoleMappingCount(jdbc));
+        assertThrows(DataIntegrityViolationException.class, () -> jdbc.update(
+                "INSERT INTO accounting_account_mapping (entity_id, role, account_id, changed_by) "
+                        + "VALUES (1, 'UNKNOWN_ROLE', ?, 'migration-test')", assetId));
+        jdbc.update("DELETE FROM accounting_account WHERE entity_id = 1 "
+                + "AND code IN ('ROLE-CHECK-WIP', 'ROLE-CHECK-SCRAP')");
     }
 
     private static int accountCount(JdbcTemplate jdbc) {
@@ -220,6 +322,9 @@ class AccountingRoleMigrationUpgradeTest {
     }
 
     private record RoleAccount(String role, String accountCode) {}
+
+    private record AccountSnapshot(long id, long entityId, String code, String name, String accountType,
+                                   Long parentId, boolean active, String createdBy, Timestamp createdAt) {}
 
     private record MappingSnapshot(long entityId, String role, long accountId,
                                    String changedBy, Timestamp changedAt) {}
