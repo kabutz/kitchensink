@@ -4,11 +4,19 @@ package org.kitchensink.erp.sales.web;
 
 import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
+import java.text.NumberFormat;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.UUID;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -20,6 +28,8 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesHistory;
+import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
@@ -35,6 +45,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
+import org.springframework.web.util.UriUtils;
 
 /** Provides order entry, order timeline, backorder, hold, return and estimate screens. */
 @Controller
@@ -60,33 +71,57 @@ public class SalesController {
         this.clock = clock;
     }
 
-    /** Shows a filterable sales order pipeline and new-order entry forms. */
+    /** Shows the filterable sales order workbench. */
     @GetMapping("/sales")
     public String home(@RequestParam(defaultValue = "") String text,
                        @RequestParam(required = false) SalesOrderStatus status,
-                       @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
+                       @RequestParam(defaultValue = "date") String sort,
+                       @RequestParam(defaultValue = "desc") String direction,
+                       @RequestParam(defaultValue = "1") int page,
+                       @RequestParam(defaultValue = "25") int size, HttpSession session, Model model) {
         try {
             Actor actor = actor(session);
             long entityId = entityId(session);
-            int size = platform.entityPageSize(actor, entityId);
+            if (page < 0 || !List.of(10, 25, 50, 100).contains(size)) {
+                throw new IllegalArgumentException("Choose a supported sales-order page and page size.");
+            }
+            int currentPage = Math.max(1, page);
+            int servicePage = currentPage - 1;
             model.addAttribute("actor", actor);
             model.addAttribute("text", text);
             model.addAttribute("status", status);
-            model.addAttribute("page", page);
-            model.addAttribute("orders", sales.searchOrders(actor, entityId, text, status, page, size));
+            model.addAttribute("sort", sort);
+            model.addAttribute("direction", direction);
+            model.addAttribute("page", currentPage);
+            model.addAttribute("size", size);
+            model.addAttribute("orders", sales.searchOrders(actor, entityId, text, status,
+                    sort, direction, servicePage, size));
             model.addAttribute("statuses", SalesOrderStatus.values());
-            model.addAttribute("customers", crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
-                    .filter(account -> account.customerIdentifier() != null
-                            && account.mergedIntoAccountId() == null).toList());
-            model.addAttribute("skus", catalog.searchSkus(actor, entityId, "", null, null,
-                    CatalogLifecycle.ACTIVE, null, 0, 100).entries());
-            model.addAttribute("priceBooks", pricing.searchPriceBooks(actor, entityId, "", null,
-                    PricingStatus.ACTIVE, 0, 100).entries());
-            model.addAttribute("acceptedQuotes", quotations.searchQuotes(actor, entityId, "",
-                    QuotationStatus.ACCEPTED, 0, 100).entries());
+            model.addAttribute("orderColumns", orderColumns(text, status, sort, direction, size));
+            model.addAttribute("pageQuery", ordersPageQuery(text, status, sort, direction));
+            model.addAttribute("clearFiltersUrl", text.isBlank() && status == null
+                    ? null : sortedOrdersUrl("", null, sort, direction, size));
+            model.addAttribute("emptyMessage", text.isBlank() && status == null
+                    ? "No sales orders yet." : "No sales orders match these filters.");
             model.addAttribute("commissionRate", sales.commissionRate(actor, entityId));
-            model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
             return "sales/index";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows the existing direct-order and accepted-quote entry operations on a dedicated page. */
+    @GetMapping("/sales/new")
+    public String newOrder(HttpSession session, Model model) {
+        try {
+            Actor actor = actor(session);
+            long entityId = entityId(session);
+            model.addAttribute("actor", actor);
+            addOrderFormData(actor, entityId, model);
+            model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
+            return "sales/new-order";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -100,10 +135,19 @@ public class SalesController {
         try {
             Actor actor = actor(session);
             long entityId = entityId(session);
+            SalesOrder order = sales.order(actor, entityId, id);
+            List<SalesHistory> history = sales.history(actor, entityId, id);
             model.addAttribute("actor", actor);
-            model.addAttribute("order", sales.order(actor, entityId, id));
+            model.addAttribute("order", order);
             model.addAttribute("reservations", sales.reservations(actor, entityId, id));
-            model.addAttribute("history", sales.history(actor, entityId, id));
+            model.addAttribute("history", history);
+            model.addAttribute("timeline", timelineEvents(history, order.reference()));
+            model.addAttribute("workflowSteps", workflowSteps(order));
+            model.addAttribute("summaryLines", summaryLines(order));
+            model.addAttribute("orderStatusLabel", statusLabel(order.status()));
+            model.addAttribute("orderStatusTone", statusTone(order.status()));
+            model.addAttribute("sourceLabel", order.quotationId() == null
+                    ? "Direct order" : "Accepted quotation");
             model.addAttribute("reservationKey", "RSV-" + UUID.randomUUID());
             model.addAttribute("fulfillmentKey", "FUL-" + UUID.randomUUID());
             model.addAttribute("businessDate", LocalDate.now(clock.withZone(ZoneOffset.UTC)));
@@ -254,8 +298,14 @@ public class SalesController {
             Actor actor = actor(session);
             long entityId = entityId(session);
             model.addAttribute("actor", actor);
-            model.addAttribute("authorization", sales.returnAuthorization(actor, entityId, id));
-            model.addAttribute("history", sales.returnHistory(actor, entityId, id));
+            var authorization = sales.returnAuthorization(actor, entityId, id);
+            SalesOrder order = sales.order(actor, entityId, authorization.orderId());
+            List<SalesHistory> history = sales.returnHistory(actor, entityId, id);
+            model.addAttribute("authorization", authorization);
+            model.addAttribute("order", order);
+            model.addAttribute("history", history);
+            model.addAttribute("timeline", timelineEvents(history, authorization.reference()));
+            model.addAttribute("returnStatusLabel", statusLabel(authorization.status().name()));
             return "sales/return-detail";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);
@@ -328,7 +378,13 @@ public class SalesController {
             model.addAttribute("status", status);
             model.addAttribute("statuses", SalesReturnStatus.values());
             model.addAttribute("page", page);
-            model.addAttribute("returns", sales.searchReturns(actor, entityId, text, status, page, size));
+            var results = sales.searchReturns(actor, entityId, text, status, page, size);
+            model.addAttribute("returns", results);
+            model.addAttribute("returnEntries", results.entries().stream().map(authorization -> {
+                SalesOrder order = sales.order(actor, entityId, authorization.orderId());
+                return Map.of("authorization", authorization, "orderReference", order.reference(),
+                        "customerName", order.accountName());
+            }).toList());
             return "sales/returns";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
@@ -337,7 +393,7 @@ public class SalesController {
         }
     }
 
-    /** Shows commission estimates by order and representative. */
+    /** Shows commission estimates by order and customer. */
     @GetMapping("/sales/commissions")
     public String commissions(@RequestParam(defaultValue = "") String text,
                               @RequestParam(defaultValue = "0") int page, HttpSession session, Model model) {
@@ -348,7 +404,12 @@ public class SalesController {
             model.addAttribute("actor", actor);
             model.addAttribute("text", text);
             model.addAttribute("page", page);
-            model.addAttribute("commissions", sales.commissions(actor, entityId, text, page, size));
+            var results = sales.commissions(actor, entityId, text, page, size);
+            model.addAttribute("commissions", results);
+            model.addAttribute("commissionEntries", results.entries().stream().map(commission -> {
+                SalesOrder order = sales.order(actor, entityId, commission.orderId());
+                return Map.of("commission", commission, "customerName", order.accountName());
+            }).toList());
             return "sales/commissions";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
@@ -375,6 +436,141 @@ public class SalesController {
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         }
+    }
+
+    private void addOrderFormData(Actor actor, long entityId, Model model) {
+        model.addAttribute("customers", crm.searchAccounts(actor, entityId, "", 0, 100).entries().stream()
+                .filter(account -> account.customerIdentifier() != null
+                        && account.mergedIntoAccountId() == null).toList());
+        model.addAttribute("skus", catalog.searchSkus(actor, entityId, "", null, null,
+                CatalogLifecycle.ACTIVE, null, 0, 100).entries());
+        model.addAttribute("priceBooks", pricing.searchPriceBooks(actor, entityId, "", null,
+                PricingStatus.ACTIVE, 0, 100).entries());
+        model.addAttribute("acceptedQuotes", quotations.searchQuotes(actor, entityId, "",
+                QuotationStatus.ACCEPTED, 0, 100).entries());
+    }
+
+    private List<Map<String, Object>> orderColumns(String text, SalesOrderStatus status, String sort,
+                                                    String direction, int size) {
+        return List.of(
+                orderColumn("Order", "reference", false, text, status, sort, direction, size),
+                orderColumn("Date", "date", false, text, status, sort, direction, size),
+                orderColumn("Customer", "customer", false, text, status, sort, direction, size),
+                orderColumn("Status", "status", false, text, status, sort, direction, size),
+                orderColumn("Net amount", "total", true, text, status, sort, direction, size));
+    }
+
+    private Map<String, Object> orderColumn(String label, String key, boolean numeric, String text,
+                                             SalesOrderStatus status, String sort, String direction, int size) {
+        String headerDirection = key.equals(sort) ? ("asc".equals(direction) ? "ascending" : "descending") : "";
+        String nextDirection = key.equals(sort) && "asc".equals(direction) ? "desc" : "asc";
+        return Map.of("label", label, "numeric", numeric, "sortDirection", headerDirection,
+                "sortUrl", sortedOrdersUrl(text, status, key, nextDirection, size));
+    }
+
+    private String ordersPageQuery(String text, SalesOrderStatus status, String sort, String direction) {
+        StringBuilder query = new StringBuilder();
+        appendQueryParameter(query, "text", text == null || text.isBlank() ? null : text);
+        appendQueryParameter(query, "status", status == null ? null : status.name());
+        appendQueryParameter(query, "sort", sort);
+        appendQueryParameter(query, "direction", direction);
+        return query.toString();
+    }
+
+    private String sortedOrdersUrl(String text, SalesOrderStatus status, String sort, String direction, int size) {
+        return "/sales?" + ordersPageQuery(text, status, sort, direction) + "&page=1&size=" + size;
+    }
+
+    private void appendQueryParameter(StringBuilder query, String name, String value) {
+        if (value == null) {
+            return;
+        }
+        if (!query.isEmpty()) {
+            query.append('&');
+        }
+        query.append(UriUtils.encodeQueryParam(name, StandardCharsets.UTF_8)).append('=')
+                .append(UriUtils.encodeQueryParam(value, StandardCharsets.UTF_8));
+    }
+
+    private List<Map<String, Object>> summaryLines(SalesOrder order) {
+        BigDecimal discount = order.lines().stream().map(line -> line.discount())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal subtotal = order.netAmount().add(discount);
+        return List.of(
+                Map.of("label", "Subtotal", "value", money(order.currency(), subtotal), "kind", "lines"),
+                Map.of("label", "Discount", "value", money(order.currency(), discount), "kind", "discount"),
+                Map.of("label", "Net", "value", money(order.currency(), order.netAmount()), "kind", "lines"),
+                Map.of("label", "Tax", "value", money(order.currency(), order.taxAmount()), "kind", "tax"),
+                Map.of("label", "Total", "value", money(order.currency(), order.grossAmount()), "kind", "total"));
+    }
+
+    private String money(String currency, BigDecimal amount) {
+        NumberFormat format = NumberFormat.getNumberInstance(Locale.US);
+        format.setMinimumFractionDigits(2);
+        format.setMaximumFractionDigits(2);
+        format.setRoundingMode(RoundingMode.HALF_UP);
+        return currency + " " + format.format(amount);
+    }
+
+    private List<Map<String, Object>> workflowSteps(SalesOrder order) {
+        String orderState = order.status() == SalesOrderStatus.ON_HOLD ? "blocked"
+                : order.status() == SalesOrderStatus.DRAFT ? "current" : "completed";
+        String fulfillmentState = switch (order.status()) {
+            case DRAFT, CANCELLED -> "blocked";
+            case ON_HOLD -> "blocked";
+            case FULFILLED, PARTIALLY_CANCELLED -> "completed";
+            case OPEN, PARTIALLY_RESERVED, READY_TO_FULFILL, PARTIALLY_FULFILLED -> "current";
+        };
+        BigDecimal shipped = order.lines().stream().map(line -> line.shippedQuantity())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal invoiced = order.lines().stream().map(line -> line.invoicedQuantity())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        String billingState = order.status() == SalesOrderStatus.CANCELLED ? "blocked"
+                : shipped.signum() == 0 ? "pending"
+                : invoiced.compareTo(shipped) >= 0 ? "completed" : invoiced.signum() > 0 ? "current" : "pending";
+        return List.of(Map.of("label", "Order", "state", orderState),
+                Map.of("label", "Fulfilment", "state", fulfillmentState),
+                Map.of("label", "Billing", "state", billingState));
+    }
+
+    private List<Map<String, Object>> timelineEvents(List<SalesHistory> history, String reference) {
+        DateTimeFormatter dateFormat = DateTimeFormatter.ofPattern("d MMM yyyy 'at' HH:mm 'UTC'", Locale.ENGLISH)
+                .withZone(ZoneOffset.UTC);
+        return history.stream().sorted(Comparator.comparing(SalesHistory::changedAt)).map(event -> {
+            String action = event.fromStatus() == null
+                    ? "Created as " + statusLabel(event.toStatus())
+                    : statusLabel(event.fromStatus()) + " → " + statusLabel(event.toStatus());
+            Map<String, Object> item = new HashMap<>();
+            item.put("date", dateFormat.format(event.changedAt()));
+            item.put("dateTime", event.changedAt().toString());
+            item.put("actor", event.changedBy());
+            item.put("action", action);
+            item.put("reference", reference);
+            item.put("note", event.note() == null ? "" : event.note());
+            return Map.copyOf(item);
+        }).toList();
+    }
+
+    private String statusLabel(SalesOrderStatus status) {
+        return statusLabel(status.name());
+    }
+
+    private String statusLabel(String status) {
+        if (status == null || status.isBlank()) {
+            return "Unknown";
+        }
+        String label = status.toLowerCase(Locale.ROOT).replace('_', ' ');
+        return Character.toUpperCase(label.charAt(0)) + label.substring(1);
+    }
+
+    private String statusTone(SalesOrderStatus status) {
+        return switch (status) {
+            case DRAFT, CANCELLED -> "neutral";
+            case ON_HOLD -> "amber";
+            case OPEN, PARTIALLY_RESERVED, READY_TO_FULFILL, PARTIALLY_FULFILLED -> "blue";
+            case PARTIALLY_CANCELLED -> "purple";
+            case FULFILLED -> "green";
+        };
     }
 
     private String update(Runnable operation, String message, String destination, RedirectAttributes redirect) {

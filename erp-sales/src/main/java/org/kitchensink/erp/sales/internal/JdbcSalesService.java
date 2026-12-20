@@ -366,8 +366,29 @@ public final class JdbcSalesService implements SalesService {
     @Override
     public SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text,
                                                SalesOrderStatus status, int page, int size) {
+        return searchOrders(actor, entityId, text, status, "created", "desc", page, size);
+    }
+
+    @Override
+    public SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text, SalesOrderStatus status,
+                                               String sort, String direction, int page, int size) {
         authorizeRead(actor, entityId);
         validateSearch(text, page, size);
+        String orderColumn = switch (sort == null ? "" : sort) {
+            case "reference" -> "o.reference";
+            case "date" -> "o.order_date";
+            case "customer" -> "o.account_name";
+            case "status" -> "o.status";
+            case "total" -> "(SELECT SUM(sorted_line.net_amount) FROM sales_order_line sorted_line "
+                    + "WHERE sorted_line.entity_id = o.entity_id AND sorted_line.order_id = o.id)";
+            case "created" -> "o.created_at";
+            default -> throw new IllegalArgumentException("Unsupported sales-order sort column.");
+        };
+        String orderDirection = switch (direction == null ? "" : direction) {
+            case "asc" -> "ASC";
+            case "desc" -> "DESC";
+            default -> throw new IllegalArgumentException("Sales-order sort direction must be asc or desc.");
+        };
         String term = text == null ? "" : text.trim();
         Long total = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order o WHERE o.entity_id = ? "
                         + "AND (? IS NULL OR o.status = ?) AND (LOCATE(LOWER(?), LOWER(o.reference)) > 0 "
@@ -380,7 +401,8 @@ public final class JdbcSalesService implements SalesService {
                         + "AND (? IS NULL OR o.status = ?) AND (LOCATE(LOWER(?), LOWER(o.reference)) > 0 "
                         + "OR LOCATE(LOWER(?), LOWER(o.account_name)) > 0 OR EXISTS (SELECT 1 "
                         + "FROM sales_order_line l WHERE l.entity_id = o.entity_id AND l.order_id = o.id "
-                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)) ORDER BY o.created_at DESC, o.id DESC "
+                        + "AND LOCATE(LOWER(?), LOWER(l.sku_code)) > 0)) ORDER BY " + orderColumn + " "
+                        + orderDirection + ", o.id DESC "
                         + "LIMIT ? OFFSET ?",
                 Long.class, entityId, status == null ? null : status.name(),
                 status == null ? null : status.name(), term, term, term, size + 1, (long) page * size);

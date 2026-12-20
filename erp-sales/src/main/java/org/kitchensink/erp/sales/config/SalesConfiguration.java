@@ -66,6 +66,7 @@ public class SalesConfiguration {
         return () -> List.of(new NavigationEntry("sales", "sales", NavigationGroup.CUSTOMERS_SALES, 5,
                 "Sales Orders", "/sales", "orders", List.of(
                 "/sales",
+                "/sales/new",
                 "/sales/orders/{id}",
                 "/sales/returns/{id}",
                 "/sales/backlog",

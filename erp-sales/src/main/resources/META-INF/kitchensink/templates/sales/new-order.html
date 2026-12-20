@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('New sales order', ~{::#new-order-content})} : ~{error-standalone :: page(~{::#new-order-content})}">
+<div id="new-order-content">
+  <div th:replace="~{platform/fragments/ui-components :: ksPageHeader(
+      'New sales order', 'Create a direct order or convert accepted quotation lines.', 'orders',
+      ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Sales orders','href':'/sales'},
+          {'label':'New order','href':null}} }, null, null, null,
+      ${ {{'label':'Back to sales orders','href':'/sales'}} })}"></div>
+  <p class="alert alert-danger" role="alert" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" role="status" th:if="${message}" th:text="${message}"></p>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Direct order draft', 'Choose an active customer and price book. A negotiated price requires a reason.',
+      'orders', ~{::#direct-order-form}, null)}"></section>
+  <div th:remove="all">
+    <div id="direct-order-form">
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/sales/orders}">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label for="reference">Order reference</label>
+            <input class="form-control" id="reference" name="reference" maxlength="40"
+                   pattern="[A-Za-z0-9-]+" required>
+          </div>
+          <div class="col-md-4">
+            <label for="accountId">Customer</label>
+            <select class="form-select" id="accountId" name="accountId" required>
+              <option value="">Choose customer</option>
+              <option th:each="customer : ${customers}" th:value="${customer.id()}"
+                      th:text="${customer.reference() + ' — ' + customer.name()}"></option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label for="priceBookId">Active price book</label>
+            <select class="form-select" id="priceBookId" name="priceBookId" required>
+              <option value="">Choose price book</option>
+              <option th:each="book : ${priceBooks}" th:value="${book.id()}"
+                      th:text="${book.code() + ' — ' + book.currency() + ' — ' + book.name()}"></option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <label for="orderDate">Order date</label>
+            <input class="form-control" id="orderDate" name="orderDate" type="date" required
+                   th:value="${businessDate}">
+          </div>
+          <div class="col-md-4">
+            <label for="countryCode">Destination country code</label>
+            <input class="form-control" id="countryCode" name="countryCode" maxlength="2" value="DE" required>
+          </div>
+        </div>
+        <fieldset class="mt-4">
+          <legend>Order lines</legend>
+          <div class="row g-3 mb-3" th:each="slot : ${#numbers.sequence(1, 3)}">
+            <div class="col-md-4">
+              <label th:for="${'skuId' + slot}" th:text="${'Catalog item — line ' + slot}"></label>
+              <select class="form-select" name="skuId" th:id="${'skuId' + slot}" th:required="${slot == 1}">
+                <option value="">Choose item</option>
+                <option th:each="sku : ${skus}" th:value="${sku.id()}"
+                        th:text="${sku.sku() + ' — ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+              </select>
+            </div>
+            <div class="col-md-2">
+              <label th:for="${'quantity' + slot}">Quantity</label>
+              <input class="form-control" name="quantity" th:id="${'quantity' + slot}" type="number"
+                     min="0.000001" step="0.000001" th:required="${slot == 1}">
+            </div>
+            <div class="col-md-3">
+              <label th:for="${'negotiatedUnitPrice' + slot}">Negotiated unit price</label>
+              <input class="form-control" name="negotiatedUnitPrice" th:id="${'negotiatedUnitPrice' + slot}"
+                     type="number" min="0" step="0.000001">
+            </div>
+            <div class="col-md-3">
+              <label th:for="${'negotiationReason' + slot}">Negotiation reason</label>
+              <input class="form-control" name="negotiationReason" th:id="${'negotiationReason' + slot}"
+                     maxlength="240">
+            </div>
+          </div>
+        </fieldset>
+        <button class="btn btn-primary ks-btn" type="submit">Create order draft</button>
+      </form>
+      <p th:if="${actor.role().name() != 'ADMIN'}">Only administrators may create or change orders.</p>
+    </div>
+  </div>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Accepted quotation conversion', 'Select accepted lines and record the quantities being converted.',
+      'document', ~{::#quote-conversion-form}, null)}"></section>
+  <div th:remove="all">
+    <div id="quote-conversion-form">
+      <p th:if="${#lists.isEmpty(acceptedQuotes)}">No accepted quotations are available in this entity.</p>
+      <form th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(acceptedQuotes)}" method="post"
+            th:action="@{/sales/orders/from-quote}">
+        <div class="row g-3">
+          <div class="col-md-4">
+            <label for="quoteReference">Sales order reference</label>
+            <input class="form-control" id="quoteReference" name="reference" maxlength="30"
+                   pattern="[A-Za-z0-9-]+" required>
+          </div>
+          <div class="col-md-8">
+            <label for="quotationId">Accepted quotation</label>
+            <select class="form-select" id="quotationId" name="quotationId" required>
+              <option value="">Choose quotation</option>
+              <option th:each="quote : ${acceptedQuotes}" th:value="${quote.id()}"
+                      th:text="${quote.reference() + ' — ' + quote.accountName()}"></option>
+            </select>
+          </div>
+        </div>
+        <fieldset class="mt-4">
+          <legend>Accepted quotation lines</legend>
+          <div class="row g-3 mb-3" th:each="slot : ${#numbers.sequence(1, 3)}">
+            <div class="col-md-3">
+              <label th:for="${'quoteLineNumber' + slot}" th:text="${'Accepted line ' + slot}"></label>
+              <input class="form-control" name="lineNumber" th:id="${'quoteLineNumber' + slot}"
+                     type="number" min="1">
+            </div>
+            <div class="col-md-3">
+              <label th:for="${'quoteQuantity' + slot}">Order quantity</label>
+              <input class="form-control" name="quantity" th:id="${'quoteQuantity' + slot}"
+                     type="number" min="0.000001" step="0.000001">
+            </div>
+          </div>
+        </fieldset>
+        <div class="col-md-4 mb-3">
+          <label for="quoteOrderDate">Order date</label>
+          <input class="form-control" id="quoteOrderDate" name="orderDate" type="date" required
+                 th:value="${businessDate}">
+        </div>
+        <button class="btn btn-primary ks-btn" type="submit">Convert accepted lines</button>
+      </form>
+    </div>
+  </div>
+</div>
+</html>

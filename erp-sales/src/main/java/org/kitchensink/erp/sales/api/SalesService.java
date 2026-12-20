@@ -44,9 +44,25 @@ public interface SalesService {
     /** Reads one order and its immutable item and price snapshots. */
     SalesOrder order(Actor actor, long entityId, long orderId);
 
-    /** Searches orders by literal reference, customer or SKU with an optional lifecycle state. */
+    /** Searches orders by literal reference, customer or SKU with an optional lifecycle state, newest first. */
     SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text,
                                        SalesOrderStatus status, int page, int size);
+
+    /** Searches orders with an allowlisted sort column and direction.
+     * @param actor authorized reader
+     * @param entityId owning entity
+     * @param text literal reference, customer or SKU filter
+     * @param status optional order status
+     * @param sort one of reference, date, customer, status, total, or created
+     * @param direction asc or desc
+     * @param page zero-based page
+     * @param size page size from 1 to 100
+     * @return bounded matching orders, ordered with a stable ID tie-breaker
+     * @throws IllegalArgumentException for invalid filters, paging or sort parameters
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text, SalesOrderStatus status,
+                                       String sort, String direction, int page, int size);
 
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);

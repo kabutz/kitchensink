@@ -30,20 +30,28 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 class SalesControllerTest {
     @LocalServerPort private int port;
 
-    /** Renders the operator pages and rejects invalid search paging and missing details. */
+    /** Renders the operator pages and rejects invalid sorting, paging and missing details. */
     @Test
     void rendersSalesQueuesAndValidatesRequests() throws Exception {
         HttpURLConnection response = connection("/sales");
         assertEquals(200, response.getResponseCode());
         String page = new String(response.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertTrue(page.contains("Sales orders"));
-        assertTrue(page.contains("Direct order draft"));
+        assertTrue(page.contains("Sales order pipeline"));
+        assertTrue(page.contains("New order"));
+        HttpURLConnection newOrder = connection("/sales/new");
+        assertEquals(200, newOrder.getResponseCode());
+        String entryPage = new String(newOrder.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(entryPage.contains("Direct order draft"));
+        assertTrue(entryPage.contains("Accepted quotation conversion"));
         assertEquals(200, connection("/sales/holds").getResponseCode());
         assertEquals(200, connection("/sales/backlog").getResponseCode());
         assertEquals(200, connection("/sales/returns").getResponseCode());
         assertEquals(200, connection("/sales/commissions").getResponseCode());
         assertEquals(200, connection("/sales/billing").getResponseCode());
         assertEquals(400, connection("/sales?page=-1").getResponseCode());
+        assertEquals(400, connection("/sales?size=20").getResponseCode());
+        assertEquals(400, connection("/sales?sort=created_at%20DESC").getResponseCode());
         assertEquals(404, connection("/sales/orders/999999").getResponseCode());
         assertEquals(404, connection("/sales/returns/999999").getResponseCode());
     }
