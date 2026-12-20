@@ -38,6 +38,7 @@ class FulfillmentControllerTest {
         HttpURLConnection response = connection("/fulfillment");
         assertEquals(200, response.getResponseCode());
         String page = new String(response.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
+        assertTrue(page.contains("Skip to main content"));
         assertTrue(page.contains("Warehouse fulfillment"));
         assertTrue(page.contains("Pick wave"));
         assertTrue(page.contains("Approved returns and quarantine receipts"));

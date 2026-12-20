@@ -8,6 +8,7 @@ import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.procurement.web.ProcurementController;
+import org.kitchensink.erp.procurement.web.TestShellContextAdvice;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Import;
@@ -16,7 +17,8 @@ import org.springframework.context.annotation.Import;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
-        PricingConfiguration.class, ProcurementConfiguration.class, ProcurementController.class})
+        PricingConfiguration.class, ProcurementConfiguration.class, ProcurementController.class,
+        TestShellContextAdvice.class})
 public class ProcurementTestApplication {
     /** Creates the integration-test application configuration. */
     public ProcurementTestApplication() {}
