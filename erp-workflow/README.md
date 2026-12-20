@@ -1,5 +1,5 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Workflow — shipment stock-cost posting
+# Workflow — cross-module coordination
 
 AI-generated educational example. Not production software.
 
@@ -29,6 +29,32 @@ Migration `V23001__shipment_cost_posting.sql` is owned by Workflow under
 module in the root reactor and canonical application, including discovery of
 this migration and the module's auto-configuration. The Service invoice
 handoff below is a separate API-only Workflow slice with no additional screen.
+
+## Storefront checkout consumption
+
+`CheckoutWorkflowService.consumeApprovedCheckout` reads a complete immutable
+checkout source through Storefront's public API and accepts only an approved
+pending source from the original administrator, with the supported snapshot
+version and the entity's functional currency. It maps the captured addresses,
+shipping estimate, FX evidence, line prices, discounts and tax snapshots without
+re-running Pricing, then delegates order creation and one Inventory-backed
+reservation per line to Sales.
+
+The Workflow-owned `workflow_checkout_consumption` row and Platform audit event
+join Sales' order, source snapshot and reservations in one `REQUIRED` transaction.
+Sales' entity lock serializes concurrent consumers; an exact retry returns the
+stored result, while a changed reference, caller or source version fails closed.
+This operation creates no payment, invoice, journal or paid-checkout state, and
+does not query Storefront or Sales tables directly. Migration
+`V23009__checkout_consumption.sql` owns the durable link.
+
+| Rule | Test evidence |
+| --- | --- |
+| Approved source, captured financial/address evidence and no repricing | `CheckoutWorkflowServiceTest.consumesCompleteApprovalOnceWithoutRepricingOrSettling` |
+| Declined, incomplete, foreign-persona/entity and currency-incompatible sources reject | `CheckoutWorkflowServiceTest.rejectsIneligibleSourcesAndCallersWithoutCreatingSalesEffects` |
+| Failed reservation and audit writes roll back all participants | `CheckoutWorkflowServiceTest.insufficientStockRollsBackTheOrderAndAllowsRetry`; `workflowAuditFailureRollsBackAllParticipantsThenRetries` |
+| Concurrent exact consumers create one link, order and reservation | `CheckoutWorkflowServiceTest.concurrentExactConsumersConverge` |
+| File-H2 reload and V23008-to-V23009 upgrade preserve the source/result | `CheckoutWorkflowServiceTest.consumptionSurvivesFileDatabaseReload`; `migrationUpgradesExistingDatabaseAndPreservesSource` |
 
 ## Service invoice handoff
 
