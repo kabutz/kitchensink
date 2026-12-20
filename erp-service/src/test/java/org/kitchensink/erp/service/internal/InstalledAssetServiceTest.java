@@ -739,6 +739,7 @@ class InstalledAssetServiceTest {
         long ticketCountBefore = count("service_ticket");
         long eventCountBefore = count("service_ticket_event");
         List<String> ticketStatesBefore = ticketStates();
+        List<ServiceTicketStateCount> viewerCounts = tickets.ticketCountsByState(VIEWER, ENTITY_ID);
 
         assertEquals(List.of(
                 new ServiceTicketStateCount(ServiceTicketState.OPEN, 2),
@@ -747,7 +748,8 @@ class InstalledAssetServiceTest {
                 new ServiceTicketStateCount(ServiceTicketState.COMPLETED_NO_PARTS, 1),
                 new ServiceTicketStateCount(ServiceTicketState.COMPLETED_WITH_PARTS, 0),
                 new ServiceTicketStateCount(ServiceTicketState.CANCELLED, 1)),
-                tickets.ticketCountsByState(VIEWER, ENTITY_ID));
+                viewerCounts);
+        assertEquals(viewerCounts, tickets.ticketCountsByState(ADMIN, ENTITY_ID));
         assertEquals(List.of(
                 new ServiceTicketStateCount(ServiceTicketState.OPEN, 1),
                 new ServiceTicketStateCount(ServiceTicketState.IN_PROGRESS, 0),
