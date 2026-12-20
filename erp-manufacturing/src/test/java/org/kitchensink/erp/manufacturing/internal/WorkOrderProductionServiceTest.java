@@ -47,6 +47,13 @@ import org.kitchensink.erp.manufacturing.api.CostKind;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
+import org.kitchensink.erp.manufacturing.api.OutputDisposition;
+import org.kitchensink.erp.manufacturing.api.OutputReport;
+import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportReceiptLink;
+import org.kitchensink.erp.manufacturing.api.OutputReportReceiptRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -135,6 +142,11 @@ class WorkOrderProductionServiceTest {
     @BeforeEach
     void setUp() {
         testClock.setInstant(NOW);
+        jdbc.update("DELETE FROM manufacturing_output_report_receipt_link");
+        jdbc.update("DELETE FROM manufacturing_output_report_input_allocation");
+        jdbc.update("DELETE FROM manufacturing_output_report_operation_allocation");
+        jdbc.update("DELETE FROM manufacturing_output_report_line");
+        jdbc.update("DELETE FROM manufacturing_output_report");
         jdbc.update("DELETE FROM manufacturing_operation_cost_allocation");
         jdbc.update("DELETE FROM manufacturing_operation_confirmation");
         jdbc.update("DELETE FROM manufacturing_work_center_rate");
@@ -152,6 +164,7 @@ class WorkOrderProductionServiceTest {
         auditFailure.failReversalAudit = false;
         auditFailure.failMarkAudit = false;
         auditFailure.failCompletionAudit = false;
+        auditFailure.failOutputReportAudit = false;
         suffix = RUN.incrementAndGet();
         secondAdmin = new Actor("second-admin-" + suffix, Actor.Role.ADMIN);
         platform.createLocalPersona(ADMIN, secondAdmin.id(), "Second administrator " + suffix, Actor.Role.ADMIN);
@@ -1093,6 +1106,190 @@ class WorkOrderProductionServiceTest {
         assertEquals(auditsBefore, auditCount());
     }
 
+    /** Persists exact report evidence, accepts canonical retries, and scopes reads and writes by persona/entity. */
+    @Test
+    void recordsOutputReportAndRetriesCanonicalRequest() {
+        ReportFixture fixture = createReportFixture("2", "2");
+        OutputReportRequest request = new OutputReportRequest("OUTPUT-ONE", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1")), List.of())),
+                allocationIds(fixture.confirmation()));
+        long auditsBefore = auditCount();
+
+        OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
+                request);
+
+        assertEquals(1, report.sequenceNumber());
+        assertEquals("OUTPUT-ONE", report.requestKey());
+        assertTrue(report.requestFingerprint().matches("[0-9a-f]{64}"));
+        assertEquals(1, report.lines().size());
+        assertEquals(fixture.workOrder().order().skuId(), report.lines().getFirst().skuId());
+        assertEquals(List.of(inputAllocation(fixture.run(), "1").productionRunId()),
+                report.lines().getFirst().inputAllocations().stream()
+                        .map(allocation -> allocation.productionRunId()).toList());
+        assertEquals(allocationIds(fixture.confirmation()), report.operationAllocationIds());
+        List<Long> operationIds = allocationIds(fixture.confirmation());
+        OutputReportRequest canonicalRetry = new OutputReportRequest("OUTPUT-ONE", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1.00", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1.000")), List.of())),
+                List.of(operationIds.get(1), operationIds.getFirst()));
+        assertEquals(report, production.recordOutputReport(secondAdmin, ENTITY_ID, fixture.workOrder().order().id(),
+                canonicalRetry));
+        assertEquals(1, count("manufacturing_output_report"));
+        assertEquals(1, count("manufacturing_output_report_line"));
+        assertEquals(1, count("manufacturing_output_report_input_allocation"));
+        assertEquals(2, count("manufacturing_output_report_operation_allocation"));
+        assertEquals(auditsBefore + 1, auditCount());
+
+        OutputReportRequest changed = new OutputReportRequest("OUTPUT-ONE", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1.1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1")), List.of())),
+                allocationIds(fixture.confirmation()));
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), changed));
+        assertThrows(SecurityException.class, () -> production.recordOutputReport(VIEWER, ENTITY_ID,
+                fixture.workOrder().order().id(), request));
+        assertEquals(report, production.outputReport(VIEWER, ENTITY_ID, report.id()));
+        assertThrows(IllegalArgumentException.class, () -> production.outputReport(ADMIN, 9999, report.id()));
+    }
+
+    /** Counts rework in the single cumulative output total and rejects unit mismatches and over-reporting. */
+    @Test
+    void rejectsOutputUnitMismatchAndCountsReworkAgainstCapacity() {
+        ReportFixture fixture = createReportFixture("1", "1");
+        OperationConfirmation second = confirmReportOperation(fixture.workOrder(), 20);
+        OperationConfirmation third = confirmReportOperation(fixture.workOrder(), 30);
+        OutputReportRequest wrongUnit = new OutputReportRequest("OUTPUT-WRONG-UNIT", ISSUE_DATE,
+                List.of(new OutputReportLineRequest(fixture.workOrder().order().skuId(), "KG", new BigDecimal("0.1"),
+                        OutputDisposition.GOOD, List.of(inputAllocation(fixture.run(), "0.1")), List.of())),
+                allocationIds(second));
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), wrongUnit));
+
+        OutputReportRequest rework = new OutputReportRequest("OUTPUT-REWORK", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "0.6", OutputDisposition.REWORK,
+                        List.of(inputAllocation(fixture.run(), "0.2")), List.of())),
+                allocationIds(fixture.confirmation()));
+        OutputReportRequest excessiveInput = new OutputReportRequest("OUTPUT-INPUT-OVERRUN", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "0.4", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "0.9")), List.of())), allocationIds(second));
+        OutputReportRequest good = new OutputReportRequest("OUTPUT-GOOD", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "0.4", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "0.2")), List.of())), allocationIds(second));
+        OutputReport first = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), rework);
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), excessiveInput));
+        OutputReport secondReport = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
+                good);
+        assertEquals(OutputDisposition.REWORK, first.lines().getFirst().disposition());
+        assertEquals(2, secondReport.sequenceNumber());
+
+        OutputReportRequest overrun = new OutputReportRequest("OUTPUT-OVERRUN", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "0.1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "0.1")), List.of())), allocationIds(third));
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), overrun));
+        assertEquals(2, count("manufacturing_output_report"));
+        assertEquals(2, count("manufacturing_output_report_line"));
+    }
+
+    /** Requires a frozen route before output and retains Inventory receipt costs exactly as evidence. */
+    @Test
+    void requiresFrozenOperationsAndPersistsVerifiedReceiptEvidenceAcrossReload() {
+        WorkOrderFixture unrouted = createWorkOrder("1");
+        production.release(ADMIN, ENTITY_ID, unrouted.order().id(), "Ready for production");
+        long issueMovementId = 880_001;
+        issueEvidence.put(issueMovementId, snapshot(unrouted, issueMovementId, "MFGI-NOROUTE-1", ISSUE_DATE,
+                "ISSUE", "POSTED", List.of(issueLine(unrouted, 1, issueMovementId, 881, "NO-ROUTE", "1",
+                        "1.00", "1.00"))));
+        ProductionRun unroutedRun = production.recordComponentIssueRun(ADMIN, ENTITY_ID, unrouted.order().id(),
+                runRequest("NOROUTE", ISSUE_DATE, new ComponentIssueSelection(1, issueMovementId, 1)));
+        OutputReportRequest noRouteRequest = new OutputReportRequest("OUTPUT-NOROUTE", ISSUE_DATE,
+                List.of(outputLine(unrouted, "1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(unroutedRun, "1")), List.of())), List.of(999L));
+        assertThrows(IllegalStateException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                unrouted.order().id(), noRouteRequest));
+        assertEquals(0, count("manufacturing_output_report"));
+
+        ReportFixture fixture = createReportFixture("2", "2");
+        long receiptMovementId = 880_002;
+        String skuCode = catalog.sku(ADMIN, ENTITY_ID, fixture.workOrder().order().skuId()).sku();
+        ProductionIssueLineSnapshot receiptLine = new ProductionIssueLineSnapshot(1,
+                fixture.workOrder().order().skuId(), skuCode, fixture.workOrder().order().unitCode(), null, null,
+                882L, "FINISHED-BIN", "OUTPUT-LOT", null, BigDecimal.ONE,
+                new BigDecimal("7.1234"), new BigDecimal("7.12"));
+        issueEvidence.put(receiptMovementId, new ProductionIssueSnapshot(receiptMovementId, ENTITY_ID,
+                "FINISHED-RECEIPT-1", "RECEIPT", "receipt-1", ISSUE_DATE, "POSTED", "Finished output receipt",
+                List.of(receiptLine)));
+        OutputReportRequest request = new OutputReportRequest("OUTPUT-RECEIPT", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1")),
+                        List.of(new OutputReportReceiptRequest(receiptMovementId, 1)))),
+                allocationIds(fixture.confirmation()));
+        OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request);
+        OutputReportReceiptLink receipt = report.lines().getFirst().receipts().getFirst();
+        assertEquals(new BigDecimal("7.1234"), receipt.unitCost());
+        assertEquals(new BigDecimal("7.12"), receipt.extendedCost());
+        assertEquals("OUTPUT-LOT", receipt.batchCode());
+        assertEquals(882L, receipt.destinationBinId());
+        assertEquals(1, count("manufacturing_output_report_receipt_link"));
+
+        jdbc.execute("SHUTDOWN");
+        assertEquals(report, production.outputReport(VIEWER, ENTITY_ID, report.id()));
+    }
+
+    /** Serializes different concurrent reports so cumulative output cannot exceed the frozen plan. */
+    @Test
+    void serializesConcurrentOutputReportsAgainstPlannedQuantity() throws Exception {
+        ReportFixture fixture = createReportFixture("2", "2");
+        OperationConfirmation second = confirmReportOperation(fixture.workOrder(), 20);
+        OutputReportRequest firstRequest = new OutputReportRequest("OUTPUT-RACE-A", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1.5", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "0.5")), List.of())),
+                allocationIds(fixture.confirmation()));
+        OutputReportRequest secondRequest = new OutputReportRequest("OUTPUT-RACE-B", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1.5", OutputDisposition.SCRAP,
+                        List.of(inputAllocation(fixture.run(), "0.5")), List.of())), allocationIds(second));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<Boolean> first = executor.submit(() -> recordOutputWhenReleased(ready, start, fixture,
+                    firstRequest, ADMIN));
+            Future<Boolean> secondFuture = executor.submit(() -> recordOutputWhenReleased(ready, start, fixture,
+                    secondRequest, secondAdmin));
+            assertTrue(ready.await(10, TimeUnit.SECONDS));
+            start.countDown();
+            assertNotEquals(first.get(30, TimeUnit.SECONDS), secondFuture.get(30, TimeUnit.SECONDS));
+            assertEquals(1, count("manufacturing_output_report"));
+            assertEquals(1, count("manufacturing_output_report_line"));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
+    }
+
+    /** Rolls back report, source, operation, and audit evidence when the shared audit boundary fails. */
+    @Test
+    void rollsBackOutputReportWhenAuditFails() {
+        ReportFixture fixture = createReportFixture("1", "1");
+        OutputReportRequest request = new OutputReportRequest("OUTPUT-AUDIT", ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "0.5", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "0.5")), List.of())),
+                allocationIds(fixture.confirmation()));
+        long auditsBefore = auditCount();
+        auditFailure.failOutputReportAudit = true;
+
+        assertThrows(IllegalStateException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), request));
+
+        assertEquals(0, count("manufacturing_output_report"));
+        assertEquals(0, count("manufacturing_output_report_line"));
+        assertEquals(0, count("manufacturing_output_report_input_allocation"));
+        assertEquals(0, count("manufacturing_output_report_operation_allocation"));
+        assertEquals(auditsBefore, auditCount());
+    }
+
     /** Replaces each supplied evidence row and checks that invalid runs remain mutation-free. */
     private void assertRejected(WorkOrderFixture fixture, String key, long movementId,
                                 Optional<ProductionIssueSnapshot> snapshot) {
@@ -1132,6 +1329,21 @@ class WorkOrderProductionServiceTest {
                                             OperationConfirmationRequest request) throws InterruptedException {
         try {
             confirmWhenReleased(ready, start, fixture, request, ADMIN);
+            return true;
+        } catch (IllegalArgumentException exception) {
+            return false;
+        }
+    }
+
+    /** Records a report after concurrent workers reach the same barrier; false means capacity validation lost. */
+    private boolean recordOutputWhenReleased(CountDownLatch ready, CountDownLatch start, ReportFixture fixture,
+                                             OutputReportRequest request, Actor actor) throws InterruptedException {
+        ready.countDown();
+        if (!start.await(10, TimeUnit.SECONDS)) {
+            throw new IllegalStateException("Concurrent output-report test was not released");
+        }
+        try {
+            production.recordOutputReport(actor, ENTITY_ID, fixture.workOrder().order().id(), request);
             return true;
         } catch (IllegalArgumentException exception) {
             return false;
@@ -1195,6 +1407,44 @@ class WorkOrderProductionServiceTest {
                     center.id(), REQUIRED_ON, hourlyRate, overheadPercent));
         }
         return new ConfirmationFixture(fixture, center);
+    }
+
+    /** Creates a routed, in-progress order with one issue run and one confirmed operation. */
+    private ReportFixture createReportFixture(String outputQuantity, String issueQuantity) {
+        ConfirmationFixture routed = createConfirmableWorkOrder(outputQuantity, issueQuantity,
+                new BigDecimal("48.0000"), new BigDecimal("25.0000"), true);
+        WorkOrderFixture fixture = routed.workOrder();
+        ProductionRun run = production.searchProductionRuns(ADMIN, ENTITY_ID, fixture.order().id(), 0, 10)
+                .entries().getFirst();
+        OperationConfirmation confirmation = confirmReportOperation(fixture, 10);
+        return new ReportFixture(fixture, run, confirmation);
+    }
+
+    /** Confirms one distinct frozen operation for an output-report test. */
+    private OperationConfirmation confirmReportOperation(WorkOrderFixture fixture, int sequence) {
+        return production.confirmOperation(ADMIN, ENTITY_ID, fixture.order().id(), confirmationRequest(
+                "OUTPUT-CONF-" + suffix + "-" + sequence, sequence, new BigDecimal("60"), REQUIRED_ON));
+    }
+
+    /** Builds a sorted explicit pair of labor and overhead allocation references. */
+    private List<Long> allocationIds(OperationConfirmation confirmation) {
+        return List.of(confirmation.laborAllocationId(), confirmation.overheadAllocationId());
+    }
+
+    /** Builds an exact link to the first source line in one persisted component-issue run. */
+    private OutputReportInputAllocationRequest inputAllocation(ProductionRun run, String quantity) {
+        var source = run.lines().getFirst();
+        return new OutputReportInputAllocationRequest(run.id(), source.lineNumber(), source.movementId(),
+                source.movementLineNumber(), new BigDecimal(quantity));
+    }
+
+    /** Builds one output line with explicit run-line and optional receipt links. */
+    private OutputReportLineRequest outputLine(WorkOrderFixture fixture, String quantity,
+                                               OutputDisposition disposition,
+                                               List<OutputReportInputAllocationRequest> allocations,
+                                               List<OutputReportReceiptRequest> receipts) {
+        return new OutputReportLineRequest(fixture.order().skuId(), fixture.order().unitCode(),
+                new BigDecimal(quantity), disposition, allocations, receipts);
     }
 
     /** Builds a validated idempotent confirmation request. */
@@ -1342,6 +1592,10 @@ class WorkOrderProductionServiceTest {
                                     && message.startsWith("Manufacturing work order completed")) {
                                 throw new IllegalStateException("Work-order completion audit unavailable");
                             }
+                            if (auditFailure.failOutputReportAudit
+                                    && message.startsWith("Manufacturing output report")) {
+                                throw new IllegalStateException("Output-report audit unavailable");
+                            }
                         }
                         return result;
                     });
@@ -1393,6 +1647,7 @@ class WorkOrderProductionServiceTest {
         volatile boolean failReversalAudit;
         volatile boolean failMarkAudit;
         volatile boolean failCompletionAudit;
+        volatile boolean failOutputReportAudit;
     }
 
     /** Deterministic UTC clock whose instant changes only when a test explicitly advances it. */
@@ -1428,6 +1683,10 @@ class WorkOrderProductionServiceTest {
 
     /** Stable identifiers for an in-progress work order and its one routed work center. */
     private record ConfirmationFixture(WorkOrderFixture workOrder, WorkCenter workCenter) {}
+
+    /** Stable identifiers for one output-report test's work order, issue run, and first operation confirmation. */
+    private record ReportFixture(WorkOrderFixture workOrder, ProductionRun run,
+                                 OperationConfirmation confirmation) {}
 
     /** Supplies a unique file-backed H2 database to the Spring module context. */
     @DynamicPropertySource

@@ -33,6 +33,31 @@ public interface WorkOrderProductionService {
     ProductionRun recordComponentIssueRun(Actor actor, long entityId, long workOrderId,
                                           ComponentIssueRunRequest request);
 
+    /** Records an immutable partial output report and its explicit input, operation, and optional receipt links.
+     * Workflow must acquire its legal-entity and Inventory source-line locks before calling; this method takes the
+     * work-order row lock only after any Inventory evidence reads. An exact retry returns the saved report; changed
+     * reuse of the request key is rejected.
+     * @param actor administrator recording the report
+     * @param entityId owning legal entity
+     * @param workOrderId persisted work-order identifier
+     * @param request complete output quantities and source links
+     * @return immutable persisted output report
+     * @throws IllegalArgumentException for invalid, foreign, conflicting, or over-capacity evidence
+     * @throws IllegalStateException when the work order has no frozen operation or receipt evidence is unavailable
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId, OutputReportRequest request);
+
+    /** Reads one persisted entity-owned output report and its immutable genealogy links.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param reportId persisted report identifier
+     * @return immutable output report
+     * @throws IllegalArgumentException when the report does not exist for the entity
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    OutputReport outputReport(Actor actor, long entityId, long reportId);
+
     /** Confirms actual minutes for one frozen operation and persists its labor and overhead evidence atomically.
      * An exact retry returns the prior confirmation and allocation identifiers without another audit event.
      * Workflow owns the legal-entity lock and acquires it before this service locks the work-order row;

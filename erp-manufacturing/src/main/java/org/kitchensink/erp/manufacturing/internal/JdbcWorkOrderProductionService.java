@@ -34,6 +34,15 @@ import org.kitchensink.erp.manufacturing.api.CostKind;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
+import org.kitchensink.erp.manufacturing.api.OutputDisposition;
+import org.kitchensink.erp.manufacturing.api.OutputReport;
+import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocation;
+import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportLine;
+import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportReceiptLink;
+import org.kitchensink.erp.manufacturing.api.OutputReportReceiptRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -97,6 +106,11 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                 rs.getBoolean("reversed"), Optional.ofNullable(workflowReference),
                 Optional.ofNullable(postedAt).map(Instant::parse));
     };
+    private static final RowMapper<OutputReportHeader> OUTPUT_REPORT_HEADER_MAPPER = (rs, row) ->
+            new OutputReportHeader(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("work_order_id"),
+                    rs.getInt("sequence_number"), rs.getString("request_key"),
+                    rs.getString("request_fingerprint"), rs.getDate("business_date").toLocalDate(),
+                    Instant.parse(rs.getString("recorded_at")), rs.getString("recorded_by"));
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -214,6 +228,69 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         platform.recordAuditEvent(actor, "Manufacturing component issue run entity " + entityId + " work order "
                 + workOrderId + " run " + runId + " lines " + lines.size());
         return loadRun(entityId, runId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId,
+                                           OutputReportRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(request, "request");
+        String fingerprint = outputReportFingerprint(entityId, workOrderId, request);
+
+        OutputReport existing = findOutputReportByRequestKey(entityId, request.requestKey());
+        if (existing != null) {
+            return requireMatchingOutputReportRetry(existing, workOrderId, fingerprint);
+        }
+
+        List<ResolvedReceipt> receipts = verifiedReceiptLinks(actor, entityId, request);
+        WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
+        existing = findOutputReportByRequestKey(entityId, request.requestKey());
+        if (existing != null) {
+            return requireMatchingOutputReportRetry(existing, workOrderId, fingerprint);
+        }
+        if (workOrder.operations().isEmpty()) {
+            throw new IllegalStateException("A work order without frozen operations cannot report production output");
+        }
+        if (workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalArgumentException("Only an in-progress work order can report production output");
+        }
+
+        validateOutputReportLines(workOrder, request, receipts);
+        validateInputAllocations(entityId, workOrder, request);
+        validateOperationAllocations(entityId, workOrderId, request.operationAllocationIds());
+        validateCumulativeOutputQuantity(entityId, workOrder, request);
+
+        int sequenceNumber = nextOutputReportSequence(entityId, workOrderId);
+        Instant recordedAt = clock.instant();
+        long reportId;
+        try {
+            reportId = insertOutputReport(entityId, workOrderId, sequenceNumber, request, fingerprint,
+                    recordedAt, actor.id());
+            insertOutputReportLines(entityId, workOrder, reportId, request, receipts);
+            insertOutputReportOperationAllocations(entityId, workOrderId, reportId,
+                    request.operationAllocationIds());
+        } catch (DataIntegrityViolationException exception) {
+            throw new IllegalArgumentException("Output report conflicts with an existing key or evidence link",
+                    exception);
+        }
+        platform.recordAuditEvent(actor, "Manufacturing output report entity " + entityId + " work order "
+                + workOrderId + " report " + reportId + " lines " + request.lines().size());
+        return loadOutputReport(entityId, reportId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public OutputReport outputReport(Actor actor, long entityId, long reportId) {
+        requireEntityAccess(actor, entityId);
+        if (reportId < 1) {
+            throw new IllegalArgumentException("Output-report identifier must be positive");
+        }
+        return loadOutputReport(entityId, reportId);
     }
 
     /** {@inheritDoc} */
@@ -970,6 +1047,363 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         return normalized;
     }
 
+    /** Reads any previously accepted report before resolving optional Inventory receipt evidence. */
+    private OutputReport findOutputReportByRequestKey(long entityId, String requestKey) {
+        List<Long> ids = jdbc.query("SELECT id FROM manufacturing_output_report"
+                        + " WHERE entity_id = ? AND request_key = ?",
+                (rs, row) -> rs.getLong("id"), entityId, requestKey);
+        return ids.isEmpty() ? null : loadOutputReport(entityId, ids.getFirst());
+    }
+
+    /** Rejects a used key unless both work-order identity and canonical payload are unchanged. */
+    private OutputReport requireMatchingOutputReportRetry(OutputReport existing, long workOrderId,
+                                                          String fingerprint) {
+        if (existing.workOrderId() != workOrderId || !existing.requestFingerprint().equals(fingerprint)) {
+            throw new IllegalArgumentException("Output-report request key was already used with different content");
+        }
+        return existing;
+    }
+
+    /** Resolves receipt facts through the Workflow-supplied Inventory evidence port before locking the work order. */
+    private List<ResolvedReceipt> verifiedReceiptLinks(Actor actor, long entityId, OutputReportRequest request) {
+        TreeSet<Long> movementIds = new TreeSet<>();
+        for (OutputReportLineRequest line : request.lines()) {
+            line.receipts().forEach(receipt -> movementIds.add(receipt.movementId()));
+        }
+        if (movementIds.isEmpty()) {
+            return List.of();
+        }
+        ProductionIssueEvidence evidence = evidenceProvider.getIfAvailable();
+        if (evidence == null) {
+            throw new IllegalStateException("Inventory receipt evidence is unavailable");
+        }
+        Map<Long, ProductionIssueSnapshot> movements = new TreeMap<>();
+        for (long movementId : movementIds) {
+            Optional<ProductionIssueSnapshot> result = Objects.requireNonNull(
+                    evidence.issueMovement(actor, entityId, movementId), "Inventory evidence result");
+            ProductionIssueSnapshot movement = result.orElseThrow(() ->
+                    new IllegalArgumentException("Inventory receipt movement does not exist for this legal entity"));
+            if (movement.id() != movementId || movement.entityId() != entityId
+                    || !"RECEIPT".equals(movement.sourceType()) || !"POSTED".equals(movement.status())) {
+                throw new IllegalArgumentException("Movement is not a posted receipt for this legal entity");
+            }
+            movements.put(movementId, movement);
+        }
+
+        String currency = platform.legalEntity(actor, entityId).currency();
+        List<ResolvedReceipt> resolved = new ArrayList<>();
+        for (int lineIndex = 0; lineIndex < request.lines().size(); lineIndex++) {
+            OutputReportLineRequest outputLine = request.lines().get(lineIndex);
+            if (!outputLine.receipts().isEmpty() && outputLine.disposition() != OutputDisposition.GOOD) {
+                throw new IllegalArgumentException("Only good output can link a finished Inventory receipt");
+            }
+            ProductionIssueLineSnapshot[] receiptLines = new ProductionIssueLineSnapshot[outputLine.receipts().size()];
+            for (int receiptIndex = 0; receiptIndex < outputLine.receipts().size(); receiptIndex++) {
+                OutputReportReceiptRequest receiptRequest = outputLine.receipts().get(receiptIndex);
+                ProductionIssueSnapshot movement = movements.get(receiptRequest.movementId());
+                ProductionIssueLineSnapshot receiptLine = movement.lines().stream()
+                        .filter(line -> line.lineNumber() == receiptRequest.movementLineNumber())
+                        .findFirst().orElseThrow(() -> new IllegalArgumentException(
+                                "Inventory receipt line does not exist in the selected movement"));
+                if (receiptLine.fromBinId() != null || receiptLine.toBinId() == null
+                        || receiptLine.toBinCode() == null || receiptLine.skuId() != outputLine.skuId()
+                        || !receiptLine.unitCode().equals(outputLine.unitCode())) {
+                    throw new IllegalArgumentException("Inventory receipt line does not match the reported output");
+                }
+                receiptLines[receiptIndex] = receiptLine;
+            }
+            for (int receiptIndex = 0; receiptIndex < outputLine.receipts().size(); receiptIndex++) {
+                OutputReportReceiptRequest receiptRequest = outputLine.receipts().get(receiptIndex);
+                ProductionIssueSnapshot movement = movements.get(receiptRequest.movementId());
+                ProductionIssueLineSnapshot receiptLine = receiptLines[receiptIndex];
+                resolved.add(new ResolvedReceipt(lineIndex + 1, new OutputReportReceiptLink(movement.id(),
+                        receiptLine.lineNumber(), receiptLine.skuId(), receiptLine.skuCode(), receiptLine.unitCode(),
+                        receiptLine.quantity(), currency, receiptLine.unitCost(), receiptLine.extendedCost(),
+                        movement.movementDate(), receiptLine.toBinId(), receiptLine.toBinCode(),
+                        receiptLine.batchCode(), receiptLine.serialCode())));
+            }
+        }
+        return List.copyOf(resolved);
+    }
+
+    /** Verifies the frozen finished SKU and constrains receipt links to the good quantity on their line. */
+    private void validateOutputReportLines(WorkOrder workOrder, OutputReportRequest request,
+                                           List<ResolvedReceipt> receipts) {
+        Map<Integer, BigDecimal> receivedByLine = new HashMap<>();
+        for (ResolvedReceipt receipt : receipts) {
+            receivedByLine.merge(receipt.reportLineNumber(), receipt.link().quantity(), BigDecimal::add);
+        }
+        for (int index = 0; index < request.lines().size(); index++) {
+            OutputReportLineRequest line = request.lines().get(index);
+            if (line.skuId() != workOrder.skuId() || !line.unitCode().equals(workOrder.unitCode())) {
+                throw new IllegalArgumentException("Output SKU or base unit does not match the frozen work order");
+            }
+            BigDecimal received = receivedByLine.getOrDefault(index + 1, BigDecimal.ZERO);
+            if (received.compareTo(line.quantity()) > 0) {
+                throw new IllegalArgumentException("Linked receipt quantity exceeds reported good output");
+            }
+        }
+    }
+
+    /** Checks every source allocation against the immutable run-line snapshot and remaining allocated quantity. */
+    private void validateInputAllocations(long entityId, WorkOrder workOrder, OutputReportRequest request) {
+        Map<SourceLineKey, SourceRunLine> sourceLines = new TreeMap<>(Comparator
+                .comparingLong(SourceLineKey::productionRunId)
+                .thenComparingInt(SourceLineKey::lineNumber));
+        Map<SourceLineKey, BigDecimal> requestedBySource = new HashMap<>();
+        for (OutputReportLineRequest outputLine : request.lines()) {
+            for (OutputReportInputAllocationRequest allocation : outputLine.inputAllocations()) {
+                SourceLineKey key = new SourceLineKey(allocation.productionRunId(),
+                        allocation.productionRunLineNumber());
+                SourceRunLine source = sourceLines.computeIfAbsent(key,
+                        ignored -> loadSourceRunLine(entityId, workOrder.id(), key));
+                if (source.movementId() != allocation.movementId()
+                        || source.movementLineNumber() != allocation.movementLineNumber()) {
+                    throw new IllegalArgumentException("Input allocation movement line does not match its run line");
+                }
+                requestedBySource.merge(key, allocation.quantity(), BigDecimal::add);
+            }
+        }
+        for (Map.Entry<SourceLineKey, BigDecimal> requested : requestedBySource.entrySet()) {
+            SourceLineKey key = requested.getKey();
+            List<BigDecimal> priorQuantities = jdbc.query("SELECT quantity"
+                            + " FROM manufacturing_output_report_input_allocation WHERE entity_id = ?"
+                            + " AND work_order_id = ? AND production_run_id = ? AND production_run_line_number = ?",
+                    (rs, row) -> new BigDecimal(rs.getString("quantity")), entityId, workOrder.id(),
+                    key.productionRunId(), key.lineNumber());
+            BigDecimal prior = priorQuantities.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+            if (prior.add(requested.getValue()).compareTo(sourceLines.get(key).quantity()) > 0) {
+                throw new IllegalArgumentException("Output reports exceed the available source run-line quantity");
+            }
+        }
+    }
+
+    /** Reads a run line only when its immutable run belongs to the requested work order and entity. */
+    private SourceRunLine loadSourceRunLine(long entityId, long workOrderId, SourceLineKey key) {
+        List<SourceRunLine> matches = jdbc.query("SELECT l.movement_id, l.movement_line_number, l.quantity"
+                        + " FROM manufacturing_production_run_line l JOIN manufacturing_production_run r"
+                        + " ON r.id = l.production_run_id AND r.entity_id = l.entity_id"
+                        + " AND r.work_order_id = l.work_order_id WHERE r.entity_id = ? AND r.work_order_id = ?"
+                        + " AND r.id = ? AND l.line_number = ?",
+                (rs, row) -> new SourceRunLine(rs.getLong("movement_id"), rs.getInt("movement_line_number"),
+                        new BigDecimal(rs.getString("quantity"))), entityId, workOrderId,
+                key.productionRunId(), key.lineNumber());
+        if (matches.isEmpty()) {
+            throw new IllegalArgumentException("Input allocation must reference a run line from this work order");
+        }
+        return matches.getFirst();
+    }
+
+    /** Requires distinct, active operation allocations that no earlier report has referenced. */
+    private void validateOperationAllocations(long entityId, long workOrderId, List<Long> allocationIds) {
+        for (long allocationId : allocationIds) {
+            ProductionCostAllocation allocation = loadAllocation(entityId, workOrderId, allocationId);
+            if (allocation.reversed() || allocation.workflowReference().isPresent()) {
+                throw new IllegalArgumentException("Output report must reference active, unconsumed operation costs");
+            }
+            Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM"
+                            + " manufacturing_output_report_operation_allocation"
+                            + " WHERE entity_id = ? AND operation_allocation_id = ?",
+                    Integer.class, entityId, allocationId);
+            if (count != null && count > 0) {
+                throw new IllegalArgumentException("Operation allocation is already linked to an output report");
+            }
+        }
+    }
+
+    /** Counts good, scrap, and rework once against the planned output quantity. */
+    private void validateCumulativeOutputQuantity(long entityId, WorkOrder workOrder, OutputReportRequest request) {
+        List<BigDecimal> priorQuantities = jdbc.query("SELECT quantity FROM manufacturing_output_report_line"
+                        + " WHERE entity_id = ? AND work_order_id = ?",
+                (rs, row) -> new BigDecimal(rs.getString("quantity")), entityId, workOrder.id());
+        BigDecimal cumulative = priorQuantities.stream().reduce(BigDecimal.ZERO, BigDecimal::add);
+        for (OutputReportLineRequest line : request.lines()) {
+            cumulative = cumulative.add(line.quantity());
+        }
+        if (cumulative.compareTo(workOrder.quantity()) > 0) {
+            throw new IllegalArgumentException("Cumulative good, scrap, and rework output exceeds the work order");
+        }
+    }
+
+    /** Allocates the next per-work-order output-report sequence under the work-order row lock. */
+    private int nextOutputReportSequence(long entityId, long workOrderId) {
+        Integer sequence = jdbc.queryForObject("SELECT COALESCE(MAX(sequence_number), 0) + 1"
+                + " FROM manufacturing_output_report WHERE entity_id = ? AND work_order_id = ?",
+                Integer.class, entityId, workOrderId);
+        if (sequence == null || sequence < 1) {
+            throw new IllegalStateException("Output-report sequence cannot be allocated");
+        }
+        return sequence;
+    }
+
+    /** Inserts the immutable output-report header and returns its generated identifier. */
+    private long insertOutputReport(long entityId, long workOrderId, int sequenceNumber, OutputReportRequest request,
+                                    String fingerprint, Instant recordedAt, String recordedBy) {
+        KeyHolder key = new GeneratedKeyHolder();
+        jdbc.update(connection -> {
+            PreparedStatement statement = connection.prepareStatement("INSERT INTO manufacturing_output_report"
+                    + " (entity_id, work_order_id, sequence_number, request_key, request_fingerprint, business_date,"
+                    + " recorded_at, recorded_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)", Statement.RETURN_GENERATED_KEYS);
+            statement.setLong(1, entityId);
+            statement.setLong(2, workOrderId);
+            statement.setInt(3, sequenceNumber);
+            statement.setString(4, request.requestKey());
+            statement.setString(5, fingerprint);
+            statement.setDate(6, Date.valueOf(request.businessDate()));
+            statement.setString(7, recordedAt.toString());
+            statement.setString(8, recordedBy);
+            return statement;
+        }, key);
+        Number generatedId = key.getKey();
+        if (generatedId == null) {
+            throw new IllegalStateException("Database did not return an output-report identifier");
+        }
+        return generatedId.longValue();
+    }
+
+    /** Persists report lines, exact input links, and only Inventory-provided receipt costs. */
+    private void insertOutputReportLines(long entityId, WorkOrder workOrder, long reportId,
+                                         OutputReportRequest request, List<ResolvedReceipt> receipts) {
+        for (int index = 0; index < request.lines().size(); index++) {
+            int reportLineNumber = index + 1;
+            OutputReportLineRequest line = request.lines().get(index);
+            jdbc.update("INSERT INTO manufacturing_output_report_line"
+                            + " (entity_id, work_order_id, output_report_id, line_number, sku_id, sku_code, unit_code,"
+                            + " quantity, disposition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, workOrder.id(), reportId, reportLineNumber, workOrder.skuId(), workOrder.skuCode(),
+                    workOrder.unitCode(), line.quantity().toPlainString(), line.disposition().name());
+            for (int allocationIndex = 0; allocationIndex < line.inputAllocations().size(); allocationIndex++) {
+                OutputReportInputAllocationRequest allocation = line.inputAllocations().get(allocationIndex);
+                jdbc.update("INSERT INTO manufacturing_output_report_input_allocation"
+                                + " (entity_id, work_order_id, output_report_id, report_line_number, allocation_number,"
+                                + " production_run_id, production_run_line_number, movement_id, movement_line_number,"
+                                + " quantity) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        entityId, workOrder.id(), reportId, reportLineNumber, allocationIndex + 1,
+                        allocation.productionRunId(), allocation.productionRunLineNumber(), allocation.movementId(),
+                        allocation.movementLineNumber(), allocation.quantity().toPlainString());
+            }
+        }
+        for (ResolvedReceipt receipt : receipts) {
+            OutputReportReceiptLink link = receipt.link();
+            jdbc.update("INSERT INTO manufacturing_output_report_receipt_link"
+                            + " (entity_id, work_order_id, output_report_id, report_line_number, movement_id,"
+                            + " movement_line_number, sku_id, sku_code, unit_code, quantity, currency, unit_cost,"
+                            + " extended_cost, movement_date, destination_bin_id, destination_bin_code, batch_code,"
+                            + " serial_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, workOrder.id(), reportId, receipt.reportLineNumber(), link.movementId(),
+                    link.movementLineNumber(), link.skuId(), link.skuCode(), link.unitCode(),
+                    link.quantity().toPlainString(), link.currency(), link.unitCost().toPlainString(),
+                    link.extendedCost().toPlainString(), Date.valueOf(link.movementDate()), link.destinationBinId(),
+                    link.destinationBinCode(), link.batchCode(), link.serialCode());
+        }
+    }
+
+    /** Persists immutable references without recalculating operation labor or overhead amounts. */
+    private void insertOutputReportOperationAllocations(long entityId, long workOrderId, long reportId,
+                                                        List<Long> allocationIds) {
+        for (long allocationId : allocationIds) {
+            jdbc.update("INSERT INTO manufacturing_output_report_operation_allocation"
+                            + " (entity_id, work_order_id, output_report_id, operation_allocation_id)"
+                            + " VALUES (?, ?, ?, ?)", entityId, workOrderId, reportId, allocationId);
+        }
+    }
+
+    /** Loads the immutable entity-owned report and every persisted genealogy link. */
+    private OutputReport loadOutputReport(long entityId, long reportId) {
+        OutputReportHeader header;
+        try {
+            header = jdbc.queryForObject("SELECT id, entity_id, work_order_id, sequence_number, request_key,"
+                    + " request_fingerprint, business_date, recorded_at, recorded_by"
+                    + " FROM manufacturing_output_report WHERE entity_id = ? AND id = ?",
+                    OUTPUT_REPORT_HEADER_MAPPER, entityId, reportId);
+        } catch (EmptyResultDataAccessException exception) {
+            throw new IllegalArgumentException("Output report does not exist for this legal entity", exception);
+        }
+        List<Long> operationAllocationIds = jdbc.query("SELECT operation_allocation_id"
+                        + " FROM manufacturing_output_report_operation_allocation"
+                        + " WHERE entity_id = ? AND output_report_id = ? ORDER BY operation_allocation_id",
+                (rs, row) -> rs.getLong("operation_allocation_id"), entityId, reportId);
+        List<OutputReportLine> lines = jdbc.query("SELECT line_number, sku_id, sku_code, unit_code, quantity,"
+                        + " disposition FROM manufacturing_output_report_line WHERE entity_id = ?"
+                        + " AND output_report_id = ? ORDER BY line_number",
+                (rs, row) -> {
+                    int lineNumber = rs.getInt("line_number");
+                    List<OutputReportInputAllocation> inputAllocations = jdbc.query("SELECT production_run_id,"
+                                    + " production_run_line_number, movement_id, movement_line_number, quantity"
+                                    + " FROM manufacturing_output_report_input_allocation WHERE entity_id = ?"
+                                    + " AND output_report_id = ? AND report_line_number = ? ORDER BY allocation_number",
+                            (allocationRs, allocationRow) -> new OutputReportInputAllocation(
+                                    allocationRs.getLong("production_run_id"),
+                                    allocationRs.getInt("production_run_line_number"),
+                                    allocationRs.getLong("movement_id"), allocationRs.getInt("movement_line_number"),
+                                    new BigDecimal(allocationRs.getString("quantity"))),
+                            entityId, reportId, lineNumber);
+                    List<OutputReportReceiptLink> receiptLinks = jdbc.query("SELECT movement_id,"
+                                    + " movement_line_number, sku_id, sku_code, unit_code, quantity, currency,"
+                                    + " unit_cost, extended_cost, movement_date, destination_bin_id,"
+                                    + " destination_bin_code, batch_code, serial_code"
+                                    + " FROM manufacturing_output_report_receipt_link WHERE entity_id = ?"
+                                    + " AND output_report_id = ? AND report_line_number = ?"
+                                    + " ORDER BY movement_id, movement_line_number",
+                            (receiptRs, receiptRow) -> new OutputReportReceiptLink(receiptRs.getLong("movement_id"),
+                                    receiptRs.getInt("movement_line_number"), receiptRs.getLong("sku_id"),
+                                    receiptRs.getString("sku_code"), receiptRs.getString("unit_code"),
+                                    new BigDecimal(receiptRs.getString("quantity")), receiptRs.getString("currency"),
+                                    new BigDecimal(receiptRs.getString("unit_cost")),
+                                    new BigDecimal(receiptRs.getString("extended_cost")),
+                                    receiptRs.getDate("movement_date").toLocalDate(),
+                                    receiptRs.getLong("destination_bin_id"),
+                                    receiptRs.getString("destination_bin_code"), receiptRs.getString("batch_code"),
+                                    receiptRs.getString("serial_code")), entityId, reportId, lineNumber);
+                    return new OutputReportLine(lineNumber, rs.getLong("sku_id"), rs.getString("sku_code"),
+                            rs.getString("unit_code"), new BigDecimal(rs.getString("quantity")),
+                            OutputDisposition.valueOf(rs.getString("disposition")), inputAllocations, receiptLinks);
+                }, entityId, reportId);
+        return new OutputReport(header.id(), header.entityId(), header.workOrderId(), header.sequenceNumber(),
+                header.requestKey(), header.requestFingerprint(), header.businessDate(), header.recordedAt(),
+                header.recordedBy(), operationAllocationIds, lines);
+    }
+
+    /** Hashes the section-7 canonical report payload and the section-8 source-to-receipt associations. */
+    private String outputReportFingerprint(long entityId, long workOrderId, OutputReportRequest request) {
+        StringBuilder content = new StringBuilder("schemaVersion=1\nentityId=").append(entityId)
+                .append("\nworkOrderId=").append(workOrderId).append("\nbusinessDate=")
+                .append(request.businessDate()).append('\n');
+        for (int lineIndex = 0; lineIndex < request.lines().size(); lineIndex++) {
+            OutputReportLineRequest line = request.lines().get(lineIndex);
+            content.append("line=").append(lineIndex + 1).append('\n').append("skuId=").append(line.skuId())
+                    .append('\n').append("unitCode=").append(line.unitCode()).append('\n').append("quantity=")
+                    .append(canonicalQuantity(line.quantity())).append('\n').append("disposition=")
+                    .append(line.disposition().name()).append('\n');
+            for (OutputReportInputAllocationRequest allocation : line.inputAllocations()) {
+                content.append("input=").append(allocation.movementId()).append(':')
+                        .append(allocation.movementLineNumber()).append(':').append(allocation.productionRunId())
+                        .append(':').append(allocation.productionRunLineNumber()).append(':')
+                        .append(canonicalQuantity(allocation.quantity())).append('\n');
+            }
+            for (OutputReportReceiptRequest receipt : line.receipts()) {
+                content.append("receipt=").append(lineIndex + 1).append(':').append(receipt.movementId())
+                        .append(':').append(receipt.movementLineNumber()).append('\n');
+            }
+        }
+        for (long allocationId : request.operationAllocationIds()) {
+            content.append("operationAllocation=").append(allocationId).append('\n');
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.toString()
+                    .getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    /** Canonicalizes a decimal without exponent notation or insignificant trailing zeroes. */
+    private String canonicalQuantity(BigDecimal quantity) {
+        BigDecimal normalized = quantity.stripTrailingZeros();
+        return normalized.signum() == 0 ? "0" : normalized.toPlainString();
+    }
+
     /** Loads an entity-owned run and its immutable line snapshots. */
     private ProductionRun loadRun(long entityId, long runId) {
         RunHeader header;
@@ -1048,4 +1482,18 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
 
     /** A selected material line paired with its verified Inventory line. */
     private record ResolvedSelection(int materialLineNumber, long movementId, ProductionIssueLineSnapshot line) {}
+
+    /** Header values persisted once per output report. */
+    private record OutputReportHeader(long id, long entityId, long workOrderId, int sequenceNumber, String requestKey,
+                                      String requestFingerprint, LocalDate businessDate, Instant recordedAt,
+                                      String recordedBy) {}
+
+    /** Stable key for one line in a persisted component-issue run. */
+    private record SourceLineKey(long productionRunId, int lineNumber) {}
+
+    /** Quantity and Inventory movement identity for a validated source run line. */
+    private record SourceRunLine(long movementId, int movementLineNumber, BigDecimal quantity) {}
+
+    /** Verified receipt snapshot associated with one one-based output-report line. */
+    private record ResolvedReceipt(int reportLineNumber, OutputReportReceiptLink link) {}
 }
