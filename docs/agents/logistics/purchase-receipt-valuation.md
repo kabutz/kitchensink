@@ -4,11 +4,10 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-245 / issue #896; review correction KS-REC-279 / issue #973.
-- **Status:** PROPOSED only. Procurement receipt-time price/currency evidence, a
-  matching API and Procurement-linked Workflow posting are unavailable. Inventory
-  already exposes physical receipt draft/post APIs; the missing capability is the
-  Procurement-linked Workflow bridge. This proposal adds no application code,
-  approved Inventory cost, journal or accounting policy. Parent #209 remains blocked.
+- **Status:** Procurement-only receipt-time evidence and the matching read API are
+  implemented in issue #1069's `V07003` candidate. This is source purchasing evidence,
+  not Inventory cost or posting authorization. Workflow/Inventory posting, FX, tax,
+  landed-cost and Accounting behavior remain out of scope; parent #209 remains blocked.
 - **Original reviewed proposal:** blob `fbf8f96c242065ad44b492f57315e3bb7b256e5b`,
   integrated by PR #918 at source commit `afd7fbada2b3d99fa4991aef1501718a925805e9`.
 - **Corrected historical baseline:** `origin/master`
@@ -18,15 +17,14 @@ AI-generated educational example. Not production software.
 
 ## Existing contracts and gaps
 
-- **Procurement:** [`recordReceipt` / `receipt`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/ProcurementService.java#L127-L148)
-  persist entity/source, date, PO line, quantity/unit, SKU, lot and an optional single
-  supplier serial,
-  but no receipt-time price, currency or Inventory movement link
-  ([`PurchaseReceiptLine`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/PurchaseReceiptLine.java#L7-L9)).
-  The PO header currency and amendable line price are public
+- **Procurement:** `recordReceipt` persists receipt-time PO unit price, source
+  currency, rounded extension and valuation status in V07003; the administrator-only
+  `receiptMatchingSnapshot` returns those immutable values and the receipt/PO/supplier
+  identities. Legacy rows remain `UNAVAILABLE` with null amounts. The PO header
+  currency and amendable line price are public
   ([`PurchaseOrder`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/PurchaseOrder.java#L9-L12),
   [`PurchaseOrderLine`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/PurchaseOrderLine.java#L7-L11),
-  [`amendPurchaseOrderLine`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/ProcurementService.java#L121-L123)); receipt schema originates in immutable `V07001`, with return reversal added by `V07002`.
+  [`amendPurchaseOrderLine`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/ProcurementService.java#L121-L123)); receipt schema originates in immutable `V07001`, with return reversal in `V07002` and source-price evidence in `V07003`.
 - **Catalog / Inventory:** Catalog owns unit factors/conversion
   ([`convertQuantity`](../../../erp-catalog/src/main/java/org/kitchensink/erp/catalog/api/CatalogService.java#L31-L45)).
   Inventory owns destination bin, tracking, physical receipt and base quantity. Its
@@ -49,32 +47,23 @@ AI-generated educational example. Not production software.
   not an accepted amount, FX or journal contract
   ([`financial-postings.md`](../../financial-postings.md#L6-L36)).
 
-## Proposed minimal public evidence
+## Implemented Procurement matching evidence
 
-Extend the existing, unimplemented
 `ProcurementService.receiptMatchingSnapshot(Actor actor, long entityId, long receiptId)`
-proposal in [`procurement-matching-snapshot-gap.md`](procurement-matching-snapshot-gap.md),
-not a competing API or second DTO. Reconcile source price/currency with that proposal's
-broader evidence fields; its FX and landed-cost fields also remain proposed and do not
-authorize valuation. The candidate immutable Procurement-owned
-`PurchaseReceiptMatchingSnapshot` contains entity/receipt/PO/supplier identity,
-`sourceKey`, reference, `receivedOn`, PO currency and per-line PO-line identity, SKU,
-source quantity/unit, receipt-time PO unit price, lot and supplier serial. It records
-source purchasing evidence, **not an approved Inventory value**. Legacy receipts
+returns the immutable Procurement-owned `PurchaseReceiptMatchingSnapshot`: entity,
+receipt/PO/supplier identity, `sourceKey`, reference/date, source currency, and per-line
+PO-line/SKU/quantity/unit, price, extension, status, lot and supplier-serial evidence.
+This source purchasing evidence is **not an approved Inventory value**. Legacy receipts
 without stored price are `UNAVAILABLE`; no later PO price, amendment, catalog price or
-supplier-catalog price may be used to reconstruct one. New source price evidence also
-remains non-postable until Finance approves its valuation boundary.
+supplier-catalog price is used to reconstruct one.
 
-For source evidence, `sourceExtension = source quantity × PO unit price` remains in PO
-currency and source units. For example, `2 PACK × EUR 12/PACK = EUR 24` for `12 EA`
-when Catalog defines `6 EA/PACK`. This is not a functional-currency Inventory value.
-`StockItemRequest.unitCost` is per base unit, has no currency field, and Inventory
-values `baseQuantity × unitCost`; passing `EUR 12/PACK` as `EUR 12/EA` would post
-`EUR 144`, which is incorrect and must be rejected by the regression. Do not substitute
-`EUR 2/EA` as an approved cost merely because it is the same-currency arithmetic
-quotient. Keep the valuation `UNAVAILABLE` and Workflow posting disabled until Finance
-decides cost source, functional currency/FX source/date and rounding. Do not add a
-currency conversion, rounding rule, landed-cost allocation or accounting result here.
+For source evidence, `sourceExtension = receipt quantity × PO unit price`, rounded to
+cents HALF_UP, remains in PO currency and source units. It is not converted through
+Catalog and is not a functional-currency Inventory value. `StockItemRequest.unitCost`
+is per base unit and has no currency field; a future Workflow bridge must not pass a PO
+source-unit price as Inventory base-unit cost. Same-functional-currency source evidence
+is `AVAILABLE`; foreign currency is `HELD` without FX conversion. Tax, FX and
+landed-cost allocation remain outside this snapshot API.
 `receivedOn` is a source event date, not an approved journal date.
 
 Inventory's existing physical receipt calculation rounds `baseQuantity × unitCost`
@@ -96,13 +85,18 @@ changes Payables clearing.
 For one PO line of 10 EA at EUR 10/EA, receive 4 EA; amend only the remaining
 six to EUR 12/EA and receive them. Persist separate immutable source snapshots
 (4 at EUR 10, 6 at EUR 12); their source extensions are EUR 40 and EUR 72. Amendment
-history has no effective date to reconstruct receipt price. The EUR 112 total is
-purchasing evidence only, not an accepted functional Inventory cost or Payables
-accrual/clearing amount.
+history is not used to reconstruct receipt price. The EUR 112 total is purchasing
+evidence only, not an accepted functional Inventory cost or Payables amount.
 
-Replay already compares original order/reference/date and normalized lines,
-excluding price ([contract](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/api/ProcurementService.java#L127-L137),
-[`verifyReceiptRetry`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/internal/JdbcProcurementService.java#L1308-L1324)). Current code loads the PO before the source-key check ([`recordReceipt`](../../../erp-procurement/src/main/java/org/kitchensink/erp/procurement/internal/JdbcProcurementService.java#L1040-L1054)). Any future priced receipt command must lock the entity, resolve the source key, compare the canonical request with the stored receipt, and return the stored price snapshot before consulting mutable PO price. Only a genuinely new key may read the current PO/Catalog and atomically capture source price/currency with the receipt/quantity. The source-key hash covers caller-controlled entity/PO identity, normalized reference/date, ordered line identity, quantity/unit, lot and serial; first creation captures the resulting PO price/currency in the same immutable snapshot and transaction. On exact replay, compare the saved request hash before consulting mutable PO prices, then return the stored price/currency unchanged. Any changed caller payload conflicts without duplicate effects. This preserves [`replay rules`](procurement-receipt-replay-proposal.md) without inventing a financial source key.
+Receipt replay resolves `(entityId, sourceKey)` before loading the current PO or
+Catalog. `recordReceipt` compares the original order/reference/date and normalized
+line identity, quantity/unit, lot and serial payload; an exact retry returns the
+stored receipt without reading amended prices or requiring an active SKU. A changed
+payload fails before additional receipt lines, received quantities, history or audit
+are written. Only a genuinely new key reads the current PO/Catalog and atomically
+captures source price/currency/extension with the receipt. The source key remains a
+Procurement retry identity, not a financial identity; the public matching snapshot
+returns the immutable values by receipt ID.
 
 `sourceKey` is a Procurement command retry key, not financial identity. Use
 `(entityId, receiptId, receiptLineNumber)` for receipt lines; candidate Accounting
@@ -110,15 +104,13 @@ source type/reference remains proposed ([`financial-postings.md`](../../financia
 
 ## Posting, lifecycle, module edges and migrations
 
-- **No executable posting command is proposed yet.** `recordReceipt` creates a
-  `RECORDED` Procurement event only. A future Procurement-linked Workflow operation
-  may coordinate public Procurement and Inventory contracts, but it must remain
-  deferred until Finance approves the Inventory cost source, functional currency/FX
-  source/date and rounding. No command signature, Inventory cost, or posting
-  availability is authorized here. Workflow must not infer zero or use the PO price
-  as `unitCost`. A separately accepted cost-free physical-draft workflow is an
-  alternative only if its own semantics are approved; this proposal neither defines
-  nor enables one.
+- **No executable posting command is included.** `recordReceipt` creates a
+  `RECORDED` Procurement event and matching snapshots expose its source evidence
+  only. A future Procurement-linked Workflow operation may coordinate public
+  Procurement and Inventory contracts, but it must not treat a PO source-unit price
+  as Inventory base-unit cost or infer a zero value. No Inventory movement, FIFO
+  layer, journal, AP amount, FX conversion, tax or landed-cost allocation is added by
+  this issue.
 - **Durable result/replay boundary:** if future Workflow posting is approved, persist
   a Workflow-owned result mapping for each `(entityId, procurementReceiptId,
   procurementReceiptLineNumber)` to the Inventory receipt ID, stable movement ID and
@@ -165,17 +157,11 @@ source type/reference remains proposed ([`financial-postings.md`](../../financia
   characters; a deterministic candidate is `PR` plus uppercase base-36 Procurement
   receipt ID (at most 15 characters for positive `BIGINT`). Do not truncate; retain
   the unique entity/reference constraint as a collision guard.
-- **Migration ownership:** Procurement owns any additive source-price/currency
-  snapshot migration; current head is `V07002`, so `V07003` is the next candidate,
-  subject to reconciliation with the broader matching-snapshot proposal. Workflow owns
-  any durable receipt-to-Inventory result/link migration. Current integrated Workflow
-  head is already `V23007__subscription_billing_batch_jobs.sql`; do not reuse it. If a
-  link table is retained, `V23008` is the next candidate, subject to Core coordinating
-  global order and registration. The `V23007` value in the original #973 criteria
-  predates that integrated migration. No Inventory migration is proposed. Never edit
-  an applied versioned migration. Core must update the as-built graph/migration record
-  in `docs/module-dependencies.md`, which currently reports Procurement only through
-  `V07001` and does not record the current Workflow head.
+- **Migration ownership:** Procurement owns and adds the source-price/currency
+  snapshot migration `V07003`; V07001 and V07002 remain immutable. Issue #1069 makes
+  no Workflow, Inventory, Accounting or Payables migration. Any future Workflow
+  receipt-to-Inventory result/link needs a separate assignment and migration number
+  coordinated against the verified current integrated head by Core/Integration.
 - **Cancel / return:** Procurement cancellation affects only open PO quantity; it
   does not cancel a recorded receipt. Inventory may cancel only an unposted DRAFT;
   posted receipts are immutable and need a separately approved compensating event.
@@ -193,18 +179,16 @@ source type/reference remains proposed ([`financial-postings.md`](../../financia
 
 ## Decisions and future regression evidence
 
-- **Finance decisions remain open:** accepted Inventory cost source; functional
-  currency and FX source/rate/date; cost conversion and rounding; landed-cost basis;
-  invoice variance, tax, accrual and journal date/accounts; Payables receipt matching;
-  and physical-return valuation versus supplier-credit amount. This proposal selects
-  none. The receipt-posting command remains unavailable until the cost boundary is
-  accepted.
-- **Future receipt/replay tests:** preserve separate immutable source evidence for 4
-  at EUR 10 and 6 at EUR 12 after amendment, restart and exact first-key replay; exact
-  replay returns stored price before mutable PO reads, while changed payload/key reuse
-  rejects. For `2 PACK × 6 EA/PACK` at EUR 12/PACK, assert 12 base EA and EUR 24 source
-  extension, reject EUR 144, and assert no Inventory posting while accepted functional
-  cost is `UNAVAILABLE`.
+- **Boundary decisions:** the receipt snapshot records PO source price/currency and
+  per-line extension; it is `AVAILABLE` only for functional-currency receipts and
+  `HELD` otherwise. FX, tax, landed cost, approved Inventory cost, invoice variance,
+  accrual/journal, Payables matching and physical-return/credit coordination remain
+  outside this issue. Receipt posting remains unavailable.
+- **Receipt/replay tests:** `ProcurementServiceTest` covers separate immutable
+  4-at-EUR-10 and 6-at-EUR-12 snapshots after amendment, exact and changed source-key
+  retries, foreign-currency `HELD`, administrator/entity isolation and atomic rollback.
+  `ProcurementReceiptSnapshotUpgradeTest` verifies V07002 file-database upgrade and
+  restart with legacy price/currency/extension still null and `UNAVAILABLE`.
 - **Tracking/bin tests:** SERIAL quantity conversion must equal provided serial count;
   until Procurement accepts a serial-list contract, multi-unit SERIAL lines reject
   before any Inventory draft. Same-SKU serial duplication rejects. All receipt lines
@@ -227,15 +211,13 @@ source type/reference remains proposed ([`financial-postings.md`](../../financia
   reversal do not duplicate physical effects or infer a credit. PO cancellation and
   returns never rewrite the source snapshot; legacy source valuation remains
   `UNAVAILABLE`.
-- **Migration tests:** on fresh install and upgrade from the current integrated
-  baseline, apply `V07003` and, if used, `V23008` with validation/checksums enabled;
-  preserve every prior checksum and compare resulting schema. Keep the existing
-  `WorkflowServiceRegistrationTest` `V25001` upgrade fixture, while verifying the
-  current integrated Procurement `V07002` / Workflow `V23007` history and the
-  appropriate `OUT_OF_ORDER` state for each late lower-range migration. For
-  `V07003`, also upgrade a database made from the current integrated revision before
-  that migration; for `V23008`, verify the current Workflow history before adding it.
-  Do not treat component tests as proof of this missing cross-module path.
+- **Migration tests:** issue #1069 verifies fresh application of `V07003` and a
+  file-backed V07002 upgrade/restart with legacy receipt evidence still
+  `UNAVAILABLE`. V07001 and V07002 checksums are unchanged. Any future Workflow
+  result/link migration must use a version coordinated against the verified
+  Workflow head (V23009 at the #1069 dispatch baseline), with separate fresh,
+  upgrade, checksum and registration tests. Do not treat component tests as proof
+  of that still-missing cross-module path.
 
 ## Review-finding traceability — issue #973
 
@@ -259,12 +241,17 @@ source type/reference remains proposed ([`financial-postings.md`](../../financia
   its 20-character limit.
 
 The focused component tests cited in the parent reviews remain component evidence,
-not coverage of this missing receipt/Workflow integration. This documentation-only
-correction did not rerun them and adds no application tests.
+not coverage of the missing receipt/Workflow integration. Those statements describe
+the historical, documentation-only correction in issue #973.
 
-This remains a documentation-only proposal: no API, application code, test, SQL
-migration, Inventory posting or accounting policy is added here. No application tests
-were run for this documentation change. `specs/05-accounting.md`,
-`specs/06-inventory.md`, `specs/07-procurement.md`, `specs/23-workflow.md`,
-`docs/financial-postings.md` and the existing replay/matching proposals remain the
-owning requirements and decisions.
+## Current implementation status — issue #1069
+
+The issue #1069 candidate adds the Procurement-owned `V07003` snapshot columns,
+immutable `PurchaseReceiptMatchingSnapshot` API and regression coverage for amended
+partial receipts, foreign-currency `HELD`, exact/changed retries, access isolation,
+rollback and a V07002 file-database upgrade/restart. It does not add a Workflow
+caller/verifier, Inventory receipt, journal, FX conversion, tax or landed-cost
+allocation. `specs/05-accounting.md`, `specs/06-inventory.md`,
+`specs/07-procurement.md`, `specs/23-workflow.md`, `docs/financial-postings.md` and
+the matching/posting proposals remain the owning requirements for the deferred
+cross-module work.

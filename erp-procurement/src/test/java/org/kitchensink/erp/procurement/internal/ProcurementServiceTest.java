@@ -31,7 +31,9 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementRequestLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
 import org.kitchensink.erp.procurement.api.SupplierOfferLine;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -842,6 +844,136 @@ class ProcurementServiceTest {
                 + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
                 Integer.class));
+    }
+
+    /** PC-018: receipt matching preserves each receipt-time price across amendments and exact retries. */
+    @Test
+    void receiptMatchingSnapshotKeepsPriceForEachPartialReceiptAndRetry() {
+        long order = acknowledgedOrder("PO-MATCH-SNAPSHOT", new BigDecimal("10"), "EUR",
+                new BigDecimal("10.00"));
+        var firstLines = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null));
+        long first = procurement.recordReceipt(admin, 1, order, "MATCH-SNAPSHOT-1", "MATCH-RCV-1",
+                TODAY, firstLines);
+        PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
+        var firstLine = firstSnapshot.lines().getFirst();
+        assertEquals("EUR", firstSnapshot.currency());
+        assertEquals(supplierOne, firstSnapshot.supplierId());
+        assertEquals("PO-MATCH-SNAPSHOT", firstSnapshot.purchaseOrderReference());
+        assertEquals("MATCH-SNAPSHOT-1", firstSnapshot.sourceKey());
+        assertEquals(PurchaseReceiptValuationStatus.AVAILABLE, firstLine.valuationStatus());
+        assertEquals(new BigDecimal("10.0000"), firstLine.sourceUnitPrice());
+        assertEquals(new BigDecimal("40.00"), firstLine.sourceExtension());
+        int auditCount = auditCount();
+
+        procurement.amendPurchaseOrderLine(admin, 1, order, 1, new BigDecimal("10"),
+                new BigDecimal("12.00"), "Supplier repriced the remaining commitment");
+        int auditCountAfterAmendment = auditCount();
+        assertEquals(first, procurement.recordReceipt(admin, 1, order, "MATCH-SNAPSHOT-1", "match-rcv-1",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4.000000"), "ea", "", ""))));
+        assertEquals(auditCountAfterAmendment, auditCount());
+        assertTrue(auditCountAfterAmendment > auditCount);
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
+        assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, order,
+                "MATCH-SNAPSHOT-1", "MATCH-RCV-1", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("3"), "EA", null, null))));
+
+        long second = procurement.recordReceipt(admin, 1, order, "MATCH-SNAPSHOT-2", "MATCH-RCV-2",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "EA", null, null)));
+        PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
+        var secondLine = secondSnapshot.lines().getFirst();
+        assertEquals(PurchaseReceiptValuationStatus.AVAILABLE, secondLine.valuationStatus());
+        assertEquals(new BigDecimal("12.0000"), secondLine.sourceUnitPrice());
+        assertEquals(new BigDecimal("72.00"), secondLine.sourceExtension());
+        assertEquals(new BigDecimal("4.000000"), firstLine.quantity());
+        assertEquals(new BigDecimal("6.000000"), secondLine.quantity());
+        assertEquals(new BigDecimal("12.0000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().unitPrice());
+
+        catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
+        assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+    }
+
+    /** PC-018: foreign-currency source evidence is HELD and never posts stock or a journal. */
+    @Test
+    void foreignCurrencyReceiptMatchingSnapshotIsHeldWithoutPostingEffects() {
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.90000000"));
+        long order = acknowledgedOrder("PO-MATCH-USD", BigDecimal.ONE, "USD", new BigDecimal("12.00"));
+        long receipt = procurement.recordReceipt(admin, 1, order, "MATCH-USD-SOURCE", "MATCH-USD-RCV",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        int auditCount = auditCount();
+
+        PurchaseReceiptMatchingSnapshot snapshot = procurement.receiptMatchingSnapshot(admin, 1, receipt);
+
+        assertEquals("USD", snapshot.currency());
+        assertEquals(PurchaseReceiptValuationStatus.HELD, snapshot.lines().getFirst().valuationStatus());
+        assertEquals("USD", snapshot.lines().getFirst().currency());
+        assertEquals(new BigDecimal("12.0000"), snapshot.lines().getFirst().sourceUnitPrice());
+        assertEquals(new BigDecimal("12.00"), snapshot.lines().getFirst().sourceExtension());
+        assertEquals(auditCount, auditCount());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
+                Integer.class));
+    }
+
+    /** PC-018: matching evidence is administrator-only and scoped to the requested entity. */
+    @Test
+    void receiptMatchingSnapshotEnforcesViewerAndEntityBoundaries() {
+        long order = acknowledgedOrder("PO-MATCH-ACCESS", BigDecimal.ONE, "EUR", new BigDecimal("8.00"));
+        long receipt = procurement.recordReceipt(admin, 1, order, "MATCH-ACCESS-SOURCE", "MATCH-ACCESS-RCV",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        Actor viewer = platform.localActor("viewer");
+        platform.createLegalEntity(admin, "MATCH-OTHER", "Other matching books", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("MATCH-OTHER")).findFirst().orElseThrow().id();
+
+        assertThrows(SecurityException.class,
+                () -> procurement.receiptMatchingSnapshot(viewer, 1, receipt));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.receiptMatchingSnapshot(admin, otherEntity, receipt));
+    }
+
+    /** PC-018: a later over-receipt rolls back every earlier line snapshot and quantity update. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void failedMultiLineReceiptRollsBackItsSnapshotsAndOrderQuantities() {
+        long order = acknowledgedPurchaseOrderWithTwoLines();
+        int auditsBefore = auditCount();
+
+        assertThrows(IllegalArgumentException.class, () -> procurement.recordReceipt(admin, 1, order,
+                "MATCH-ROLLBACK-SOURCE", "MATCH-ROLLBACK-RCV", TODAY, List.of(
+                        new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null),
+                        new PurchaseReceiptLineRequest(2, new BigDecimal("1.1"), "EA", null, null))));
+
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt "
+                + "WHERE entity_id = 1 AND source_key = 'MATCH-ROLLBACK-SOURCE'", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order));
+        assertEquals(BigDecimal.ZERO.setScale(6), jdbc.queryForObject("SELECT SUM(received_quantity) "
+                + "FROM procurement_purchase_order_line WHERE entity_id = 1 AND purchase_order_id = ?",
+                BigDecimal.class, order));
+        assertEquals(auditsBefore, auditCount());
+    }
+
+    private long acknowledgedOrder(String reference, BigDecimal quantity, String currency, BigDecimal price) {
+        long order = procurement.createPurchaseOrder(admin, 1, reference, supplierOne, currency, TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, quantity, "EA", price, "Receipt snapshot test")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved receipt snapshot");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-" + reference, TODAY);
+        return order;
+    }
+
+    private long acknowledgedPurchaseOrderWithTwoLines() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-MATCH-ROLLBACK", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                                new BigDecimal("10.00"), "First snapshot line"),
+                        new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                                new BigDecimal("11.00"), "Second snapshot line")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved receipt rollback");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-MATCH-ROLLBACK", TODAY);
+        return order;
     }
 
     /** PROC-AMEND-02: the maximum accepted reason survives both immutable snapshot and history. */

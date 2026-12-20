@@ -332,9 +332,10 @@ cross-module physical and financial effects.
 Procurement owns its `procurement_*` supplier controls, contracts, catalogs,
 requisitions, RFQs, bids, sourcing decisions, purchase orders, amendments,
 acknowledgments, receipts, supplier returns, ratings and history introduced by
-V07001. Composite foreign keys constrain its supplier and document references
-to the owning legal entity; CRM supplier and Catalog SKU identity and units
-are validated through public APIs and copied into local historical snapshots.
+V07001–V07002, with receipt-time matching evidence added by V07003. Composite
+foreign keys constrain its supplier and document references to the owning legal
+entity; CRM supplier and Catalog SKU identity and units are validated through
+public APIs and copied into local historical snapshots.
 Procurement uses Platform entity access, row serialization and audit APIs and
 Pricing's explicit historical FX observations. Blocking a supplier prevents
 new sourcing commitments but does not erase existing documents.
@@ -342,10 +343,14 @@ new sourcing commitments but does not erase existing documents.
 Requisition/order approval snapshots the calculated functional amount and FX
 rate; receipts are idempotent by entity/source key and commit their source
 header, lines, order received quantities, history and audit atomically.
+New receipt lines also preserve the PO source unit price, currency and rounded
+source extension. Same-functional-currency evidence is `AVAILABLE`, foreign
+currency is `HELD`, and pre-V07003 rows remain `UNAVAILABLE` without backfill.
 Returns are capped cumulatively per receipt line and recorded independently
 from gross receipt history. Procurement does not write CRM, Catalog, Pricing,
 Inventory, Accounting or Platform-owned tables. Receiving and vendor returns
-do not post stock or financial effects; Workflow prompt 23 owns that future
+do not post stock or financial effects; these snapshots are purchasing evidence,
+not Inventory cost or posting authorization. Workflow prompt 23 owns that future
 integration.
 
 Quality owns its `quality_record` and append-only `quality_record_history`

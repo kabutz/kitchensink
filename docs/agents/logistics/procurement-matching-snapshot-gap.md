@@ -1,41 +1,45 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Procurement receipt valuation snapshot — integration decision needed
+# Procurement receipt matching snapshot — implementation status
 
 AI-generated educational example. Not production software.
 
-BLOCKED on Core/Integration migration ordering and Finance matching policy.
-Current `ProcurementService.receipt(Actor,long,long)` returns durable receipt and
-PO-line identities, quantity/unit, lot/serial and received date. It does not carry
-receipt-time unit price, currency/approval FX or landed-cost snapshots.
-`purchaseOrder(Actor,long,long)` returns the current PO line price: an amendment
-on a partially received order changes that price. Consumers must not infer the
-historical receipt valuation by joining a receipt to the current PO price.
+The Procurement-only matching-evidence slice is implemented by issue #1069 in
+`V07003__receipt_matching_price_snapshots.sql`; the broader Workflow/Finance
+matching and posting bridge remains deferred. `ProcurementService.receipt`
+continues to return operational receipt data, while the administrator-only
+`receiptMatchingSnapshot(Actor,long,long)` API returns immutable PO price,
+currency and source-extension evidence. `purchaseOrder(Actor,long,long)` still
+returns the current PO line price, which may change after a partial-receipt
+amendment; consumers must use the receipt snapshot instead of a current PO join.
 
-Example: receive 4 of 10 EA on a EUR 40 PO (nominal receipt EUR 160), then amend
-the remaining commitment to EUR 45. Current PO reads EUR 45; repricing the earlier
-receipt as EUR 180 would create an unsupported EUR 20 difference. The amendment
-history retains before/after prices, but a consumer must not guess receipt-time
-valuation by reconstructing competing transaction timestamps.
+Example: receive 4 of 10 EA at EUR 10/EA, then amend the remaining commitment to
+EUR 12/EA and receive 6. The immutable source extensions are EUR 40 and EUR 72;
+the first snapshot remains EUR 40 after the amendment. Amendment history is not
+used to reconstruct receipt-time evidence.
 
-PROPOSED persistence/API slice: append immutable receipt-time supplier/entity,
-PO/order-line, currency, original unit price, per-line rounded supplier amount,
-approval FX and explicit landed-cost estimate/basis snapshots at recording time.
-Expose a public `ProcurementService.receiptMatchingSnapshot(Actor actor,
-long entityId, long receiptId)` returning a new immutable Procurement-owned DTO;
-proposed lines identify receipt/PO line, SKU, quantity/unit and source amounts.
-Exact scalar field names/FX date and landed-cost allocation remain to be accepted
-with Finance before dependent production code. Values are purchasing evidence,
-not inventory physical cost or an AP/journal posting result.
+`V07003` adds immutable source currency, PO unit price, per-line extension and
+`AVAILABLE`/`HELD`/`UNAVAILABLE` status to receipt lines. The public snapshot
+contains entity/receipt/PO/supplier identity, source key/reference/date, and
+ordered receipt/PO-line, SKU, quantity/unit, price, extension, status, lot and
+supplier-serial evidence. Extension is quantity × PO unit price rounded to
+cents HALF_UP in the source currency. Same-functional-currency lines are
+`AVAILABLE`; foreign-currency lines are `HELD` without conversion. Existing
+receipts stay `UNAVAILABLE` with null amounts; no current PO, catalog, approval
+FX or landed-cost value is used to backfill them.
 
-New records can snapshot atomically under the existing entity transaction lock.
-Legacy receipts must be explicitly unavailable for valuation until reviewed;
-never backfill from today's amended PO and present it as historical fact. A new
-migration in V07001–V07999 is needed. Core/Integration must decide discovery and
-fresh + previous integration revision upgrade behavior for a lower-version
-migration arriving after other modules' higher versions. No immutable migration
-has been changed; no outOfOrder/repair/baseline/reset shortcut is authorized here.
+This is purchasing evidence only, not Inventory physical cost, an AP amount, or
+an accounting posting result. The slice adds no FX, tax or landed-cost snapshot
+and no Workflow/Inventory/Accounting/Payables change.
 
-Acceptance: receipt at EUR 40 remains EUR 160 after EUR 45 amendment, partial
-receipts have independent immutable snapshots, retired SKU reads work, source-key
-retries add nothing, failed receipt rolls snapshot and quantities back, two entities
-cannot share evidence, and Finance/Workflow alone own matching/posting and reversal.
+New receipt records capture price evidence atomically with receipt lines and PO
+received quantities under the existing entity transaction lock. Source-key
+replay is resolved before current PO/Catalog reads; exact retries return the
+stored receipt, and changed payloads fail without effects. The migration test
+upgrades a file-backed V07002 database, restarts the context and verifies the
+legacy receipt remains `UNAVAILABLE`.
+
+Acceptance evidence: separate 4-at-EUR-10 and 6-at-EUR-12 snapshots, exact and
+changed replay after amendment, `HELD` foreign-currency evidence, admin/entity
+isolation, all-or-nothing receipt rollback, and legacy upgrade/restart coverage.
+Finance/Workflow still own matching/posting and reversal decisions; this issue
+does not authorize physical or financial effects.
