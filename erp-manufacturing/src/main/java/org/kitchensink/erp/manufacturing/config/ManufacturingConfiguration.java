@@ -3,7 +3,9 @@
 package org.kitchensink.erp.manufacturing.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.MrpPlanService;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
@@ -17,6 +19,10 @@ import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkCenterRateService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -29,6 +35,19 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class ManufacturingConfiguration {
     /** Creates manufacturing configuration. */
     public ManufacturingConfiguration() {}
+
+    /**
+     * Registers the implemented Manufacturing pages in shared application navigation.
+     * @return Manufacturing navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor manufacturingNavigationContributor() {
+        return () -> List.of(new NavigationEntry("manufacturing", "manufacturing", NavigationGroup.OPERATIONS, 4,
+                "Manufacturing", "/manufacturing/work-orders", "manufacturing",
+                List.of("/manufacturing/work-orders", "/manufacturing/work-orders/{workOrderId}",
+                        "/manufacturing/boms", "/manufacturing/boms/explosion", "/manufacturing/schedule"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
+    }
 
     /**
      * Supplies a UTC clock for persisted work-order timestamps.

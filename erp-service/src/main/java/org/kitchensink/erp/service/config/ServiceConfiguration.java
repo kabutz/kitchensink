@@ -3,10 +3,16 @@
 package org.kitchensink.erp.service.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
@@ -42,6 +48,20 @@ import org.springframework.jdbc.core.JdbcTemplate;
 public class ServiceConfiguration {
     /** Creates Service configuration. */
     public ServiceConfiguration() {}
+
+    /**
+     * Registers the implemented Service pages in shared application navigation.
+     * @return Service navigation metadata
+     */
+    @Bean
+    public ModuleNavigationContributor serviceNavigationContributor() {
+        return () -> List.of(new NavigationEntry("service", "service", NavigationGroup.OPERATIONS, 6,
+                "Service", "/service/tickets", "service",
+                List.of("/service/tickets", "/service/tickets/{ticketId}", "/service/assets",
+                        "/service/assets/{assetId}", "/service/maintenance", "/service/maintenance/{planId}",
+                        "/service/rmas", "/service/rmas/{rmaId}"),
+                Actor.Role.VIEWER, NavigationAvailability.AVAILABLE));
+    }
 
     /**
      * Supplies a UTC clock for immutable asset registration history.
