@@ -9,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -19,7 +20,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @SpringBootTest(properties = {
         "spring.datasource.url=jdbc:h2:mem:demo-data-medium-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
-        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
+        "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
@@ -29,6 +30,7 @@ class DemoDataMediumProfileTest {
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
     @Autowired DemoDataService demo;
     @Autowired PlatformService platform;
+    @Autowired AccountingService accounting;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
 
@@ -36,8 +38,10 @@ class DemoDataMediumProfileTest {
     @Test
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
+        reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
+                FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
 
-        assertEquals("loader-engine-v10", run.version());
+        assertEquals("loader-engine-v11", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());

@@ -6,10 +6,12 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,7 +24,8 @@ class DemoDataDeterminismTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
     private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
@@ -30,9 +33,11 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "projects_project", "projects_task",
-            "workforce_employee", "demo_seed_scenario", "demo_load_part");
+            "workforce_employee", "demo_seed_scenario", "demo_load_part", "fiscal_period", "accounting_account",
+            "accounting_journal", "accounting_journal_line");
 
-    private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses) {}
+    private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
+                            List<String> openingSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -40,6 +45,8 @@ class DemoDataDeterminismTest {
                         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false").run()) {
             DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.SMALL, END);
+            List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(AccountingService.class));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
@@ -48,7 +55,7 @@ class DemoDataDeterminismTest {
             LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
-            return new Snapshot(run, counts, last, statuses);
+            return new Snapshot(run, counts, last, statuses, openingSummary);
         }
     }
 
@@ -60,11 +67,13 @@ class DemoDataDeterminismTest {
         assertEquals(first.run(), second.run());
         assertEquals(first.counts(), second.counts());
         assertEquals(first.partStatuses(), second.partStatuses());
+        assertEquals(first.openingSummary(), second.openingSummary());
         assertEquals(1_200, first.counts().get("catalog_sku"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
         assertFalse(second.lastMovement().isAfter(END));
-        assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE",
-                first.partStatuses());
+        assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
+                        + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
+                        + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE", first.partStatuses());
     }
 }

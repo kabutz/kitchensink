@@ -2,7 +2,8 @@
 # Demo-data loader engine
 
 AI-generated educational example. Not production software. Implements issue #822
-(REQ-0002-R1 to R4). The engine loads no new business content; later packages add parts.
+(REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
+#826.
 
 ## Sizes and end date
 
@@ -38,6 +39,26 @@ The manifest (`demo_seed_run`) is written only after every part has committed.
 `DemoDataService.progress(actor)` returns state, current part, parts completed, part
 count, records loaded and the completed fraction; it is committed independently, so it can
 be read while a part is running.
+
+## Fiscal periods and opening balances
+
+The three `MasterDataPart` beans run at orders 100–102; `FiscalOpeningPart` runs at
+orders 200–202, after all three demo entities exist. For each entity it creates one
+inclusive calendar-month Platform period for every month intersecting
+`DemoRun.historyStartsOn()` through `DemoRun.endDate()`. The first and last periods
+are clipped to the history bounds, and all periods remain open for later demo parts.
+
+The part creates only the `1000 Cash in hand` asset account and `3000 Opening
+equity` account. It calls `AccountingService.postOpeningBalances` once per entity
+for 100,000.00 in the entity's functional currency, dated on the first day of
+history. This balanced `OPENING` source is idempotent and contributes no revenue
+or expense. It is a ledger-only cash-in-hand opening, not a Treasury bank account,
+transaction, stock-cost, receivable or payable posting; it asserts no bank balance.
+Stock remains unreconciled until goods receipts post to the ledger, as described
+by REQ-0002-R13.
+
+Recipe `loader-engine-v11` adds these ordered parts; earlier recipe rows are not
+upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism
 

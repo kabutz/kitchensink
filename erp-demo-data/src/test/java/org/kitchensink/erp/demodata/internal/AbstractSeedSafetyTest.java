@@ -11,6 +11,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -28,7 +29,8 @@ abstract class AbstractSeedSafetyTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
     private static final String FLYWAY_LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
@@ -68,7 +70,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(3, demo.progress(ADMIN).partsCompleted());
+            assertEquals(6, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -80,6 +82,8 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(skus(), count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
+            FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
+                    context.getBean(AccountingService.class));
         }
     }
 
@@ -91,8 +95,11 @@ abstract class AbstractSeedSafetyTest {
         try (var initial = application(database).run()) {
             DemoDataService demo = initial.getBean(DemoDataService.class);
             JdbcTemplate jdbc = initial.getBean(JdbcTemplate.class);
+            PlatformService platform = initial.getBean(PlatformService.class);
+            AccountingService accounting = initial.getBean(AccountingService.class);
             run = demo.seed(ADMIN, profile(), DATE);
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
+            FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
 
@@ -109,6 +116,8 @@ abstract class AbstractSeedSafetyTest {
             JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
             assertEquals(run, demo.current(ADMIN).orElseThrow());
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
+            FiscalOpeningAssertions.assertOpeningData(ADMIN, run, restarted.getBean(PlatformService.class),
+                    restarted.getBean(AccountingService.class));
             assertEquals(skus(), count(jdbc, "catalog_sku"));
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
         }
@@ -139,6 +148,8 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run, second.get(300, TimeUnit.SECONDS));
                 assertEquals(profile(), run.profile());
                 assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
+                FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
+                        context.getBean(AccountingService.class));
                 assertEquals(skus(), count(jdbc, "catalog_sku"));
                 assertEquals(accounts(), count(jdbc, "crm_account"));
                 assertEquals(66, count(jdbc, "inventory_movement"));

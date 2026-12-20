@@ -452,12 +452,18 @@ create journals. A decline is terminal; an approved simulation remains
 `APPROVED_PENDING_WORKFLOW`. Workflow prompt 23 owns the future coupled order,
 reservation and payment integration.
 
-Demo Data owns only its V25001 seed-control, manifest and scenario tables.
-Its explicit SMALL/STANDARD recipes create fictional entities and invoke
-Foundation, Platform, CRM, Catalog, Pricing, Inventory and Procurement public
-commands in one transaction; Demo Data does not insert into those modules'
-tables or create invoices, journals, employees, assets, subscriptions,
-production orders or service tickets. Seeding is administrator-only and
+Demo Data owns only its V25001 seed-control, manifest and scenario tables and
+the V25002 per-part progress table. Its explicit SMALL/MEDIUM recipes create
+fictional entities and invoke Foundation, Platform, Accounting, CRM, Catalog,
+Pricing, Inventory, Procurement, Quotations, Sales, Projects and Workforce
+public commands in ordered per-part transactions. The fiscal-opening parts
+create entity-owned monthly periods and call Accounting's public
+`postOpeningBalances` operation for one balanced cash-in-hand/equity `OPENING`
+journal per entity; no Treasury bank account or bank balance is asserted. This
+is the only journal created by the seed: Demo Data does not
+insert into those modules' tables or create invoice, payment or stock-cost
+journals, assets, subscriptions, production orders or service tickets. Workforce
+continues to own the seeded employee records. Seeding is administrator-only and
 opt-in, never automatic on ordinary application startup. The entity and
 transaction records remain owned by their respective modules. An exact
 profile/date/recipe retry returns the saved immutable manifest, while changed

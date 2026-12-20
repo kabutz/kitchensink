@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.config;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.internal.DemoPart;
+import org.kitchensink.erp.demodata.internal.FiscalOpeningPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
@@ -62,6 +64,27 @@ public class DemoDataConfiguration {
             QuotationService quotations, SalesService sales, ProjectsService projects, WorkforceService workforce) {
         return new MasterDataPart(2, platform, crm, catalog, pricing, inventory, procurement, quotations, sales,
                 projects, workforce);
+    }
+
+    /** Registers the Manufacturing fiscal periods and opening balances after its master-data part. */
+    @Bean
+    @Order(200)
+    public DemoPart manufacturingFiscalOpening(PlatformService platform, AccountingService accounting) {
+        return new FiscalOpeningPart(platform, accounting, "DEMO-MFG");
+    }
+
+    /** Registers the Wholesale fiscal periods and opening balances after its master-data part. */
+    @Bean
+    @Order(201)
+    public DemoPart wholesaleFiscalOpening(PlatformService platform, AccountingService accounting) {
+        return new FiscalOpeningPart(platform, accounting, "DEMO-WHOLESALE");
+    }
+
+    /** Registers the Retail fiscal periods and opening balances after its master-data part. */
+    @Bean
+    @Order(202)
+    public DemoPart retailFiscalOpening(PlatformService platform, AccountingService accounting) {
+        return new FiscalOpeningPart(platform, accounting, "DEMO-RETAIL");
     }
 
     /** Wires the load engine to every registered part, in order. */
