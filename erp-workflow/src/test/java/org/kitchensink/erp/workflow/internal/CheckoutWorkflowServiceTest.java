@@ -1,0 +1,555 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.workflow.internal;
+
+import java.math.BigDecimal;
+import java.nio.file.Path;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.catalog.api.CatalogChannel;
+import org.kitchensink.erp.catalog.api.CatalogLifecycle;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.PublicationStatus;
+import org.kitchensink.erp.catalog.api.TrackingPolicy;
+import org.kitchensink.erp.crm.api.AccountType;
+import org.kitchensink.erp.crm.api.AddressType;
+import org.kitchensink.erp.crm.api.CreditStatus;
+import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.DiscountKind;
+import org.kitchensink.erp.pricing.api.PricingChannel;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.sales.api.SalesOrder;
+import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.storefront.api.StorefrontCheckoutRequest;
+import org.kitchensink.erp.storefront.api.StorefrontCheckoutSource;
+import org.kitchensink.erp.storefront.api.StorefrontCheckoutStatus;
+import org.kitchensink.erp.storefront.api.StorefrontPaymentOutcome;
+import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.workflow.api.CheckoutConsumptionResult;
+import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ConfigurableApplicationContext;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+/** Real-owner regressions for atomic and single-use Storefront checkout consumption. */
+@SpringBootTest(classes = CheckoutWorkflowTestApplication.class,
+        webEnvironment = SpringBootTest.WebEnvironment.NONE)
+@DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+class CheckoutWorkflowServiceTest {
+    private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
+    private static final LocalDate PRICED_ON = LocalDate.now(Clock.systemUTC());
+    private static final String MIGRATIONS = "classpath:META-INF/kitchensink/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/catalog/db/migration,"
+            + "classpath:META-INF/kitchensink/pricing/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,"
+            + "classpath:META-INF/kitchensink/inventory/db/migration,"
+            + "classpath:META-INF/kitchensink/procurement/db/migration,"
+            + "classpath:META-INF/kitchensink/quotations/db/migration,"
+            + "classpath:META-INF/kitchensink/sales/db/migration,"
+            + "classpath:META-INF/kitchensink/fulfillment/db/migration,"
+            + "classpath:META-INF/kitchensink/storefront/db/migration,"
+            + "classpath:META-INF/kitchensink/service/db/migration,"
+            + "classpath:META-INF/kitchensink/receivables/db/migration,"
+            + "classpath:META-INF/kitchensink/payables/db/migration,"
+            + "classpath:META-INF/kitchensink/treasury/db/migration,"
+            + "classpath:META-INF/kitchensink/projects/db/migration,"
+            + "classpath:META-INF/kitchensink/workforce/db/migration,"
+            + "classpath:META-INF/kitchensink/assets/db/migration,"
+            + "classpath:META-INF/kitchensink/manufacturing/db/migration,"
+            + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/workflow/db/migration";
+    private static final AtomicInteger NEXT_FIXTURE = new AtomicInteger();
+
+    @TempDir
+    static Path temporaryDirectory;
+
+    @Autowired private PlatformService platform;
+    @Autowired private CrmService crm;
+    @Autowired private CatalogService catalog;
+    @Autowired private PricingService pricing;
+    @Autowired private InventoryService inventory;
+    @Autowired private StorefrontService storefront;
+    @Autowired private SalesService sales;
+    @Autowired private CheckoutWorkflowService workflow;
+    @Autowired private JdbcTemplate jdbc;
+
+    private Fixture fixture;
+
+    private record Fixture(String suffix, long entityId, long accountId, long priceBookId, long skuId,
+                           String skuCode, String unitCode, String taxCategory, String couponCode,
+                           StorefrontCheckoutRequest request) {}
+
+    /** Registers an isolated file-H2 database and every owner-module migration location. */
+    @DynamicPropertySource
+    static void databaseProperties(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", CheckoutWorkflowServiceTest::databaseUrl);
+        registry.add("spring.datasource.username", () -> "sa");
+        registry.add("spring.datasource.password", () -> "");
+        registry.add("spring.flyway.locations", () -> MIGRATIONS);
+        registry.add("spring.flyway.out-of-order", () -> "true");
+        registry.add("spring.flyway.validate-on-migrate", () -> "true");
+        registry.add("spring.aop.proxy-target-class", () -> "false");
+    }
+
+    /** Creates one complete checkout fixture for each isolated test entity. */
+    @BeforeEach
+    void setUp() {
+        CheckoutWorkflowTestApplication.clearFault();
+        fixture = createFixture(platform, crm, catalog, pricing, inventory, storefront,
+                Integer.toString(NEXT_FIXTURE.incrementAndGet()));
+    }
+
+    /** Never leaves an armed fault for another test. */
+    @AfterEach
+    void clearFault() {
+        CheckoutWorkflowTestApplication.clearFault();
+    }
+
+    /** Consumes the source once, preserves its complete commercial snapshot and returns it on exact replay. */
+    @Test
+    void consumesCompleteApprovalOnceWithoutRepricingOrSettling() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "SUCCESS");
+        jdbc.update("UPDATE pricing_price_book_item SET unit_price = ? WHERE entity_id = ? "
+                        + "AND price_book_id = ? AND sku_id = ?",
+                new BigDecimal("100.00"), fixture.entityId(), fixture.priceBookId(), fixture.skuId());
+        int auditBefore = platform.audit(ADMIN).size();
+        String reference = "WF-CHECKOUT-" + fixture.suffix();
+
+        CheckoutConsumptionResult result = workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), reference);
+
+        assertEquals(fixture.entityId(), result.entityId());
+        assertEquals(source.checkoutId(), result.checkoutId());
+        assertEquals("admin", result.sourceActorId());
+        assertEquals("admin", result.processedByActorId());
+        assertEquals(1, result.sourceSnapshotVersion());
+        assertNotNull(result.consumedAt());
+        SalesOrder order = sales.order(ADMIN, fixture.entityId(), result.salesOrderId());
+        assertEquals(reference, order.reference());
+        assertEquals(SalesOrderStatus.READY_TO_FULFILL, order.status());
+        assertEquals("EUR", order.currency());
+        assertEquals(1, order.lines().size());
+        var capturedLine = source.lines().getFirst();
+        assertEquals(0, order.lines().getFirst().unitPrice().compareTo(capturedLine.targetEffectiveUnitPrice()));
+        assertEquals(0, order.lines().getFirst().netAmount().compareTo(capturedLine.netAmount()));
+        assertEquals(0, order.lines().getFirst().taxAmount().compareTo(capturedLine.taxAmount()));
+        assertEquals(0, order.lines().getFirst().grossAmount().compareTo(capturedLine.grossAmount()));
+        assertEquals(1, sales.reservations(ADMIN, fixture.entityId(), result.salesOrderId()).size());
+        assertEquals(1, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(1, rows("sales_order_checkout_source", fixture.entityId()));
+        assertEquals(1, rows("sales_order_checkout_source_line", fixture.entityId()));
+        assertEquals(0, rows("receivables_invoice", fixture.entityId()));
+        assertEquals(0, rows("receivables_payment", fixture.entityId()));
+        assertEquals(0, rows("accounting_journal", fixture.entityId()));
+        assertEquals(StorefrontCheckoutStatus.APPROVED_PENDING_WORKFLOW,
+                storefront.checkoutSource(ADMIN, fixture.entityId(), source.checkoutId()).status());
+        assertCompleteSalesSnapshot(source, result.salesOrderId());
+        int auditAfter = platform.audit(ADMIN).size();
+        assertTrue(auditAfter > auditBefore);
+
+        assertEquals(result, workflow.consumeApprovedCheckout(ADMIN, fixture.entityId(), source.checkoutId(), reference));
+        assertEquals(auditAfter, platform.audit(ADMIN).size());
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), reference + "-CHANGED"));
+        assertEquals(1, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(1, sales.reservations(ADMIN, fixture.entityId(), result.salesOrderId()).size());
+
+        jdbc.update("UPDATE workflow_checkout_consumption SET source_snapshot_version = 2 "
+                + "WHERE entity_id = ? AND checkout_id = ?", fixture.entityId(), source.checkoutId());
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), reference));
+    }
+
+    /** Declined, legacy-incomplete, foreign-persona, foreign-entity and currency-mismatched sources fail closed. */
+    @Test
+    void rejectsIneligibleSourcesAndCallersWithoutCreatingSalesEffects() {
+        StorefrontCheckoutSource declined = storefront.simulateCheckout(ADMIN, fixture.entityId(),
+                "WF-DECLINED-" + fixture.suffix(), fixture.request(), StorefrontPaymentOutcome.DECLINED);
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), declined.checkoutId(), "WF-DECLINED-ORDER-" + fixture.suffix()));
+
+        var incomplete = storefront.simulateCheckout(ADMIN, fixture.entityId(),
+                "WF-LEGACY-" + fixture.suffix(), fixture.accountId(), fixture.priceBookId(),
+                fixture.couponCode(), "EUR", "DE", PRICED_ON, StorefrontPaymentOutcome.APPROVED);
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), incomplete.id(), "WF-LEGACY-ORDER-" + fixture.suffix()));
+
+        StorefrontCheckoutSource approved = approvedCheckout(fixture, "AUTH");
+        String otherAdminId = "other-checkout-" + fixture.suffix();
+        platform.createLocalPersona(ADMIN, otherAdminId, "Other checkout administrator", Actor.Role.ADMIN);
+        Actor otherAdmin = new Actor(otherAdminId, Actor.Role.ADMIN);
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                otherAdmin, fixture.entityId(), approved.checkoutId(), "WF-FOREIGN-" + fixture.suffix()));
+        assertThrows(SecurityException.class, () -> workflow.consumeApprovedCheckout(
+                VIEWER, fixture.entityId(), approved.checkoutId(), "WF-VIEWER-" + fixture.suffix()));
+
+        long otherEntityId = createEntity(platform, "WFC-OTHER-" + fixture.suffix());
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, otherEntityId, approved.checkoutId(), "WF-ENTITY-" + fixture.suffix()));
+
+        StorefrontCheckoutSource mismatched = approvedCheckout(fixture, "CURRENCY");
+        jdbc.update("UPDATE legal_entity SET currency = 'GBP' WHERE id = ?", fixture.entityId());
+        int auditsBefore = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), mismatched.checkoutId(), "WF-CURRENCY-" + fixture.suffix()));
+        assertEquals(auditsBefore, platform.audit(ADMIN).size());
+        assertNoSalesEffects(fixture.entityId());
+    }
+
+    /** A later reservation failure rolls the draft and Workflow link back; freeing stock permits a clean retry. */
+    @Test
+    void insufficientStockRollsBackTheOrderAndAllowsRetry() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "STOCK");
+        long blockerOrder = sales.createOrder(ADMIN, fixture.entityId(), "WF-BLOCKER-" + fixture.suffix(),
+                fixture.accountId(), fixture.priceBookId(), PRICED_ON, "DE",
+                List.of(new SalesOrderLineRequest(fixture.skuId(), new BigDecimal("10.000000"), null, null)));
+        sales.submitOrder(ADMIN, fixture.entityId(), blockerOrder);
+        long blockerReservation = sales.reserveLine(ADMIN, fixture.entityId(), blockerOrder, 1,
+                "WF-BLOCKER-RESERVATION-" + fixture.suffix(), new BigDecimal("10.000000"), PRICED_ON, null, null);
+        int orderCount = rows("sales_order", fixture.entityId());
+
+        assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), "WF-STOCK-ORDER-" + fixture.suffix()));
+        assertEquals(orderCount, rows("sales_order", fixture.entityId()));
+        assertEquals(0, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(1, sales.reservations(ADMIN, fixture.entityId(), blockerOrder).size());
+        sales.releaseReservation(ADMIN, fixture.entityId(), blockerReservation, "Release checkout stock fixture");
+
+        CheckoutConsumptionResult recovered = workflow.consumeApprovedCheckout(ADMIN, fixture.entityId(),
+                source.checkoutId(), "WF-STOCK-ORDER-" + fixture.suffix());
+        assertEquals(1, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(2, rows("sales_order", fixture.entityId()));
+        assertEquals(1, sales.reservations(ADMIN, fixture.entityId(), recovered.salesOrderId()).size());
+    }
+
+    /** A failure after the Workflow audit write rolls the Sales order, reservation and consumption row back. */
+    @Test
+    void workflowAuditFailureRollsBackAllParticipantsThenRetries() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "AUDIT");
+        String reference = "WF-AUDIT-ORDER-" + fixture.suffix();
+        int auditBefore = platform.audit(ADMIN).size();
+        CheckoutWorkflowTestApplication.failAfterAudit("Storefront checkout " + source.checkoutId()
+                + " consumed as Sales order " + reference);
+
+        assertThrows(IllegalStateException.class, () -> workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), reference));
+
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        assertNoSalesEffects(fixture.entityId());
+        CheckoutWorkflowTestApplication.clearFault();
+        CheckoutConsumptionResult recovered = workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), reference);
+        assertEquals(1, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(1, rows("sales_order", fixture.entityId()));
+        assertEquals(1, sales.reservations(ADMIN, fixture.entityId(), recovered.salesOrderId()).size());
+    }
+
+    /** Concurrent exact consumers converge on one durable source, Sales order and reservation. */
+    @Test
+    void concurrentExactConsumersConverge() throws Exception {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "RACE");
+        String reference = "WF-RACE-ORDER-" + fixture.suffix();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        CheckoutConsumptionResult first;
+        CheckoutConsumptionResult second;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstResult = executor.submit(() -> consumeAfterRelease(ready, start, source.checkoutId(), reference));
+            var secondResult = executor.submit(() -> consumeAfterRelease(ready, start, source.checkoutId(), reference));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            first = firstResult.get(30, TimeUnit.SECONDS);
+            second = secondResult.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(first, second);
+        assertEquals(1, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(1, rows("sales_order", fixture.entityId()));
+        assertEquals(1, sales.reservations(ADMIN, fixture.entityId(), first.salesOrderId()).size());
+        assertEquals(first, workflow.consumeApprovedCheckout(ADMIN, fixture.entityId(), source.checkoutId(), reference));
+    }
+
+    /** Workflow consumption and its exact retry survive reopening the file-H2 database. */
+    @Test
+    void consumptionSurvivesFileDatabaseReload() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "RELOAD");
+        String reference = "WF-RELOAD-ORDER-" + fixture.suffix();
+        CheckoutConsumptionResult consumed = workflow.consumeApprovedCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), reference);
+
+        try (ConfigurableApplicationContext reloaded = application(databaseUrl(), false)) {
+            CheckoutWorkflowService reloadedWorkflow = reloaded.getBean(CheckoutWorkflowService.class);
+            assertEquals(consumed, reloadedWorkflow.consumeApprovedCheckout(
+                    ADMIN, fixture.entityId(), source.checkoutId(), reference));
+            assertEquals(1, reloaded.getBean(JdbcTemplate.class).queryForObject(
+                    "SELECT COUNT(*) FROM workflow_checkout_consumption WHERE entity_id = ? AND checkout_id = ?",
+                    Integer.class, fixture.entityId(), source.checkoutId()));
+        }
+    }
+
+    /** V23009 upgrades a populated V23008 database without changing its Storefront source or entity data. */
+    @Test
+    void migrationUpgradesExistingDatabaseAndPreservesSource() {
+        String upgradeUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("checkout-upgrade").toAbsolutePath()
+                + ";DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=10000";
+        StorefrontCheckoutSource source;
+        Fixture upgradeFixture;
+        try (ConfigurableApplicationContext beforeMigration = application(upgradeUrl, true)) {
+            JdbcTemplate upgradeJdbc = beforeMigration.getBean(JdbcTemplate.class);
+            assertFalse(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_CONSUMPTION"));
+            upgradeFixture = createFixture(beforeMigration.getBean(PlatformService.class),
+                    beforeMigration.getBean(CrmService.class), beforeMigration.getBean(CatalogService.class),
+                    beforeMigration.getBean(PricingService.class), beforeMigration.getBean(InventoryService.class),
+                    beforeMigration.getBean(StorefrontService.class), "UPGRADE");
+            source = beforeMigration.getBean(StorefrontService.class).simulateCheckout(ADMIN,
+                    upgradeFixture.entityId(), "WF-UPGRADE-SOURCE", upgradeFixture.request(),
+                    StorefrontPaymentOutcome.APPROVED);
+        }
+
+        try (ConfigurableApplicationContext afterMigration = application(upgradeUrl, false)) {
+            JdbcTemplate upgradeJdbc = afterMigration.getBean(JdbcTemplate.class);
+            assertTrue(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_CONSUMPTION"));
+            assertEquals(1, upgradeJdbc.queryForObject("SELECT COUNT(*) FROM legal_entity WHERE id = ?",
+                    Integer.class, upgradeFixture.entityId()));
+            StorefrontService upgradeStorefront = afterMigration.getBean(StorefrontService.class);
+            assertEquals(source, upgradeStorefront.checkoutSource(ADMIN, upgradeFixture.entityId(), source.checkoutId()));
+            CheckoutConsumptionResult result = afterMigration.getBean(CheckoutWorkflowService.class)
+                    .consumeApprovedCheckout(ADMIN, upgradeFixture.entityId(), source.checkoutId(), "WF-UPGRADE-ORDER");
+            assertEquals(source.checkoutId(), result.checkoutId());
+            assertEquals(1, upgradeJdbc.queryForObject(
+                    "SELECT COUNT(*) FROM workflow_checkout_consumption WHERE entity_id = ?",
+                    Integer.class, upgradeFixture.entityId()));
+        }
+    }
+
+    private Fixture createFixture(PlatformService fixturePlatform, CrmService fixtureCrm,
+                                  CatalogService fixtureCatalog, PricingService fixturePricing,
+                                  InventoryService fixtureInventory, StorefrontService fixtureStorefront,
+                                  String suffix) {
+        long entityId = createEntity(fixturePlatform, "WFCHK-" + suffix);
+        String customerCode = "WFCHK-CUST-" + suffix;
+        long accountId = fixtureCrm.createAccount(ADMIN, entityId, customerCode, "Checkout customer " + suffix,
+                AccountType.ORGANIZATION, null, customerCode + "-ID", null);
+        fixtureCrm.setCreditStatus(ADMIN, entityId, accountId, CreditStatus.APPROVED);
+        long billToId = fixtureCrm.createAddress(ADMIN, entityId, accountId, AddressType.BILLING,
+                "1 Checkout billing " + suffix, "", "Berlin", "", "10115", "DE");
+        long shipToId = fixtureCrm.createAddress(ADMIN, entityId, accountId, AddressType.SHIPPING,
+                "2 Checkout shipping " + suffix, "", "Berlin", "", "10117", "DE");
+
+        String family = "WFCHK-FAMILY-" + suffix;
+        String category = "WFCHK-CATEGORY-" + suffix;
+        String skuCode = "WFCHK-SKU-" + suffix;
+        String unitCode = "EA";
+        fixtureCatalog.createFamily(ADMIN, entityId, family, "Checkout family " + suffix);
+        fixtureCatalog.createCategory(ADMIN, entityId, category, "Checkout category " + suffix, null);
+        fixtureCatalog.createUnit(ADMIN, entityId, unitCode, "Each", "COUNT", BigDecimal.ONE);
+        long skuId = fixtureCatalog.createProduct(ADMIN, entityId, skuCode, "Checkout product " + suffix,
+                family, category, unitCode, TrackingPolicy.BULK, null, null, null, null, null, Map.of());
+        fixtureCatalog.changeLifecycle(ADMIN, entityId, skuId, CatalogLifecycle.ACTIVE);
+        long publication = fixtureCatalog.createPublication(ADMIN, entityId, "WFCHK-B2C-" + suffix,
+                "Checkout publication " + suffix, CatalogChannel.B2C);
+        fixtureCatalog.includeSku(ADMIN, entityId, publication, skuId);
+        fixtureCatalog.changePublicationStatus(ADMIN, entityId, publication, PublicationStatus.ACTIVE);
+
+        String taxCategory = "WFCHK-VAT-" + suffix;
+        fixturePricing.createTaxCategory(ADMIN, entityId, taxCategory, "Checkout VAT " + suffix);
+        fixturePricing.createTaxRule(ADMIN, entityId, taxCategory, new BigDecimal("20.0000"), false,
+                PRICED_ON.minusDays(1), PRICED_ON.plusYears(1));
+        long priceBookId = fixturePricing.createPriceBook(ADMIN, entityId, "WFCHK-BOOK-" + suffix,
+                "Checkout price book " + suffix, PricingChannel.B2C, "USD", null, BigDecimal.ZERO);
+        fixturePricing.setBookItem(ADMIN, entityId, priceBookId, skuId, new BigDecimal("25.00"), taxCategory);
+        fixturePricing.changePriceBookStatus(ADMIN, entityId, priceBookId, PricingStatus.ACTIVE);
+        fixturePricing.setShippingRule(ADMIN, entityId, PricingChannel.B2C, "DE", "USD",
+                new BigDecimal("2.00"), BigDecimal.ZERO, null, taxCategory);
+        fixturePricing.setFxRate(ADMIN, entityId, "USD", "EUR", PRICED_ON.minusDays(2),
+                new BigDecimal("0.90000000"));
+        long promotion = fixturePricing.createPromotion(ADMIN, entityId, "WFCHK-PROMO-" + suffix,
+                "Checkout promotion " + suffix, skuId, DiscountKind.PERCENT,
+                new BigDecimal("10.00"), 10, true, PRICED_ON, PRICED_ON);
+        fixturePricing.changePromotionStatus(ADMIN, entityId, promotion, PricingStatus.ACTIVE);
+        String couponCode = "WFCHK-COUPON-" + suffix;
+        long coupon = fixturePricing.createCoupon(ADMIN, entityId, couponCode, "Checkout coupon " + suffix,
+                DiscountKind.FIXED, new BigDecimal("5.00"), PRICED_ON, PRICED_ON);
+        fixturePricing.changeCouponStatus(ADMIN, entityId, coupon, PricingStatus.ACTIVE);
+
+        long warehouseId = fixtureInventory.createWarehouse(ADMIN, entityId, "WFCHK-WH-" + suffix,
+                "Checkout warehouse " + suffix, null);
+        long binId = fixtureInventory.createBin(ADMIN, entityId, warehouseId, "MAIN", "Checkout main bin");
+        long receipt = fixtureInventory.createReceipt(ADMIN, entityId, "WFRCPT-" + suffix,
+                binId, PRICED_ON, "Checkout stock fixture",
+                List.of(new StockItemRequest(skuId, new BigDecimal("10.000000"), unitCode,
+                        new BigDecimal("4.00"), null, null, List.of(), "Checkout workflow test stock")));
+        fixtureInventory.postReceipt(ADMIN, entityId, receipt);
+        fixtureStorefront.setCartQuantity(ADMIN, entityId, skuId, new BigDecimal("2.000"));
+        StorefrontCheckoutRequest request = new StorefrontCheckoutRequest(accountId, priceBookId, couponCode, "EUR",
+                PRICED_ON, billToId, 1, shipToId, 1, "STANDARD_DELIVERY");
+        return new Fixture(suffix, entityId, accountId, priceBookId, skuId, skuCode, unitCode,
+                taxCategory, couponCode, request);
+    }
+
+    private StorefrontCheckoutSource approvedCheckout(Fixture checkoutFixture, String key) {
+        return storefront.simulateCheckout(ADMIN, checkoutFixture.entityId(),
+                "WF-" + key + "-" + checkoutFixture.suffix(), checkoutFixture.request(),
+                StorefrontPaymentOutcome.APPROVED);
+    }
+
+    private void assertCompleteSalesSnapshot(StorefrontCheckoutSource source, long salesOrderId) {
+        Map<String, Object> header = jdbc.queryForMap("SELECT source_checkout_id, source_actor_id, "
+                        + "source_snapshot_version, source_currency, currency, functional_currency, fx_rate, fx_as_of, "
+                        + "bill_to_address_id, bill_to_revision, bill_to_line1, ship_to_address_id, ship_to_revision, "
+                        + "ship_to_line1, shipping_option_code, shipping_net, shipping_tax, shipping_gross, "
+                        + "source_merchandise_net, source_total, merchandise_net, merchandise_tax, total "
+                        + "FROM sales_order_checkout_source WHERE entity_id = ? AND order_id = ?",
+                source.entityId(), salesOrderId);
+        assertEquals(source.checkoutId(), ((Number) header.get("source_checkout_id")).longValue());
+        assertEquals(source.sourceActorId(), header.get("source_actor_id"));
+        assertEquals(1, ((Number) header.get("source_snapshot_version")).intValue());
+        assertEquals("USD", header.get("source_currency").toString().trim());
+        assertEquals("EUR", header.get("currency").toString().trim());
+        assertEquals("EUR", header.get("functional_currency").toString().trim());
+        assertDecimalEquals("FX rate", new BigDecimal("0.90000000"), header.get("fx_rate"));
+        assertEquals(java.sql.Date.valueOf(PRICED_ON.minusDays(2)), header.get("fx_as_of"));
+        assertEquals(source.billTo().crmAddressId(), ((Number) header.get("bill_to_address_id")).longValue());
+        assertEquals(source.billTo().crmRevision(), ((Number) header.get("bill_to_revision")).intValue());
+        assertEquals(source.billTo().line1(), header.get("bill_to_line1"));
+        assertEquals(source.shipTo().crmAddressId(), ((Number) header.get("ship_to_address_id")).longValue());
+        assertEquals(source.shipTo().crmRevision(), ((Number) header.get("ship_to_revision")).intValue());
+        assertEquals(source.shipTo().line1(), header.get("ship_to_line1"));
+        assertEquals("STANDARD_DELIVERY", header.get("shipping_option_code"));
+        assertDecimalEquals("Shipping net", source.shipping().netAmount(), header.get("shipping_net"));
+        assertDecimalEquals("Shipping tax", source.shipping().taxAmount(), header.get("shipping_tax"));
+        assertDecimalEquals("Shipping gross", source.shipping().grossAmount(), header.get("shipping_gross"));
+        assertDecimalEquals("Source merchandise net", source.sourceMerchandiseNet(),
+                header.get("source_merchandise_net"));
+        assertDecimalEquals("Source total", source.sourceTotal(), header.get("source_total"));
+        assertDecimalEquals("Target merchandise net", source.merchandiseNet(), header.get("merchandise_net"));
+        assertDecimalEquals("Target merchandise tax", source.merchandiseTax(), header.get("merchandise_tax"));
+        assertDecimalEquals("Target total", source.total(), header.get("total"));
+
+        var sourceLine = source.lines().getFirst();
+        Map<String, Object> line = jdbc.queryForMap("SELECT sku_code, description, unit_code, quantity, "
+                        + "source_base_unit_price, source_effective_unit_price, source_subtotal, "
+                        + "source_promotion_discount, source_coupon_discount, source_discount, source_net_amount, "
+                        + "source_tax_amount, source_gross_amount, target_base_unit_price, target_effective_unit_price, "
+                        + "target_subtotal, target_discount, tax_category, tax_rule_id, tax_rate, tax_inclusive, "
+                        + "promotion_code, coupon_code FROM sales_order_checkout_source_line "
+                        + "WHERE entity_id = ? AND order_id = ? AND line_number = ?",
+                source.entityId(), salesOrderId, sourceLine.lineNumber());
+        assertEquals(sourceLine.sku(), line.get("sku_code"));
+        assertEquals(sourceLine.itemName(), line.get("description"));
+        assertEquals(sourceLine.unitCode(), line.get("unit_code"));
+        assertDecimalEquals("Quantity", sourceLine.quantity(), line.get("quantity"));
+        assertDecimalEquals("Source base unit price", sourceLine.sourceBaseUnitPrice(), line.get("source_base_unit_price"));
+        assertDecimalEquals("Source effective unit price", sourceLine.sourceEffectiveUnitPrice(),
+                line.get("source_effective_unit_price"));
+        assertDecimalEquals("Source subtotal", sourceLine.sourceSubtotal(), line.get("source_subtotal"));
+        assertDecimalEquals("Source promotion discount", sourceLine.sourcePromotionDiscount(),
+                line.get("source_promotion_discount"));
+        assertDecimalEquals("Source coupon discount", sourceLine.sourceCouponDiscount(),
+                line.get("source_coupon_discount"));
+        assertDecimalEquals("Source discount", sourceLine.sourceDiscount(), line.get("source_discount"));
+        assertDecimalEquals("Source net", sourceLine.sourceNetAmount(), line.get("source_net_amount"));
+        assertDecimalEquals("Source tax", sourceLine.sourceTaxAmount(), line.get("source_tax_amount"));
+        assertDecimalEquals("Source gross", sourceLine.sourceGrossAmount(), line.get("source_gross_amount"));
+        assertDecimalEquals("Target base unit price", sourceLine.targetBaseUnitPrice(),
+                line.get("target_base_unit_price"));
+        assertDecimalEquals("Target effective unit price", sourceLine.targetEffectiveUnitPrice(),
+                line.get("target_effective_unit_price"));
+        assertDecimalEquals("Target subtotal", sourceLine.targetSubtotal(), line.get("target_subtotal"));
+        assertDecimalEquals("Target discount", sourceLine.targetDiscount(), line.get("target_discount"));
+        assertEquals(sourceLine.taxCategory(), line.get("tax_category"));
+        assertEquals(sourceLine.taxRuleId(), ((Number) line.get("tax_rule_id")).longValue());
+        assertDecimalEquals("Tax rate", sourceLine.taxRatePercent(), line.get("tax_rate"));
+        assertEquals(sourceLine.taxInclusive(), line.get("tax_inclusive"));
+        assertEquals(sourceLine.promotionCode(), line.get("promotion_code"));
+        assertEquals(sourceLine.couponCode(), line.get("coupon_code"));
+    }
+
+    private CheckoutConsumptionResult consumeAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                                           long checkoutId, String reference) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrent consume timed out.");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted waiting to consume checkout.", exception);
+        }
+        return workflow.consumeApprovedCheckout(ADMIN, fixture.entityId(), checkoutId, reference);
+    }
+
+    private void assertNoSalesEffects(long entityId) {
+        assertEquals(0, rows("workflow_checkout_consumption", entityId));
+        assertEquals(0, rows("sales_order", entityId));
+        assertEquals(0, rows("sales_order_checkout_source", entityId));
+        assertEquals(0, rows("sales_order_reservation", entityId));
+        assertEquals(0, rows("receivables_invoice", entityId));
+        assertEquals(0, rows("receivables_payment", entityId));
+        assertEquals(0, rows("accounting_journal", entityId));
+    }
+
+    private void assertDecimalEquals(String label, BigDecimal expected, Object actual) {
+        assertTrue(actual instanceof BigDecimal, label + " is stored as a decimal");
+        assertEquals(0, expected.compareTo((BigDecimal) actual), label);
+    }
+
+    private int rows(String table, long entityId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE entity_id = ?", Integer.class, entityId);
+    }
+
+    private static long createEntity(PlatformService fixturePlatform, String code) {
+        fixturePlatform.createLegalEntity(ADMIN, code, "Checkout test entity " + code, "EUR");
+        return fixturePlatform.searchLegalEntities(ADMIN, code, 0, 10).entries().getFirst().id();
+    }
+
+    private static ConfigurableApplicationContext application(String databaseUrl, boolean stopAtV23008) {
+        var builder = new SpringApplicationBuilder(CheckoutWorkflowTestApplication.class)
+                .web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=" + databaseUrl,
+                        "spring.datasource.username=sa", "spring.datasource.password=",
+                        "spring.flyway.locations=" + MIGRATIONS, "spring.flyway.out-of-order=true",
+                        "spring.flyway.validate-on-migrate=true", "spring.aop.proxy-target-class=false",
+                        "spring.main.banner-mode=off");
+        if (stopAtV23008) builder.properties("spring.flyway.target=23008");
+        return builder.run();
+    }
+
+    private static String databaseUrl() {
+        return "jdbc:h2:file:" + temporaryDirectory.resolve("checkout-workflow").toAbsolutePath()
+                + ";DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=10000";
+    }
+
+    private boolean tableExists(JdbcTemplate fixtureJdbc, String tableName) {
+        return fixtureJdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = ?", Integer.class, tableName) > 0;
+    }
+}
