@@ -14,6 +14,7 @@ import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.quotations.config.QuotationConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.risk.config.RiskConfiguration;
+import org.kitchensink.erp.risk.web.RiskTestCsrfAdvice;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
 import org.springframework.boot.SpringBootConfiguration;
@@ -27,7 +28,7 @@ import org.springframework.context.annotation.Import;
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
         FulfillmentConfiguration.class, ReceivablesConfiguration.class, PayablesConfiguration.class,
-        TreasuryConfiguration.class, RiskConfiguration.class})
+        TreasuryConfiguration.class, RiskConfiguration.class, RiskTestCsrfAdvice.class})
 public class RiskTestApplication {
     /** Creates the risk integration-test application. */
     public RiskTestApplication() {}

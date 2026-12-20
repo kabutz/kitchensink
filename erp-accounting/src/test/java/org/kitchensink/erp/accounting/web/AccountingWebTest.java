@@ -16,7 +16,6 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,7 +39,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
-@Import(AccountingTestCsrfAdvice.class)
 @Transactional
 class AccountingWebTest {
     @Autowired MockMvc mvc;
@@ -53,6 +51,8 @@ class AccountingWebTest {
         mvc.perform(get("/accounting").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
                 .andExpect(content().string(containsString("General ledger")))
+                .andExpect(content().string(containsString("class=\"ks-app-shell\"")))
+                .andExpect(content().string(containsString("aria-current=\"page\"")))
                 .andExpect(content().string(containsString("Cash")))
                 .andExpect(content().string(containsString("Account mappings")))
                 .andExpect(content().string(containsString("Post a batch")))

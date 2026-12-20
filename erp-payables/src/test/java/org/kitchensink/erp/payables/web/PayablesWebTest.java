@@ -14,7 +14,6 @@ import org.kitchensink.erp.payables.internal.PayablesTestApplication;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
-import org.springframework.context.annotation.Import;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** Exercises payables screens and one administrator write with PRG. */
@@ -33,7 +32,6 @@ import org.springframework.test.web.servlet.MockMvc;
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
-@Import(PayablesTestCsrfAdvice.class)
 class PayablesWebTest {
     @Autowired MockMvc mvc;
 
@@ -42,6 +40,8 @@ class PayablesWebTest {
     void rendersPayablesWorkbenchAndSavesSettings() throws Exception {
         mvc.perform(get("/payables").sessionAttr("persona", "viewer"))
                 .andExpect(status().isOk())
+                .andExpect(content().string(containsString("class=\"ks-app-shell\"")))
+                .andExpect(content().string(containsString("aria-current=\"page\"")))
                 .andExpect(content().string(containsString("Payables")))
                 .andExpect(content().string(containsString("Match settings")));
         mvc.perform(get("/payables/aging").sessionAttr("persona", "viewer"))

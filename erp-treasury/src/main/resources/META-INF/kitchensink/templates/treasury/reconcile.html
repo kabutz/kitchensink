@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Bank reconciliation', ~{::#page-content})}">
 <head>
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta charset="utf-8">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+<div id="page-content">
   <h1>Bank reconciliation</h1>
   <nav class="mb-3"><a th:href="@{/treasury}">Treasury</a> · <a th:href="@{/}">Home</a></nav>
   <form class="row g-2 mb-4" method="get" th:action="@{/treasury/reconcile}">
@@ -41,6 +41,6 @@
     <li th:each="item : ${report.unmatchedBookItems()}"
         th:text="${item.type() + ' #' + item.id() + ' ' + item.amount() + ' ' + item.reference()}"></li>
   </ul>
-</main>
+</div>
 </body>
 </html>

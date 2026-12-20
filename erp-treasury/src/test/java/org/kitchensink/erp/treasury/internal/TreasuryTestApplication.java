@@ -15,6 +15,7 @@ import org.kitchensink.erp.quotations.config.QuotationConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.config.SalesConfiguration;
 import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
+import org.kitchensink.erp.treasury.web.TreasuryTestCsrfAdvice;
 import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Import;
@@ -26,7 +27,7 @@ import org.springframework.context.annotation.Import;
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, QuotationConfiguration.class, SalesConfiguration.class,
         FulfillmentConfiguration.class, ReceivablesConfiguration.class, PayablesConfiguration.class,
-        TreasuryConfiguration.class})
+        TreasuryConfiguration.class, TreasuryTestCsrfAdvice.class})
 public class TreasuryTestApplication {
     /** Creates the treasury integration-test application. */
     public TreasuryTestApplication() {}
