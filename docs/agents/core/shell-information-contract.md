@@ -152,3 +152,45 @@ Quality remains the explicit deviation until it has a real authorized GET page. 
 Until the icon package supplies enough distinct symbols, registration validation checks only that each icon key exists in the bundled sprite; defer distinct-icon-per-entry/group validation to that package. `PlatformService.inbox` returns at most 100 notifications, so it cannot provide an exact unread total. Require a proposed Platform-owned `unreadNotificationCount(Actor actor, long entityId)` read, authorized for that actor/entity and read-only; do not derive an exact count from the truncated list. This query is not currently available.
 
 All corrections above remain **PROPOSED** pending the requested exact-blob UI and Integration re-reviews. They do not authorize an application implementation, change module dependencies, or make any existing route/template contract available.
+
+## Section 2 API correction (append-only)
+
+This addendum is part of Section 2, “Proposed API and template entry point.” It supersedes the earlier Section 2 API declarations and actor-filtering description where they conflict with the following signatures. No earlier text is changed; Section 11 remains authoritative for the runtime behavior. These contracts remain **PROPOSED** and are not an API availability claim.
+
+```java
+public interface ModuleNavigationContributor {
+    List<NavigationEntry> navigationEntries();
+}
+
+public enum NavigationAvailability {
+    AVAILABLE, UNAVAILABLE
+}
+
+public record NavigationEntry(
+        String id,
+        String moduleId,
+        NavigationGroup group,
+        int order,
+        String label,
+        String href,
+        String iconKey,
+        List<String> pageRoutePatterns,
+        Actor.Role minimumRole,
+        NavigationAvailability availability) {}
+
+public record ShellContext(
+        Actor actor,
+        LocalPersona currentPersona,
+        LegalEntity selectedEntity,
+        List<LegalEntity> entities,
+        List<LocalPersona> personaChoices,
+        long unreadCount,
+        String currentModule,
+        NavigationEntry activeEntry,
+        List<NavigationEntry> navigation,
+        String selectionNotice) {}
+```
+
+`minimumRole` is `VIEWER` or `ADMIN`; providers return their complete immutable metadata without actor-specific filtering, and Platform applies the visibility predicate. An `AVAILABLE` entry must have a non-null `href` for a real, authorized GET landing route and one or more exact page-route patterns for its implemented pages. The `UNAVAILABLE` state is only for the Quality placeholder described in Section 11.9: it has a null `href` and an empty page-route-pattern list.
+
+`ShellContext.actor` must equal the `Actor` resolved by the module controller from the same session. `selectionNotice` is `null` unless selection recovery occurs; when present, use the existing exact notice text: “The previously selected persona is no longer available; Viewer is selected.” or “The previously selected entity is no longer available; the default entity is selected.” If both selections require recovery, retain the entity-notice precedence specified in Section 11.2.

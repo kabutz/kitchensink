@@ -114,3 +114,71 @@ These are proposed tests, not tests run or delivered by this documentation issue
 - **Planning:** keep this proposal separate from blocked #742 implementation; track role migration, accepted source/offset decisions, output-report identity and return linkage as explicit prerequisites before implementation issues are marked ready. Do not infer acceptance from the closed proposal issues or pending PR #919.
 
 Until these owners resolve the listed alternatives and the required public producers are integrated, every role, identity, journal example, return rule and zero-cent outcome above remains **PROPOSED**. This documentation-only issue adds no posting API, account mapping, migration or accepted accounting policy; no application tests were run.
+
+## Append-only correction: disposition-specific WIP-linked returns (#990)
+
+This correction addresses Manufacturing's **REVISE** decision in #960 on the
+exact proposal blob `53489a8c25063190715fb5b6ab3bad92afdeecd9`, verified at
+`origin/master` `bc46388e9be6cb1f272cabd2727a5db40043283e`. It supplements the
+return boundary above without changing prior proposal text or making a role,
+identity, API, migration, posting path, or policy available.
+
+For every WIP-linked return, preserve the original issue movement and line,
+returned quantity, shared-stream allocated cost increment, disposition, and a
+unique immutable return-event identity; do not identify it only by source line
+or parent production run. Where an Inventory return movement represents the
+event, the existing candidate Accounting identity
+`MFG-WIP-MAT-RETURN` / `RETURN-MOVEMENT:<returnMovementId>` remains suitable.
+Link a restockable event to its physical return movement, and link a
+non-restockable event to the accepted scrap-disposition evidence. If there is
+no physical Inventory movement, the return event still needs a durable unique
+identity; its exact public identifier remains an owner decision. These are
+proposed identity constraints, not available producer contracts.
+
+- **Restockable:** advance the shared source-line quantity/cents stream once;
+  receive its allocated increment as physical Inventory value and propose
+  `Dr INVENTORY / Cr WORK_IN_PROGRESS` for exactly that increment.
+- **Non-restockable:** advance that same stream once, but record no Inventory
+  debit and no returned Inventory value. The increment must enter the accepted
+  scrap disposition exactly once, with candidate
+  `Dr PRODUCTION_SCRAP_EXPENSE / Cr WORK_IN_PROGRESS` for that increment and a
+  link to the accepted scrap evidence. Do not omit it because physical return
+  value is zero, or count it again in an output report's separate scrap amount.
+
+The immutable return identity and exact retry rule apply to both dispositions:
+an identical retry returns the saved result without re-advancing quantity,
+cents, stock, or scrap; a changed payload under that identity conflicts. A
+separate return on the same source line has its own identity and consumes only
+the next increment from the shared cumulative stream. No return identity or
+accepted scrap evidence permits spending the source quantity or cost twice.
+
+For a deterministic conservation fixture, let one source issue line contain
+`5 EA / EUR 50.00`, with events ordered as follows: `2 EA` accepted good output
+uses `EUR 20.00`; a `1 EA` restockable return uses `EUR 10.00`; and a `2 EA`
+non-restockable return contributes `EUR 20.00` to accepted scrap. The proposed
+WIP credits total `EUR 50.00`; Inventory receives only the restockable
+`EUR 10.00`; accepted scrap receives `EUR 20.00`; and good output receives
+`EUR 20.00`. Every source cent is disposed once. The figures illustrate the
+shared stream and disposition split only; they do not choose a general
+allocation or scrap-acceptance policy.
+
+### Required future regressions for WIP-linked return dispositions
+
+1. Cover restockable and non-restockable returns against the same source-line
+   stream, including the fixture above: verify the restockable Inventory/WIP
+   entry, zero Inventory value for non-restockable return, one scrap/WIP entry,
+   and conservation of total quantity and cents with no duplicate output scrap.
+2. Verify each disposition's stable return identity, original issue-line and
+   accepted scrap links, exact retry without repeated stock or scrap effects,
+   and changed-payload conflict. Verify distinct returns consume distinct
+   stream increments and cannot over-allocate quantity or cost.
+3. Exercise both event orders for mixed returns and production, including the
+   `2 EA / EUR 0.01` cent-boundary case; persisted order determines the
+   increment, exact retries do not advance it, and zero physical return value
+   never erases a non-restockable increment from accepted scrap.
+
+These are future regression requirements, not implemented tests. All accounts,
+entries, identities, evidence links, and behaviors in this correction remain
+**PROPOSED** until their affected owners accept the exact text and required
+producer/runtime work is integrated. This documentation-only correction adds
+no application code or tests and makes no posting capability `AVAILABLE`.
