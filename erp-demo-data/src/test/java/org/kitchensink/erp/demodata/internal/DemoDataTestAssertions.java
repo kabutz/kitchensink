@@ -383,18 +383,18 @@ final class DemoDataTestAssertions {
                 }
                 if (!page.hasNext()) break;
             }
-            int expectedB2bOrders = expected.get(entity.code()).values().stream().mapToInt(Integer::intValue).sum() - 2;
+            int expectedB2bOrders = expected.get(entity.code()).values().stream().mapToInt(Integer::intValue).sum() - 3;
             assertEquals(expectedB2bOrders, b2bOrders, entity.code() + " B2B order count");
             evidence.add(entity.code() + ": " + b2bOrders + " B2B orders inside history dates on weekdays");
         }
         return List.copyOf(evidence);
     }
 
-    /** Expected lifecycle counts for the profile allocation, including Retail's two master-data orders. */
+    /** Expected lifecycle counts for the profile allocation and each company's additional credit-held order. */
     static Map<String, Map<SalesOrderStatus, Integer>> expectedSalesOrderCounts(DemoProfile profile) {
         Map<SalesOrderStatus, Integer> retail = emptySalesOrderCounts();
         retail.put(SalesOrderStatus.DRAFT, 1);
-        retail.put(SalesOrderStatus.ON_HOLD, 1);
+        retail.put(SalesOrderStatus.ON_HOLD, 2);
         retail.put(SalesOrderStatus.FULFILLED, retailOrderTarget(profile) - 2);
         return Map.of("DEMO-MFG", expectedB2bSalesOrders(b2bOrderTarget(profile, 0)),
                 "DEMO-WHOLESALE", expectedB2bSalesOrders(b2bOrderTarget(profile, 1)),
@@ -431,7 +431,7 @@ final class DemoDataTestAssertions {
         int fulfilled = newOrders - openOrders - drafts;
         Map<SalesOrderStatus, Integer> counts = emptySalesOrderCounts();
         counts.put(SalesOrderStatus.DRAFT, drafts + 1);
-        counts.put(SalesOrderStatus.ON_HOLD, 1);
+        counts.put(SalesOrderStatus.ON_HOLD, 2);
         if (openOrders >= 4) {
             counts.put(SalesOrderStatus.OPEN, openOrders - 3);
             counts.put(SalesOrderStatus.PARTIALLY_RESERVED, 1);

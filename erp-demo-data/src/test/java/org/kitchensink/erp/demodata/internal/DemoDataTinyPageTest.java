@@ -27,10 +27,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
                 + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"
-                + "classpath:META-INF/kitchensink/procurement/db/migration,"
+                + "classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/payables/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
+                + "classpath:META-INF/kitchensink/risk/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true"})
 @AutoConfigureMockMvc
@@ -92,7 +93,7 @@ class DemoDataTinyPageTest {
         var run = demo.current(ADMIN).orElseThrow();
         assertEquals(defaultEndDate, run.endDate());
         assertEquals(66, run.skus());
-        assertEquals(45, run.salesOrders());
+        assertEquals(48, run.salesOrders());
         assertEquals(37, run.receivableInvoices());
         assertEquals(37, run.receivablePayments());
         Instant completedAt = startedAt.plusMillis(123_456);
@@ -116,7 +117,7 @@ class DemoDataTinyPageTest {
                 && done.contains("B2B and Retail Sales invoices and payments")
                 && done.contains("no Treasury bank account")
                 && done.contains("profit has no cost of sales"), done);
-        assertTrue(done.contains("45 Sales orders") && done.contains("37 posted Sales invoices")
+        assertTrue(done.contains("48 Sales orders") && done.contains("37 posted Sales invoices")
                 && done.contains("37 allocated customer payments"), done);
     }
 }

@@ -13,7 +13,10 @@ import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.springframework.boot.WebApplicationType;
@@ -33,9 +36,11 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
+            + "classpath:META-INF/kitchensink/payables/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
@@ -51,7 +56,8 @@ class DemoDataTinyTest {
 
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
                             List<String> content, List<String> openingSummary, List<String> agingSummary,
-                            List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog) {}
+                            List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog,
+                            List<String> riskApprovalSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -67,6 +73,9 @@ class DemoDataTinyTest {
             ReceivablesService receivables = context.getBean(ReceivablesService.class);
             StorefrontService storefront = context.getBean(StorefrontService.class);
             PricingService pricing = context.getBean(PricingService.class);
+            List<String> riskApprovalSummary = RiskContentAssertions.assertContent(ADMIN, run, platform,
+                    context.getBean(RiskService.class), context.getBean(PayablesService.class),
+                    context.getBean(ProcurementService.class), sales);
             assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()),
                     DemoDataTestAssertions.salesOrderCountsByCompany(ADMIN, platform, sales));
             List<String> agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables,
@@ -99,7 +108,7 @@ class DemoDataTinyTest {
             content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
             return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth,
-                    retailHistory, retailCatalog);
+                    retailHistory, retailCatalog, riskApprovalSummary);
         }
     }
 
@@ -117,15 +126,16 @@ class DemoDataTinyTest {
         assertEquals(first.revenueByMonth(), second.revenueByMonth());
         assertEquals(first.retailHistory(), second.retailHistory());
         assertEquals(first.retailCatalog(), second.retailCatalog());
-        assertEquals("loader-engine-v14", first.run().version());
+        assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
+        assertEquals("loader-engine-v15", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
-        assertEquals(45, first.run().salesOrders());
+        assertEquals(48, first.run().salesOrders());
         assertEquals(37, first.run().receivableInvoices());
         assertEquals(37, first.run().receivablePayments());
         assertEquals(109, first.run().movements());
-        assertEquals(9, first.run().purchaseOrders());
+        assertEquals(15, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices(), first.counts().get("receivables_invoice"));
         assertEquals(first.run().receivablePayments(), first.counts().get("receivables_payment"));
@@ -141,7 +151,8 @@ class DemoDataTinyTest {
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE",
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,RISK-APPROVALS-DEMO-MFG:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,RISK-APPROVALS-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 

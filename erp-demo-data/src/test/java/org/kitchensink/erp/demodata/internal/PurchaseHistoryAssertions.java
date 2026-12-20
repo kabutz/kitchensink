@@ -54,8 +54,11 @@ final class PurchaseHistoryAssertions {
         for (int entityIndex = 0; entityIndex < entities.size(); entityIndex++) {
             LegalEntity entity = entities.get(entityIndex);
             List<PurchaseOrder> orders = purchaseOrders(actor, entity.id(), procurement);
-            assertEquals(DemoTargets.share(run.profile().targets().purchaseOrders(), entityIndex), orders.size(),
-                    entity.code() + " purchase order target");
+            List<PurchaseOrder> historyOrders = orders.stream()
+                    .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")).toList();
+            int historyTarget = DemoTargets.share(run.profile().targets().purchaseOrders(), entityIndex);
+            assertEquals(historyTarget, historyOrders.size(), entity.code() + " purchase history order target");
+            assertEquals(historyTarget + 2, orders.size(), entity.code() + " total orders including approvals");
             assertTrue(orders.stream().anyMatch(order -> order.status().equals("ACKNOWLEDGED")),
                     entity.code() + " has an acknowledged order without a receipt");
             assertTrue(orders.stream().anyMatch(order -> order.status().equals("PARTIALLY_RECEIVED")),

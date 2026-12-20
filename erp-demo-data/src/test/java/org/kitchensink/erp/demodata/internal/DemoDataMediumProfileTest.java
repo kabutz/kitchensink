@@ -18,8 +18,10 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import static org.junit.jupiter.api.Assertions.*;
@@ -33,9 +35,11 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
                 + "classpath:META-INF/kitchensink/storefront/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
+                + "classpath:META-INF/kitchensink/payables/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
-                + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/demodata/db/migration",
+                + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+                + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
 })
 @AutoConfigureMockMvc
@@ -53,6 +57,8 @@ class DemoDataMediumProfileTest {
     @Autowired ReceivablesService receivables;
     @Autowired AccountingService accounting;
     @Autowired PricingService pricing;
+    @Autowired PayablesService payables;
+    @Autowired RiskService risk;
     @Autowired StorefrontService storefront;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
@@ -63,23 +69,26 @@ class DemoDataMediumProfileTest {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
         var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
                 procurement, receivables);
+        var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
+                procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
+        reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
 
-        assertEquals("loader-engine-v14", run.version());
+        assertEquals("loader-engine-v15", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
         assertEquals(4_000, run.skus());
         assertEquals(2_500, run.customers());
         assertEquals(200, run.suppliers());
-        assertEquals(7_500, run.salesOrders());
+        assertEquals(7_503, run.salesOrders());
         assertEquals(7_375, run.receivableInvoices());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertEquals(7_746, run.movements());
-        assertEquals(1_500, run.purchaseOrders());
+        assertEquals(1_506, run.purchaseOrders());
         assertEquals(26, run.scenarios().size());
         assertEquals(4_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(18, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
