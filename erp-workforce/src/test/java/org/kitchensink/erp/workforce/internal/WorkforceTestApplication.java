@@ -18,7 +18,8 @@ import org.springframework.context.annotation.Primary;
 /** Test composition using the actual public Accounting, Platform and Workforce configurations. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import({AccountingConfiguration.class, PlatformConfiguration.class, WorkforceConfiguration.class})
+@Import({AccountingConfiguration.class, PlatformConfiguration.class, WorkforceConfiguration.class,
+        WorkforceTestShellContextAdvice.class})
 public class WorkforceTestApplication {
     /** Creates the integration-test application configuration. */
     public WorkforceTestApplication() {}

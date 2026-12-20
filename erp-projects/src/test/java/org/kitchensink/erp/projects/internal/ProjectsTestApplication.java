@@ -18,7 +18,8 @@ import org.springframework.context.annotation.Primary;
 /** Test composition using the actual public platform, CRM and Projects configurations. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
-@Import({PlatformConfiguration.class, CrmConfiguration.class, ProjectsConfiguration.class})
+@Import({PlatformConfiguration.class, CrmConfiguration.class, ProjectsConfiguration.class,
+        ProjectsTestShellContextAdvice.class})
 public class ProjectsTestApplication {
     /** Creates the integration-test application configuration. */
     public ProjectsTestApplication() {}

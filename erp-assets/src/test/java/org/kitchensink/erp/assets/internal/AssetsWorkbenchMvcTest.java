@@ -170,6 +170,7 @@ class AssetsWorkbenchMvcTest {
         String page = mvc.perform(get("/assets").session(adminSession))
                 .andExpect(status().isOk()).andExpect(view().name("assets/index"))
                 .andReturn().getResponse().getContentAsString();
+        assertTrue(page.contains("ks-app-shell"), page);
         assertTrue(page.contains("Impairment history"), page);
         assertTrue(page.contains("Estimate revision history"), page);
         assertTrue(page.contains("Transfer history"), page);
@@ -232,6 +233,7 @@ class AssetsWorkbenchMvcTest {
         MockHttpSession session = session(entityId);
 
         String review = reviewTransfer(assetId, targetCenter, session);
+        assertTrue(review.contains("ks-app-shell"), review);
         assertTrue(review.contains("Transfer review"));
         assertTrue(review.contains("Current test center"));
         assertTrue(review.contains("Target test center"));
