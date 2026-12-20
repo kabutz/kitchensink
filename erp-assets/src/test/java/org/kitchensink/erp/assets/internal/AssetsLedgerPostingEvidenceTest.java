@@ -5,6 +5,7 @@ package org.kitchensink.erp.assets.internal;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -17,6 +18,7 @@ import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetLedgerPosting;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingEventType;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingRequest;
@@ -25,6 +27,7 @@ import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetPostingSource;
 import org.kitchensink.erp.assets.api.AssetPostingSourceType;
 import org.kitchensink.erp.assets.api.AssetService;
+import org.kitchensink.erp.assets.api.AssetStatus;
 import org.kitchensink.erp.assets.api.DepreciationMethod;
 import org.kitchensink.erp.assets.api.DepreciationPreviewStatus;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
@@ -40,10 +43,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Verifies durable capitalization evidence, journal validation and reversal lifecycle. */
+/** Verifies durable asset ledger evidence, disposal vectors, journal validation and reversal lifecycle. */
 @SpringBootTest(classes = AssetsTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:assets_ledger_posting_test;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
@@ -239,7 +243,7 @@ class AssetsLedgerPostingEvidenceTest {
     }
 
     @Test
-    void rejectsUnsupportedAndMismatchedJournalsWithoutEvidenceOrSuccessHistory() {
+    void rejectsUnconfirmedDisposalAndMismatchedJournalsWithoutEvidenceOrSuccessHistory() {
         long entityId = newEntity();
         Chart chart = chart(entityId);
         long assetId = asset(entityId, false);
@@ -271,16 +275,436 @@ class AssetsLedgerPostingEvidenceTest {
         assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId, assetId,
                 request(wrongRolesSource, nextId(), wrongRolesJournal)));
 
-        AssetLedgerPostingRequest unsupported = new AssetLedgerPostingRequest(
+        AssetLedgerPostingRequest unconfirmedDisposal = new AssetLedgerPostingRequest(
                 AssetLedgerPostingEventType.DISPOSAL, "FA-DISPOSAL",
                 "ASSET:" + assetId + ":DISPOSAL:" + nextId(), nextId(), nextId());
         assertThrows(IllegalArgumentException.class,
-                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, unsupported));
+                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, unconfirmedDisposal));
         assertThrows(IllegalArgumentException.class, () -> assets.recordLedgerPosting(ADMIN, entityId, assetId,
                 request("AP:123:LINE:1:ASSET:" + (assetId + 1), nextId(), wrongAmountJournal)));
 
         assertTrue(assets.ledgerPostings(ADMIN, entityId, assetId).isEmpty());
         assertEquals(0, evidenceHistoryCount(entityId, assetId));
+    }
+
+    @Test
+    void recordsConfirmedZeroProceedsDisposalEvidence() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+        BigDecimal depreciationTotal = postDepreciationEvidenceThroughMonth(entityId, assetId, chart, 10);
+        LocalDate disposedOn = LocalDate.of(2028, 10, 31);
+        var disposal = confirmedDisposal(entityId, assetId, disposedOn, ZERO);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, depreciationTotal,
+                ZERO, ZERO, ZERO, new BigDecimal("300.00"));
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                source.accountingSourceType(), source.accountingSourceReference(), nextId(), journalId);
+
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, entityId, assetId, request);
+
+        assertEquals(AssetLedgerPostingEventType.DISPOSAL, evidence.eventType());
+        assertEquals(source.carryingValue(), evidence.eventAmount());
+        assertEquals(source.effectiveOn(), evidence.effectiveOn());
+        assertEquals("EUR", evidence.currency());
+        assertEquals(ASSET_COST, evidence.disposalFacts().costAmount());
+        assertEquals(new BigDecimal("900.00"), evidence.disposalFacts().accumulatedDepreciation());
+        assertEquals(ZERO, evidence.disposalFacts().accumulatedImpairment());
+        assertEquals(ZERO, evidence.disposalFacts().proceeds());
+        assertEquals(ZERO, evidence.disposalFacts().gain());
+        assertEquals(new BigDecimal("300.00"), evidence.disposalFacts().loss());
+        assertNull(evidence.disposalFacts().proceedsReceivableId());
+        assertEquals(evidence, assets.recordLedgerPosting(ADMIN, entityId, assetId, request));
+        assertEquals(evidence, assets.ledgerPosting(ADMIN, entityId, assetId, AssetLedgerPostingEventType.DISPOSAL,
+                source.accountingSourceType(), source.accountingSourceReference()).orElseThrow());
+        assertEquals(List.of(evidence), assets.ledgerPostings(ADMIN, entityId, assetId).stream()
+                .filter(posting -> posting.eventType() == AssetLedgerPostingEventType.DISPOSAL).toList());
+        assertEquals(AssetStatus.DISPOSED, assets.asset(ADMIN, entityId, assetId).status());
+        assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
+        assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.disposalPreview(ADMIN, entityId, assetId).ledgerStatus());
+        assertThrows(IllegalStateException.class,
+                () -> assets.ledgerReconciliation(ADMIN, entityId, disposedOn));
+        assertEquals(12, evidenceHistoryCount(entityId, assetId));
+    }
+
+    @Test
+    void recordsFinanceExamples012And012TWithIdenticalAssetsVectors() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        for (String example : List.of("012", "012T")) {
+            long assetId = asset(entityId, true);
+            capitalizationEvidence(entityId, chart, assetId);
+            BigDecimal accumulatedDepreciation = postDepreciationEvidenceThroughMonth(entityId, assetId, chart, 10);
+            assertEquals(new BigDecimal("900.00"), accumulatedDepreciation, example);
+            BigDecimal proceeds = new BigDecimal("350.00");
+            var disposal = confirmedDisposal(entityId, assetId, LocalDate.of(2028, 10, 31), proceeds);
+            AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                    AssetPostingSourceType.DISPOSAL, disposal.id());
+            long journalId = postDisposalJournal(chart, source, ASSET_COST, accumulatedDepreciation,
+                    ZERO, proceeds, new BigDecimal("50.00"), ZERO);
+            AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, entityId, assetId,
+                    new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                            source.accountingSourceType(), source.accountingSourceReference(), nextId(), journalId,
+                            nextId()));
+
+            assertEquals(new BigDecimal("300.00"), evidence.eventAmount(), example);
+            assertEquals(new BigDecimal("50.00"), evidence.disposalFacts().gain(), example);
+            assertEquals(ZERO, evidence.disposalFacts().loss(), example);
+            assertEquals(4, accounting.journal(ADMIN, entityId, journalId).lines().size(), example);
+        }
+    }
+
+    @Test
+    void recordsFinanceExample013AsDisposalLoss() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+        BigDecimal accumulatedDepreciation = postDepreciationEvidenceThroughMonth(entityId, assetId, chart, 10);
+        var disposal = confirmedDisposal(entityId, assetId, LocalDate.of(2028, 10, 31),
+                new BigDecimal("250.00"));
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, accumulatedDepreciation,
+                ZERO, new BigDecimal("250.00"), ZERO, new BigDecimal("50.00"));
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, entityId, assetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        source.accountingSourceType(), source.accountingSourceReference(), nextId(), journalId,
+                        nextId()));
+
+        assertEquals(new BigDecimal("300.00"), evidence.eventAmount());
+        assertEquals(ZERO, evidence.disposalFacts().gain());
+        assertEquals(new BigDecimal("50.00"), evidence.disposalFacts().loss());
+        assertEquals(4, accounting.journal(ADMIN, entityId, journalId).lines().size());
+    }
+
+    @Test
+    void recordsPositiveProceedsDisposalFromPostedImpairmentAtHistoricalCostCenter() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long originalCenter = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional original center");
+        long disposalCenter = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional disposal center");
+        long assetId = asset(entityId, true, new BigDecimal("120.00"), 12, originalCenter);
+        capitalizationEvidence(entityId, chart, assetId);
+        var january = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                JOURNAL_DATE, "disposal-center-january-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, january.id());
+        AssetLedgerPosting januaryEvidence = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, january.id());
+        assets.transferAsset(ADMIN, entityId, assetId, disposalCenter, LocalDate.of(2028, 2, 1),
+                "Fictional transfer before disposal", "disposal-center-transfer-" + UUID.randomUUID());
+        var impairment = assets.recordImpairment(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                new BigDecimal("100.00"), reference("IMP"), "Fictional posted disposal impairment",
+                "disposal-center-impairment-" + UUID.randomUUID());
+        assets.approveImpairmentPreview(ADMIN, entityId, impairment.id());
+        var february = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 2, 1),
+                LocalDate.of(2028, 2, 29), "disposal-center-february-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, february.id());
+        AssetLedgerPosting februaryEvidence = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, february.id());
+        AssetLedgerPosting impairmentEvidence = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.IMPAIRMENT, impairment.id());
+        BigDecimal proceeds = new BigDecimal("1500.00");
+        var disposal = confirmedDisposal(entityId, assetId, LocalDate.of(2028, 2, 29), proceeds);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        BigDecimal depreciationTotal = januaryEvidence.eventAmount().add(februaryEvidence.eventAmount());
+        BigDecimal netBookValue = ASSET_COST.subtract(depreciationTotal).subtract(impairmentEvidence.eventAmount());
+        BigDecimal gain = proceeds.subtract(netBookValue);
+        long receivableId = nextId();
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, depreciationTotal,
+                impairmentEvidence.eventAmount(), proceeds, gain, ZERO);
+        AssetLedgerPostingRequest request = new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                source.accountingSourceType(), source.accountingSourceReference(), nextId(), journalId, receivableId);
+
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(ADMIN, entityId, assetId, request);
+
+        assertEquals(disposalCenter, source.costCenterId());
+        assertEquals(netBookValue, evidence.eventAmount());
+        assertEquals(ASSET_COST, evidence.disposalFacts().costAmount());
+        assertEquals(depreciationTotal, evidence.disposalFacts().accumulatedDepreciation());
+        assertEquals(impairmentEvidence.eventAmount(), evidence.disposalFacts().accumulatedImpairment());
+        assertEquals(proceeds, evidence.disposalFacts().proceeds());
+        assertEquals(gain, evidence.disposalFacts().gain());
+        assertEquals(ZERO, evidence.disposalFacts().loss());
+        assertEquals(receivableId, evidence.disposalFacts().proceedsReceivableId());
+        assertEquals(evidence, assets.recordLedgerPosting(ADMIN, entityId, assetId, request));
+        assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
+
+        var restartedService = new JdbcAssetService(jdbc, platform, catalog, accounting,
+                java.time.Clock.fixed(Instant.parse("2029-01-31T12:00:00Z"), java.time.ZoneOffset.UTC));
+        assertEquals(evidence, restartedService.ledgerPosting(ADMIN, entityId, assetId,
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference()).orElseThrow());
+        assertEquals(5, evidenceHistoryCount(entityId, assetId));
+    }
+
+    @Test
+    void recordsBothZeroNetBookValueProceedsCasesAndRejectsReceivableConflicts() throws Exception {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long assetId = asset(entityId, true, ZERO, 1, null);
+        capitalizationEvidence(entityId, chart, assetId);
+        var depreciation = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                JOURNAL_DATE, "disposal-zero-carrying-depreciation-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, depreciation.id());
+        AssetLedgerPosting depreciationEvidence = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, depreciation.id());
+        BigDecimal proceeds = new BigDecimal("50.00");
+        var disposal = confirmedDisposal(entityId, assetId, JOURNAL_DATE, proceeds);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        long receivableId = nextId();
+        long journalId = postDisposalJournal(chart, source, ASSET_COST, depreciationEvidence.eventAmount(),
+                ZERO, proceeds, proceeds, ZERO);
+        AssetLedgerPostingRequest validRequest = new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                source.accountingSourceType(), source.accountingSourceReference(), nextId(), journalId, receivableId);
+        AssetLedgerPostingRequest missingReceivable = new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                source.accountingSourceType(), source.accountingSourceReference(), validRequest.workflowPostingId(),
+                journalId);
+        AssetLedgerPostingRequest nonpositiveReceivable = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference(), validRequest.workflowPostingId(), journalId, 0L);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, missingReceivable));
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, nonpositiveReceivable));
+        assertEquals(2, evidenceHistoryCount(entityId, assetId));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AssetLedgerPosting first;
+        AssetLedgerPosting second;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstTask = executor.submit(() -> recordAfterStart(entityId, assetId, validRequest, ready, start));
+            var secondTask = executor.submit(() -> recordAfterStart(entityId, assetId, validRequest, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            first = firstTask.get(10, TimeUnit.SECONDS);
+            second = secondTask.get(10, TimeUnit.SECONDS);
+        }
+
+        assertEquals(first, second);
+        assertEquals(ZERO, first.eventAmount());
+        assertEquals(ZERO, first.disposalFacts().accumulatedDepreciation().subtract(ASSET_COST).abs());
+        assertEquals(proceeds, first.disposalFacts().gain());
+        assertEquals(receivableId, first.disposalFacts().proceedsReceivableId());
+        AssetLedgerPostingRequest changedReceivable = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference(), validRequest.workflowPostingId(), journalId, receivableId + 1);
+        AssetLedgerPostingRequest changedWorkflow = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference(), validRequest.workflowPostingId() + 1, journalId, receivableId);
+        AssetLedgerPostingRequest changedJournal = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, source.accountingSourceType(),
+                source.accountingSourceReference(), validRequest.workflowPostingId(), journalId + 1, receivableId);
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, changedReceivable));
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, changedWorkflow));
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, assetId, changedJournal));
+        assertEquals(3, evidenceHistoryCount(entityId, assetId));
+
+        long otherAssetId = asset(entityId, true, ZERO, 1, null);
+        capitalizationEvidence(entityId, chart, otherAssetId);
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, otherAssetId, validRequest));
+        var otherDepreciation = assets.previewDepreciation(ADMIN, entityId, otherAssetId,
+                LocalDate.of(2028, 1, 1), JOURNAL_DATE, "disposal-duplicate-receivable-dep-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, otherDepreciation.id());
+        AssetLedgerPosting otherDepreciationEvidence = postChargeEvidence(entityId, otherAssetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, otherDepreciation.id());
+        var otherDisposal = confirmedDisposal(entityId, otherAssetId, JOURNAL_DATE, proceeds);
+        AssetPostingSource otherSource = assets.postingSource(ADMIN, entityId, otherAssetId,
+                AssetPostingSourceType.DISPOSAL, otherDisposal.id());
+        long otherJournalId = postDisposalJournal(chart, otherSource, ASSET_COST,
+                otherDepreciationEvidence.eventAmount(), ZERO, proceeds, proceeds, ZERO);
+        AssetLedgerPostingRequest duplicateReceivable = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, otherSource.accountingSourceType(),
+                otherSource.accountingSourceReference(), nextId(), otherJournalId, receivableId);
+        assertThrows(IllegalArgumentException.class,
+                () -> assets.recordLedgerPosting(ADMIN, entityId, otherAssetId, duplicateReceivable));
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, entityId, otherAssetId).ledgerStatus());
+        assertEquals(2, assets.ledgerPostings(ADMIN, entityId, otherAssetId).size());
+        assertEquals(2, evidenceHistoryCount(entityId, otherAssetId));
+
+        long zeroProceedsAssetId = asset(entityId, true, ZERO, 1, null);
+        capitalizationEvidence(entityId, chart, zeroProceedsAssetId);
+        var zeroProceedsDepreciation = assets.previewDepreciation(ADMIN, entityId, zeroProceedsAssetId,
+                LocalDate.of(2028, 1, 1), JOURNAL_DATE, "disposal-zero-nbv-zero-proceeds-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, zeroProceedsDepreciation.id());
+        AssetLedgerPosting zeroProceedsDepreciationEvidence = postChargeEvidence(entityId, zeroProceedsAssetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, zeroProceedsDepreciation.id());
+        var zeroProceedsDisposal = confirmedDisposal(entityId, zeroProceedsAssetId, JOURNAL_DATE, ZERO);
+        AssetPostingSource zeroProceedsSource = assets.postingSource(ADMIN, entityId, zeroProceedsAssetId,
+                AssetPostingSourceType.DISPOSAL, zeroProceedsDisposal.id());
+        long zeroProceedsJournalId = postDisposalJournal(chart, zeroProceedsSource, ASSET_COST,
+                zeroProceedsDepreciationEvidence.eventAmount(), ZERO, ZERO, ZERO, ZERO);
+        AssetLedgerPosting zeroProceedsEvidence = assets.recordLedgerPosting(ADMIN, entityId, zeroProceedsAssetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        zeroProceedsSource.accountingSourceType(), zeroProceedsSource.accountingSourceReference(),
+                        nextId(), zeroProceedsJournalId));
+        assertEquals(ZERO, zeroProceedsEvidence.eventAmount());
+        assertEquals(ZERO, zeroProceedsEvidence.disposalFacts().proceeds());
+        assertEquals(ZERO, zeroProceedsEvidence.disposalFacts().gain());
+        assertEquals(ZERO, zeroProceedsEvidence.disposalFacts().loss());
+        assertNull(zeroProceedsEvidence.disposalFacts().proceedsReceivableId());
+    }
+
+    @Test
+    void disposalRequiresActiveCapitalizationAndPostedContraEvidence() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long uncapitalizedAssetId = asset(entityId, true);
+        var uncapitalizedDepreciation = assets.previewDepreciation(ADMIN, entityId, uncapitalizedAssetId,
+                LocalDate.of(2028, 1, 1), JOURNAL_DATE, "uncapitalized-disposal-dep-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, uncapitalizedDepreciation.id());
+        var uncapitalizedDisposal = confirmedDisposal(entityId, uncapitalizedAssetId, JOURNAL_DATE, ZERO);
+        AssetPostingSource uncapitalizedSource = assets.postingSource(ADMIN, entityId, uncapitalizedAssetId,
+                AssetPostingSourceType.DISPOSAL, uncapitalizedDisposal.id());
+        assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId,
+                uncapitalizedAssetId, new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        uncapitalizedSource.accountingSourceType(), uncapitalizedSource.accountingSourceReference(),
+                        nextId(), nextId())));
+        assertTrue(assets.ledgerPostings(ADMIN, entityId, uncapitalizedAssetId).isEmpty());
+        assertEquals(0, evidenceHistoryCount(entityId, uncapitalizedAssetId));
+
+        long assetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, assetId);
+        var approvedButUnpostedDepreciation = assets.previewDepreciation(ADMIN, entityId, assetId,
+                LocalDate.of(2028, 1, 1), JOURNAL_DATE, "unposted-disposal-dep-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, approvedButUnpostedDepreciation.id());
+        var disposal = confirmedDisposal(entityId, assetId, JOURNAL_DATE, ZERO);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, entityId, assetId).ledgerStatus());
+        assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId, assetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        source.accountingSourceType(), source.accountingSourceReference(), nextId(), nextId())));
+        assertEquals(List.of(AssetLedgerPostingEventType.CAPITALIZATION), assets.ledgerPostings(ADMIN, entityId,
+                assetId).stream().map(AssetLedgerPosting::eventType).toList());
+        assertEquals(1, evidenceHistoryCount(entityId, assetId));
+    }
+
+    @Test
+    void disposalRejectsCapitalizationOrContraEvidenceWhoseJournalWasReversed() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        long capAssetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, capAssetId);
+        AssetLedgerPosting capitalization = assets.ledgerPostings(ADMIN, entityId, capAssetId).getFirst();
+        accounting.reverseJournal(ADMIN, entityId, capitalization.journalId(), reference("REV"),
+                LocalDate.of(2028, 2, 1), "Fictional unrecorded capitalization reversal");
+        var capDepreciation = assets.previewDepreciation(ADMIN, entityId, capAssetId,
+                LocalDate.of(2028, 1, 1), JOURNAL_DATE, "reversed-capitalization-disposal-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, capDepreciation.id());
+        var capDisposal = confirmedDisposal(entityId, capAssetId, JOURNAL_DATE, ZERO);
+        AssetPostingSource capSource = assets.postingSource(ADMIN, entityId, capAssetId,
+                AssetPostingSourceType.DISPOSAL, capDisposal.id());
+        assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId, capAssetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        capSource.accountingSourceType(), capSource.accountingSourceReference(), nextId(), nextId())));
+        assertEquals(1, evidenceHistoryCount(entityId, capAssetId));
+
+        long contraAssetId = asset(entityId, true);
+        capitalizationEvidence(entityId, chart, contraAssetId);
+        var depreciation = assets.previewDepreciation(ADMIN, entityId, contraAssetId, LocalDate.of(2028, 1, 1),
+                JOURNAL_DATE, "reversed-contra-disposal-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, depreciation.id());
+        AssetLedgerPosting contra = postChargeEvidence(entityId, contraAssetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, depreciation.id());
+        accounting.reverseJournal(ADMIN, entityId, contra.journalId(), reference("REV"),
+                LocalDate.of(2028, 2, 1), "Fictional unrecorded depreciation reversal");
+        var contraDisposal = confirmedDisposal(entityId, contraAssetId, JOURNAL_DATE, ZERO);
+        AssetPostingSource contraSource = assets.postingSource(ADMIN, entityId, contraAssetId,
+                AssetPostingSourceType.DISPOSAL, contraDisposal.id());
+        assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId, contraAssetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        contraSource.accountingSourceType(), contraSource.accountingSourceReference(),
+                        nextId(), nextId())));
+        assertEquals(2, assets.ledgerPostings(ADMIN, entityId, contraAssetId).size());
+        assertEquals(2, evidenceHistoryCount(entityId, contraAssetId));
+    }
+
+    @Test
+    void rejectsDisposalJournalsWithWrongRolesOrEffectiveCostCenter() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        DisposalSetup wrongRoleSetup = prepareOneMonthDisposal(entityId, chart, null, new BigDecimal("350.00"));
+        BigDecimal wrongRoleLoss = wrongRoleSetup.source().carryingValue().subtract(wrongRoleSetup.source().proceeds());
+        long wrongRoleJournal = accounting.postBalanced(ADMIN, entityId, reference("JRN"),
+                wrongRoleSetup.source().accountingSourceType(), wrongRoleSetup.source().accountingSourceReference(),
+                wrongRoleSetup.source().effectiveOn(), "Fictional wrong-role disposal journal",
+                List.of(new JournalLineRequest(chart.accumulatedDepreciationId(), wrongRoleSetup.depreciation(), ZERO,
+                                null, "Derecognize depreciation"),
+                        new JournalLineRequest(chart.expenseId(), new BigDecimal("350.00"), ZERO,
+                                null, "Wrong proceeds role"),
+                        new JournalLineRequest(chart.disposalLossId(), wrongRoleLoss, ZERO,
+                                null, "Recognize disposal loss"),
+                        new JournalLineRequest(chart.fixedAssetCostId(), ZERO, ASSET_COST,
+                                null, "Derecognize cost")));
+        AssetLedgerPostingRequest wrongRoleRequest = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, wrongRoleSetup.source().accountingSourceType(),
+                wrongRoleSetup.source().accountingSourceReference(), nextId(), wrongRoleJournal, nextId());
+        assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId,
+                wrongRoleSetup.assetId(), wrongRoleRequest));
+
+        long center = accounting.createCostCenter(ADMIN, entityId, reference("CC"), "Fictional disposal center");
+        DisposalSetup wrongCenterSetup = prepareOneMonthDisposal(entityId, chart, center,
+                new BigDecimal("350.00"));
+        BigDecimal wrongCenterLoss = wrongCenterSetup.source().carryingValue()
+                .subtract(wrongCenterSetup.source().proceeds());
+        long wrongCenterJournal = accounting.postBalanced(ADMIN, entityId, reference("JRN"),
+                wrongCenterSetup.source().accountingSourceType(), wrongCenterSetup.source().accountingSourceReference(),
+                wrongCenterSetup.source().effectiveOn(), "Fictional wrong-center disposal journal",
+                List.of(new JournalLineRequest(chart.accumulatedDepreciationId(), wrongCenterSetup.depreciation(), ZERO,
+                                center, "Derecognize depreciation"),
+                        new JournalLineRequest(chart.disposalClearingId(), new BigDecimal("350.00"), ZERO,
+                                center, "Recognize proceeds"),
+                        new JournalLineRequest(chart.disposalLossId(), wrongCenterLoss, ZERO,
+                                center, "Recognize disposal loss"),
+                        new JournalLineRequest(chart.fixedAssetCostId(), ZERO, ASSET_COST,
+                                null, "Wrong effective cost center")));
+        AssetLedgerPostingRequest wrongCenterRequest = new AssetLedgerPostingRequest(
+                AssetLedgerPostingEventType.DISPOSAL, wrongCenterSetup.source().accountingSourceType(),
+                wrongCenterSetup.source().accountingSourceReference(), nextId(), wrongCenterJournal, nextId());
+        assertThrows(IllegalStateException.class, () -> assets.recordLedgerPosting(ADMIN, entityId,
+                wrongCenterSetup.assetId(), wrongCenterRequest));
+
+        assertEquals(2, assets.ledgerPostings(ADMIN, entityId, wrongRoleSetup.assetId()).size());
+        assertEquals(2, evidenceHistoryCount(entityId, wrongRoleSetup.assetId()));
+        assertEquals(2, assets.ledgerPostings(ADMIN, entityId, wrongCenterSetup.assetId()).size());
+        assertEquals(2, evidenceHistoryCount(entityId, wrongCenterSetup.assetId()));
+    }
+
+    @Test
+    void callerTransactionRollsBackDisposalJournalEvidenceAndHistoryTogether() {
+        long entityId = newEntity();
+        Chart chart = chart(entityId);
+        DisposalSetup setup = prepareOneMonthDisposal(entityId, chart, null, new BigDecimal("350.00"));
+        AtomicLong journalId = new AtomicLong();
+        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+
+        assertThrows(IllegalStateException.class, () -> transaction.executeWithoutResult(status -> {
+            BigDecimal gainLoss = setup.source().proceeds().subtract(setup.source().carryingValue());
+            BigDecimal gain = gainLoss.signum() > 0 ? gainLoss : ZERO;
+            BigDecimal loss = gainLoss.signum() < 0 ? gainLoss.negate() : ZERO;
+            long postedJournalId = postDisposalJournal(chart, setup.source(), ASSET_COST,
+                    setup.depreciation(), ZERO, setup.source().proceeds(), gain, loss);
+            journalId.set(postedJournalId);
+            assets.recordLedgerPosting(ADMIN, entityId, setup.assetId(), new AssetLedgerPostingRequest(
+                    AssetLedgerPostingEventType.DISPOSAL, setup.source().accountingSourceType(),
+                    setup.source().accountingSourceReference(), nextId(), postedJournalId, nextId()));
+            throw new IllegalStateException("rollback the coordinator transaction");
+        }));
+
+        assertEquals(2, assets.ledgerPostings(ADMIN, entityId, setup.assetId()).size());
+        assertEquals(2, evidenceHistoryCount(entityId, setup.assetId()));
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, entityId, setup.assetId()).ledgerStatus());
+        assertThrows(IllegalArgumentException.class, () -> accounting.journal(ADMIN, entityId, journalId.get()));
     }
 
     @Test
@@ -595,6 +1019,74 @@ class AssetsLedgerPostingEvidenceTest {
                 event.sourceReference(), event.effectiveOn(), "Fictional approved fixed-asset charge", lines);
     }
 
+    private BigDecimal postDepreciationEvidenceThroughMonth(long entityId, long assetId, Chart chart,
+                                                             int finalMonth) {
+        BigDecimal total = ZERO;
+        for (int month = 1; month <= finalMonth; month++) {
+            LocalDate startsOn = LocalDate.of(2028, month, 1);
+            LocalDate endsOn = startsOn.plusMonths(1).minusDays(1);
+            var preview = assets.previewDepreciation(ADMIN, entityId, assetId, startsOn, endsOn,
+                    "disposal-example-depreciation-" + assetId + "-" + month + "-" + UUID.randomUUID());
+            assets.approveDepreciationPreview(ADMIN, entityId, preview.id());
+            AssetLedgerPosting evidence = postChargeEvidence(entityId, assetId, chart,
+                    AssetLedgerPostingEventType.DEPRECIATION, preview.id());
+            total = total.add(evidence.eventAmount());
+        }
+        return total;
+    }
+
+    private long postDisposalJournal(Chart chart, AssetPostingSource source, BigDecimal cost,
+                                     BigDecimal accumulatedDepreciation, BigDecimal accumulatedImpairment,
+                                     BigDecimal proceeds, BigDecimal gain, BigDecimal loss) {
+        List<JournalLineRequest> lines = new ArrayList<>();
+        if (accumulatedDepreciation.signum() > 0) {
+            lines.add(new JournalLineRequest(chart.accumulatedDepreciationId(), accumulatedDepreciation, ZERO,
+                    source.costCenterId(), "Derecognize accumulated depreciation"));
+        }
+        if (accumulatedImpairment.signum() > 0) {
+            lines.add(new JournalLineRequest(chart.accumulatedImpairmentId(), accumulatedImpairment, ZERO,
+                    source.costCenterId(), "Derecognize accumulated impairment"));
+        }
+        if (proceeds.signum() > 0) {
+            lines.add(new JournalLineRequest(chart.disposalClearingId(), proceeds, ZERO, source.costCenterId(),
+                    "Recognize disposal proceeds receivable"));
+        }
+        if (loss.signum() > 0) {
+            lines.add(new JournalLineRequest(chart.disposalLossId(), loss, ZERO, source.costCenterId(),
+                    "Recognize disposal loss"));
+        }
+        lines.add(new JournalLineRequest(chart.fixedAssetCostId(), ZERO, cost, source.costCenterId(),
+                "Derecognize fixed-asset cost"));
+        if (gain.signum() > 0) {
+            lines.add(new JournalLineRequest(chart.disposalGainId(), ZERO, gain, source.costCenterId(),
+                    "Recognize disposal gain"));
+        }
+        return accounting.postBalanced(ADMIN, source.entityId(), reference("JRN"), source.accountingSourceType(),
+                source.accountingSourceReference(), source.effectiveOn(), "Fictional fixed-asset disposal journal", lines);
+    }
+
+    private AssetDisposalPreview confirmedDisposal(long entityId, long assetId, LocalDate disposedOn,
+                                                   BigDecimal proceeds) {
+        var review = assets.reviewDisposal(ADMIN, entityId, assetId, disposedOn, proceeds);
+        return assets.confirmDisposal(ADMIN, entityId, assetId, disposedOn, proceeds, reference("DSP"),
+                "Fictional confirmed disposal", "confirmed-disposal-" + UUID.randomUUID(), review.revision());
+    }
+
+    private DisposalSetup prepareOneMonthDisposal(long entityId, Chart chart, Long costCenterId,
+                                                   BigDecimal proceeds) {
+        long assetId = asset(entityId, true, new BigDecimal("120.00"), 12, costCenterId);
+        capitalizationEvidence(entityId, chart, assetId);
+        var depreciation = assets.previewDepreciation(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1),
+                JOURNAL_DATE, "disposal-vector-depreciation-" + UUID.randomUUID());
+        assets.approveDepreciationPreview(ADMIN, entityId, depreciation.id());
+        AssetLedgerPosting evidence = postChargeEvidence(entityId, assetId, chart,
+                AssetLedgerPostingEventType.DEPRECIATION, depreciation.id());
+        var disposal = confirmedDisposal(entityId, assetId, JOURNAL_DATE, proceeds);
+        AssetPostingSource source = assets.postingSource(ADMIN, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, disposal.id());
+        return new DisposalSetup(assetId, source, evidence.eventAmount());
+    }
+
     private List<JournalLineRequest> chargeLines(ApprovedEvent event) {
         return List.of(new JournalLineRequest(event.expenseAccountId(), event.amount(), ZERO, null,
                         "Approved fixed-asset charge"),
@@ -663,21 +1155,35 @@ class AssetsLedgerPostingEvidenceTest {
                 "Fictional impairment loss", AccountType.EXPENSE, null);
         long accumulatedImpairment = accounting.createAccount(ADMIN, entityId, "FAIC-" + suffix,
                 "Fictional accumulated impairment", AccountType.ASSET, null);
+        long disposalClearing = accounting.createAccount(ADMIN, entityId, "FADCLEAR-" + suffix,
+                "Fictional disposal clearing", AccountType.ASSET, null);
+        long disposalGain = accounting.createAccount(ADMIN, entityId, "FADGAIN-" + suffix,
+                "Fictional disposal gain", AccountType.REVENUE, null);
+        long disposalLoss = accounting.createAccount(ADMIN, entityId, "FADLOSS-" + suffix,
+                "Fictional disposal loss", AccountType.EXPENSE, null);
         accounting.mapAccount(ADMIN, entityId, AccountRole.FIXED_ASSET_COST, fixedAssetCost);
         accounting.mapAccount(ADMIN, entityId, AccountRole.EXPENSE, expense);
         accounting.mapAccount(ADMIN, entityId, AccountRole.DEPRECIATION_EXPENSE, depreciationExpense);
         accounting.mapAccount(ADMIN, entityId, AccountRole.ACCUMULATED_DEPRECIATION, accumulatedDepreciation);
         accounting.mapAccount(ADMIN, entityId, AccountRole.IMPAIRMENT_LOSS, impairmentLoss);
         accounting.mapAccount(ADMIN, entityId, AccountRole.ACCUMULATED_IMPAIRMENT, accumulatedImpairment);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ASSET_DISPOSAL_CLEARING, disposalClearing);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ASSET_DISPOSAL_GAIN, disposalGain);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ASSET_DISPOSAL_LOSS, disposalLoss);
         return new Chart(fixedAssetCost, expense, depreciationExpense, accumulatedDepreciation,
-                impairmentLoss, accumulatedImpairment);
+                impairmentLoss, accumulatedImpairment, disposalClearing, disposalGain, disposalLoss);
     }
 
     private long asset(long entityId, boolean activate) {
+        return asset(entityId, activate, new BigDecimal("120.00"), 12, null);
+    }
+
+    private long asset(long entityId, boolean activate, BigDecimal residualValue, int usefulLifeMonths,
+                       Long costCenterId) {
         long catalogSkuId = sku(entityId);
         long assetId = assets.registerAcquisition(ADMIN, entityId, reference("AST"), catalogSkuId, null,
-                reference("AP"), LocalDate.of(2028, 1, 1), ASSET_COST, new BigDecimal("120.00"), 12,
-                DepreciationMethod.STRAIGHT_LINE, null, null, "ledger-acquisition-" + UUID.randomUUID());
+                reference("AP"), LocalDate.of(2028, 1, 1), ASSET_COST, residualValue, usefulLifeMonths,
+                DepreciationMethod.STRAIGHT_LINE, null, costCenterId, "ledger-acquisition-" + UUID.randomUUID());
         if (activate) {
             assets.activateAsset(ADMIN, entityId, assetId, LocalDate.of(2028, 1, 1), "Fictional asset activation");
         }
@@ -742,8 +1248,11 @@ class AssetsLedgerPostingEvidenceTest {
                                  LocalDate effectiveOn, long expenseAccountId, long contraAccountId,
                                  long otherExpenseAccountId) {}
 
+    private record DisposalSetup(long assetId, AssetPostingSource source, BigDecimal depreciation) {}
+
     private record Chart(long fixedAssetCostId, long expenseId, long depreciationExpenseId,
-                         long accumulatedDepreciationId, long impairmentLossId, long accumulatedImpairmentId) {}
+                         long accumulatedDepreciationId, long impairmentLossId, long accumulatedImpairmentId,
+                         long disposalClearingId, long disposalGainId, long disposalLossId) {}
 
     private static final String CAPITALIZATION_SOURCE_TYPE = "FA-CAPITALIZATION";
     private static final String CAPITALIZATION_REVERSAL_SOURCE_TYPE = "FA-POSTING-REVERSAL";

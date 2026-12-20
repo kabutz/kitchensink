@@ -34,6 +34,7 @@ import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.assets.api.Asset;
 import org.kitchensink.erp.assets.api.AssetActionReview;
 import org.kitchensink.erp.assets.api.AssetCostCenterSummary;
+import org.kitchensink.erp.assets.api.AssetDisposalLedgerFacts;
 import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetEstimateRevision;
 import org.kitchensink.erp.assets.api.AssetImpairmentPreview;
@@ -77,6 +78,7 @@ public class JdbcAssetService implements AssetService {
     private static final String CAPITALIZATION_REVERSAL_SOURCE_TYPE = "FA-POSTING-REVERSAL";
     private static final String DEPRECIATION_SOURCE_TYPE = "FA-DEPRECIATION";
     private static final String IMPAIRMENT_SOURCE_TYPE = "FA-IMPAIRMENT";
+    private static final String DISPOSAL_SOURCE_TYPE = "FA-DISPOSAL";
     private static final Pattern CAPITALIZATION_SOURCE_REFERENCE =
             Pattern.compile("^AP:([1-9][0-9]*):LINE:([1-9][0-9]*):ASSET:([1-9][0-9]*)$");
     private static final Pattern CAPITALIZATION_REVERSAL_SOURCE_REFERENCE =
@@ -85,9 +87,14 @@ public class JdbcAssetService implements AssetService {
             Pattern.compile("^ASSET:([1-9][0-9]*):PERIOD:([0-9]{4}-[0-9]{2})$");
     private static final Pattern IMPAIRMENT_SOURCE_REFERENCE =
             Pattern.compile("^ASSET:([1-9][0-9]*):IMPAIRMENT:([1-9][0-9]*)$");
+    private static final Pattern DISPOSAL_SOURCE_REFERENCE =
+            Pattern.compile("^ASSET:([1-9][0-9]*):DISPOSAL:([1-9][0-9]*)$");
     private static final String ASSET_SELECT = """
             SELECT a.*, d.proceeds AS disposal_proceeds, d.reference AS disposal_reference,
                 CASE
+                    WHEN a.status = 'DISPOSED' AND EXISTS (SELECT 1 FROM assets_ledger_posting_evidence e
+                        WHERE e.entity_id = a.entity_id AND e.asset_id = a.id AND e.event_type = 'DISPOSAL')
+                        THEN 'DISPOSAL_POSTED'
                     WHEN EXISTS (SELECT 1 FROM assets_ledger_posting_evidence e
                         WHERE e.entity_id = a.entity_id AND e.asset_id = a.id
                             AND e.event_type = 'CAPITALIZATION'
@@ -102,6 +109,13 @@ public class JdbcAssetService implements AssetService {
                 END AS ledger_status
             FROM assets_asset a LEFT JOIN assets_disposal_preview d
                 ON d.entity_id = a.entity_id AND d.asset_id = a.id
+            """;
+    private static final String DISPOSAL_SELECT = """
+            SELECT d.*,
+                CASE WHEN EXISTS (SELECT 1 FROM assets_ledger_posting_evidence e
+                    WHERE e.entity_id = d.entity_id AND e.asset_id = d.asset_id AND e.event_type = 'DISPOSAL')
+                    THEN 'DISPOSAL_POSTED' ELSE 'NOT_POSTED' END AS ledger_status
+            FROM assets_disposal_preview d
             """;
     private static final RowMapper<Asset> ASSET_ROW = (rs, row) -> {
         long costCenterId = rs.getLong("cost_center_id");
@@ -161,7 +175,8 @@ public class JdbcAssetService implements AssetService {
                     rs.getDate("disposed_on").toLocalDate(), rs.getBigDecimal("carrying_value"),
                     rs.getBigDecimal("proceeds"), rs.getBigDecimal("estimated_gain_loss"),
                     rs.getString("reference"), rs.getString("reason"), rs.getString("idempotency_key"),
-                    AssetLedgerStatus.NOT_POSTED, rs.getObject("created_at", OffsetDateTime.class).toInstant());
+                    AssetLedgerStatus.valueOf(rs.getString("ledger_status")),
+                    rs.getObject("created_at", OffsetDateTime.class).toInstant());
     private static final RowMapper<AssetPeriodClose> CLOSE_ROW = (rs, row) ->
             new AssetPeriodClose(rs.getLong("id"), rs.getLong("entity_id"),
                     rs.getDate("period_starts_on").toLocalDate(), rs.getDate("period_ends_on").toLocalDate(),
@@ -172,15 +187,25 @@ public class JdbcAssetService implements AssetService {
         Long reversesEvidence = rs.wasNull() ? null : reversesEvidenceId;
         long reversedJournalId = rs.getLong("reversed_journal_id");
         Long reversedJournal = rs.wasNull() ? null : reversedJournalId;
+        long proceedsReceivableId = rs.getLong("proceeds_receivable_id");
+        Long proceedsReceivable = rs.wasNull() ? null : proceedsReceivableId;
+        AssetLedgerPostingEventType eventType = AssetLedgerPostingEventType.valueOf(rs.getString("event_type"));
+        AssetDisposalLedgerFacts disposalFacts = eventType == AssetLedgerPostingEventType.DISPOSAL
+                ? new AssetDisposalLedgerFacts(rs.getBigDecimal("cost_amount"),
+                        rs.getBigDecimal("accumulated_depreciation"), rs.getBigDecimal("accumulated_impairment"),
+                        rs.getBigDecimal("proceeds"), rs.getBigDecimal("gain"), rs.getBigDecimal("loss"),
+                        proceedsReceivable)
+                : null;
         return new AssetLedgerPosting(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("asset_id"),
-                AssetLedgerPostingEventType.valueOf(rs.getString("event_type")),
+                eventType,
                 rs.getString("event_source_type"), rs.getString("event_source_reference"),
                 rs.getLong("workflow_posting_id"), rs.getLong("journal_id"),
                 rs.getString("accounting_source_type"), rs.getString("accounting_source_reference"),
                 rs.getBigDecimal("event_amount"), rs.getString("currency"),
                 rs.getDate("effective_on").toLocalDate(), reversesEvidence, reversedJournal,
                 rs.getString("reversal_reference"), rs.getString("reversal_reason"),
-                rs.getString("recorded_by"), rs.getObject("recorded_at", OffsetDateTime.class).toInstant());
+                rs.getString("recorded_by"), rs.getObject("recorded_at", OffsetDateTime.class).toInstant(),
+                disposalFacts);
     };
 
     private final JdbcTemplate jdbc;
@@ -789,9 +814,8 @@ public class JdbcAssetService implements AssetService {
         String disposalReference = reference(reference);
         String note = text(reason, 300, "Disposal reason");
         String key = idempotencyKey(idempotencyKey);
-        List<AssetDisposalPreview> byKey = jdbc.query("""
-                SELECT * FROM assets_disposal_preview WHERE entity_id = ? AND idempotency_key = ?
-                """, DISPOSAL_ROW, entityId, key);
+        List<AssetDisposalPreview> byKey = jdbc.query(DISPOSAL_SELECT
+                + " WHERE d.entity_id = ? AND d.idempotency_key = ?", DISPOSAL_ROW, entityId, key);
         if (!byKey.isEmpty()) {
             AssetDisposalPreview existing = byKey.getFirst();
             if (existing.assetId() == assetId && existing.disposedOn().equals(disposedOn)
@@ -1366,8 +1390,12 @@ public class JdbcAssetService implements AssetService {
         }
         if (request.eventType() != AssetLedgerPostingEventType.CAPITALIZATION
                 && request.eventType() != AssetLedgerPostingEventType.DEPRECIATION
-                && request.eventType() != AssetLedgerPostingEventType.IMPAIRMENT) {
-            throw new IllegalArgumentException("Assets records capitalization, depreciation and impairment evidence only.");
+                && request.eventType() != AssetLedgerPostingEventType.IMPAIRMENT
+                && request.eventType() != AssetLedgerPostingEventType.DISPOSAL) {
+            throw new IllegalArgumentException("Assets records capitalization, depreciation, impairment and disposal evidence only.");
+        }
+        if (request.eventType() != AssetLedgerPostingEventType.DISPOSAL && request.proceedsReceivableId() != null) {
+            throw new IllegalArgumentException("A proceeds Receivables ID is valid only for a disposal event.");
         }
         validateLedgerEventKey(request.eventType(), request.eventSourceType(), request.eventSourceReference(), assetId);
         if (request.workflowPostingId() <= 0 || request.journalId() <= 0) {
@@ -1375,21 +1403,40 @@ public class JdbcAssetService implements AssetService {
         }
 
         Asset asset = lockAsset(entityId, assetId);
-        AssetPostingSource source = request.eventType() == AssetLedgerPostingEventType.CAPITALIZATION
-                ? null : approvedPostingSource(actor, entityId, assetId, request);
-        if (source != null) {
+        AssetPostingSource source = null;
+        AssetDisposalLedgerFacts disposalFacts = null;
+        if (request.eventType() == AssetLedgerPostingEventType.DEPRECIATION
+                || request.eventType() == AssetLedgerPostingEventType.IMPAIRMENT) {
+            source = approvedPostingSource(actor, entityId, assetId, request);
             requireActiveCapitalizationEvidence(entityId, assetId);
+        } else if (request.eventType() == AssetLedgerPostingEventType.DISPOSAL) {
+            source = confirmedDisposalPostingSource(actor, entityId, assetId, request);
+            requireActiveCapitalizationEvidence(entityId, assetId);
+            requireActiveDisposalCapitalizationEvidence(actor, entity, assetId);
+            disposalFacts = disposalLedgerFacts(actor, entity, asset, source, request.proceedsReceivableId());
         }
         Optional<AssetLedgerPosting> prior = findLedgerPosting(entityId, request.eventSourceType(),
                 request.eventSourceReference());
         if (prior.isPresent()) {
             AssetLedgerPosting existing = prior.get();
+            boolean matchingDisposal = request.eventType() != AssetLedgerPostingEventType.DISPOSAL
+                    || (sameDisposalFacts(existing.disposalFacts(), disposalFacts)
+                        && sameAmount(existing.eventAmount(), disposalNetBookValue(disposalFacts))
+                        && existing.effectiveOn().equals(source.effectiveOn())
+                        && existing.currency().equals(source.currency())
+                        && existing.accountingSourceType().equals(source.accountingSourceType())
+                        && existing.accountingSourceReference().equals(source.accountingSourceReference()));
             if (existing.assetId() == assetId && existing.eventType() == request.eventType()
                     && existing.workflowPostingId() == request.workflowPostingId()
-                    && existing.journalId() == request.journalId()) {
+                    && existing.journalId() == request.journalId() && matchingDisposal) {
                 return existing;
             }
             throw new IllegalArgumentException("Ledger posting source key was reused with a different payload.");
+        }
+        if (disposalFacts != null && disposalFacts.proceedsReceivableId() != null
+                && exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? AND proceeds_receivable_id = ?",
+                        entityId, disposalFacts.proceedsReceivableId())) {
+            throw new IllegalArgumentException("Receivables ID already has disposal ledger evidence in this entity.");
         }
         if (exists("SELECT id FROM assets_ledger_posting_evidence WHERE entity_id = ? AND journal_id = ?",
                 entityId, request.journalId())) {
@@ -1401,6 +1448,9 @@ public class JdbcAssetService implements AssetService {
         if (request.eventType() == AssetLedgerPostingEventType.CAPITALIZATION) {
             validateCapitalizationJournal(actor, entity, asset, request, journal);
             amount = asset.costAmount();
+        } else if (request.eventType() == AssetLedgerPostingEventType.DISPOSAL) {
+            validateDisposalJournal(actor, entity, request, source, disposalFacts, journal);
+            amount = disposalNetBookValue(disposalFacts);
         } else {
             validateApprovedChargeJournal(actor, entity, request, assetId, source, journal);
             amount = source.amount();
@@ -1417,12 +1467,18 @@ public class JdbcAssetService implements AssetService {
                     event_source_type, event_source_reference, workflow_posting_id, journal_id,
                     accounting_source_type, accounting_source_reference, event_amount, currency,
                     effective_on, reverses_evidence_id, reversed_journal_id, reversal_reference,
-                    reversal_reason, recorded_by, recorded_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?)
+                    reversal_reason, recorded_by, recorded_at, cost_amount, accumulated_depreciation,
+                    accumulated_impairment, proceeds, gain, loss, proceeds_receivable_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """, entityId, assetId, request.eventType().name(), request.eventSourceType(),
                 request.eventSourceReference(), request.workflowPostingId(), journal.id(), journal.sourceType(),
                 journal.sourceReference(), amount, asset.currency(), journal.journalDate(),
-                actor.id(), offset(recordedAt));
+                actor.id(), offset(recordedAt), disposalFacts == null ? null : disposalFacts.costAmount(),
+                disposalFacts == null ? null : disposalFacts.accumulatedDepreciation(),
+                disposalFacts == null ? null : disposalFacts.accumulatedImpairment(),
+                disposalFacts == null ? null : disposalFacts.proceeds(),
+                disposalFacts == null ? null : disposalFacts.gain(), disposalFacts == null ? null : disposalFacts.loss(),
+                disposalFacts == null ? null : disposalFacts.proceedsReceivableId());
         ledgerEvidenceEvent(actor, entityId, assetId, evidenceId, request.eventType().name() + "_RECORDED",
                 request.eventType().name() + " journal " + journal.id()
                         + " recorded as immutable Assets evidence.", recordedAt);
@@ -1555,9 +1611,8 @@ public class JdbcAssetService implements AssetService {
         requireAdministrator(actor);
         platform.legalEntity(actor, entityId);
         requireAsset(entityId, assetId);
-        List<AssetDisposalPreview> rows = jdbc.query("""
-                SELECT * FROM assets_disposal_preview WHERE entity_id = ? AND asset_id = ?
-                """, DISPOSAL_ROW, entityId, assetId);
+        List<AssetDisposalPreview> rows = jdbc.query(DISPOSAL_SELECT
+                + " WHERE d.entity_id = ? AND d.asset_id = ?", DISPOSAL_ROW, entityId, assetId);
         return rows.isEmpty() ? null : rows.getFirst();
     }
 
@@ -1860,6 +1915,159 @@ public class JdbcAssetService implements AssetService {
         return source;
     }
 
+    private AssetPostingSource confirmedDisposalPostingSource(Actor actor, long entityId, long assetId,
+                                                               AssetLedgerPostingRequest request) {
+        Matcher matcher = DISPOSAL_SOURCE_REFERENCE.matcher(request.eventSourceReference());
+        if (!matcher.matches() || !DISPOSAL_SOURCE_TYPE.equals(request.eventSourceType())
+                || parsePositiveLong(matcher.group(1), "Asset ID") != assetId) {
+            throw new IllegalArgumentException("Disposal source key does not identify the selected asset event.");
+        }
+        long disposalId = parsePositiveLong(matcher.group(2), "Disposal ID");
+        AssetPostingSource source = postingSource(actor, entityId, assetId, AssetPostingSourceType.DISPOSAL,
+                disposalId);
+        if (source.status() != AssetPostingSourceStatus.CONFIRMED_NOT_POSTED
+                || source.entityId() != entityId || source.assetId() != assetId
+                || source.eventType() != AssetPostingSourceType.DISPOSAL || source.eventId() != disposalId
+                || !DISPOSAL_SOURCE_TYPE.equals(source.accountingSourceType())
+                || !request.eventSourceType().equals(source.accountingSourceType())
+                || !request.eventSourceReference().equals(source.accountingSourceReference())) {
+            throw new IllegalArgumentException("Disposal evidence requires the exact confirmed Assets source.");
+        }
+        return source;
+    }
+
+    private AssetDisposalLedgerFacts disposalLedgerFacts(Actor actor, LegalEntity entity, Asset asset,
+                                                          AssetPostingSource source, Long proceedsReceivableId) {
+        if (source.effectiveOn() == null || source.carryingValue() == null || source.proceeds() == null
+                || source.estimatedGainLoss() == null || !asset.currency().equals(source.currency())) {
+            throw new IllegalStateException("Confirmed disposal source is missing exact financial facts.");
+        }
+        List<AssetLedgerPosting> contraEvidence = jdbc.query("""
+                SELECT * FROM assets_ledger_posting_evidence
+                WHERE entity_id = ? AND asset_id = ? AND event_type IN ('DEPRECIATION', 'IMPAIRMENT')
+                    AND effective_on <= ?
+                ORDER BY effective_on, id
+                """, LEDGER_POSTING_ROW, entity.id(), asset.id(), source.effectiveOn());
+        BigDecimal accumulatedDepreciation = new BigDecimal("0.00");
+        BigDecimal accumulatedImpairment = new BigDecimal("0.00");
+        for (AssetLedgerPosting posting : contraEvidence) {
+            validatePostedDisposalContraEvidence(actor, entity, asset.id(), posting);
+            if (posting.eventType() == AssetLedgerPostingEventType.DEPRECIATION) {
+                accumulatedDepreciation = accumulatedDepreciation.add(posting.eventAmount());
+            } else {
+                accumulatedImpairment = accumulatedImpairment.add(posting.eventAmount());
+            }
+        }
+        BigDecimal cost = asset.costAmount();
+        BigDecimal netBookValue = cost.subtract(accumulatedDepreciation).subtract(accumulatedImpairment);
+        if (cost.signum() <= 0 || accumulatedDepreciation.signum() < 0 || accumulatedImpairment.signum() < 0
+                || netBookValue.signum() < 0 || source.carryingValue().compareTo(netBookValue) != 0) {
+            throw new IllegalStateException("Confirmed disposal carrying value does not match posted asset evidence.");
+        }
+        BigDecimal proceeds = source.proceeds();
+        BigDecimal expectedGainLoss = proceeds.subtract(netBookValue);
+        if (proceeds.signum() < 0 || source.estimatedGainLoss().compareTo(expectedGainLoss) != 0) {
+            throw new IllegalStateException("Confirmed disposal gain or loss does not match its posted asset vector.");
+        }
+        if ((proceeds.signum() > 0 && (proceedsReceivableId == null || proceedsReceivableId <= 0))
+                || (proceeds.signum() == 0 && proceedsReceivableId != null)) {
+            throw new IllegalArgumentException("Positive proceeds require a positive Receivables ID; zero proceeds require null.");
+        }
+        BigDecimal gain = expectedGainLoss.signum() > 0 ? expectedGainLoss : BigDecimal.ZERO;
+        BigDecimal loss = expectedGainLoss.signum() < 0 ? expectedGainLoss.negate() : BigDecimal.ZERO;
+        return new AssetDisposalLedgerFacts(cost, accumulatedDepreciation, accumulatedImpairment,
+                proceeds, gain, loss, proceedsReceivableId);
+    }
+
+    private void requireActiveDisposalCapitalizationEvidence(Actor actor, LegalEntity entity, long assetId) {
+        List<AssetLedgerPosting> activeEvidence = jdbc.query("""
+                SELECT e.* FROM assets_ledger_posting_evidence e
+                WHERE e.entity_id = ? AND e.asset_id = ? AND e.event_type = 'CAPITALIZATION'
+                    AND NOT EXISTS (SELECT 1 FROM assets_ledger_posting_evidence r
+                        WHERE r.entity_id = e.entity_id AND r.reverses_evidence_id = e.id)
+                ORDER BY e.effective_on, e.id
+                """, LEDGER_POSTING_ROW, entity.id(), assetId);
+        for (AssetLedgerPosting evidence : activeEvidence) {
+            validateLedgerEventKey(evidence.eventType(), evidence.eventSourceType(),
+                    evidence.eventSourceReference(), assetId);
+            if (evidence.entityId() != entity.id() || evidence.eventAmount() == null
+                    || evidence.eventAmount().signum() <= 0 || !entity.currency().equals(evidence.currency())
+                    || !CAPITALIZATION_SOURCE_TYPE.equals(evidence.accountingSourceType())
+                    || !evidence.eventSourceType().equals(evidence.accountingSourceType())
+                    || !evidence.eventSourceReference().equals(evidence.accountingSourceReference())) {
+                throw new IllegalStateException("Active capitalization evidence is inconsistent with its entity or source.");
+            }
+            JournalEntry journal = requirePostedEvidenceJournal(actor, entity, evidence);
+            if (journal.status() != JournalStatus.POSTED
+                    || totalDebits(journal).compareTo(evidence.eventAmount()) != 0
+                    || totalCredits(journal).compareTo(evidence.eventAmount()) != 0) {
+                throw new IllegalStateException("Active capitalization evidence does not have a posted matching journal.");
+            }
+        }
+        if (activeEvidence.isEmpty()) {
+            throw new IllegalStateException("Disposal ledger evidence requires active capitalization evidence.");
+        }
+    }
+
+    private void validatePostedDisposalContraEvidence(Actor actor, LegalEntity entity, long assetId,
+                                                       AssetLedgerPosting posting) {
+        String expectedSourceType = switch (posting.eventType()) {
+            case DEPRECIATION -> DEPRECIATION_SOURCE_TYPE;
+            case IMPAIRMENT -> IMPAIRMENT_SOURCE_TYPE;
+            default -> throw new IllegalStateException("Disposal contra evidence has an unsupported event type.");
+        };
+        try {
+            validateLedgerEventKey(posting.eventType(), posting.eventSourceType(),
+                    posting.eventSourceReference(), assetId);
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("Disposal contra evidence has an invalid source key.", ex);
+        }
+        if (posting.entityId() != entity.id() || posting.eventAmount() == null
+                || posting.eventAmount().signum() <= 0 || !entity.currency().equals(posting.currency())
+                || !expectedSourceType.equals(posting.eventSourceType())
+                || !expectedSourceType.equals(posting.accountingSourceType())
+                || !posting.eventSourceReference().equals(posting.accountingSourceReference())) {
+            throw new IllegalStateException("Disposal contra evidence is inconsistent with its entity or source.");
+        }
+        JournalEntry journal = requirePostedEvidenceJournal(actor, entity, posting);
+        if (journal.status() != JournalStatus.POSTED) {
+            throw new IllegalStateException("Disposal requires contra evidence whose Accounting journal remains posted.");
+        }
+    }
+
+    private JournalEntry requirePostedEvidenceJournal(Actor actor, LegalEntity entity, AssetLedgerPosting evidence) {
+        JournalEntry journal;
+        try {
+            journal = accounting.journal(actor, entity.id(), evidence.journalId());
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalStateException("Asset evidence references a missing Accounting journal.", ex);
+        }
+        if (journal.entityId() != entity.id() || journal.id() != evidence.journalId()
+                || !entity.currency().equals(journal.currency()) || !evidence.currency().equals(journal.currency())
+                || !evidence.effectiveOn().equals(journal.journalDate())
+                || !evidence.accountingSourceType().equals(journal.sourceType())
+                || !evidence.accountingSourceReference().equals(journal.sourceReference())) {
+            throw new IllegalStateException("Asset evidence does not match its Accounting journal.");
+        }
+        requireBalancedJournal(journal);
+        return journal;
+    }
+
+    private BigDecimal disposalNetBookValue(AssetDisposalLedgerFacts facts) {
+        return facts.costAmount().subtract(facts.accumulatedDepreciation()).subtract(facts.accumulatedImpairment());
+    }
+
+    private boolean sameDisposalFacts(AssetDisposalLedgerFacts first, AssetDisposalLedgerFacts second) {
+        return first != null && second != null
+                && first.costAmount().compareTo(second.costAmount()) == 0
+                && first.accumulatedDepreciation().compareTo(second.accumulatedDepreciation()) == 0
+                && first.accumulatedImpairment().compareTo(second.accumulatedImpairment()) == 0
+                && first.proceeds().compareTo(second.proceeds()) == 0
+                && first.gain().compareTo(second.gain()) == 0
+                && first.loss().compareTo(second.loss()) == 0
+                && Objects.equals(first.proceedsReceivableId(), second.proceedsReceivableId());
+    }
+
     private YearMonth parseSourcePeriod(String value) {
         try {
             return YearMonth.parse(value);
@@ -1905,6 +2113,72 @@ public class JdbcAssetService implements AssetService {
             throw new IllegalStateException("Fixed-asset charge journal must contain the exact mapped expense debit "
                     + "and accumulated-amount credit.");
         }
+    }
+
+    private void validateDisposalJournal(Actor actor, LegalEntity entity, AssetLedgerPostingRequest request,
+                                         AssetPostingSource source, AssetDisposalLedgerFacts facts,
+                                         JournalEntry journal) {
+        if (source == null || facts == null || source.entityId() != entity.id()
+                || source.status() != AssetPostingSourceStatus.CONFIRMED_NOT_POSTED
+                || !request.eventSourceType().equals(source.accountingSourceType())
+                || !request.eventSourceReference().equals(source.accountingSourceReference())
+                || journal == null || journal.id() != request.journalId() || journal.entityId() != entity.id()) {
+            throw new IllegalArgumentException("Confirmed Assets disposal source or Accounting journal does not match the request.");
+        }
+        if (journal.status() != JournalStatus.POSTED) {
+            throw new IllegalStateException("Disposal evidence requires a posted Accounting journal.");
+        }
+        if (!entity.currency().equals(source.currency()) || !entity.currency().equals(journal.currency())) {
+            throw new IllegalArgumentException("Disposal journal currency does not match the entity functional currency.");
+        }
+        if (!source.effectiveOn().equals(journal.journalDate())) {
+            throw new IllegalStateException("Disposal journal date must match the confirmed disposal date.");
+        }
+        if (!request.eventSourceType().equals(journal.sourceType())
+                || !request.eventSourceReference().equals(journal.sourceReference())) {
+            throw new IllegalArgumentException("Accounting journal source does not match the confirmed disposal.");
+        }
+        requireBalancedJournal(journal);
+
+        List<ExpectedDisposalJournalLine> expected = new ArrayList<>();
+        addDisposalJournalLine(actor, entity, AccountRole.ACCUMULATED_DEPRECIATION,
+                facts.accumulatedDepreciation(), true, source.costCenterId(), expected);
+        addDisposalJournalLine(actor, entity, AccountRole.ACCUMULATED_IMPAIRMENT,
+                facts.accumulatedImpairment(), true, source.costCenterId(), expected);
+        addDisposalJournalLine(actor, entity, AccountRole.ASSET_DISPOSAL_CLEARING,
+                facts.proceeds(), true, source.costCenterId(), expected);
+        addDisposalJournalLine(actor, entity, AccountRole.ASSET_DISPOSAL_LOSS,
+                facts.loss(), true, source.costCenterId(), expected);
+        addDisposalJournalLine(actor, entity, AccountRole.FIXED_ASSET_COST,
+                facts.costAmount(), false, source.costCenterId(), expected);
+        addDisposalJournalLine(actor, entity, AccountRole.ASSET_DISPOSAL_GAIN,
+                facts.gain(), false, source.costCenterId(), expected);
+        if (journal.lines().size() != expected.size()
+                || expected.stream().anyMatch(line -> !hasDisposalJournalLine(journal, line))) {
+            throw new IllegalStateException("Disposal journal must contain exactly the mapped derecognition vector "
+                    + "at the asset's effective cost center.");
+        }
+    }
+
+    private void addDisposalJournalLine(Actor actor, LegalEntity entity, AccountRole role, BigDecimal amount,
+                                        boolean debit, Long costCenterId,
+                                        List<ExpectedDisposalJournalLine> expected) {
+        if (amount.signum() == 0) {
+            return;
+        }
+        AccountingAccount account = accounting.requireMappedAccount(actor, entity.id(), role);
+        if (account.entityId() != entity.id()
+                || expected.stream().anyMatch(line -> line.accountId() == account.id())) {
+            throw new IllegalStateException("Disposal roles require distinct active same-entity mapped accounts.");
+        }
+        expected.add(new ExpectedDisposalJournalLine(account.id(), debit ? amount : BigDecimal.ZERO,
+                debit ? BigDecimal.ZERO : amount, costCenterId));
+    }
+
+    private boolean hasDisposalJournalLine(JournalEntry journal, ExpectedDisposalJournalLine expected) {
+        return journal.lines().stream().anyMatch(line -> line.accountId() == expected.accountId()
+                && sameAmount(line.debit(), expected.debit()) && sameAmount(line.credit(), expected.credit())
+                && Objects.equals(line.costCenterId(), expected.costCenterId()));
     }
 
     private void validateCapitalizationReversal(LegalEntity entity, Asset asset,
@@ -1988,7 +2262,16 @@ public class JdbcAssetService implements AssetService {
             }
             case DEPRECIATION -> requireDepreciationSourceReference(sourceType, sourceReference, assetId);
             case IMPAIRMENT -> requireImpairmentSourceReference(sourceType, sourceReference, assetId);
-            case DISPOSAL -> throw new IllegalArgumentException("Disposal evidence is not available in this Assets slice.");
+            case DISPOSAL -> {
+                Matcher matcher = sourceReference == null ? null : DISPOSAL_SOURCE_REFERENCE.matcher(sourceReference);
+                if (!DISPOSAL_SOURCE_TYPE.equals(sourceType) || matcher == null || !matcher.matches()) {
+                    throw new IllegalArgumentException("Disposal evidence requires the FA-DISPOSAL source key.");
+                }
+                if (parsePositiveLong(matcher.group(1), "asset ID") != assetId) {
+                    throw new IllegalArgumentException("Disposal source reference does not identify the selected asset.");
+                }
+                parsePositiveLong(matcher.group(2), "Disposal preview ID");
+            }
         }
     }
 
@@ -2202,8 +2485,8 @@ public class JdbcAssetService implements AssetService {
     }
 
     private AssetDisposalPreview requireDisposal(long entityId, long assetId) {
-        List<AssetDisposalPreview> rows = jdbc.query("SELECT * FROM assets_disposal_preview WHERE entity_id = ? AND asset_id = ?",
-                DISPOSAL_ROW, entityId, assetId);
+        List<AssetDisposalPreview> rows = jdbc.query(DISPOSAL_SELECT
+                + " WHERE d.entity_id = ? AND d.asset_id = ?", DISPOSAL_ROW, entityId, assetId);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Disposal preview does not exist for the selected asset.");
         }
@@ -2274,6 +2557,9 @@ public class JdbcAssetService implements AssetService {
     private OffsetDateTime offset(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
     }
+
+    private record ExpectedDisposalJournalLine(long accountId, BigDecimal debit, BigDecimal credit,
+                                               Long costCenterId) {}
 
     private record Estimates(BigDecimal residualValue, int usefulLifeMonths,
                              DepreciationMethod method, BigDecimal decliningAnnualRate) {}

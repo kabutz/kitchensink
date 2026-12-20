@@ -10,7 +10,7 @@ public enum AssetLedgerPostingEventType {
     DEPRECIATION,
     /** Posted journal evidence for an approved impairment preview. */
     IMPAIRMENT,
-    /** Disposal; not recordable by the current Assets evidence slice. */
+    /** Confirmed disposal linked to its posted Accounting journal. */
     DISPOSAL,
     /** Reversal of one capitalization allocation. */
     CAPITALIZATION_REVERSAL

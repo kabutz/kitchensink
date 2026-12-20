@@ -2,7 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.assets.api;
 
-/** Derived fixed-asset capitalization evidence state; estimates are never journal evidence. */
+/** Derived fixed-asset ledger evidence state; estimates are never journal evidence. */
 public enum AssetLedgerStatus {
     /** No capitalization evidence has ever been recorded. */
     NOT_POSTED,
@@ -11,5 +11,7 @@ public enum AssetLedgerStatus {
     /** At least one capitalization evidence entry remains active. */
     POSTED,
     /** Capitalization evidence exists, but every entry has linked reversal evidence. */
-    REVERSED
+    REVERSED,
+    /** Confirmed disposal has immutable evidence for its posted Accounting journal. */
+    DISPOSAL_POSTED
 }
