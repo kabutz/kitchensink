@@ -4,7 +4,9 @@ package org.kitchensink.erp.workflow.internal;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -36,21 +38,29 @@ import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.workflow.api.FixedAssetChargeResult;
+import org.kitchensink.erp.workflow.api.FixedAssetDepreciationBatchItemRequest;
+import org.kitchensink.erp.workflow.api.FixedAssetDepreciationBatchPreview;
+import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJob;
+import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies the approved depreciation and impairment charges of KS-19-011 against real Payables, Accounting, Assets and
- * Workflow: the decision #29 examples 010 and 011 and the EUR 2,000 at 24% scenario (40; then 100 and 37.20).
+ * Verifies approved depreciation and impairment charges and durable depreciation batches against real Payables,
+ * Accounting, Assets and Workflow: the decision #29 examples 010 and 011 and the EUR 2,000 at 24% scenario.
  */
 @SpringBootTest(classes = FixedAssetPostingTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -87,6 +97,7 @@ class FixedAssetChargeWorkflowTest {
     @Autowired private AccountingService accounting;
     @Autowired private AssetService assets;
     @Autowired private FixedAssetPostingWorkflowService workflow;
+    @Autowired private FixedAssetDepreciationJobService depreciationJobs;
     @Autowired private JdbcTemplate jdbc;
 
     private String suffix;
@@ -336,6 +347,280 @@ class FixedAssetChargeWorkflowTest {
 
         assertEquals(0, journalCount("FA-DEPRECIATION", "ASSET:" + assetId + ":PERIOD:2026-01"));
         assertEquals(0, chargeRows(assetId));
+    }
+
+    /** Batch preview is read-only and distinguishes approval, zero-charge and missing-source boundaries. */
+    @Test
+    void batchPreviewIsReadOnlyAndReportsReadinessAndBoundaries() {
+        long readyAsset = capitalizedAsset("JOB-PREVIEW-READY");
+        DepreciationPreview ready = approvedDepreciation(readyAsset, JAN_1, JAN_31, "batch-ready");
+        long pendingAsset = capitalizedAsset("JOB-PREVIEW-PENDING");
+        DepreciationPreview pending = assets.previewDepreciation(ADMIN, ENTITY_ID, pendingAsset, JAN_1, JAN_31,
+                "batch-pending-" + suffix);
+        long zeroAsset = capitalizedAsset("JOB-PREVIEW-ZERO", COST, COST);
+        DepreciationPreview zero = approvedDepreciation(zeroAsset, JAN_1, JAN_31, "batch-zero");
+        List<FixedAssetDepreciationBatchItemRequest> requests = List.of(
+                new FixedAssetDepreciationBatchItemRequest(pendingAsset, pending.id()),
+                new FixedAssetDepreciationBatchItemRequest(zeroAsset, zero.id()),
+                new FixedAssetDepreciationBatchItemRequest(readyAsset, ready.id()),
+                new FixedAssetDepreciationBatchItemRequest(readyAsset, Long.MAX_VALUE));
+        int jobsBefore = jobCount();
+        int depreciationJournalsBefore = depreciationJournalCount();
+        int auditsBefore = auditCount();
+
+        FixedAssetDepreciationBatchPreview preview = depreciationJobs.previewBatch(ADMIN, ENTITY_ID, requests);
+
+        assertEquals(4, preview.items().size());
+        assertEquals(FixedAssetDepreciationBatchPreview.Readiness.READY, previewItem(preview, readyAsset, ready.id())
+                .readiness());
+        assertEquals(new BigDecimal("40.00"), previewItem(preview, readyAsset, ready.id()).amount());
+        assertEquals(JAN_31, previewItem(preview, readyAsset, ready.id()).postingDate());
+        assertEquals(FixedAssetDepreciationBatchPreview.Readiness.NOT_APPROVED,
+                previewItem(preview, pendingAsset, pending.id()).readiness());
+        assertEquals(FixedAssetDepreciationBatchPreview.Readiness.ZERO_CHARGE,
+                previewItem(preview, zeroAsset, zero.id()).readiness());
+        assertEquals(0, previewItem(preview, zeroAsset, zero.id()).amount().signum());
+        FixedAssetDepreciationBatchPreview.Item missing = previewItem(preview, readyAsset, Long.MAX_VALUE);
+        assertEquals(FixedAssetDepreciationBatchPreview.Readiness.NOT_FOUND, missing.readiness());
+        assertNull(missing.amount());
+        assertNull(missing.currency());
+        assertNull(missing.postingDate());
+        assertEquals(jobsBefore, jobCount());
+        assertEquals(depreciationJournalsBefore, depreciationJournalCount());
+        assertEquals(auditsBefore, auditCount());
+
+        assertThrows(IllegalArgumentException.class, () -> depreciationJobs.previewBatch(ADMIN, ENTITY_ID, List.of()));
+        assertThrows(IllegalArgumentException.class, () -> depreciationJobs.previewBatch(ADMIN, ENTITY_ID,
+                List.of(requests.getFirst(), requests.getFirst())));
+        List<FixedAssetDepreciationBatchItemRequest> tooMany = new ArrayList<>();
+        for (long identifier = 1; identifier <= 101; identifier++) {
+            tooMany.add(new FixedAssetDepreciationBatchItemRequest(identifier, identifier));
+        }
+        assertThrows(IllegalArgumentException.class, () -> depreciationJobs.previewBatch(ADMIN, ENTITY_ID, tooMany));
+        assertThrows(IllegalArgumentException.class, () -> new FixedAssetDepreciationBatchItemRequest(0, 1));
+    }
+
+    /** Approved previews post once with exact charge evidence; same-key retries return the durable job unchanged. */
+    @Test
+    void batchPostsApprovedPreviewsOnceAndReplaysExactRequests() {
+        long firstAsset = capitalizedAsset("JOB-POST-FIRST");
+        DepreciationPreview firstPreview = approvedDepreciation(firstAsset, JAN_1, JAN_31, "batch-first");
+        long secondAsset = capitalizedAsset("JOB-POST-SECOND");
+        DepreciationPreview secondPreview = approvedDepreciation(secondAsset, JAN_1, JAN_31, "batch-second");
+        List<FixedAssetDepreciationBatchItemRequest> requests = List.of(
+                new FixedAssetDepreciationBatchItemRequest(secondAsset, secondPreview.id()),
+                new FixedAssetDepreciationBatchItemRequest(firstAsset, firstPreview.id()));
+        String requestKey = "FA-DEPR-" + suffix;
+        int jobsBefore = jobCount();
+
+        FixedAssetDepreciationJob job = depreciationJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests);
+
+        assertEquals(FixedAssetDepreciationJob.State.COMPLETED, job.state());
+        assertEquals(2, job.totalItems());
+        assertEquals(2, job.postedItems());
+        assertEquals(0, job.failedItems());
+        assertEquals(Instant.parse("2026-06-15T10:00:00Z"), job.history().getFirst().occurredAt());
+        assertEquals(firstAsset, job.items().getFirst().assetId());
+        assertEquals(secondAsset, job.items().get(1).assetId());
+        for (FixedAssetDepreciationJob.Item item : job.items()) {
+            assertEquals(FixedAssetDepreciationJob.ItemState.POSTED, item.state());
+            assertEquals(1, item.attempts());
+            FixedAssetChargeResult charge = workflow.charge(ADMIN, ENTITY_ID, item.chargeId());
+            assertEquals(item.assetId(), charge.assetId());
+            assertEquals(item.previewId(), charge.previewId());
+            assertEquals(charge.amount(), item.amount());
+            assertEquals("EUR", item.currency());
+            assertEquals(JAN_31, item.postingDate());
+            assertEquals(charge.journalId(), item.journalId());
+            assertEquals(charge.journalReference(), item.journalReference());
+            assertEquals(charge.sourceReference(), item.sourceReference());
+            assertEquals(charge.assetEvidenceId(), item.assetEvidenceId());
+            assertEquals("FAD" + Long.toString(charge.id(), 36).toUpperCase(), item.journalReference());
+            assertJournal(charge, AccountRole.DEPRECIATION_EXPENSE, AccountRole.ACCUMULATED_DEPRECIATION);
+            assertEquals(1, journalCount("FA-DEPRECIATION", charge.sourceReference()));
+        }
+        assertEquals(1, historyEventCount(job, FixedAssetDepreciationJob.EventType.JOB_CREATED));
+        assertEquals(1, historyEventCount(job, FixedAssetDepreciationJob.EventType.JOB_COMPLETED));
+        assertEquals(2, historyEventCount(job, FixedAssetDepreciationJob.EventType.ITEM_POSTED));
+        assertEquals(jobsBefore + 1, jobCount());
+
+        assertEquals(job, depreciationJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests));
+        assertThrows(IllegalArgumentException.class, () -> depreciationJobs.executeBatch(ADMIN, ENTITY_ID,
+                requestKey, List.of(requests.getFirst())));
+        assertEquals(1, jobCount() - jobsBefore);
+        for (FixedAssetDepreciationJob.Item item : job.items()) {
+            assertEquals(1, journalCount("FA-DEPRECIATION", item.sourceReference()));
+        }
+    }
+
+    /** A partial file-H2 job survives reload and recovery retries only the failed item. */
+    @Test
+    void partialBatchSurvivesReloadAndRecoversOnlyFailedItems() {
+        long failedAsset = capitalizedAsset("JOB-RECOVER-FAILED");
+        DepreciationPreview failedPreview = approvedDepreciation(failedAsset, JAN_1, JAN_31, "recover-failed");
+        long postedAsset = capitalizedAsset("JOB-RECOVER-POSTED");
+        DepreciationPreview postedPreview = approvedDepreciation(postedAsset, JAN_1, JAN_31, "recover-posted");
+        List<FixedAssetDepreciationBatchItemRequest> requests = List.of(
+                new FixedAssetDepreciationBatchItemRequest(postedAsset, postedPreview.id()),
+                new FixedAssetDepreciationBatchItemRequest(failedAsset, failedPreview.id()));
+        String requestKey = "FA-DEPR-RECOVER-" + suffix;
+        String failedSource = "ASSET:" + failedAsset + ":PERIOD:2026-01";
+        String postedSource = "ASSET:" + postedAsset + ":PERIOD:2026-01";
+        FixedAssetPostingTestApplication.failAfter("recordLedgerPosting");
+
+        FixedAssetDepreciationJob partial = depreciationJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests);
+
+        assertEquals(FixedAssetDepreciationJob.State.PARTIAL, partial.state());
+        assertEquals(1, partial.postedItems());
+        assertEquals(1, partial.failedItems());
+        FixedAssetDepreciationJob.Item postedBefore = jobItem(partial, postedAsset, postedPreview.id());
+        FixedAssetDepreciationJob.Item failedBefore = jobItem(partial, failedAsset, failedPreview.id());
+        assertEquals(FixedAssetDepreciationJob.ItemState.POSTED, postedBefore.state());
+        assertEquals(FixedAssetDepreciationJob.ItemState.FAILED, failedBefore.state());
+        assertEquals(1, postedBefore.attempts());
+        assertEquals(1, failedBefore.attempts());
+        assertTrue(failedBefore.failureMessage().contains("recordLedgerPosting"), failedBefore.failureMessage());
+        assertEquals(1, journalCount("FA-DEPRECIATION", postedSource));
+        assertEquals(0, journalCount("FA-DEPRECIATION", failedSource));
+        assertEquals(0, chargeRows(failedAsset));
+
+        try (ConfigurableApplicationContext reloaded = reloadApplication()) {
+            FixedAssetDepreciationJobService reloadedJobs = reloaded.getBean(FixedAssetDepreciationJobService.class);
+            FixedAssetDepreciationJob persisted = reloadedJobs.job(ADMIN, ENTITY_ID, partial.id());
+            assertEquals(partial, persisted);
+            assertEquals(1, historyEventCount(persisted, FixedAssetDepreciationJob.EventType.ITEM_FAILED));
+
+            FixedAssetDepreciationJob completed = reloadedJobs.recoverJob(ADMIN, ENTITY_ID, partial.id());
+
+            assertEquals(FixedAssetDepreciationJob.State.COMPLETED, completed.state());
+            assertEquals(2, completed.postedItems());
+            assertEquals(0, completed.failedItems());
+            assertEquals(1, jobItem(completed, postedAsset, postedPreview.id()).attempts());
+            assertEquals(2, jobItem(completed, failedAsset, failedPreview.id()).attempts());
+            assertEquals(1, historyEventCount(completed, FixedAssetDepreciationJob.EventType.JOB_RECOVERY_STARTED));
+            assertEquals(1, historyEventCount(completed, FixedAssetDepreciationJob.EventType.ITEM_RECOVERY_STARTED));
+            assertEquals(2, historyEventCount(completed, FixedAssetDepreciationJob.EventType.ITEM_POSTED));
+            assertEquals(1, journalCount("FA-DEPRECIATION", postedSource));
+            assertEquals(1, journalCount("FA-DEPRECIATION", failedSource));
+            assertEquals(completed, reloadedJobs.recoverJob(ADMIN, ENTITY_ID, partial.id()));
+            assertEquals(1, jobItem(reloadedJobs.job(ADMIN, ENTITY_ID, partial.id()), postedAsset,
+                    postedPreview.id()).attempts());
+        }
+    }
+
+    /** Concurrent exact requests create one job and one depreciation charge. */
+    @Test
+    void concurrentExactBatchRequestsCreateOneJobAndCharge() throws Exception {
+        long assetId = capitalizedAsset("JOB-CONCURRENT");
+        DepreciationPreview preview = approvedDepreciation(assetId, JAN_1, JAN_31, "batch-concurrent");
+        List<FixedAssetDepreciationBatchItemRequest> requests = List.of(
+                new FixedAssetDepreciationBatchItemRequest(assetId, preview.id()));
+        String requestKey = "FA-DEPR-CONCURRENT-" + suffix;
+        int jobsBefore = jobCount();
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<FixedAssetDepreciationJob> first = executor.submit(
+                    () -> executeBatchAtGate(ready, start, requestKey, requests));
+            Future<FixedAssetDepreciationJob> second = executor.submit(
+                    () -> executeBatchAtGate(ready, start, requestKey, requests));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            FixedAssetDepreciationJob firstJob = first.get(60, TimeUnit.SECONDS);
+            FixedAssetDepreciationJob secondJob = second.get(60, TimeUnit.SECONDS);
+            assertEquals(firstJob.id(), secondJob.id());
+            assertEquals(FixedAssetDepreciationJob.State.COMPLETED,
+                    depreciationJobs.job(ADMIN, ENTITY_ID, firstJob.id()).state());
+            assertEquals(jobsBefore + 1, jobCount());
+            assertEquals(1, journalCount("FA-DEPRECIATION", "ASSET:" + assetId + ":PERIOD:2026-01"));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        }
+    }
+
+    /** Batch commands require an administrator and cannot reveal another entity's job or preview facts. */
+    @Test
+    void batchCommandsDenyViewersAndForeignEntities() {
+        long assetId = capitalizedAsset("JOB-ISOLATE");
+        DepreciationPreview preview = approvedDepreciation(assetId, JAN_1, JAN_31, "batch-isolate");
+        List<FixedAssetDepreciationBatchItemRequest> requests = List.of(
+                new FixedAssetDepreciationBatchItemRequest(assetId, preview.id()));
+        FixedAssetDepreciationJob job = depreciationJobs.executeBatch(ADMIN, ENTITY_ID,
+                "FA-DEPR-ISOLATE-" + suffix, requests);
+
+        assertThrows(SecurityException.class, () -> depreciationJobs.previewBatch(VIEWER, ENTITY_ID, requests));
+        assertThrows(SecurityException.class, () -> depreciationJobs.executeBatch(VIEWER, ENTITY_ID,
+                "FA-DEPR-VIEWER-" + suffix, requests));
+        assertThrows(SecurityException.class, () -> depreciationJobs.job(VIEWER, ENTITY_ID, job.id()));
+        assertThrows(SecurityException.class, () -> depreciationJobs.recoverJob(VIEWER, ENTITY_ID, job.id()));
+
+        String code = "FA-JOB-FOR-" + suffix;
+        platform.createLegalEntity(ADMIN, code, "Fictional foreign job entity", "EUR");
+        long foreignEntity = platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals(code))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> depreciationJobs.job(ADMIN, foreignEntity, job.id()));
+        assertThrows(IllegalArgumentException.class, () -> depreciationJobs.recoverJob(ADMIN, foreignEntity, job.id()));
+        FixedAssetDepreciationBatchPreview foreignPreview = depreciationJobs.previewBatch(ADMIN, foreignEntity,
+                requests);
+        assertEquals(FixedAssetDepreciationBatchPreview.Readiness.NOT_FOUND,
+                foreignPreview.items().getFirst().readiness());
+        assertNull(foreignPreview.items().getFirst().amount());
+    }
+
+    private FixedAssetDepreciationBatchPreview.Item previewItem(FixedAssetDepreciationBatchPreview preview,
+                                                                 long assetId, long previewId) {
+        return preview.items().stream().filter(item -> item.assetId() == assetId && item.previewId() == previewId)
+                .findFirst().orElseThrow();
+    }
+
+    private FixedAssetDepreciationJob.Item jobItem(FixedAssetDepreciationJob job, long assetId, long previewId) {
+        return job.items().stream().filter(item -> item.assetId() == assetId && item.previewId() == previewId)
+                .findFirst().orElseThrow();
+    }
+
+    private long historyEventCount(FixedAssetDepreciationJob job, FixedAssetDepreciationJob.EventType eventType) {
+        return job.history().stream().filter(entry -> entry.eventType() == eventType).count();
+    }
+
+    private int jobCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM workflow_fixed_asset_depreciation_job WHERE entity_id = ?",
+                Integer.class, ENTITY_ID);
+    }
+
+    private int depreciationJournalCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                + "AND source_type = 'FA-DEPRECIATION' AND status = 'POSTED'", Integer.class, ENTITY_ID);
+    }
+
+    private FixedAssetDepreciationJob executeBatchAtGate(CountDownLatch ready, CountDownLatch start,
+                                                         String requestKey,
+                                                         List<FixedAssetDepreciationBatchItemRequest> requests) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting to release concurrent depreciation batches.");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted while waiting to execute a depreciation batch.", exception);
+        }
+        return depreciationJobs.executeBatch(ADMIN, ENTITY_ID, requestKey, requests);
+    }
+
+    private ConfigurableApplicationContext reloadApplication() {
+        return new SpringApplicationBuilder(FixedAssetPostingTestApplication.class).web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=" + databaseUrl(), "spring.datasource.username=sa",
+                        "spring.datasource.password=", "spring.flyway.locations=" + MIGRATIONS,
+                        "spring.flyway.out-of-order=true", "spring.flyway.validate-on-migrate=true",
+                        "spring.aop.proxy-target-class=false", "spring.main.banner-mode=off").run();
+    }
+
+    private static String databaseUrl() {
+        return "jdbc:h2:file:" + temporaryDirectory.resolve("fixed-asset-charge").toAbsolutePath().normalize()
+                + ";DB_CLOSE_ON_EXIT=FALSE;LOCK_TIMEOUT=10000";
     }
 
     private void assertJournal(FixedAssetChargeResult charge, AccountRole debitRole, AccountRole creditRole) {
