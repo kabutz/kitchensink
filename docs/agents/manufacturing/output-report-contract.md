@@ -177,3 +177,97 @@ implementation. Resolve these owner questions:
 Until decisions and producer APIs/transactions are integrated, records, split
 rules and completion remain **PROPOSED**, not `AVAILABLE`. No receipt, WIP
 posting, account mapping or end-to-end implementation is claimed.
+
+## 7. Exact-revision correction after Logistics and Finance review (PROPOSED, append-only)
+
+This addendum addresses Logistics #965 and Finance #966 on the exact proposal
+blob `9e7ee57d39dfdd6b125cc1d7e21a8ff041210954`. It records the integrated
+state at `origin/master` `bc46388e9be6cb1f272cabd2727a5db40043283e` and
+supersedes conflicting current-state statements above without deleting the
+original proposal history. All output-report and finished-receipt capabilities
+remain **PROPOSED** unless explicitly identified below as integrated.
+
+### Integrated-state correction
+
+- PR #944 (the #929 Inventory WIP-disposition proposal), PR #945 (the #842
+  operation-allocation/completion work), and PR #947 (the #931 receipt-value
+  proposal) are merged; #842 is closed. `WorkOrderProductionService`
+  `markAllocationsPosted` and its V14009 persistence are integrated: Workflow
+  can mark authoritative operation-cost allocations consumed by a reference,
+  with exact retries and changed-reference rejection. This mark is not an output
+  report, receipt, genealogy link, or good/scrap/rework/WIP cost split.
+- There is still no Manufacturing output-report API or work-order-linked
+  finished-receipt/WIP orchestration. Generic Inventory receipt posting does
+  not verify production evidence or create those links. Keep those capabilities
+  **PROPOSED** and do not claim they are `AVAILABLE`.
+
+### Proposal boundaries, ownership, and migration candidates
+
+- The merged #929/#944 text proposes one Inventory-owned cumulative
+  source-line quantity/cents stream shared by production allocation and
+  WIP-linked return events; it does not add that API or state. The merged
+  #931/#947 text proposes exact-value receipt representation; it does not
+  integrate a trusted output event, receipt workflow, or production cost split.
+- Under the proposed boundary, Inventory would persist the source-line stream;
+  Inventory already owns physical movement/layer state. Manufacturing would
+  persist immutable output reports and production evidence. Workflow would
+  persist authorized cross-module events, source links, and result/link state.
+  Each module writes only its own records; the proposals add no reverse
+  dependency or foreign-table writes.
+- At the stated baseline, latest integrated migrations are Inventory `V06002`,
+  Manufacturing `V14009`, and Workflow `V23007`. If later accepted work needs
+  persisted state, `V06003`, `V14010`, and `V23008` are respective candidates,
+  not reservations. Core coordinates global migration ordering and
+  composition-root wiring before implementation.
+
+### Decisions still owned by the relevant roles
+
+- **Rework and Quality approval — Manufacturing and Quality:** either count
+  a submitted `REWORK` quantity once as pending WIP and reclassify it only on a
+  separate Quality-approved event, or require Quality approval before accepting
+  a `REWORK` report or receipt. Quality defines approval evidence; Manufacturing
+  defines the report transition; Workflow must verify the trusted event. Neither
+  option is adopted here.
+- **Lock order — Inventory, Workflow, Manufacturing, and Core:** candidates are
+  `legal_entity` → work-order row → source-line rows sorted by
+  `(entityId, movementId, lineNumber)`, or `legal_entity` → those sorted
+  source-line rows → work-order row. Owners must select one order against the
+  existing component-issue coordinator and use it in all participants; no path
+  may acquire the entity lock after a source-line lock. This proposal does not
+  select an order.
+- **No-route/pre-freeze handling — Manufacturing and Workflow:** either reject
+  report creation until a frozen operation exists, or allow an evidence-only
+  report while prohibiting allocation marks and completion until the order has
+  a frozen operation. In either case the #774 completion gate remains: a report
+  alone, including for a zero-cost or no-route order, cannot bypass the frozen
+  operation and consumed-allocation requirements.
+- **Post-receipt compensation — Inventory, Manufacturing, and Workflow:**
+  either keep posted receipts immutable and use a separately authorized,
+  linked compensating Inventory movement plus Manufacturing/Workflow evidence,
+  or leave compensation unsupported and reject ordinary reversal. Any future
+  compensating path must preserve the original receipt, audit, and genealogy;
+  no generic finished-receipt reversal or unmark is available. The owners have
+  not selected either option.
+
+### Canonical replay fingerprint
+
+Use `(entityId, requestKey)` as the report idempotency lookup key, and compute
+the payload fingerprint from a canonical representation containing
+`schemaVersion`, `entityId`, `workOrderId`, `businessDate`, and each report
+line in request order (order is part of the payload) with its SKU ID, captured
+base-unit ID, exact base quantity, and disposition; the referenced
+`ProductionRunLine`/Inventory movement-line identities and allocated base
+quantities ordered by stable source identity; and active operation-cost
+allocation IDs in ascending order.
+Canonicalize quantities as plain decimals without exponent notation or
+insignificant trailing zeros (zero is `0`), and use stable enum and identifier
+encodings. If a command also contains receipt intent, include its destination
+bin/date, output SKU, base quantity, tracking mode, lot/expiry, and normalized
+serial identities; a separate receipt command needs its own key and fingerprint
+over those fields.
+Recheck authorization before lookup. Actor, generated report/sequence IDs,
+timestamps, returned Inventory IDs, and server-derived source-cost amounts are
+not caller payload; obtain costs from their authoritative owners. A changed
+canonical payload with the same key conflicts, while an exact replay returns
+the saved result without new effects. This definition is a proposal, not an
+integrated API contract.
