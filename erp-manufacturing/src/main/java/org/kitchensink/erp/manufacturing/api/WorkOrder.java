@@ -19,11 +19,11 @@ import java.util.Objects;
  * @param quantity planned output in the captured Catalog base unit
  * @param unitCode captured Catalog base unit
  * @param requiredOn date used to select the BOM revision
- * @param state current persisted state; completion remains outside the production-run slice
+ * @param state current persisted state
  * @param createdAt UTC creation timestamp
  * @param materials immutable path-level BOM explosion snapshot
  * @param operations immutable routing operations frozen at release, or empty before release/without a route
- * @param history immutable creation, release, cancellation and production-start events
+ * @param history immutable creation, release, cancellation, production-start and completion events
  */
 public record WorkOrder(long id, long entityId, String reference, long skuId, String skuCode, String skuName,
                         BigDecimal quantity, String unitCode, LocalDate requiredOn, WorkOrderState state,
@@ -46,7 +46,7 @@ public record WorkOrder(long id, long entityId, String reference, long skuId, St
             case DRAFT -> 1;
             case RELEASED, CANCELLED -> 2;
             case IN_PROGRESS -> 3;
-            case COMPLETED -> throw new IllegalArgumentException("Completed work orders are outside this slice");
+            case COMPLETED -> 4;
         };
         if (id < 1 || entityId < 1 || skuId < 1 || quantity.signum() <= 0) {
             throw new IllegalArgumentException("Persisted work order is invalid");

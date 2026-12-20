@@ -10,13 +10,13 @@ import java.util.Objects;
  * @param eventNumber one-based sequence within the work order
  * @param fromState previous state, or null for initial draft creation
  * @param toState resulting state
- * @param reason release/cancellation/production-start reason, or null for initial draft creation
+ * @param reason release/cancellation/production-start reason, or null for creation and completion
  * @param actorId stable local persona identifier
  * @param occurredAt UTC event timestamp
  */
 public record WorkOrderHistoryEntry(int eventNumber, WorkOrderState fromState, WorkOrderState toState,
                                     String reason, String actorId, Instant occurredAt) {
-    /** Validates persisted draft, release, cancellation and production-start transitions. */
+    /** Validates persisted draft, release, cancellation, production-start and completion transitions. */
     public WorkOrderHistoryEntry {
         Objects.requireNonNull(toState, "toState");
         Objects.requireNonNull(actorId, "actorId");
@@ -28,6 +28,8 @@ public record WorkOrderHistoryEntry(int eventNumber, WorkOrderState fromState, W
                     && validReason(reason);
             case 3 -> fromState == WorkOrderState.RELEASED && toState == WorkOrderState.IN_PROGRESS
                     && validReason(reason);
+            case 4 -> fromState == WorkOrderState.IN_PROGRESS && toState == WorkOrderState.COMPLETED
+                    && reason == null;
             default -> false;
         };
         if (actorId.isBlank() || actorId.length() > 80 || !validTransition) {

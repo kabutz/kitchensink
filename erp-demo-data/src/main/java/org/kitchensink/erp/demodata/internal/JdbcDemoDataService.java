@@ -7,6 +7,8 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
 import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.HexFormat;
 import java.util.List;
@@ -125,10 +127,12 @@ public class JdbcDemoDataService implements DemoDataService {
     @Transactional(readOnly = true)
     public DemoProgress progress(Actor actor) {
         authorize(actor);
-        List<String[]> load = jdbc.query("SELECT state, failure FROM demo_load WHERE id = 1",
-                (rs, row) -> new String[]{rs.getString(1), rs.getString(2)});
+        record LoadRow(String state, String failure, Instant startedAt, Instant updatedAt) {}
+        List<LoadRow> load = jdbc.query("SELECT state, failure, started_at, updated_at FROM demo_load WHERE id = 1",
+                (rs, row) -> new LoadRow(rs.getString("state"), rs.getString("failure"),
+                        rs.getTimestamp("started_at").toInstant(), rs.getTimestamp("updated_at").toInstant()));
         if (load.isEmpty()) {
-            return new DemoProgress("NOT_STARTED", "", 0, 0, 0, 0.0, "");
+            return new DemoProgress("NOT_STARTED", "", 0, 0, 0, 0.0, "", Duration.ZERO);
         }
         record PartRow(String title, String status, long items) {}
         List<PartRow> rows = jdbc.query("SELECT title, status, entities + skus + customers + suppliers + warehouses "
@@ -136,12 +140,16 @@ public class JdbcDemoDataService implements DemoDataService {
                 (rs, row) -> new PartRow(rs.getString("title"), rs.getString("status"), rs.getLong("total")));
         int completed = (int) rows.stream().filter(part -> part.status().equals("COMPLETE")).count();
         long items = rows.stream().filter(part -> part.status().equals("COMPLETE")).mapToLong(PartRow::items).sum();
-        String state = load.getFirst()[0];
+        LoadRow currentLoad = load.getFirst();
+        String state = currentLoad.state();
         String current = rows.stream().filter(part -> !part.status().equals("COMPLETE")).findFirst()
                 .map(PartRow::title).orElse("");
         double fraction = rows.isEmpty() ? 0.0 : (double) completed / rows.size();
-        String failure = load.getFirst()[1] == null ? "" : load.getFirst()[1];
-        return new DemoProgress(state, current, completed, rows.size(), items, fraction, failure);
+        String failure = currentLoad.failure() == null ? "" : currentLoad.failure();
+        Instant end = state.equals("IN_PROGRESS") ? clock.instant() : currentLoad.updatedAt();
+        Duration elapsed = Duration.between(currentLoad.startedAt(), end);
+        if (elapsed.isNegative()) elapsed = Duration.ZERO;
+        return new DemoProgress(state, current, completed, rows.size(), items, fraction, failure, elapsed);
     }
 
     /** {@inheritDoc} */

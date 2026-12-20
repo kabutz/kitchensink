@@ -113,6 +113,7 @@ public class UiController {
     public String gallery(HttpSession session, Model model) {
         addShellModel(shellContext(session), model);
         model.addAttribute("galleryFieldErrors", List.of("Example validation message"));
+        model.addAttribute("galleryCharts", ChartPresentation.galleryExamples());
         return "app/ui-gallery";
     }
 

@@ -24,6 +24,108 @@ across 93 owned issues; the urgent review/blocked audit remains incomplete.
 
 AI-generated educational planning record. Not production software.
 
+## Closeout — 2026-12-19
+
+This live closeout supplements the historical 2026-12-16 snapshot below. The
+integrated source is `origin/master`
+`3373479436853a31ce399a8419ba8ea29c1656fa`; machine-readable evidence is in
+[`2026-12-19-closeout.json`](reconciliation/2026-12-19-closeout.json).
+
+### Completed and preserved review work
+
+- Closed [#913](https://github.com/kabutz/kitchensink/issues/913) after verifying
+  Logistics' ACCEPT on [#209 comment 7874238362](https://github.com/kabutz/kitchensink/issues/209#issuecomment-7874238362).
+  The closure note says this is technical proposal acceptance only—not
+  accounting-policy approval, implementation availability, or an unblock of #209.
+- Closed [#939](https://github.com/kabutz/kitchensink/issues/939) and
+  [#940](https://github.com/kabutz/kitchensink/issues/940) after preserving
+  their respective Finance/Core REVISE findings on
+  [#909](https://github.com/kabutz/kitchensink/issues/909#issuecomment-7874497820)
+  and [#909](https://github.com/kabutz/kitchensink/issues/909#issuecomment-7874490499).
+  Both closure notes state that corrections and acceptance remain outstanding.
+  Their historical `status:review` labels were retained.
+- [#899](https://github.com/kabutz/kitchensink/issues/899),
+  [#923](https://github.com/kabutz/kitchensink/issues/923),
+  [#924](https://github.com/kabutz/kitchensink/issues/924), and
+  [#927](https://github.com/kabutz/kitchensink/issues/927) were already closed.
+  #923/#924 retain REVISE findings on #209; PR #943 closed #927.
+- [#801](https://github.com/kabutz/kitchensink/issues/801) remains open in
+  review with correction PR #954; fresh exact-blob review is still required.
+  [#896](https://github.com/kabutz/kitchensink/issues/896) remains closed
+  despite its author-recovery note
+  ([comment 7874450443](https://github.com/kabutz/kitchensink/issues/896#issuecomment-7874450443));
+  do not reopen automatically. Coordinate the status conflict with Logistics
+  and the dispatcher. The merged Finance proposal on #897 is not policy
+  approval or an available posting contract.
+
+### #209 dependency decisions
+
+Under the dispatch lock, removed only two individually evidenced edges:
+
+- #209 → #913: the bounded review is complete and its technical ACCEPT is
+  explicit; the closure note preserves the policy and readiness boundaries.
+- #209 → #742: this blocked implementation is a separate finished-receipt/WIP
+  production slice. The current #209 scope explicitly leaves receipt and WIP
+  posting as follow-ups to the bounded shipment-COGS work.
+
+Retained native blockers are #207, #361, #372, #896, #897, #914, #923, #924,
+and #925. The completed REVISE reviews (#923/#924), unresolved corrections on
+#896, proposal-only status of #897, and unfinished ready reviews #914/#925 are
+not acceptance or implementation evidence. #209 remains open and
+`status:blocked`; no assignment or readiness label was changed. Its body still
+names #207, #361, #372 and #377 as required prerequisites. The #377 slice is
+closed and integrated by [PR #753](https://github.com/kabutz/kitchensink/pull/753)
+at `5d463dfa6b8585d1ea423abdbb80ebbcc5846fcb`; it implements production-run
+persistence and genealogy, not finished receipts or cost behavior. No #377 edge
+is present in the current native graph.
+
+### Remaining critical gates
+
+- **Producer and implementation:** receipt-time price/currency provenance,
+  Procurement valuation linkage, receipt-specific accrual clearing and posting,
+  and required module/quantity invariants are not integrated. PR #943 is only
+  retry-identity documentation and a restart regression.
+- **Proposal corrections:** #896 retains unresolved REVISE corrections for the
+  proposal baseline hash, PACK unit-cost handling, registration/migration
+  wording, serial/bin limits and regression coverage. #923/#924 are closed
+  review assignments with REVISE, not accepted proposals.
+- **Owner policy:** defer posting until Finance/owner policy decisions for
+  valuation and clearing rules are recorded. #913 accepts technical coherence
+  only; #897's accepted contract is not policy approval or an implementation API.
+- **Pending reviews:** #914 (Finance accrual proposal) and #925 (Logistics
+  valuation proposal) remain ready, unfinished exact-scope reviews.
+
+### Integrated PR #943 and current readiness
+
+PR [#943](https://github.com/kabutz/kitchensink/pull/943) merged at
+`3373479436853a31ce399a8419ba8ea29c1656fa` and closes #927. It documents
+entity-scoped Inventory retry identity and adds a file-H2 restart regression
+only; it does not change runtime behavior, schema, Workflow, receipt valuation
+or posting. The PR reports 66 focused tests, package/Javadoc verification,
+licensing (1,886 files, zero errors) and diff checks passed; these are PR
+results, not tests run by Planning.
+
+The integrated `scripts/look-for-issues.sh` snapshot at
+**2026-12-19T21:42:51Z**:
+
+| Agent | Ready | Active | Blocked | Review | Total |
+|---|---:|---:|---:|---:|---:|
+| core | 0 | 0 | 1 | 0 | 1 |
+| ui | 0 | 0 | 2 | 1 | 3 |
+| qa | 0 | 0 | 4 | 3 | 7 |
+| finance | 0 | 0 | 0 | 0 | 0 |
+| logistics | 0 | 0 | 0 | 3 | 3 |
+| manufacturing | 0 | 0 | 4 | 2 | 6 |
+| operations | 0 | 0 | 1 | 0 | 1 |
+| integration | 8 | 1 | 14 | 2 | 25 |
+| **Total** | **8** | **1** | **26** | **11** | **46** |
+
+Ready work is Integration #925, #922, #914, #886, #882, #881, #869 and #826;
+active #823 and all 11 review claims are preserved. No new issue was released by
+this pass. The plan's earlier 14-ready / five-active / four-review baseline was
+superseded by concurrent agent submissions and dispatch; Planning changed no
+claim or readiness labels. No application tests were run by Planning.
+
 ## Additional utilization work — 2026-12-16
 
 At integrated `6c3187aa3b839611603511f87685bee7043e9a69`, source inspection

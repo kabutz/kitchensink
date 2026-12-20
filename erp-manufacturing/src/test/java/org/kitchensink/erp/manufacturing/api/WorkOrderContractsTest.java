@@ -24,6 +24,8 @@ class WorkOrderContractsTest {
             WorkOrderState.DRAFT, WorkOrderState.RELEASED, "Ready for production", "admin", NOW);
     private static final WorkOrderHistoryEntry IN_PROGRESS = new WorkOrderHistoryEntry(3,
             WorkOrderState.RELEASED, WorkOrderState.IN_PROGRESS, "First component issue run", "admin", NOW);
+    private static final WorkOrderHistoryEntry COMPLETED = new WorkOrderHistoryEntry(4,
+            WorkOrderState.IN_PROGRESS, WorkOrderState.COMPLETED, null, "admin", NOW);
     private static final ExplodedComponent COMPONENT = new ExplodedComponent(2, "EA", BigDecimal.ONE,
             1, List.of(1L, 2L), List.of(3L), List.of(1));
 
@@ -53,8 +55,13 @@ class WorkOrderContractsTest {
                 "EA", WorkOrderState.RELEASED, List.of(), List.of(CREATED, RELEASED));
         WorkOrder inProgress = order(3, 1, 1, "WO-3", "FG", "Finished", BigDecimal.ONE,
                 "EA", WorkOrderState.IN_PROGRESS, List.of(), List.of(CREATED, RELEASED, IN_PROGRESS));
+        WorkOrder completed = orderWithOperations(4, 1, 1, "WO-4", "FG", "Finished", BigDecimal.ONE,
+                "EA", WorkOrderState.COMPLETED, List.of(), List.of(
+                        new WorkOrderOperation(12, 1, 4, 10, 21, "Assembly", 31)),
+                List.of(CREATED, RELEASED, IN_PROGRESS, COMPLETED));
         assertEquals(WorkOrderState.RELEASED, released.state());
         assertEquals(WorkOrderState.IN_PROGRESS, inProgress.state());
+        assertEquals(WorkOrderState.COMPLETED, completed.state());
     }
 
     @Test
@@ -103,6 +110,9 @@ class WorkOrderContractsTest {
         assertThrows(IllegalArgumentException.class,
                 () -> new WorkOrderHistoryEntry(3, WorkOrderState.DRAFT, WorkOrderState.CANCELLED,
                         "reason", "admin", NOW));
+        assertThrows(IllegalArgumentException.class,
+                () -> new WorkOrderHistoryEntry(4, WorkOrderState.RELEASED, WorkOrderState.COMPLETED,
+                        null, "admin", NOW));
         assertThrows(IllegalArgumentException.class,
                 () -> new WorkOrderHistoryEntry(3, WorkOrderState.DRAFT, WorkOrderState.IN_PROGRESS,
                         "reason", "admin", NOW));

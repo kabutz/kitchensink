@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<!-- Server-side chart fragments. Call with immutable ChartPresentation view models; no JavaScript or remote chart assets. -->
+<div xmlns:th="http://www.thymeleaf.org">
+  <!-- ksTrendChart(chart): chart contains aligned periods, independently scaled series, SVG geometry and exact table rows. -->
+  <figure th:fragment="ksTrendChart(chart)" class="ks-chart ks-chart-trend">
+    <figcaption>
+      <h3 class="ks-chart-heading" th:id="${chart.id + '-heading'}" th:text="${chart.title}">Trend chart</h3>
+      <p class="ks-chart-description" th:text="${chart.description}">Time series with separate labeled scales.</p>
+    </figcaption>
+    <p th:if="${chart.empty}" class="ks-chart-empty" role="status" th:text="${chart.emptyMessage}">No trend data is available.</p>
+    <div th:unless="${chart.empty}" class="ks-chart-scroll" role="region" tabindex="0"
+         th:attr="aria-label=${chart.title + ' plot, horizontally scrollable when needed'}">
+      <svg class="ks-chart-svg ks-chart-svg-wide" role="img"
+           th:attr="viewBox=${'0 0 720 ' + chart.svgHeight}, aria-labelledby=${chart.id + '-svg-title ' + chart.id + '-svg-description'}">
+        <title th:id="${chart.id + '-svg-title'}" th:text="${chart.title}">Trend chart</title>
+        <desc th:id="${chart.id + '-svg-description'}" th:text="${chart.description}">Trend values are also in the table.</desc>
+        <defs>
+          <linearGradient th:each="series, item : ${chart.series}" th:id="${chart.id + '-area-' + item.index}"
+                          x1="0" y1="0" x2="0" y2="1" class="ks-chart-gradient"
+                          th:classappend="${'is-' + series.tone}">
+            <stop class="ks-chart-gradient-start" offset="0"></stop>
+            <stop class="ks-chart-gradient-end" offset="1"></stop>
+          </linearGradient>
+        </defs>
+        <g th:each="series, item : ${chart.series}" class="ks-chart-series"
+           th:classappend="${'is-' + series.tone}">
+          <text class="ks-chart-axis-title" x="8" th:y="${series.plotTop - 12}" th:text="${series.axisLabel}">Revenue (EUR)</text>
+          <g th:each="grid : ${series.gridLines}">
+            <line class="ks-chart-grid" x1="78" x2="660" th:y1="${grid.y}" th:y2="${grid.y}"></line>
+            <text class="ks-chart-axis-tick" x="70" th:y="${grid.y + 4}" text-anchor="end" th:text="${grid.valueLabel}">0</text>
+          </g>
+          <polygon th:if="${series.hasArea}" class="ks-chart-area"
+                   th:attr="points=${series.areaPoints}, fill=${'url(#' + chart.id + '-area-' + item.index + ')'}"></polygon>
+          <polyline th:if="${series.points.size() > 1}" class="ks-chart-line"
+                    th:attr="points=${series.linePoints}"></polyline>
+          <circle th:each="point : ${series.points}" class="ks-chart-point"
+                  th:attr="cx=${point.x}, cy=${point.y}, r=4.5"></circle>
+        </g>
+        <text th:each="point : ${chart.series[0].points}" class="ks-chart-period"
+              th:attr="x=${point.x}, y=${chart.svgHeight - 8}" text-anchor="middle" th:text="${point.period}">Jan</text>
+      </svg>
+    </div>
+    <details th:if="${!chart.empty}" class="ks-chart-data">
+      <summary>View exact trend values</summary>
+      <div class="table-responsive">
+        <table class="table ks-chart-table">
+          <caption th:text="${chart.title + ' exact values'}">Exact trend values</caption>
+          <thead><tr><th scope="col">Period</th><th th:each="series : ${chart.series}" scope="col" th:text="${series.axisLabel}">Series</th></tr></thead>
+          <tbody>
+            <tr th:each="row : ${chart.rows}">
+              <th scope="row" th:text="${row.period}">Period</th>
+              <td th:each="value : ${row.values}" class="ks-chart-number" th:text="${value}">0</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </details>
+  </figure>
+
+  <!-- ksCategoryBars(chart): categories are pre-aggregated server values; an Other row is supplied when grouping applies. -->
+  <figure th:fragment="ksCategoryBars(chart)" class="ks-chart ks-chart-bars">
+    <figcaption>
+      <h3 class="ks-chart-heading" th:id="${chart.id + '-heading'}" th:text="${chart.title}">Category bars</h3>
+      <p class="ks-chart-description" th:text="${chart.diverging ? 'Negative values diverge around zero; shares use absolute values.' : 'Bars start at zero; each row shows its value and share of the total.'}">Bars start at zero.</p>
+    </figcaption>
+    <p th:if="${chart.empty}" class="ks-chart-empty" role="status" th:text="${chart.emptyMessage}">No category values are available.</p>
+    <div th:unless="${chart.empty}" class="ks-chart-scroll" role="region" tabindex="0"
+         th:attr="aria-label=${chart.title + ' plot, horizontally scrollable when needed'}">
+      <svg class="ks-chart-svg ks-chart-svg-wide" role="img" th:attr="viewBox=${'0 0 720 ' + chart.svgHeight}, aria-labelledby=${chart.id + '-svg-title ' + chart.id + '-svg-description'}">
+        <title th:id="${chart.id + '-svg-title'}" th:text="${chart.title}">Category bars</title>
+        <desc th:id="${chart.id + '-svg-description'}" th:text="${chart.diverging ? 'Bars diverge around zero for negative and positive categories.' : 'Horizontal bars start at zero and show value and share labels.'}">Values are also available in the table.</desc>
+        <line class="ks-chart-zero-axis" th:attr="x1=${chart.zeroX}, x2=${chart.zeroX}, y1=18, y2=${chart.svgHeight - 18}"></line>
+        <g th:each="bar : ${chart.bars}">
+          <text class="ks-chart-category-label" x="8" th:y="${bar.y + 12}" th:text="${bar.label}">Category</text>
+          <rect class="ks-chart-bar-track" th:attr="x=${chart.trackX}, y=${bar.y}, width=${chart.trackWidth}, height=14, rx=4"></rect>
+          <rect class="ks-chart-bar-fill" th:classappend="${'is-' + bar.tone}"
+                th:attr="x=${bar.x}, y=${bar.y}, width=${bar.width}, height=14, rx=4"></rect>
+          <text class="ks-chart-bar-value" x="530" th:y="${bar.y + 12}" text-anchor="start" th:text="${bar.valueText}">EUR 0.00</text>
+          <text class="ks-chart-bar-share" x="710" th:y="${bar.y + 12}" text-anchor="end" th:text="${bar.chartShareText}">0.0%</text>
+        </g>
+      </svg>
+    </div>
+    <details class="ks-chart-data">
+      <summary>View exact category values</summary>
+      <div class="table-responsive">
+        <table class="table ks-chart-table">
+          <caption th:text="${chart.title + ' exact values'}">Exact category values</caption>
+          <thead><tr><th scope="col">Category</th><th scope="col" class="ks-chart-number" th:text="${'Value (' + chart.unit + ')'}">Value</th><th scope="col" class="ks-chart-number" th:text="${chart.shareHeading}">Share</th></tr></thead>
+          <tbody>
+            <tr th:each="bar : ${chart.rows}"><th scope="row" th:text="${bar.label}">Category</th>
+              <td class="ks-chart-number" th:text="${bar.valueText}">0</td><td class="ks-chart-number" th:text="${bar.shareText}">0%</td></tr>
+          </tbody>
+          <tfoot><tr><th scope="row">Total</th><td class="ks-chart-number" th:text="${chart.totalText}">0</td>
+            <td class="ks-chart-number" th:text="${chart.diverging ? 'Net total' : '100.0%'}">100.0%</td></tr></tfoot>
+        </table>
+      </div>
+    </details>
+  </figure>
+
+  <!-- ksAgingDonut(chart): zero or negative totals never render a misleading full ring. -->
+  <figure th:fragment="ksAgingDonut(chart)" class="ks-chart ks-chart-aging">
+    <figcaption>
+      <h3 class="ks-chart-heading" th:id="${chart.id + '-heading'}" th:text="${chart.title}">Aging donut</h3>
+      <p class="ks-chart-description" th:text="${chart.description}">Every bucket is also available in the data table.</p>
+    </figcaption>
+    <p th:if="${chart.empty}" class="ks-chart-empty" role="status" th:text="${chart.emptyMessage}">No receivables are available.</p>
+    <div th:unless="${chart.empty}" class="ks-chart-aging-visual">
+      <svg class="ks-chart-donut" viewBox="0 0 240 240" role="img"
+           th:attr="aria-labelledby=${chart.id + '-svg-title ' + chart.id + '-svg-description'}">
+        <title th:id="${chart.id + '-svg-title'}" th:text="${chart.title}">Aging donut</title>
+        <desc th:id="${chart.id + '-svg-description'}" th:text="${chart.description}">Aging bucket shares.</desc>
+        <circle class="ks-chart-donut-track" cx="120" cy="120" r="70" transform="rotate(-90 120 120)"></circle>
+        <circle th:each="segment : ${chart.segments}" class="ks-chart-donut-segment"
+                th:classappend="${'is-' + segment.tone}" cx="120" cy="120" r="70" transform="rotate(-90 120 120)"
+                th:attr="stroke-dasharray=${segment.dashArray}, stroke-dashoffset=${segment.dashOffset}"></circle>
+        <text class="ks-chart-donut-total" x="120" y="116" text-anchor="middle" th:text="${chart.centerValue}">0</text>
+        <text class="ks-chart-donut-unit" x="120" y="138" text-anchor="middle" th:text="${chart.unit + ' total'}">EUR total</text>
+      </svg>
+      <ul class="ks-chart-legend" th:attr="aria-label=${chart.title + ' legend'}">
+        <li th:each="segment : ${chart.segments}"><span class="ks-chart-legend-swatch" aria-hidden="true"
+            th:classappend="${'is-' + segment.tone}"></span><span th:text="${segment.label}">Bucket</span>
+          <span class="ks-chart-legend-value" th:text="${segment.valueText + ' · ' + segment.shareText}">EUR 0 · 0%</span></li>
+      </ul>
+    </div>
+    <details class="ks-chart-data">
+      <summary>View exact aging values</summary>
+      <div class="table-responsive">
+        <table class="table ks-chart-table">
+          <caption th:text="${chart.title + ' exact values'}">Exact aging values</caption>
+          <thead><tr><th scope="col">Bucket</th><th scope="col" class="ks-chart-number" th:text="${'Amount (' + chart.unit + ')'}">Amount</th><th scope="col" class="ks-chart-number">Share</th></tr></thead>
+          <tbody><tr th:each="row : ${chart.rows}"><th scope="row" th:text="${row.label}">Bucket</th>
+            <td class="ks-chart-number" th:text="${row.valueText}">0</td><td class="ks-chart-number" th:text="${row.shareText}">0%</td></tr></tbody>
+          <tfoot><tr><th scope="row">Total</th><td class="ks-chart-number" th:text="${chart.totalText}">0</td>
+            <td class="ks-chart-number" th:text="${chart.empty ? 'Not applicable' : '100.0%'}">100.0%</td></tr></tfoot>
+        </table>
+      </div>
+    </details>
+  </figure>
+
+  <!-- ksSparkline(chart): exact values remain available to assistive technology even inside a compact KPI. -->
+  <figure th:fragment="ksSparkline(chart)" class="ks-chart-sparkline">
+    <p th:if="${chart.empty}" class="ks-chart-empty" role="status">No trend data is available.</p>
+    <svg th:unless="${chart.empty}" class="ks-chart-sparkline-svg" viewBox="0 0 120 32" role="img"
+         th:attr="aria-labelledby=${chart.id + '-svg-title ' + chart.id + '-svg-description'}">
+      <title th:id="${chart.id + '-svg-title'}" th:text="${chart.title}">Trend sparkline</title>
+      <desc th:id="${chart.id + '-svg-description'}" th:text="${chart.description + ' Exact values are listed in the data table.'}">Values are also listed in the data table.</desc>
+      <defs><linearGradient th:id="${chart.id + '-fill'}" x1="0" y1="0" x2="0" y2="1"
+                            class="ks-chart-gradient" th:classappend="${'is-' + chart.tone}">
+        <stop class="ks-chart-gradient-start" offset="0"></stop><stop class="ks-chart-gradient-end" offset="1"></stop>
+      </linearGradient></defs>
+      <polygon th:if="${chart.hasArea}" class="ks-chart-sparkline-area"
+               th:attr="points=${chart.areaPoints}, fill=${'url(#' + chart.id + '-fill)'}"></polygon>
+      <polyline class="ks-chart-sparkline-line" th:classappend="${'is-' + chart.tone}"
+                th:attr="points=${chart.linePoints}"></polyline>
+      <circle th:each="point : ${chart.points}" class="ks-chart-sparkline-point"
+              th:classappend="${'is-' + chart.tone}" th:attr="cx=${point.x}, cy=${point.y}, r=2.5"></circle>
+    </svg>
+    <table class="visually-hidden">
+      <caption th:text="${chart.title + ' exact values'}">Sparkline values</caption>
+      <thead><tr><th scope="col">Point</th><th scope="col">Value</th></tr></thead>
+      <tbody><tr th:each="point : ${chart.points}"><th scope="row" th:text="${point.label}">Point</th>
+        <td th:text="${point.valueText}">0</td></tr></tbody>
+    </table>
+  </figure>
+</div>
