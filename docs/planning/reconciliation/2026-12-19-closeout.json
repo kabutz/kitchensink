@@ -1,0 +1,181 @@
+{
+  "license": "AGPL-3.0-or-later",
+  "captured_at": "2026-12-19T21:42:51Z",
+  "integrated_master": {
+    "sha": "3373479436853a31ce399a8419ba8ea29c1656fa",
+    "pr": 943,
+    "pr_url": "https://github.com/kabutz/kitchensink/pull/943",
+    "merged_at": "2026-12-19T20:55:39Z",
+    "closes": 927,
+    "files": [
+      "erp-inventory/src/main/java/org/kitchensink/erp/inventory/api/InventoryService.java",
+      "erp-inventory/src/test/java/org/kitchensink/erp/inventory/internal/InventoryFileRestartTest.java"
+    ],
+    "scope": "Documents entity-scoped Inventory retry identity and adds a file-H2 restart regression; no runtime behavior, schema, Workflow, receipt-valuation, or cost-posting implementation.",
+    "verification_reported_by_pr": [
+      "66 focused tests passed",
+      "package and Javadoc verification passed",
+      "license check: 1,886 files, 0 errors",
+      "git diff --check passed"
+    ]
+  },
+  "review_closures": [
+    {
+      "issue": 913,
+      "url": "https://github.com/kabutz/kitchensink/issues/913",
+      "closed_at": "2026-12-19T21:38:12Z",
+      "outcome": "ACCEPT — technical proposal only",
+      "evidence": "https://github.com/kabutz/kitchensink/issues/209#issuecomment-7874238362",
+      "closure_comment": "https://github.com/kabutz/kitchensink/issues/913#issuecomment-7875153275",
+      "review_label_retained": true,
+      "decision_boundary": "Not accounting-policy approval, implementation availability, or an unblock of #209."
+    },
+    {
+      "issue": 939,
+      "url": "https://github.com/kabutz/kitchensink/issues/939",
+      "closed_at": "2026-12-19T21:38:15Z",
+      "outcome": "REVISE",
+      "evidence": "https://github.com/kabutz/kitchensink/issues/909#issuecomment-7874497820",
+      "closure_comment": "https://github.com/kabutz/kitchensink/issues/939#issuecomment-7875153940",
+      "review_label_retained": true,
+      "decision_boundary": "Proposal corrections and acceptance remain outstanding; closure records completion of the bounded review only."
+    },
+    {
+      "issue": 940,
+      "url": "https://github.com/kabutz/kitchensink/issues/940",
+      "closed_at": "2026-12-19T21:38:19Z",
+      "outcome": "REVISE",
+      "evidence": "https://github.com/kabutz/kitchensink/issues/909#issuecomment-7874490499",
+      "closure_comment": "https://github.com/kabutz/kitchensink/issues/940#issuecomment-7875154751",
+      "review_label_retained": true,
+      "decision_boundary": "Proposal corrections and acceptance remain outstanding; closure records completion of the bounded review only."
+    }
+  ],
+  "already_closed": [
+    {
+      "issue": 899,
+      "url": "https://github.com/kabutz/kitchensink/issues/899",
+      "state": "CLOSED"
+    },
+    {
+      "issue": 923,
+      "url": "https://github.com/kabutz/kitchensink/issues/923",
+      "state": "CLOSED",
+      "outcome": "REVISE",
+      "evidence": "https://github.com/kabutz/kitchensink/issues/209#issuecomment-7874341695"
+    },
+    {
+      "issue": 924,
+      "url": "https://github.com/kabutz/kitchensink/issues/924",
+      "state": "CLOSED",
+      "outcome": "REVISE",
+      "evidence": "https://github.com/kabutz/kitchensink/issues/209#issuecomment-7874383999"
+    },
+    {
+      "issue": 927,
+      "url": "https://github.com/kabutz/kitchensink/issues/927",
+      "state": "CLOSED",
+      "closed_by_pr": 943
+    }
+  ],
+  "dependency_reconciliation": {
+    "parent_issue": 209,
+    "url": "https://github.com/kabutz/kitchensink/issues/209",
+    "state": "OPEN",
+    "status": "blocked",
+    "body_prerequisites": [207, 361, 372, 377],
+    "body_prerequisite_evidence": {
+      "377": {
+        "state": "CLOSED",
+        "pr": 753,
+        "pr_url": "https://github.com/kabutz/kitchensink/pull/753",
+        "merge_sha": "5d463dfa6b8585d1ea423abdbb80ebbcc5846fcb",
+        "merged_at": "2026-12-19T05:08:24Z",
+        "scope": "Integrated Manufacturing slice 1a persists production runs and issue genealogy; Workflow, finished receipts, completion, and cost behavior are explicitly out of scope.",
+        "native_edge_present": false
+      }
+    },
+    "native_edges_removed": [
+      {
+        "blocker": 913,
+        "reason": "Completed Logistics review has technical ACCEPT evidence on #209; its closure note preserves that this is not policy approval or an unblock."
+      },
+      {
+        "blocker": 742,
+        "reason": "#742 is a separate blocked production finished-receipt/WIP slice; #209 explicitly leaves receipt and WIP posting as follow-ups to its bounded shipment-COGS scope."
+      }
+    ],
+    "native_edges_retained": [207, 361, 372, 896, 897, 914, 923, 924, 925],
+    "retention_reasons": {
+      "896": "Closed while its author-recovery note records unresolved Finance/Core REVISE corrections; do not reopen automatically.",
+      "897": "The merged Finance proposal is not accepted accounting policy or an available posting contract.",
+      "914": "Integration review of the Finance accrual proposal remains ready and unfinished.",
+      "923-924": "Completed reviews returned REVISE; their proposal corrections remain outstanding.",
+      "925": "Integration review of the Logistics valuation proposal remains ready and unfinished."
+    },
+    "remaining_gates": [
+      {
+        "category": "producer-and-implementation",
+        "description": "Receipt-time price/currency provenance, Procurement valuation linkage, receipt-specific accrual clearing/posting, and required module/quantity invariants are not integrated. PR #943 is only retry-identity documentation and a restart regression."
+      },
+      {
+        "category": "proposal-corrections",
+        "issues": [896, 923, 924],
+        "description": "#896 corrections include proposal baseline hash, PACK unit-cost handling, registration/migration wording, serial/bin limits, and regression coverage. #923/#924 remain REVISE, not acceptance."
+      },
+      {
+        "category": "owner-policy",
+        "description": "Defer posting until Finance/owner accounting policy for valuation and clearing rules is recorded. #913 accepts technical coherence only; #897 contract acceptance is not policy approval or an implementation API."
+      },
+      {
+        "category": "pending-reviews",
+        "issues": [914, 925],
+        "description": "Integration's Finance accrual and Logistics valuation reviews remain ready and unfinished."
+      }
+    ]
+  },
+  "preserved_items": [
+    {
+      "issue": 801,
+      "url": "https://github.com/kabutz/kitchensink/issues/801",
+      "state": "OPEN",
+      "status": "review",
+      "correction_pr": "https://github.com/kabutz/kitchensink/pull/954",
+      "action": "Preserve the submitted correction and request fresh exact-blob reviews after merge; do not close or reclassify."
+    },
+    {
+      "issue": 896,
+      "state": "CLOSED",
+      "recovery_note": "https://github.com/kabutz/kitchensink/issues/896#issuecomment-7874450443",
+      "action": "Coordinate the conflicting closed state and author recovery with Logistics/dispatcher; no automatic reopen."
+    }
+  ],
+  "readiness_snapshot": {
+    "source": "origin/master:scripts/look-for-issues.sh",
+    "captured_at": "2026-12-19T21:42:51Z",
+    "role_counts": {
+      "core": {"ready": 0, "active": 0, "blocked": 1, "review": 0, "total": 1},
+      "ui": {"ready": 0, "active": 0, "blocked": 2, "review": 1, "total": 3},
+      "qa": {"ready": 0, "active": 0, "blocked": 4, "review": 3, "total": 7},
+      "finance": {"ready": 0, "active": 0, "blocked": 0, "review": 0, "total": 0},
+      "logistics": {"ready": 0, "active": 0, "blocked": 0, "review": 3, "total": 3},
+      "manufacturing": {"ready": 0, "active": 0, "blocked": 4, "review": 2, "total": 6},
+      "operations": {"ready": 0, "active": 0, "blocked": 1, "review": 0, "total": 1},
+      "integration": {"ready": 8, "active": 1, "blocked": 14, "review": 2, "total": 25}
+    },
+    "total_ready": 8,
+    "ready_issues": [925, 922, 914, 886, 882, 881, 869, 826],
+    "active_issues": [823],
+    "review_issues": [799, 801, 842, 860, 905, 906, 907, 912, 929, 930, 931],
+    "new_releases_from_this_pass": [],
+    "concurrency_note": "The plan's earlier 14-ready / five-active / four-review baseline changed during this pass as agents submitted work and claims advanced. Current labels were read back and preserved; this reconciliation changed no assignment or readiness labels."
+  },
+  "verification": {
+    "dependency_readback": "#209 remains OPEN/status:blocked with the nine listed native blockers.",
+    "planning_graph_validation": "origin/master reviewed reconciler and integrated inputs: 207 nodes, acyclic.",
+    "final_integrated_readiness_run": "2026-12-19T21:44:51Z; 8 ready, all Integration; counts unchanged from the recorded snapshot.",
+    "license_check": "scripts/check-licenses.sh inspected 1,466 files and reported one error: the required untracked .junie/plans/reconcile-backlog-closeout.md has no SPDX header. That session plan is excluded from the planning PR; all other inspected files passed.",
+    "git_diff_check": "Passed for tracked planning edits; closeout JSON parsed successfully.",
+    "application_tests": "Not run; no application code was changed."
+  }
+}
