@@ -289,6 +289,10 @@ class UiWebTest {
         assertTrue(response.contentType().contains("text/html"), path);
         assertTrue(response.body().contains(title), path);
         assertTrue(response.body().contains("Return to dashboard"), path);
+        assertTrue(response.body().contains("Skip to main content"), path);
+        assertTrue(response.body().contains("ks-app-shell"), path);
+        assertTrue(response.body().contains(path) && response.body().contains("HTTP " + expectedStatus), path);
+        assertFalse(response.body().contains("aria-current=\"page\""), path);
         assertTrue(response.body().contains("AI-generated educational example for design patterns exercises."), path);
         assertFalse(response.body().contains("Whitelabel Error Page"), path);
         assertFalse(response.body().contains("java.lang."), path);

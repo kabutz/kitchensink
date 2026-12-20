@@ -353,4 +353,21 @@ class SharedComponentsFragmentTest {
         assertFalse(external.contains("https://example.invalid"), external);
         assertTrue(external.contains("Sample product") && !external.contains("href=\"/catalog/products"), external);
     }
+
+    @Test
+    void errorTemplateUsesStandaloneSafeLayoutWithoutShellContext() {
+        Context context = new Context();
+        context.setVariable("status", 404);
+        context.setVariable("originalRequestUri", "/missing-ui-route");
+        context.setVariable("originalStatus", 404);
+
+        String html = engine.process("error", context);
+
+        assertTrue(html.contains("Page not found"), html);
+        assertTrue(html.contains("/missing-ui-route") && html.contains("HTTP 404"), html);
+        assertTrue(html.contains("Return to dashboard"), html);
+        assertFalse(html.contains("ks-app-shell"), html);
+        assertFalse(html.contains("moduleHeader"), html);
+        assertFalse(html.contains("java.lang."), html);
+    }
 }

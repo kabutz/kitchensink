@@ -73,6 +73,9 @@ public class PlatformConfiguration {
                 new NavigationEntry("attachments", "platform", NavigationGroup.ADMINISTRATION, 5,
                         "Attachments", "/attachments", "document", List.of(
                         "/attachments", "/locations/attachments"), Actor.Role.VIEWER,
+                        NavigationAvailability.AVAILABLE),
+                new NavigationEntry("about", "platform", NavigationGroup.ADMINISTRATION, 6,
+                        "About", "/about", "help", List.of("/about", "/ui-gallery"), Actor.Role.VIEWER,
                         NavigationAvailability.AVAILABLE));
     }
 }
