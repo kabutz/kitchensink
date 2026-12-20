@@ -49,12 +49,22 @@ journal records remain the ledger's authoritative entries.
 Trial balance totals only POSTED and REVERSED journal lines through the
 inclusive report date. P&amp;L uses inclusive date bounds, presents revenue as
 positive and expense as negative, and reports net income as their sum.
+`AccountingService.revenueByPeriod` uses the same posted/reversed journal set
+and revenue-account sign, returning functional-currency amounts in inclusive
+calendar-day or calendar-month buckets. Month boundaries are clipped to the
+requested range, empty buckets are returned as `0.00`, and requests are limited
+to 366 buckets. Summing the buckets matches P&amp;L revenue rows, not its net
+result when expenses are present.
 Balance sheet account rows show natural balances; its synthetic
 `CURRENT-RESULT` row carries cumulative earnings and its total is a
 reconciliation check (zero when balanced). All presentation/report amounts
 are exact cents. Consolidation multiplies each source balance by an explicit
 positive rate and rounds each account side to cents `HALF_UP`; elimination
 pairs affect only the saved worksheet.
+
+| Rule | Invariant | Behavioral regression |
+| --- | --- | --- |
+| `ACCT-REPORT-01` | Revenue buckets use entity-scoped posted/reversed ledger activity, include zero buckets, and reconcile to revenue statement rows. | `revenueByPeriodReturnsCalendarBucketsAndReconcilesToProfitAndLoss`, `revenueByPeriodIsEntityScoped`, `revenueByPeriodRejectsInvalidAndOversizedRanges` |
 
 The statements page offers `GET /accounting/reports.csv` for `trial-balance`,
 `profit-and-loss`, and `balance-sheet`, using the same inclusive date filters,

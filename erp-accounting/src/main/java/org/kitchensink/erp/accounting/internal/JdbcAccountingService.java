@@ -10,7 +10,10 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.Statement;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.YearMonth;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -31,12 +34,14 @@ import org.kitchensink.erp.accounting.api.ConsolidationWorksheet;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.accounting.api.FinancialStatement;
 import org.kitchensink.erp.accounting.api.FinancialSourceDrilldown;
+import org.kitchensink.erp.accounting.api.Granularity;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLine;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
 import org.kitchensink.erp.accounting.api.JournalPostingRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.JournalStatusEvent;
+import org.kitchensink.erp.accounting.api.PeriodAmount;
 import org.kitchensink.erp.accounting.api.PeriodClose;
 import org.kitchensink.erp.accounting.api.PeriodCloseChecklist;
 import org.kitchensink.erp.accounting.api.PostingBatch;
@@ -62,6 +67,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class JdbcAccountingService implements AccountingService {
     private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
     private static final Set<String> CURRENCIES = Set.of("EUR", "GBP", "USD");
+    private static final int MAX_REVENUE_BUCKETS = 366;
     private static final String SOURCE_EVIDENCE_NOTE = "Accounting journal entries are shown from this owner only. "
             + "No Workflow close/job evidence adapter is available; this checklist does not attest cross-module completeness.";
     private static final RowMapper<AccountingAccount> ACCOUNT_ROW = (rs, row) ->
@@ -495,6 +501,68 @@ public class JdbcAccountingService implements AccountingService {
     @Override
     public FinancialStatement profitAndLoss(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn) {
         return statement(actor, entityId, startsOn, endsOn, false);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<PeriodAmount> revenueByPeriod(Actor actor, long entityId, LocalDate from, LocalDate to,
+                                               Granularity granularity) {
+        authorizeRead(actor, entityId);
+        validateDate(from, "revenue start date");
+        validateDate(to, "revenue end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Revenue start date must not follow its end date.");
+        }
+        if (granularity == null) {
+            throw new IllegalArgumentException("Revenue bucket granularity is required.");
+        }
+        long bucketCount = switch (granularity) {
+            case DAY -> ChronoUnit.DAYS.between(from, to) + 1;
+            case MONTH -> ChronoUnit.MONTHS.between(YearMonth.from(from), YearMonth.from(to)) + 1;
+        };
+        if (bucketCount > MAX_REVENUE_BUCKETS) {
+            throw new IllegalArgumentException("Revenue reports support at most "
+                    + MAX_REVENUE_BUCKETS + " buckets.");
+        }
+
+        Map<LocalDate, BigDecimal> amounts = new HashMap<>();
+        jdbc.query("SELECT j.journal_date, SUM(l.credit - l.debit) AS amount "
+                        + "FROM accounting_journal j "
+                        + "JOIN accounting_journal_line l ON l.entity_id = j.entity_id AND l.journal_id = j.id "
+                        + "JOIN accounting_account a ON a.entity_id = l.entity_id AND a.id = l.account_id "
+                        + "WHERE j.entity_id = ? AND a.account_type = 'REVENUE' "
+                        + "AND j.status IN ('POSTED', 'REVERSED') AND j.journal_date BETWEEN ? AND ? "
+                        + "GROUP BY j.journal_date ORDER BY j.journal_date",
+                rs -> {
+                    while (rs.next()) {
+                        LocalDate journalDate = rs.getDate("journal_date").toLocalDate();
+                        LocalDate bucket = granularity == Granularity.DAY
+                                ? journalDate : journalDate.withDayOfMonth(1);
+                        amounts.merge(bucket, rs.getBigDecimal("amount"), BigDecimal::add);
+                    }
+                    return null;
+                }, entityId, from, to);
+
+        List<PeriodAmount> periods = new ArrayList<>((int) bucketCount);
+        LocalDate bucketFrom = from;
+        while (!bucketFrom.isAfter(to)) {
+            LocalDate bucketTo = switch (granularity) {
+                case DAY -> bucketFrom;
+                case MONTH -> {
+                    LocalDate monthEnd = YearMonth.from(bucketFrom).atEndOfMonth();
+                    yield monthEnd.isAfter(to) ? to : monthEnd;
+                }
+            };
+            LocalDate bucket = granularity == Granularity.DAY
+                    ? bucketFrom : bucketFrom.withDayOfMonth(1);
+            periods.add(new PeriodAmount(bucketFrom, bucketTo,
+                    money(amounts.getOrDefault(bucket, BigDecimal.ZERO))));
+            if (bucketTo.equals(to)) {
+                break;
+            }
+            bucketFrom = bucketTo.plusDays(1);
+        }
+        return List.copyOf(periods);
     }
 
     @Override

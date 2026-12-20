@@ -13,8 +13,10 @@ import org.junit.jupiter.api.BeforeEach;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.Granularity;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
+import org.kitchensink.erp.accounting.api.PeriodAmount;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -518,6 +520,119 @@ class AccountingServiceTest {
                 .compareTo(BigDecimal.ZERO));
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.profitAndLoss(VIEWER, 1, DATE.plusDays(1), DATE));
+    }
+
+    /** Revenue buckets include reversals, exclude drafts, and reconcile to revenue statement rows. */
+    @Test
+    @Transactional
+    void revenueByPeriodReturnsCalendarBucketsAndReconcilesToProfitAndLoss() {
+        long cash = account("1000");
+        long revenue = account("4000");
+        long expense = account("6000");
+        long otherRevenue = accounting.createAccount(ADMIN, 1, "REV-SECOND", "Secondary revenue",
+                AccountType.REVENUE, null);
+        LocalDate from = LocalDate.of(2030, 1, 30);
+        LocalDate to = LocalDate.of(2030, 4, 2);
+
+        accounting.postBalanced(ADMIN, 1, "REV-PERIOD-JAN-30", "MANUAL", "REV-PERIOD-JAN-30",
+                from, "January revenue", List.of(line(cash, "100.00", "0", ""),
+                        line(revenue, "0", "100.00", "")));
+        long reversedJournal = accounting.postBalanced(ADMIN, 1, "REV-PERIOD-JAN-31", "MANUAL",
+                "REV-PERIOD-JAN-31", from.plusDays(1), "Revenue to reverse",
+                List.of(line(cash, "50.00", "0", ""), line(revenue, "0", "50.00", "")));
+        accounting.postBalanced(ADMIN, 1, "REV-PERIOD-FEB-01", "MANUAL", "REV-PERIOD-FEB-01",
+                LocalDate.of(2030, 2, 1), "February revenue", List.of(line(cash, "200.00", "0", ""),
+                        line(revenue, "0", "200.00", "")));
+        accounting.postBalanced(ADMIN, 1, "REV-PERIOD-FEB-2", "MANUAL", "REV-PERIOD-FEB-2",
+                LocalDate.of(2030, 2, 1), "Secondary revenue", List.of(line(cash, "40.00", "0", ""),
+                        line(otherRevenue, "0", "40.00", "")));
+        accounting.reverseJournal(ADMIN, 1, reversedJournal, "REV-PERIOD-REVERSAL",
+                LocalDate.of(2030, 3, 2), "Correct January revenue");
+        accounting.createDraft(ADMIN, 1, "REV-PERIOD-DRAFT", "MANUAL", "REV-PERIOD-DRAFT",
+                LocalDate.of(2030, 2, 28), "Unposted revenue", List.of(line(cash, "999.00", "0", ""),
+                        line(revenue, "0", "999.00", "")));
+        accounting.postBalanced(ADMIN, 1, "REV-PERIOD-EXPENSE", "MANUAL", "REV-PERIOD-EXPENSE",
+                LocalDate.of(2030, 3, 10), "Expense is not revenue", List.of(line(expense, "25.00", "0", ""),
+                        line(cash, "0", "25.00", "")));
+
+        List<PeriodAmount> months = accounting.revenueByPeriod(VIEWER, 1, from, to, Granularity.MONTH);
+        assertEquals(List.of(
+                new PeriodAmount(from, LocalDate.of(2030, 1, 31), new BigDecimal("150.00")),
+                new PeriodAmount(LocalDate.of(2030, 2, 1), LocalDate.of(2030, 2, 28), new BigDecimal("240.00")),
+                new PeriodAmount(LocalDate.of(2030, 3, 1), LocalDate.of(2030, 3, 31), new BigDecimal("-50.00")),
+                new PeriodAmount(LocalDate.of(2030, 4, 1), to, new BigDecimal("0.00"))), months);
+
+        List<PeriodAmount> days = accounting.revenueByPeriod(VIEWER, 1, from, to, Granularity.DAY);
+        assertEquals(63, days.size());
+        assertEquals(new PeriodAmount(from, from, new BigDecimal("100.00")), days.get(0));
+        assertEquals(new PeriodAmount(from.plusDays(1), from.plusDays(1), new BigDecimal("50.00")), days.get(1));
+        assertEquals(new PeriodAmount(LocalDate.of(2030, 2, 1), LocalDate.of(2030, 2, 1),
+                new BigDecimal("240.00")), days.get(2));
+        assertEquals(new PeriodAmount(LocalDate.of(2030, 3, 2), LocalDate.of(2030, 3, 2),
+                new BigDecimal("-50.00")), days.get(31));
+        assertEquals(new PeriodAmount(to, to, new BigDecimal("0.00")), days.get(62));
+
+        var profitAndLoss = accounting.profitAndLoss(VIEWER, 1, from, to);
+        BigDecimal statementRevenue = profitAndLoss.rows().stream()
+                .filter(row -> row.accountId() == revenue || row.accountId() == otherRevenue)
+                .map(row -> row.amount()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal bucketRevenue = months.stream().map(PeriodAmount::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(new BigDecimal("340.00"), statementRevenue);
+        assertEquals(statementRevenue, bucketRevenue);
+        assertEquals(new BigDecimal("315.00"), profitAndLoss.total());
+    }
+
+    /** Revenue reads remain isolated to the requested ledger and require an accessible entity. */
+    @Test
+    @Transactional
+    void revenueByPeriodIsEntityScoped() {
+        long cash = account("1000");
+        long revenue = account("4000");
+        accounting.postBalanced(ADMIN, 1, "REV-ENTITY-LOCAL", "MANUAL", "REV-ENTITY-LOCAL", DATE,
+                "Local revenue", List.of(line(cash, "100.00", "0", ""),
+                        line(revenue, "0", "100.00", "")));
+
+        platform.createLegalEntity(ADMIN, "REV-PERIOD-OTHER", "Revenue period other entity", "USD");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("REV-PERIOD-OTHER")).findFirst().orElseThrow().id();
+        platform.createFiscalPeriod(ADMIN, otherEntity, "FY30-REV-PERIOD",
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long otherCash = accounting.createAccount(ADMIN, otherEntity, "REV-CASH", "Other cash",
+                AccountType.ASSET, null);
+        long otherRevenue = accounting.createAccount(ADMIN, otherEntity, "REV-INCOME", "Other revenue",
+                AccountType.REVENUE, null);
+        accounting.postBalanced(ADMIN, otherEntity, "REV-ENTITY-OTHER", "MANUAL", "REV-ENTITY-OTHER", DATE,
+                "Other revenue", List.of(line(otherCash, "900.00", "0", ""),
+                        line(otherRevenue, "0", "900.00", "")));
+
+        assertEquals(new BigDecimal("100.00"),
+                accounting.revenueByPeriod(ADMIN, 1, DATE, DATE, Granularity.DAY).get(0).amount());
+        assertEquals(new BigDecimal("900.00"),
+                accounting.revenueByPeriod(ADMIN, otherEntity, DATE, DATE, Granularity.DAY).get(0).amount());
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 999_999, DATE, DATE, Granularity.DAY));
+    }
+
+    /** Invalid date ranges, missing granularity and unbounded bucket requests fail closed. */
+    @Test
+    @Transactional
+    void revenueByPeriodRejectsInvalidAndOversizedRanges() {
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 1, null, DATE, Granularity.DAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 1, DATE, null, Granularity.DAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 1, DATE, DATE, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 1, DATE, DATE.minusDays(1), Granularity.DAY));
+        assertEquals(366, accounting.revenueByPeriod(VIEWER, 1, LocalDate.of(2030, 1, 1),
+                LocalDate.of(2031, 1, 1), Granularity.DAY).size());
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 1, LocalDate.of(2029, 1, 1),
+                        LocalDate.of(2030, 1, 2), Granularity.DAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.revenueByPeriod(VIEWER, 1, LocalDate.of(2000, 1, 1),
+                        LocalDate.of(2030, 7, 1), Granularity.MONTH));
     }
 
     /** Replays the architecture receipt-to-cash scenario and reconciles every ledger report. */

@@ -161,6 +161,24 @@ public interface AccountingService {
     /** Returns revenue and expense activity for an inclusive date range. */
     FinancialStatement profitAndLoss(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
 
+    /**
+     * Reads posted revenue in inclusive calendar-day or calendar-month buckets.
+     * Month bucket dates are clipped to the requested bounds, empty buckets are
+     * returned with zero amounts, and revenue is signed as credits less debits
+     * in the entity's functional currency. At most 366 buckets are allowed.
+     *
+     * @param actor persona allowed to read the entity's accounting records
+     * @param entityId owning legal entity
+     * @param from inclusive first date
+     * @param to inclusive last date
+     * @param granularity calendar bucket size
+     * @return ordered revenue buckets, including buckets with no posted activity
+     * @throws IllegalArgumentException when dates, granularity or bucket bounds are invalid
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    List<PeriodAmount> revenueByPeriod(Actor actor, long entityId, LocalDate from, LocalDate to,
+                                       Granularity granularity);
+
     /** Returns asset, liability and equity balances through an inclusive date. */
     FinancialStatement balanceSheet(Actor actor, long entityId, LocalDate asOf);
 
