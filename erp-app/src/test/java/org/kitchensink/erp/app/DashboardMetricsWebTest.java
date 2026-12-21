@@ -4,6 +4,7 @@ package org.kitchensink.erp.app;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -18,6 +19,9 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryCategoryValue;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
@@ -76,6 +80,9 @@ class DashboardMetricsWebTest {
     @Autowired
     ReceivablesService receivables;
 
+    @Autowired
+    InventoryService inventory;
+
     @Test
     void rendersOnlyAvailableMetricsAndCountsOpenOrders() throws Exception {
         LegalEntity entity = createEntity();
@@ -113,6 +120,11 @@ class DashboardMetricsWebTest {
         assertTrue(kpiCard(html, "Open Orders").contains(">2</p>"));
         assertTrue(kpiCard(html, "Open Orders").contains("Includes orders on credit hold"));
         assertTrue(kpiCard(html, "Inventory Value").contains("EUR 0.00"));
+        String inventoryChart = chartFigure(html, "dashboard-inventory-categories");
+        assertTrue(inventoryChart.contains("No category values are available."));
+        assertTrue(inventoryChart.contains("Not applicable"));
+        assertFalse(inventoryChart.contains("100.0%"));
+        assertFalse(inventoryChart.contains("<svg"));
         assertTrue(kpiCard(html, "Aging Receivables").contains("EUR 119.00"));
         assertTrue(kpiCard(html, "Aging Receivables").contains("overdue EUR 119.00"));
         assertTrue(kpiCard(html, "Aging Receivables").contains("ks-kpi-red"));
@@ -138,11 +150,79 @@ class DashboardMetricsWebTest {
         assertTrue(detailHtml.contains("119.00"));
     }
 
+    @Test
+    void rendersTopInventoryCategoriesAndReconcilesOtherWithSelectedEntity() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity foreignEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        createInventoryStock(entity, "Category", List.of(new BigDecimal("40.00"), new BigDecimal("60.00"),
+                new BigDecimal("100.00"), new BigDecimal("90.00"), new BigDecimal("50.00"),
+                new BigDecimal("80.00"), new BigDecimal("70.00")));
+        createInventoryStock(foreignEntity, "Foreign category", List.of(new BigDecimal("9999.00")));
+        List<InventoryCategoryValue> exactValues = inventory.valuationByCategory(ADMIN, entity.id(), null);
+        assertEquals(new BigDecimal("490.00"), exactValues.stream()
+                .map(InventoryCategoryValue::value)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+        String html = mockMvc.perform(get("/dashboard").session(session)
+                        .param("startsOn", AS_OF.toString())
+                        .param("endsOn", AS_OF.toString())
+                        .param("asOf", AS_OF.toString()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertTrue(kpiCard(html, "Inventory Value").contains("EUR 490.00"));
+        String inventoryChart = chartFigure(html, "dashboard-inventory-categories");
+        assertTrue(inventoryChart.contains("Category C") && inventoryChart.contains("Category D")
+                && inventoryChart.contains("Category F") && inventoryChart.contains("Category G")
+                && inventoryChart.contains("Category B"));
+        assertFalse(inventoryChart.contains("Category A"));
+        assertFalse(inventoryChart.contains("Category E"));
+        assertFalse(inventoryChart.contains("Foreign category A"));
+        assertTrue(inventoryChart.contains("<th scope=\"row\">Other</th>"));
+        assertTrue(inventoryChart.contains("<td class=\"ks-chart-number\">EUR 90.00</td>"));
+        assertTrue(inventoryChart.contains("<td class=\"ks-chart-number\">EUR 490.00</td>"));
+        assertTrue(inventoryChart.contains("18.4%"));
+        assertTrue(inventoryChart.contains("View exact category values"));
+    }
+
     private LegalEntity createEntity() {
         String code = "DASHBOARD-METRICS-" + ENTITY_SEQUENCE.incrementAndGet();
         platform.createLegalEntity(ADMIN, code, "Dashboard metrics " + code, "EUR");
         return platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals(code))
                 .findFirst().orElseThrow();
+    }
+
+    private void createInventoryStock(LegalEntity entity, String categoryPrefix, List<BigDecimal> values) {
+        String suffix = Long.toString(entity.id());
+        String familyCode = "DASHFAM" + suffix;
+        catalog.createUnit(ADMIN, entity.id(), "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(ADMIN, entity.id(), familyCode, "Dashboard inventory family");
+        List<StockItemRequest> lines = new ArrayList<>();
+        for (int index = 0; index < values.size(); index++) {
+            String categoryCode = "DASHCAT" + suffix + index;
+            String categoryName = categoryPrefix + " " + (char) ('A' + index);
+            catalog.createCategory(ADMIN, entity.id(), categoryCode, categoryName, null);
+            long skuId = catalog.createProduct(ADMIN, entity.id(), "DASHSKU" + suffix + index,
+                    categoryName + " item", familyCode, categoryCode, "EA", TrackingPolicy.BULK,
+                    null, null, null, null, null, Map.of());
+            catalog.changeLifecycle(ADMIN, entity.id(), skuId, CatalogLifecycle.ACTIVE);
+            lines.add(new StockItemRequest(skuId, BigDecimal.ONE, "EA", values.get(index), null, null,
+                    List.of(), "Dashboard category valuation"));
+        }
+        long warehouseId = inventory.createWarehouse(ADMIN, entity.id(), "DASHWH" + suffix,
+                "Dashboard inventory warehouse", null);
+        long binId = inventory.createBin(ADMIN, entity.id(), warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, entity.id(), "DASHRCV" + suffix, binId, AS_OF,
+                "Dashboard category valuation", lines);
+        inventory.postReceipt(ADMIN, entity.id(), receiptId);
     }
 
     private Ledger createLedger(LegalEntity entity) {
@@ -230,6 +310,15 @@ class DashboardMetricsWebTest {
         int end = html.indexOf("</article>", titleIndex);
         assertTrue(start >= 0 && end > titleIndex, title + " KPI article is complete");
         return html.substring(start, end);
+    }
+
+    private static String chartFigure(String html, String chartId) {
+        int heading = html.indexOf("id=\"" + chartId + "-heading\"");
+        assertTrue(heading >= 0, chartId + " chart heading is rendered");
+        int start = html.lastIndexOf("<figure", heading);
+        int end = html.indexOf("</figure>", heading);
+        assertTrue(start >= 0 && end > heading, chartId + " figure is complete");
+        return html.substring(start, end + "</figure>".length());
     }
 
     private record Ledger(long cash, long revenue) {

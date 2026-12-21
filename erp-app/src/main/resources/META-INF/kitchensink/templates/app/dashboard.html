@@ -50,8 +50,11 @@
         <svg class="ks-icon ks-panel-icon" aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#inventory"></use></svg>
         <div><h2 id="inventory-status-title">Inventory Status</h2><p>On-hand value by category</p></div>
       </div>
-      <div class="ks-unavailable-chart" role="status">
-        <div><strong>Not yet reported</strong><p>Category-level FIFO valuation requires an Inventory-owned aggregate that is not available.</p></div>
+      <th:block th:if="${inventoryCategories != null}">
+        <div th:replace="~{platform/fragments/charts :: ksCategoryBars(${inventoryCategories})}"></div>
+      </th:block>
+      <div class="ks-unavailable-chart" role="status" th:if="${inventoryCategories == null}">
+        <div><strong>Not available to this persona</strong><p>The inventory source did not authorize this entity.</p></div>
       </div>
     </section>
     <section class="ks-panel ks-card ks-span-3" aria-labelledby="receivables-aging-title">
