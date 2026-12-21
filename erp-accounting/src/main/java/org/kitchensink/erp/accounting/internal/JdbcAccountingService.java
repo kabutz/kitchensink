@@ -58,6 +58,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -219,6 +220,20 @@ public class JdbcAccountingService implements AccountingService {
     public JournalEntry journal(Actor actor, long entityId, long journalId) {
         authorizeRead(actor, entityId);
         return requireJournal(actor, entityId, journalId);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public JournalEntry lockPostedSourceJournal(Actor actor, long entityId, long journalId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        JournalEntry source = requireJournal(actor, entityId, journalId, true);
+        if (source.status() != JournalStatus.POSTED
+                || source.reversalOfId() != null || source.reversedById() != null) {
+            throw new IllegalArgumentException(
+                    "Only a posted source journal without reversal links can be locked.");
+        }
+        return source;
     }
 
     @Override
