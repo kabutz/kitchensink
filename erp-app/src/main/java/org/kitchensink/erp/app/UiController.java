@@ -135,6 +135,7 @@ public class UiController {
         model.addAttribute("notReportedMetrics", dashboardMetrics.notReported());
         model.addAttribute("notAuthorizedMetrics", dashboardMetrics.notAuthorized());
         model.addAttribute("receivablesAging", dashboardMetrics.receivablesAging());
+        model.addAttribute("inventoryCategories", dashboardMetrics.inventoryCategories());
         return "app/dashboard";
     }
 
@@ -145,10 +146,11 @@ public class UiController {
         addRevenueYtd(context, asOf, kpis, notReported, notAuthorized);
         addOpenOrders(context, kpis, notAuthorized);
         addInventoryValue(context, kpis, notAuthorized);
+        ChartPresentation.CategoryBars inventoryCategories = addInventoryCategories(context, notAuthorized);
         ChartPresentation.AgingDonut agingChart = addAgingReceivables(context, asOf, kpis, notAuthorized);
         notReported.addAll(List.of("Purchase Pipeline", "Service Tickets", "Risk Alerts"));
         return new DashboardMetrics(List.copyOf(kpis), String.join(", ", notReported),
-                String.join(", ", notAuthorized), agingChart);
+                String.join(", ", notAuthorized), agingChart, inventoryCategories);
     }
 
     private void addRevenueYtd(ShellContext context, LocalDate asOf, List<DashboardKpi> kpis,
@@ -213,6 +215,17 @@ public class UiController {
                     "/inventory/valuation", null));
         } catch (SecurityException ex) {
             notAuthorized.add("Inventory Value");
+        }
+    }
+
+    private ChartPresentation.CategoryBars addInventoryCategories(ShellContext context, List<String> notAuthorized) {
+        try {
+            return ChartPresentation.inventoryCategories("dashboard-inventory-categories", "Inventory by category",
+                    context.selectedEntity().currency(), inventory.valuationByCategory(
+                            context.actor(), context.selectedEntity().id(), null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Inventory by category");
+            return null;
         }
     }
 
@@ -393,6 +406,7 @@ public class UiController {
     }
 
     private record DashboardMetrics(List<DashboardKpi> kpis, String notReported, String notAuthorized,
-                                    ChartPresentation.AgingDonut receivablesAging) {
+                                    ChartPresentation.AgingDonut receivablesAging,
+                                    ChartPresentation.CategoryBars inventoryCategories) {
     }
 }
