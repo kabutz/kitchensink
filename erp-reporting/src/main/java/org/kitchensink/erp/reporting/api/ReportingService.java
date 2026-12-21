@@ -68,4 +68,35 @@ public interface ReportingService {
      * @throws SecurityException if the actor cannot access the entity
      */
     OverdueBalancesReport overdueBalances(Actor actor, long entityId, LocalDate asOf);
+
+    /**
+     * Builds entity-wide utilization from Workforce's exact, current-state source totals.
+     * This aggregate is administrator-only because totals may identify employees in small entities.
+     *
+     * @param actor administrator requesting the report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date
+     * @return the full-period summary and Workforce's source generation instant
+     * @throws IllegalArgumentException if dates or entity are invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    WorkforceUtilizationReport workforceUtilization(Actor actor, long entityId,
+                                                      LocalDate startsOn, LocalDate endsOn);
+
+    /**
+     * Builds a bounded administrator-only detail page independently of the full-period summary.
+     *
+     * @param actor administrator requesting employee details
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date
+     * @param page zero-based page index, from 0 to 1000
+     * @param size requested page size, from 1 to 100
+     * @return the selected Workforce employee rows and source generation instant
+     * @throws IllegalArgumentException if dates, entity, page, or size are invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    WorkforceUtilizationDetailPage workforceUtilizationEmployeePage(Actor actor, long entityId,
+            LocalDate startsOn, LocalDate endsOn, int page, int size);
 }

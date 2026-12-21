@@ -7,6 +7,7 @@ module org.kitchensink.erp.reporting {
     requires transitive org.kitchensink.erp.accounting;
     requires transitive org.kitchensink.erp.risk;
     requires transitive org.kitchensink.erp.projects;
+    requires org.kitchensink.erp.workforce;
     requires spring.boot.autoconfigure;
     requires spring.beans;
     requires spring.context;
