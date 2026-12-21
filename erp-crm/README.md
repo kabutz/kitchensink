@@ -22,8 +22,10 @@ history entry, audit event or relationship transfer.
 
 **Safe integration boundary:** an opportunity is an illustrative estimate in
 the legal entity's functional currency. WON/LOST do not create a quote, order,
-stock movement or financial posting. Qualified-lead conversion only creates
-one local account and contact. Campaign activation snapshots non-merged
+stock movement or financial posting. Qualified-lead conversion creates one
+local account and contact with a stable entity-unique customer identifier
+(`LEAD-{leadId}`; an incrementing suffix is added on collision). Exact retries
+return that same account. Campaign activation snapshots non-merged
 accounts that currently match the optional account-type filter and have
 account-level marketing consent. It sends nothing; later consent changes do
 not rewrite the snapshot. Activity CALL/MEETING values are local notes, not

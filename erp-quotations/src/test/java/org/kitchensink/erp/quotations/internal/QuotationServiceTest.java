@@ -3,7 +3,9 @@
 package org.kitchensink.erp.quotations.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -21,6 +23,7 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.api.CrmWorkflowService;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -68,6 +71,7 @@ class QuotationServiceTest {
     @Autowired private QuotationService quotations;
     @Autowired private PlatformService platform;
     @Autowired private CrmService crm;
+    @Autowired private CrmWorkflowService crmWorkflows;
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private JdbcTemplate jdbc;
@@ -93,6 +97,22 @@ class QuotationServiceTest {
         pricing.setBookItem(ADMIN, 1, priceBookId, firstSku, new BigDecimal("100.00"), "STANDARD");
         pricing.setBookItem(ADMIN, 1, priceBookId, secondSku, new BigDecimal("50.00"), "STANDARD");
         pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+    }
+
+    /** A converted lead becomes eligible for quotations through the public CRM and Quotations APIs. */
+    @Test
+    void convertedLeadCanCreateQuotationThroughPublicServices() {
+        long leadId = crmWorkflows.createLead(ADMIN, 1, "QUOTE-LEAD-ELIGIBLE", "Quotable Lead",
+                "Quotable Company", AccountType.ORGANIZATION, "quote-lead@example.invalid", "", "Trade show");
+        crmWorkflows.qualifyLead(ADMIN, 1, leadId, true);
+        long accountId = crmWorkflows.convertLead(ADMIN, 1, leadId);
+
+        long quoteId = assertDoesNotThrow(() -> quotations.createQuote(ADMIN, 1, "QT-LEAD-ELIGIBLE",
+                accountId, TODAY, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Lead customer", firstSku, "1", false, "30"))));
+
+        assertNotNull(crm.account(VIEWER, 1, accountId).customerIdentifier());
+        assertEquals(accountId, quotations.quote(VIEWER, 1, quoteId).accountId());
     }
 
     /** Checks alternative pricing, optional acceptance, revision preservation and idempotent partial conversion. */

@@ -67,9 +67,15 @@ class CrmWorkflowServiceTest {
         assertEquals(historySize, workflows.leadHistory(VIEWER, 1, leadId).size());
         assertEquals(auditSize, platform.audit(ADMIN).size());
 
+        int auditBeforeConversion = platform.audit(ADMIN).size();
         long accountId = workflows.convertLead(ADMIN, 1, leadId);
+        int auditAfterConversion = platform.audit(ADMIN).size();
         assertEquals(accountId, workflows.convertLead(ADMIN, 1, leadId));
+        assertEquals(auditAfterConversion, platform.audit(ADMIN).size());
         assertEquals("LEAD-LEAD-001", crm.account(VIEWER, 1, accountId).reference());
+        assertEquals("LEAD-" + leadId, crm.account(VIEWER, 1, accountId).customerIdentifier(),
+                "converted leads must be eligible as quotation customers");
+        assertTrue(auditAfterConversion > auditBeforeConversion);
         assertEquals("riley@example.invalid", crm.contacts(VIEWER, 1, accountId).getFirst().email());
         assertEquals(LeadStatus.CONVERTED, workflows.lead(VIEWER, 1, leadId).status());
         assertEquals("CONVERTED", workflows.leadHistory(VIEWER, 1, leadId).getLast().toStatus());
@@ -78,6 +84,41 @@ class CrmWorkflowServiceTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM crm_contact WHERE account_id = ?",
                 Integer.class, accountId));
         assertThrows(IllegalArgumentException.class, () -> workflows.qualifyLead(ADMIN, 1, leadId, false));
+    }
+
+    /** Generates collision-safe lead IDs within an entity without treating another entity's ID as a conflict. */
+    @Test
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void leadCustomerIdentifierIsEntityUniqueAndCollisionSafe() {
+        long unconflictedLead = workflows.createLead(ADMIN, 1, "LEAD-ENTITY-SCOPE", "Entity-scoped Lead", "",
+                AccountType.PERSON, "", "", "");
+        workflows.qualifyLead(ADMIN, 1, unconflictedLead, true);
+        String baseIdentifier = "LEAD-" + unconflictedLead;
+        platform.createLegalEntity(ADMIN, "CRM-LEAD-OTHER", "Lead Identifier Other", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("CRM-LEAD-OTHER"))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        crm.createAccount(ADMIN, otherEntity, "OTHER-LEAD-ID", "Other Lead Identifier",
+                AccountType.ORGANIZATION, null, baseIdentifier, null);
+
+        long unconflictedAccount = workflows.convertLead(ADMIN, 1, unconflictedLead);
+        assertEquals(baseIdentifier, crm.account(VIEWER, 1, unconflictedAccount).customerIdentifier());
+
+        long conflictingLead = workflows.createLead(ADMIN, 1, "LEAD-COLLISION-SUFFIX", "Colliding Lead", "",
+                AccountType.PERSON, "", "", "");
+        workflows.qualifyLead(ADMIN, 1, conflictingLead, true);
+        String conflictingIdentifier = "LEAD-" + conflictingLead;
+        crm.createAccount(ADMIN, 1, "PREEXISTING-" + conflictingLead, "Existing Identifier",
+                AccountType.ORGANIZATION, null, conflictingIdentifier, null);
+
+        long convertedAccount = workflows.convertLead(ADMIN, 1, conflictingLead);
+        assertEquals(conflictingIdentifier + "-2",
+                crm.account(VIEWER, 1, convertedAccount).customerIdentifier());
+        assertEquals(convertedAccount, workflows.convertLead(ADMIN, 1, conflictingLead));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account WHERE entity_id = 1 "
+                + "AND customer_identifier = ?", Integer.class, conflictingIdentifier));
     }
 
     /** Rolls back conversion's account/contact writes and shared audit when a caller aborts. */
@@ -95,6 +136,8 @@ class CrmWorkflowServiceTest {
         assertEquals(LeadStatus.QUALIFIED, workflows.lead(VIEWER, 1, rollbackLead).status());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account WHERE reference = 'LEAD-LEAD-ROLLBACK'",
                 Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account WHERE entity_id = 1 "
+                + "AND customer_identifier = ?", Integer.class, "LEAD-" + rollbackLead));
         assertEquals(auditBeforeRollback, platform.audit(ADMIN).size());
     }
 
