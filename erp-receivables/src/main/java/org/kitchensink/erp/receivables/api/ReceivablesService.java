@@ -197,6 +197,23 @@ public interface ReceivablesService {
                                                       ReceivableInvoiceStatus status, int page, int size);
 
     /**
+     * Aggregates posted customer invoice gross and posted credit-note gross by their independent document dates.
+     * Includes every posted customer invoice source except asset disposals; credits are included only when linked
+     * to a posted non-disposal invoice. Totals and counts use the entity's functional currency and do not read
+     * payments or current invoice open balances.
+     *
+     * @param actor persona allowed to read the entity's Receivables records
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first invoice or credit-note document date
+     * @param toDate inclusive last invoice or credit-note document date
+     * @return gross posted invoice and credit-note amounts/counts, including zero totals for an empty range
+     * @throws IllegalArgumentException if a date is null, the range is reversed, or the entity is invalid
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    ReceivableGrossCreditSalesAggregate aggregatePostedGrossCreditSales(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate);
+
+    /**
      * Posts a draft invoice to the GL (Dr AR / Cr REVENUE / Cr OUTPUT_VAT), records Sales
      * invoiced quantities for sales lines, sets due date from payment terms, and freezes the document.
      * Rejects while {@code proForma=true}; convert first. Also rejects when invoice currency differs
