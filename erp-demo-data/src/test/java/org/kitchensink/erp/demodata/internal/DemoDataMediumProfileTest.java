@@ -71,6 +71,7 @@ class DemoDataMediumProfileTest {
     @Test
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
+        assertRiskCustomerLookupRequiresLaterPage();
         var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
                 procurement, receivables, payables, accounting);
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
@@ -170,5 +171,30 @@ class DemoDataMediumProfileTest {
         assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
         assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+    }
+
+    private void assertRiskCustomerLookupRequiresLaterPage() {
+        int laterPageMatches = 0;
+        for (var entity : platform.legalEntities(ADMIN).stream().filter(row -> row.code().startsWith("DEMO-"))
+                .toList()) {
+            var firstPage = crm.searchAccounts(ADMIN, entity.id(), "DEMO-CUST-1", 0, 100);
+            boolean exactOnFirstPage = firstPage.entries().stream().anyMatch(account ->
+                    account.reference().equals("DEMO-CUST-1") && account.customerIdentifier() != null);
+            if (exactOnFirstPage) continue;
+            assertTrue(firstPage.hasNext(), entity.code() + " should have another page of DEMO-CUST-1 matches");
+            boolean exactOnLaterPage = false;
+            for (int pageNumber = 1; pageNumber <= 1000; pageNumber++) {
+                var page = crm.searchAccounts(ADMIN, entity.id(), "DEMO-CUST-1", pageNumber, 100);
+                if (page.entries().stream().anyMatch(account -> account.reference().equals("DEMO-CUST-1")
+                        && account.customerIdentifier() != null)) {
+                    exactOnLaterPage = true;
+                    break;
+                }
+                if (!page.hasNext()) break;
+            }
+            assertTrue(exactOnLaterPage, entity.code() + " did not find DEMO-CUST-1 on a later page");
+            laterPageMatches++;
+        }
+        assertTrue(laterPageMatches > 0, "at least one risk-content customer must be beyond page zero");
     }
 }
