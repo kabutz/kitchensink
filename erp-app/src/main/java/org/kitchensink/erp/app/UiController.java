@@ -230,7 +230,7 @@ public class UiController {
         }
     }
 
-    private void addServiceTickets(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+    private void addServiceTickets(DashboardSelection context, List<DashboardKpi> kpis, List<String> notAuthorized) {
         try {
             long total = serviceTickets.ticketCountsByState(context.actor(), context.selectedEntity().id()).stream()
                     .filter(stateCount -> OPEN_SERVICE_TICKET_STATES.contains(stateCount.state()))
@@ -243,7 +243,7 @@ public class UiController {
         }
     }
 
-    private void addInventoryValue(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+    private void addInventoryValue(DashboardSelection context, List<DashboardKpi> kpis, List<String> notAuthorized) {
         try {
             BigDecimal value = inventory.valuation(context.actor(), context.selectedEntity().id(), null).totalValue();
             String currency = context.selectedEntity().currency();
