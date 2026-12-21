@@ -31,6 +31,7 @@ import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -42,6 +43,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -49,6 +51,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -92,6 +95,9 @@ class DashboardMetricsWebTest {
 
     @Autowired
     InventoryService inventory;
+
+    @MockitoSpyBean
+    RiskService risk;
 
     @MockitoBean
     ServiceTicketService serviceTickets;
@@ -159,7 +165,8 @@ class DashboardMetricsWebTest {
         assertTrue(html.contains("<td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("<th scope=\"row\">Total</th><td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("Current open balances; the selected date sets bucket boundaries"));
-        assertTrue(html.contains("Purchase Pipeline, Risk Alerts"));
+        assertTrue(html.contains("Purchase Pipeline"));
+        assertFalse(html.contains("Purchase Pipeline, Risk Alerts"));
         assertFalse(html.contains("Not available to this persona"));
         assertFalse(html.contains("Browse Online Store"));
         assertTrue(html.contains("Balance check"));
@@ -171,6 +178,76 @@ class DashboardMetricsWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertTrue(detailHtml.contains("DAYS_31_60"));
         assertTrue(detailHtml.contains("119.00"));
+    }
+
+    @Test
+    void rendersRiskAlertsWithTrueZeroCountsAndIncidentListLink() throws Exception {
+        LegalEntity entity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        MockHttpSession session = dashboardSession(entity);
+
+        String html = dashboardHtml(session, null);
+        String card = kpiCard(html, "Risk Alerts");
+
+        assertTrue(card.contains(">0</p>"));
+        assertTrue(card.contains("LOW: 0 · MEDIUM: 0 · HIGH: 0 · CRITICAL: 0"));
+        assertTrue(card.contains("href=\"/risk/incidents\""));
+        assertFalse(html.contains("<span>Purchase Pipeline, Risk Alerts</span>"));
+    }
+
+    @Test
+    void countsOnlyOpenRiskIncidentsInSelectedEntityBySeverityBand() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity otherEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard low incident", "Low severity fixture", 29, AS_OF);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard medium incident one", "Medium fixture", 30, AS_OF);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard medium incident two", "Medium fixture", 59, AS_OF);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard high incident one", "High fixture", 60, AS_OF);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard high incident two", "High fixture", 79, AS_OF);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard critical incident one", "Critical fixture", 80, AS_OF);
+        risk.createIncident(ADMIN, entity.id(), null, "Dashboard critical incident two", "Critical fixture", 100,
+                AS_OF);
+        long closedIncident = risk.createIncident(ADMIN, entity.id(), null, "Dashboard closed incident",
+                "Closed fixture", 100, AS_OF);
+        risk.closeIncident(ADMIN, entity.id(), closedIncident);
+        risk.createIncident(ADMIN, otherEntity.id(), null, "Other entity incident", "Isolation fixture", 100, AS_OF);
+        MockHttpSession session = dashboardSession(entity);
+
+        String html = dashboardHtml(session, null);
+        String card = kpiCard(html, "Risk Alerts");
+
+        assertTrue(card.contains(">7</p>"));
+        assertTrue(card.contains("LOW: 1 · MEDIUM: 2 · HIGH: 2 · CRITICAL: 2"));
+        assertTrue(card.contains("href=\"/risk/incidents\""));
+    }
+
+    @Test
+    void reportsRiskAlertsAsUnavailableWhenSourceRejectsPersona() throws Exception {
+        LegalEntity entity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        doThrow(new SecurityException("forbidden"))
+                .when(risk).openIncidentCountsBySeverity(ADMIN, entity.id());
+        MockHttpSession session = dashboardSession(entity);
+
+        String html = dashboardHtml(session, null);
+
+        assertFalse(html.contains("<h3>Risk Alerts</h3>"));
+        assertTrue(html.contains("Not available to this persona"));
+        assertTrue(html.contains("<span>Risk Alerts</span>"));
+        assertFalse(html.contains("<span>Purchase Pipeline, Risk Alerts</span>"));
     }
 
     @Test
@@ -462,6 +539,13 @@ class DashboardMetricsWebTest {
                 List.of(new ManualInvoiceLineRequest(null, "Dashboard overdue receivable", BigDecimal.ONE,
                         new BigDecimal("100.00"), salesSetup.taxCode())));
         receivables.postInvoice(ADMIN, entity.id(), invoiceId);
+    }
+
+    private static MockHttpSession dashboardSession(LegalEntity entity) {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+        return session;
     }
 
     private long createOrder(long entityId, long customerId, long bookId, long skuId, String reference) {

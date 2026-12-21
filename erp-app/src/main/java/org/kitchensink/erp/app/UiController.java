@@ -27,6 +27,8 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.risk.api.RiskIncidentSeverityCounts;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -74,6 +76,7 @@ public class UiController {
     private final ServiceTicketService serviceTickets;
     private final InventoryService inventory;
     private final ReceivablesService receivables;
+    private final RiskService risk;
     private final ReportingService reporting;
     private final String correspondingSourceUrl;
 
@@ -85,18 +88,21 @@ public class UiController {
      * @param serviceTickets public entity-scoped service ticket counts
      * @param inventory public entity-scoped inventory valuation query
      * @param receivables public entity-scoped aging query
+     * @param risk public entity-scoped open incident severity counts
      * @param reporting public entity-scoped financial reporting query
      * @param correspondingSourceUrl URL to the source corresponding to this deployment, or blank
      */
     public UiController(PlatformService platform, AccountingService accounting, SalesService sales,
             ServiceTicketService serviceTickets, InventoryService inventory, ReceivablesService receivables,
-            ReportingService reporting, @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
+            RiskService risk, ReportingService reporting,
+            @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
         this.platform = platform;
         this.accounting = accounting;
         this.sales = sales;
         this.serviceTickets = serviceTickets;
         this.inventory = inventory;
         this.receivables = receivables;
+        this.risk = risk;
         this.reporting = reporting;
         if (!correspondingSourceUrl.isBlank()) {
             URI source = URI.create(correspondingSourceUrl);
@@ -172,7 +178,8 @@ public class UiController {
         ChartPresentation.CategoryBars inventoryCategories = addInventoryCategories(context, notAuthorized);
         ChartPresentation.AgingDonut agingChart = addAgingReceivables(context, asOf, kpis, notAuthorized);
         ChartPresentation.TrendChart salesTrend = addSalesTrend(context, asOf, trendPeriod, notAuthorized);
-        notReported.addAll(List.of("Purchase Pipeline", "Risk Alerts"));
+        addRiskAlerts(context, kpis, notAuthorized);
+        notReported.add("Purchase Pipeline");
         return new DashboardMetrics(List.copyOf(kpis), String.join(", ", notReported),
                 String.join(", ", notAuthorized), agingChart, salesTrend, inventoryCategories);
     }
@@ -240,6 +247,19 @@ public class UiController {
                     null, "/service/tickets", null));
         } catch (SecurityException ex) {
             notAuthorized.add("Service Tickets");
+        }
+    }
+
+    private void addRiskAlerts(DashboardSelection context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+        try {
+            RiskIncidentSeverityCounts counts = risk.openIncidentCountsBySeverity(context.actor(),
+                    context.selectedEntity().id());
+            String severityBreakdown = "LOW: " + counts.low() + " · MEDIUM: " + counts.medium()
+                    + " · HIGH: " + counts.high() + " · CRITICAL: " + counts.critical();
+            kpis.add(new DashboardKpi("Risk Alerts", "risk", "amber", Long.toString(counts.totalOpen()),
+                    null, null, severityBreakdown, "/risk/incidents", null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Risk Alerts");
         }
     }
 
