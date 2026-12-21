@@ -26,6 +26,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.service.api.BusinessHoursCalendar;
 import org.kitchensink.erp.service.api.InstalledAsset;
 import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.api.ServiceSlaBacklogSnapshot;
 import org.kitchensink.erp.service.api.ServiceSlaCalculator;
 import org.kitchensink.erp.service.api.ServiceSlaEvaluation;
 import org.kitchensink.erp.service.api.ServiceSlaPolicy;
@@ -81,6 +82,12 @@ public class JdbcServiceTicketService implements ServiceTicketService {
             rs.getDate("warranty_coverage_ends_on_inclusive").toLocalDate(), rs.getLong("sla_target_seconds"),
             rs.getInt("sla_target_nanos"), rs.getString("sla_zone_id"), rs.getTime("sla_opens_at").toLocalTime(),
             rs.getTime("sla_closes_at").toLocalTime(), rs.getString("sla_evidence_reference"));
+    private static final String SLA_TICKET_COLUMNS = "id, opened_at, sla_target_seconds, sla_target_nanos, "
+            + "sla_zone_id, sla_opens_at, sla_closes_at";
+    private static final RowMapper<TicketSlaHeader> SLA_TICKET_MAPPER = (rs, row) -> new TicketSlaHeader(
+            rs.getLong("id"), Instant.parse(rs.getString("opened_at")), rs.getLong("sla_target_seconds"),
+            rs.getInt("sla_target_nanos"), rs.getString("sla_zone_id"), rs.getTime("sla_opens_at").toLocalTime(),
+            rs.getTime("sla_closes_at").toLocalTime());
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -352,6 +359,47 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         return new ServiceTicketSlaStatus(ticketId, measuredAt, evaluation);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ServiceSlaBacklogSnapshot slaBacklog(Actor actor, long entityId, Instant openedAtFromInclusive,
+                                                Instant openedAtBeforeExclusive, Instant measuredAt) {
+        requireEntityAccess(actor, entityId);
+        Objects.requireNonNull(openedAtFromInclusive, "openedAtFromInclusive");
+        Objects.requireNonNull(openedAtBeforeExclusive, "openedAtBeforeExclusive");
+        Objects.requireNonNull(measuredAt, "measuredAt");
+        if (!openedAtBeforeExclusive.isAfter(openedAtFromInclusive)) {
+            throw new IllegalArgumentException("Service SLA opening interval must be non-empty");
+        }
+
+        Instant sourceSnapshotAt = clock.instant();
+        List<TicketSlaHeader> headers = jdbc.query("SELECT " + SLA_TICKET_COLUMNS + " FROM service_ticket"
+                        + " WHERE entity_id = ? AND state IN (?, ?, ?) ORDER BY id",
+                SLA_TICKET_MAPPER, entityId, ServiceTicketState.OPEN.name(), ServiceTicketState.IN_PROGRESS.name(),
+                ServiceTicketState.WAITING_FOR_PARTS.name());
+        long eligibleTicketCount = 0;
+        long breachedTicketCount = 0;
+        for (TicketSlaHeader header : headers) {
+            // opened_at is ISO text with optional fractional digits; compare parsed Instants for exact boundaries.
+            if (header.openedAt().isBefore(openedAtFromInclusive)
+                    || !header.openedAt().isBefore(openedAtBeforeExclusive)
+                    || header.openedAt().isAfter(measuredAt)) {
+                continue;
+            }
+            BusinessHoursCalendar calendar = loadCalendar(entityId, header.ticketId(), header.zoneId(),
+                    header.opensAt(), header.closesAt());
+            ServiceSlaPolicy policy = new ServiceSlaPolicy(
+                    Duration.ofSeconds(header.targetSeconds(), header.targetNanos()));
+            ServiceSlaEvaluation evaluation = sla.evaluate(header.openedAt(), measuredAt, policy, calendar);
+            eligibleTicketCount++;
+            if (evaluation.breached()) {
+                breachedTicketCount++;
+            }
+        }
+        return new ServiceSlaBacklogSnapshot(entityId, openedAtFromInclusive, openedAtBeforeExclusive, measuredAt,
+                sourceSnapshotAt, eligibleTicketCount, breachedTicketCount);
+    }
+
     private void requireAdministrator(Actor actor) {
         Objects.requireNonNull(actor, "actor");
         if (actor.role() != Actor.Role.ADMIN) {
@@ -564,14 +612,18 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     }
 
     private BusinessHoursCalendar loadCalendar(long entityId, long ticketId, TicketHeader header) {
+        return loadCalendar(entityId, ticketId, header.slaZoneId(), header.slaOpensAt(), header.slaClosesAt());
+    }
+
+    private BusinessHoursCalendar loadCalendar(long entityId, long ticketId, String slaZoneId,
+                                               LocalTime opensAt, LocalTime closesAt) {
         Set<DayOfWeek> workingDays = new TreeSet<>(jdbc.query("SELECT day_of_week FROM service_ticket_working_day"
                         + " WHERE entity_id = ? AND ticket_id = ? ORDER BY day_of_week",
                 (rs, row) -> DayOfWeek.valueOf(rs.getString("day_of_week")), entityId, ticketId));
         Set<LocalDate> holidays = new TreeSet<>(jdbc.query("SELECT holiday_date FROM service_ticket_holiday"
                         + " WHERE entity_id = ? AND ticket_id = ? ORDER BY holiday_date",
                 (rs, row) -> rs.getDate("holiday_date").toLocalDate(), entityId, ticketId));
-        return new BusinessHoursCalendar(ZoneId.of(header.slaZoneId()), workingDays,
-                header.slaOpensAt(), header.slaClosesAt(), holidays);
+        return new BusinessHoursCalendar(ZoneId.of(slaZoneId), workingDays, opensAt, closesAt, holidays);
     }
 
     private ServiceSlaPolicy policy(TicketHeader header) {
@@ -600,6 +652,19 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     private record TicketEvent(int eventNumber, String requestKey, String eventType,
                                ServiceTicketState fromState, ServiceTicketState toState,
                                String detail, String actorId, Instant occurredAt) {}
+
+    /** Minimal persisted values needed to evaluate SLA without loading customer, asset, or history details.
+     *
+     * @param ticketId persisted Service ticket identifier
+     * @param openedAt opening instant in UTC
+     * @param targetSeconds whole seconds in the persisted SLA target
+     * @param targetNanos fractional nanoseconds in the persisted SLA target
+     * @param zoneId identifier of the persisted calendar time zone
+     * @param opensAt local calendar opening time
+     * @param closesAt local calendar closing time
+     */
+    private record TicketSlaHeader(long ticketId, Instant openedAt, long targetSeconds, int targetNanos,
+                                   String zoneId, LocalTime opensAt, LocalTime closesAt) {}
 
     private record SkillSnapshotHeader(MappingStatus mappingStatus, String mappingRevision) {}
 
