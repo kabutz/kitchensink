@@ -11,10 +11,10 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 class LicenseSourceConfigurationTest {
     @Test
     void acceptsBlankOrAbsoluteHttpSourceUrls() {
-        assertDoesNotThrow(() -> new UiController(null, null, null, null, null, null, null, null, ""));
-        assertDoesNotThrow(() -> new UiController(null, null, null, null, null, null, null, null,
+        assertDoesNotThrow(() -> new UiController(null, null, null, null, null, null, null, null, null, ""));
+        assertDoesNotThrow(() -> new UiController(null, null, null, null, null, null, null, null, null,
                 "https://example.org/source/revision"));
-        assertDoesNotThrow(() -> new UiController(null, null, null, null, null, null, null, null,
+        assertDoesNotThrow(() -> new UiController(null, null, null, null, null, null, null, null, null,
                 "http://localhost:8080/source"));
     }
 
@@ -24,7 +24,7 @@ class LicenseSourceConfigurationTest {
                 "/source", "javascript:alert(1)", "https://", "https://user:pass@example.org/source"
         }) {
             assertThrows(IllegalArgumentException.class,
-                    () -> new UiController(null, null, null, null, null, null, null, null, value), value);
+                    () -> new UiController(null, null, null, null, null, null, null, null, null, value), value);
         }
     }
 }

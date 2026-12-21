@@ -28,6 +28,8 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -95,6 +97,9 @@ class DashboardMetricsWebTest {
 
     @Autowired
     InventoryService inventory;
+
+    @MockitoSpyBean
+    ProcurementService procurement;
 
     @MockitoSpyBean
     RiskService risk;
@@ -165,8 +170,11 @@ class DashboardMetricsWebTest {
         assertTrue(html.contains("<td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("<th scope=\"row\">Total</th><td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("Current open balances; the selected date sets bucket boundaries"));
-        assertTrue(html.contains("Purchase Pipeline"));
-        assertFalse(html.contains("Purchase Pipeline, Risk Alerts"));
+        String purchasePipelineCard = kpiCard(html, "Purchase Pipeline");
+        assertTrue(purchasePipelineCard.contains(">0</p>"));
+        assertTrue(purchasePipelineCard.contains("Net of tax per PO currency; excludes SUBMITTED"));
+        assertTrue(purchasePipelineCard.contains("href=\"/procurement/orders\""));
+        assertFalse(html.contains("Not yet reported:</strong> <span>Purchase Pipeline"));
         assertFalse(html.contains("Not available to this persona"));
         assertFalse(html.contains("Browse Online Store"));
         assertTrue(html.contains("Balance check"));
@@ -178,6 +186,64 @@ class DashboardMetricsWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertTrue(detailHtml.contains("DAYS_31_60"));
         assertTrue(detailHtml.contains("119.00"));
+    }
+
+    @Test
+    void rendersPurchasePipelinePerCurrencyAndExcludesSubmittedOrdersForSelectedEntity() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity otherEntity = createEntity();
+        PipelineSetup setup = createPipelineSetup(entity);
+        PipelineSetup otherSetup = createPipelineSetup(otherEntity);
+        pricing.setFxRate(ADMIN, entity.id(), "USD", "EUR", AS_OF, new BigDecimal("0.90000000"));
+
+        long eurOrder = createPurchasePipelineOrder(entity, setup, "DASH-PIPE-EUR", "EUR", "2", "10.00");
+        procurement.submitPurchaseOrder(ADMIN, entity.id(), eurOrder);
+        procurement.approvePurchaseOrder(setup.approver(), entity.id(), eurOrder, "Dashboard pipeline fixture");
+
+        long usdOrder = createPurchasePipelineOrder(entity, setup, "DASH-PIPE-USD", "USD", "3", "5.50");
+        procurement.submitPurchaseOrder(ADMIN, entity.id(), usdOrder);
+        procurement.approvePurchaseOrder(setup.approver(), entity.id(), usdOrder, "Dashboard pipeline fixture");
+        procurement.acknowledgePurchaseOrder(ADMIN, entity.id(), usdOrder, "DASH-PIPE-ACK", AS_OF);
+
+        long submittedOrder = createPurchasePipelineOrder(entity, setup, "DASH-PIPE-SUBMITTED", "EUR", "10", "100.00");
+        procurement.submitPurchaseOrder(ADMIN, entity.id(), submittedOrder);
+
+        long otherEntityOrder = createPurchasePipelineOrder(otherEntity, otherSetup, "DASH-PIPE-OTHER", "EUR",
+                "7", "13.00");
+        procurement.submitPurchaseOrder(ADMIN, otherEntity.id(), otherEntityOrder);
+        procurement.approvePurchaseOrder(otherSetup.approver(), otherEntity.id(), otherEntityOrder,
+                "Dashboard pipeline fixture");
+
+        int auditEventsBeforeDashboard = platform.audit(ADMIN).size();
+        String html = dashboardHtml(dashboardSession(entity), null);
+        String card = kpiCard(html, "Purchase Pipeline");
+
+        assertTrue(card.contains("EUR 20.00 · USD 16.50"));
+        assertTrue(card.contains("Net of tax per PO currency; excludes SUBMITTED"));
+        assertTrue(card.contains("href=\"/procurement/orders\""));
+        assertFalse(card.contains("EUR 36.50"));
+        assertFalse(card.contains("1020.00"));
+        assertFalse(card.contains("111.00"));
+        assertFalse(card.contains("ks-kpi-trend"));
+        assertEquals("SUBMITTED", procurement.purchaseOrder(ADMIN, entity.id(), submittedOrder).status());
+        assertEquals(auditEventsBeforeDashboard, platform.audit(ADMIN).size());
+    }
+
+    @Test
+    void reportsPurchasePipelineAsUnavailableWhenSourceRejectsPersona() throws Exception {
+        LegalEntity entity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        doThrow(new SecurityException("forbidden")).when(procurement).purchasePipeline(ADMIN, entity.id());
+
+        String html = dashboardHtml(dashboardSession(entity), null);
+
+        assertFalse(html.contains("<h3>Purchase Pipeline</h3>"));
+        assertTrue(html.contains("Not available to this persona"));
+        assertTrue(html.contains("<span>Purchase Pipeline</span>"));
     }
 
     @Test
@@ -443,6 +509,35 @@ class DashboardMetricsWebTest {
                 .findFirst().orElseThrow();
     }
 
+    private PipelineSetup createPipelineSetup(LegalEntity entity) {
+        String suffix = Long.toString(entity.id());
+        String unitCode = "DASH-PIPE-EA-" + suffix;
+        long supplierId = crm.createAccount(ADMIN, entity.id(), "DASH-PIPE-SUP-" + suffix,
+                "Dashboard pipeline supplier " + suffix, org.kitchensink.erp.crm.api.AccountType.ORGANIZATION,
+                null, null, "DASH-PIPE-VENDOR-" + suffix);
+        catalog.createFamily(ADMIN, entity.id(), "DASH-PIPE-FAM-" + suffix,
+                "Dashboard pipeline family " + suffix);
+        catalog.createCategory(ADMIN, entity.id(), "DASH-PIPE-CAT-" + suffix,
+                "Dashboard pipeline category " + suffix, null);
+        catalog.createUnit(ADMIN, entity.id(), unitCode, "Dashboard each " + suffix, "COUNT", BigDecimal.ONE);
+        long skuId = catalog.createProduct(ADMIN, entity.id(), "DASH-PIPE-SKU-" + suffix,
+                "Dashboard pipeline item " + suffix, "DASH-PIPE-FAM-" + suffix,
+                "DASH-PIPE-CAT-" + suffix, unitCode, TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, entity.id(), skuId, CatalogLifecycle.ACTIVE);
+        String approverId = "dashboard-pipeline-approver-" + suffix;
+        platform.createLocalPersona(ADMIN, approverId, "Dashboard pipeline approver " + suffix, Actor.Role.ADMIN);
+        procurement.configure(ADMIN, entity.id(), new BigDecimal("10000.00"), BigDecimal.ZERO);
+        return new PipelineSetup(supplierId, skuId, unitCode, platform.localActor(approverId));
+    }
+
+    private long createPurchasePipelineOrder(LegalEntity entity, PipelineSetup setup, String reference,
+            String currency, String quantity, String unitPrice) {
+        return procurement.createPurchaseOrder(ADMIN, entity.id(), reference, setup.supplierId(), currency, AS_OF,
+                List.of(new PurchaseOrderLineRequest(setup.skuId(), new BigDecimal(quantity), setup.unitCode(),
+                        new BigDecimal(unitPrice), "Dashboard purchase pipeline fixture")));
+    }
+
     private void createInventoryStock(LegalEntity entity, String categoryPrefix, List<BigDecimal> values) {
         String suffix = Long.toString(entity.id());
         String familyCode = "DASHFAM" + suffix;
@@ -584,5 +679,8 @@ class DashboardMetricsWebTest {
     }
 
     private record SalesSetup(long customerId, String taxCode) {
+    }
+
+    private record PipelineSetup(long supplierId, long skuId, String unitCode, Actor approver) {
     }
 }

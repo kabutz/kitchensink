@@ -4,12 +4,14 @@ package org.kitchensink.erp.app;
 
 import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.net.URI;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -24,6 +26,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.ReportingService;
@@ -76,6 +79,7 @@ public class UiController {
     private final ServiceTicketService serviceTickets;
     private final InventoryService inventory;
     private final ReceivablesService receivables;
+    private final ProcurementService procurement;
     private final RiskService risk;
     private final ReportingService reporting;
     private final String correspondingSourceUrl;
@@ -88,13 +92,14 @@ public class UiController {
      * @param serviceTickets public entity-scoped service ticket counts
      * @param inventory public entity-scoped inventory valuation query
      * @param receivables public entity-scoped aging query
+     * @param procurement public entity-scoped purchase pipeline query
      * @param risk public entity-scoped open incident severity counts
      * @param reporting public entity-scoped financial reporting query
      * @param correspondingSourceUrl URL to the source corresponding to this deployment, or blank
      */
     public UiController(PlatformService platform, AccountingService accounting, SalesService sales,
             ServiceTicketService serviceTickets, InventoryService inventory, ReceivablesService receivables,
-            RiskService risk, ReportingService reporting,
+            ProcurementService procurement, RiskService risk, ReportingService reporting,
             @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
         this.platform = platform;
         this.accounting = accounting;
@@ -102,6 +107,7 @@ public class UiController {
         this.serviceTickets = serviceTickets;
         this.inventory = inventory;
         this.receivables = receivables;
+        this.procurement = procurement;
         this.risk = risk;
         this.reporting = reporting;
         if (!correspondingSourceUrl.isBlank()) {
@@ -177,9 +183,9 @@ public class UiController {
         addInventoryValue(context, kpis, notAuthorized);
         ChartPresentation.CategoryBars inventoryCategories = addInventoryCategories(context, notAuthorized);
         ChartPresentation.AgingDonut agingChart = addAgingReceivables(context, asOf, kpis, notAuthorized);
+        addPurchasePipeline(context, kpis, notAuthorized);
         ChartPresentation.TrendChart salesTrend = addSalesTrend(context, asOf, trendPeriod, notAuthorized);
         addRiskAlerts(context, kpis, notAuthorized);
-        notReported.add("Purchase Pipeline");
         return new DashboardMetrics(List.copyOf(kpis), String.join(", ", notReported),
                 String.join(", ", notAuthorized), agingChart, salesTrend, inventoryCategories);
     }
@@ -260,6 +266,20 @@ public class UiController {
                     null, null, severityBreakdown, "/risk/incidents", null));
         } catch (SecurityException ex) {
             notAuthorized.add("Risk Alerts");
+        }
+    }
+
+    private void addPurchasePipeline(DashboardSelection context, List<DashboardKpi> kpis,
+            List<String> notAuthorized) {
+        try {
+            var pipeline = procurement.purchasePipeline(context.actor(), context.selectedEntity().id());
+            String value = pipeline.isEmpty() ? "0" : pipeline.stream()
+                    .map(line -> purchasePipelineAmount(line.currency(), line.remainingNet()))
+                    .collect(Collectors.joining(" · "));
+            kpis.add(new DashboardKpi("Purchase Pipeline", "orders", "teal", value, null, null,
+                    "Net of tax per PO currency; excludes SUBMITTED", "/procurement/orders", null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Purchase Pipeline");
         }
     }
 
@@ -390,6 +410,13 @@ public class UiController {
 
     private static String currencyAmount(String currency, BigDecimal amount) {
         return currency + " " + amount.toPlainString();
+    }
+
+    private static String purchasePipelineAmount(String currency, BigDecimal amount) {
+        int fractionDigits = Currency.getInstance(currency).getDefaultFractionDigits();
+        BigDecimal displayAmount = fractionDigits < 0 ? amount.stripTrailingZeros()
+                : amount.setScale(fractionDigits, RoundingMode.HALF_UP);
+        return currencyAmount(currency, displayAmount);
     }
 
     private static BigDecimal revenueAmount(FinancialStatement statement, Set<Long> revenueAccounts) {

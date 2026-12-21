@@ -28,7 +28,7 @@
     </th:block>
   </section>
   <p class="ks-dashboard-not-reported" th:if="${!#strings.isEmpty(notReportedMetrics)}">
-    <strong>Not yet reported:</strong> <span th:text="${notReportedMetrics}">Purchase Pipeline</span>
+    <strong>Not yet reported:</strong> <span th:text="${notReportedMetrics}">Revenue YTD</span>
   </p>
   <p class="ks-dashboard-not-authorized" th:if="${!#strings.isEmpty(notAuthorizedMetrics)}">
     <strong>Not available to this persona:</strong> <span th:text="${notAuthorizedMetrics}">Metric</span>
