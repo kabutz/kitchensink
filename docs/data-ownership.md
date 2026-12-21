@@ -396,11 +396,18 @@ not reserve stock or post financial entries. Workflow prompt 23 is the future
 boundary for downstream order and fulfillment effects.
 
 Sales owns the `sales_*` order, line, amendment, reservation-link, return,
-history, commission-setting and invoice-allocation tables introduced by
-V09001. Each record is scoped to a legal entity. CRM customer details, Catalog
-SKU identity and unit, Pricing currency/price/discount/tax, and accepted quote
-line amounts are snapshots captured through public APIs; Sales does not
-re-write those modules' tables.
+history, commission-setting, invoice-allocation, checkout-source and customer-
+commitment tables introduced by V09001 and extended by V09002–V09003. Each
+record is scoped to a legal entity. V09003 adds explicit in-app promise,
+amendment and customer-cancellation events with immutable line snapshots; it
+does not infer or backfill commitments for existing orders. Exact retry keys,
+accepted and Sales-recorded instants, captured entity time zones and
+effectiveness remain Sales-owned evidence, separate from the Sales order
+lifecycle and quantities. CRM customer details, Catalog SKU identity and unit,
+Pricing currency/price/discount/tax, and accepted quote line amounts are
+snapshots captured through public APIs; Sales does not re-write those modules'
+tables. Sales reads accepted-quote cohorts only through Quotations' public
+contract and does not query Quotations-owned tables.
 
 Inventory exclusively owns reservation allocations, batch quantities and
 stock movements. Sales invokes Inventory reservation/release/fulfillment

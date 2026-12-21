@@ -15,6 +15,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -58,9 +59,11 @@ import org.kitchensink.erp.sales.api.SalesCommission;
 import org.kitchensink.erp.sales.api.SalesHistory;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
+import org.kitchensink.erp.sales.api.SalesOrderCustomerCancellationLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesOrderSummary;
 import org.kitchensink.erp.sales.api.SalesPage;
@@ -679,6 +682,139 @@ public final class JdbcSalesService implements SalesService {
         appendOrderHistory(actor, entityId, orderId, order.status(), next,
                 "Line " + lineNumber + " amended: " + note);
         audit(actor, "Sales order line amended: " + order.reference() + " line " + lineNumber);
+    }
+
+    @Override
+    @Transactional
+    public long recordCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                         LocalDate promisedDate) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "customer commitment retry key");
+        LocalDate date = requiredDate(promisedDate, "customer promised date");
+        String hash = payloadHash("PROMISE|" + entityId + "|" + orderId + "|" + date);
+        Long existingId = existingCommitmentEvent(entityId, key, hash);
+        if (existingId != null) {
+            return existingId;
+        }
+
+        SalesOrder order = order(actor, entityId, orderId);
+        if (crm.account(actor, entityId, order.accountId()).creditStatus() != CreditStatus.APPROVED) {
+            throw new IllegalArgumentException("A customer commitment requires approved CRM credit.");
+        }
+        Integer promises = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_commitment_event "
+                        + "WHERE entity_id = ? AND order_id = ? AND event_type = 'PROMISE'",
+                Integer.class, entityId, orderId);
+        if (promises != null && promises != 0) {
+            throw new IllegalArgumentException("A customer commitment already exists for this order.");
+        }
+        String timeZone = platform.entityTimeZone(actor, entityId);
+        ZoneId.of(timeZone);
+        Instant acceptedAt = clock.instant();
+        Instant recordedAt = clock.instant();
+        long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, event_type, "
+                        + "revision_number, request_key, request_hash, customer_accepted_at, recorded_at, promised_date, "
+                        + "entity_time_zone, effective, recorded_by) "
+                        + "VALUES (?, ?, 'PROMISE', 1, ?, ?, ?, ?, ?, ?, TRUE, ?)",
+                entityId, orderId, key, hash, acceptedAt.atOffset(ZoneOffset.UTC),
+                recordedAt.atOffset(ZoneOffset.UTC), date, timeZone, actor.id());
+        for (SalesOrderLine line : order.lines()) {
+            insertCommitmentLine(entityId, orderId, eventId, line, line.orderedQuantity());
+        }
+        audit(actor, "Sales customer commitment recorded for order " + order.reference());
+        return eventId;
+    }
+
+    @Override
+    @Transactional
+    public long amendCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                        LocalDate promisedDate, List<SalesOrderPromiseLineRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "customer commitment amendment retry key");
+        LocalDate date = requiredDate(promisedDate, "amended customer promised date");
+        List<SalesOrderPromiseLineRequest> requestedLines = normalizePromiseLines(lines);
+        String hash = promiseAmendmentHash(orderId, date, requestedLines);
+        Long existingId = existingCommitmentEvent(entityId, key, hash);
+        if (existingId != null) {
+            return existingId;
+        }
+
+        SalesOrder order = order(actor, entityId, orderId);
+        CommitmentRevision prior = currentCommitmentRevision(entityId, orderId);
+        Map<Integer, SalesOrderLine> orderLines = orderLinesByNumber(order);
+        validateCompletePromiseLines(requestedLines, orderLines);
+        int revisionNumber = nextCommitmentRevision(entityId, orderId);
+        String timeZone = platform.entityTimeZone(actor, entityId);
+        ZoneId.of(timeZone);
+        Instant acceptedAt = clock.instant();
+        Instant recordedAt = clock.instant();
+        Instant priorDue = promiseDateStart(prior.promisedDate(), prior.zone());
+        boolean effective = acceptedAt.isBefore(priorDue) && recordedAt.isBefore(priorDue);
+        long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, event_type, "
+                        + "revision_number, previous_revision_id, request_key, request_hash, customer_accepted_at, "
+                        + "recorded_at, promised_date, entity_time_zone, effective, recorded_by) "
+                        + "VALUES (?, ?, 'AMENDMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, revisionNumber, prior.id(), key, hash, acceptedAt.atOffset(ZoneOffset.UTC),
+                recordedAt.atOffset(ZoneOffset.UTC), date, timeZone, effective, actor.id());
+        for (SalesOrderPromiseLineRequest requested : requestedLines) {
+            SalesOrderLine line = orderLines.get(requested.lineNumber());
+            insertCommitmentLine(entityId, orderId, eventId, line, requested.promisedQuantity());
+        }
+        audit(actor, "Sales customer commitment amended for order " + order.reference());
+        return eventId;
+    }
+
+    @Override
+    @Transactional
+    public long recordCustomerCancellation(Actor actor, long entityId, long orderId, String requestKey,
+                                           List<SalesOrderCustomerCancellationLineRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "customer cancellation retry key");
+        List<SalesOrderCustomerCancellationLineRequest> requestedLines = normalizeCustomerCancellationLines(lines);
+        String hash = customerCancellationHash(orderId, requestedLines);
+        Long existingId = existingCommitmentEvent(entityId, key, hash);
+        if (existingId != null) {
+            return existingId;
+        }
+
+        SalesOrder order = order(actor, entityId, orderId);
+        CommitmentRevision prior = currentCommitmentRevision(entityId, orderId);
+        Map<Integer, SalesOrderLine> orderLines = orderLinesByNumber(order);
+        Map<Integer, BigDecimal> promisedQuantities = commitmentQuantities(entityId, orderId, prior.id());
+        Map<Integer, BigDecimal> cancelledQuantities = effectiveCustomerCancellationQuantities(
+                entityId, orderId, prior.id());
+        for (SalesOrderCustomerCancellationLineRequest requested : requestedLines) {
+            BigDecimal promised = promisedQuantities.get(requested.lineNumber());
+            if (promised == null || !orderLines.containsKey(requested.lineNumber())) {
+                throw new IllegalArgumentException("Customer cancellation line is not part of the current commitment.");
+            }
+            BigDecimal previouslyCancelled = cancelledQuantities.getOrDefault(requested.lineNumber(), BigDecimal.ZERO);
+            if (requested.cancelledQuantity().compareTo(promised.subtract(previouslyCancelled)) > 0) {
+                throw new IllegalArgumentException("Customer cancellation exceeds the remaining committed quantity.");
+            }
+        }
+
+        Instant acceptedAt = clock.instant();
+        Instant recordedAt = clock.instant();
+        Instant priorDue = promiseDateStart(prior.promisedDate(), prior.zone());
+        boolean effective = acceptedAt.isBefore(priorDue) && recordedAt.isBefore(priorDue);
+        long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, event_type, "
+                        + "previous_revision_id, request_key, request_hash, customer_accepted_at, recorded_at, promised_date, "
+                        + "entity_time_zone, effective, recorded_by) "
+                        + "VALUES (?, ?, 'CUSTOMER_CANCELLATION', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, prior.id(), key, hash, acceptedAt.atOffset(ZoneOffset.UTC),
+                recordedAt.atOffset(ZoneOffset.UTC), prior.promisedDate(), prior.zone().getId(), effective, actor.id());
+        for (SalesOrderCustomerCancellationLineRequest requested : requestedLines) {
+            insertCustomerCancellationLine(entityId, orderId, eventId, orderLines.get(requested.lineNumber()),
+                    requested.cancelledQuantity());
+        }
+        audit(actor, "Sales customer cancellation recorded for order " + order.reference());
+        return eventId;
     }
 
     @Override
@@ -1488,6 +1624,173 @@ public final class JdbcSalesService implements SalesService {
         }
     }
 
+    private Long existingCommitmentEvent(long entityId, String requestKey, String requestHash) {
+        List<CommitmentReplay> existing = jdbc.query("SELECT id, request_hash FROM sales_order_commitment_event "
+                        + "WHERE entity_id = ? AND request_key = ?",
+                (rs, row) -> new CommitmentReplay(rs.getLong("id"), rs.getString("request_hash")),
+                entityId, requestKey);
+        if (existing.isEmpty()) {
+            return null;
+        }
+        CommitmentReplay replay = existing.getFirst();
+        if (!requestHash.equals(replay.requestHash())) {
+            throw new IllegalArgumentException("Customer commitment retry key already belongs to another request.");
+        }
+        return replay.id();
+    }
+
+    private CommitmentRevision currentCommitmentRevision(long entityId, long orderId) {
+        return jdbc.query("SELECT id, revision_number, promised_date, entity_time_zone "
+                                + "FROM sales_order_commitment_event WHERE entity_id = ? AND order_id = ? "
+                                + "AND event_type IN ('PROMISE', 'AMENDMENT') AND effective = TRUE "
+                                + "ORDER BY revision_number DESC LIMIT 1",
+                        (rs, row) -> new CommitmentRevision(rs.getLong("id"), rs.getInt("revision_number"),
+                                rs.getDate("promised_date").toLocalDate(),
+                                ZoneId.of(rs.getString("entity_time_zone"))), entityId, orderId).stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("An accepted customer commitment is required."));
+    }
+
+    private int nextCommitmentRevision(long entityId, long orderId) {
+        Integer revision = jdbc.queryForObject("SELECT COALESCE(MAX(revision_number), 0) + 1 "
+                + "FROM sales_order_commitment_event WHERE entity_id = ? AND order_id = ?",
+                Integer.class, entityId, orderId);
+        return revision == null ? 1 : revision;
+    }
+
+    private static Instant promiseDateStart(LocalDate promisedDate, ZoneId timeZone) {
+        try {
+            return promisedDate.atStartOfDay(timeZone).toInstant();
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Promised date cannot be represented in its captured time zone.", ex);
+        }
+    }
+
+    private static Map<Integer, SalesOrderLine> orderLinesByNumber(SalesOrder order) {
+        Map<Integer, SalesOrderLine> lines = new HashMap<>();
+        for (SalesOrderLine line : order.lines()) {
+            lines.put(line.lineNumber(), line);
+        }
+        return lines;
+    }
+
+    private List<SalesOrderPromiseLineRequest> normalizePromiseLines(List<SalesOrderPromiseLineRequest> requests) {
+        if (requests == null || requests.isEmpty() || requests.size() > 100) {
+            throw new IllegalArgumentException("A commitment amendment needs 1–100 order lines.");
+        }
+        Map<Integer, SalesOrderPromiseLineRequest> unique = new HashMap<>();
+        for (SalesOrderPromiseLineRequest request : requests) {
+            if (request == null || request.lineNumber() < 1) {
+                throw new IllegalArgumentException("Commitment line numbers must be positive.");
+            }
+            BigDecimal promised = quantity(request.promisedQuantity(), "promised quantity");
+            if (unique.putIfAbsent(request.lineNumber(),
+                    new SalesOrderPromiseLineRequest(request.lineNumber(), promised)) != null) {
+                throw new IllegalArgumentException("A commitment amendment cannot repeat an order line.");
+            }
+        }
+        List<SalesOrderPromiseLineRequest> normalized = unique.values().stream()
+                .sorted((first, second) -> Integer.compare(first.lineNumber(), second.lineNumber()))
+                .toList();
+        if (normalized.stream().noneMatch(line -> line.promisedQuantity().signum() > 0)) {
+            throw new IllegalArgumentException("A commitment amendment must retain positive promised quantity.");
+        }
+        return normalized;
+    }
+
+    private List<SalesOrderCustomerCancellationLineRequest> normalizeCustomerCancellationLines(
+            List<SalesOrderCustomerCancellationLineRequest> requests) {
+        if (requests == null || requests.isEmpty() || requests.size() > 100) {
+            throw new IllegalArgumentException("A customer cancellation needs 1–100 order lines.");
+        }
+        Map<Integer, SalesOrderCustomerCancellationLineRequest> unique = new HashMap<>();
+        for (SalesOrderCustomerCancellationLineRequest request : requests) {
+            if (request == null || request.lineNumber() < 1) {
+                throw new IllegalArgumentException("Customer cancellation line numbers must be positive.");
+            }
+            BigDecimal cancelled = positiveQuantity(request.cancelledQuantity(), "customer-cancelled quantity");
+            if (unique.putIfAbsent(request.lineNumber(), new SalesOrderCustomerCancellationLineRequest(
+                    request.lineNumber(), cancelled)) != null) {
+                throw new IllegalArgumentException("A customer cancellation cannot repeat an order line.");
+            }
+        }
+        return unique.values().stream()
+                .sorted((first, second) -> Integer.compare(first.lineNumber(), second.lineNumber()))
+                .toList();
+    }
+
+    private static void validateCompletePromiseLines(List<SalesOrderPromiseLineRequest> requested,
+                                                      Map<Integer, SalesOrderLine> orderLines) {
+        if (requested.size() != orderLines.size()) {
+            throw new IllegalArgumentException("A commitment amendment must include every current order line.");
+        }
+        for (SalesOrderPromiseLineRequest line : requested) {
+            SalesOrderLine orderLine = orderLines.get(line.lineNumber());
+            if (orderLine == null || line.promisedQuantity().compareTo(orderLine.orderedQuantity()) > 0) {
+                throw new IllegalArgumentException("Amended commitment quantity must match an order line and not "
+                        + "exceed its ordered quantity.");
+            }
+        }
+    }
+
+    private void insertCommitmentLine(long entityId, long orderId, long eventId,
+                                      SalesOrderLine line, BigDecimal promisedQuantity) {
+        jdbc.update("INSERT INTO sales_order_commitment_line (entity_id, order_id, event_id, line_number, sku_id, "
+                        + "sku_code, description, promised_quantity, unit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                promisedQuantity, line.unitCode());
+    }
+
+    private void insertCustomerCancellationLine(long entityId, long orderId, long eventId,
+                                                 SalesOrderLine line, BigDecimal cancelledQuantity) {
+        jdbc.update("INSERT INTO sales_order_customer_cancellation_line (entity_id, order_id, event_id, line_number, "
+                        + "sku_id, sku_code, description, cancelled_quantity, unit_code) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                cancelledQuantity, line.unitCode());
+    }
+
+    private Map<Integer, BigDecimal> commitmentQuantities(long entityId, long orderId, long eventId) {
+        Map<Integer, BigDecimal> quantities = new HashMap<>();
+        jdbc.query("SELECT line_number, promised_quantity FROM sales_order_commitment_line "
+                        + "WHERE entity_id = ? AND order_id = ? AND event_id = ?",
+                (rs, row) -> quantities.put(rs.getInt("line_number"), rs.getBigDecimal("promised_quantity")),
+                entityId, orderId, eventId);
+        return quantities;
+    }
+
+    private Map<Integer, BigDecimal> effectiveCustomerCancellationQuantities(long entityId, long orderId,
+                                                                              long revisionId) {
+        Map<Integer, BigDecimal> quantities = new HashMap<>();
+        jdbc.query("SELECT c.line_number, SUM(c.cancelled_quantity) AS cancelled_quantity "
+                        + "FROM sales_order_customer_cancellation_line c JOIN sales_order_commitment_event e "
+                        + "ON e.entity_id = c.entity_id AND e.order_id = c.order_id AND e.id = c.event_id "
+                        + "WHERE c.entity_id = ? AND c.order_id = ? AND e.previous_revision_id = ? "
+                        + "AND e.event_type = 'CUSTOMER_CANCELLATION' AND e.effective = TRUE "
+                        + "GROUP BY c.line_number",
+                (rs, row) -> quantities.put(rs.getInt("line_number"), rs.getBigDecimal("cancelled_quantity")),
+                entityId, orderId, revisionId);
+        return quantities;
+    }
+
+    private String promiseAmendmentHash(long orderId, LocalDate promisedDate,
+                                        List<SalesOrderPromiseLineRequest> lines) {
+        StringBuilder payload = new StringBuilder("AMENDMENT|").append(orderId).append('|').append(promisedDate);
+        for (SalesOrderPromiseLineRequest line : lines) {
+            payload.append('|').append(line.lineNumber()).append(':').append(decimal(line.promisedQuantity()));
+        }
+        return payloadHash(payload.toString());
+    }
+
+    private String customerCancellationHash(long orderId,
+                                            List<SalesOrderCustomerCancellationLineRequest> lines) {
+        StringBuilder payload = new StringBuilder("CUSTOMER_CANCELLATION|").append(orderId);
+        for (SalesOrderCustomerCancellationLineRequest line : lines) {
+            payload.append('|').append(line.lineNumber()).append(':').append(decimal(line.cancelledQuantity()));
+        }
+        return payloadHash(payload.toString());
+    }
+
     /** Calculates the exclusive end of an accepted quote's 30-elapsed-day observation window.
      * @param acceptedQuote source quote with a positive identifier, revision and acceptance instant
      * @return the exclusive observation-window end instant
@@ -2040,6 +2343,12 @@ public final class JdbcSalesService implements SalesService {
         }
         return key.longValue();
     }
+
+    /** Existing commitment request identity and canonical payload hash. */
+    private record CommitmentReplay(long id, String requestHash) {}
+
+    /** Latest effective promise revision used to decide amendment and cancellation timing. */
+    private record CommitmentRevision(long id, int revisionNumber, LocalDate promisedDate, ZoneId zone) {}
 
     private record OrderHeader(long id, long entityId, String reference, long accountId, String accountName,
                                SalesOrderStatus status, String currency, LocalDate orderDate, long priceBookId,

@@ -141,6 +141,56 @@ public interface SalesService {
     void amendLine(Actor actor, long entityId, long orderId, int lineNumber,
                    BigDecimal newOrderedQuantity, BigDecimal newUnitPrice, String reason);
 
+    /**
+     * Records an explicit simulated in-app customer commitment for an order whose current CRM credit decision is
+     * APPROVED. Sales snapshots every current order line, the promised date and the entity zone; it does not change
+     * order status or quantities. Sales captures accepted and recorded instants from its trusted Clock; callers
+     * cannot supply backdated times or an external document reference.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param orderId order with approved CRM credit
+     * @param requestKey stable entity-scoped idempotency key
+     * @param promisedDate customer-promised order date
+     * @return stable commitment event identifier, including on an exact retry
+     * @throws IllegalArgumentException if the order, request key or date is invalid or a commitment already exists
+     * @throws SecurityException if the actor cannot change Sales in this entity
+     */
+    long recordCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                  LocalDate promisedDate);
+
+    /**
+     * Appends a complete customer-accepted promise amendment without changing Sales order quantities or status.
+     * The revision is effective for reporting only when both acceptance and database recording occur before the
+     * prior promised date begins in that revision's captured zone; later events remain recorded but ineffective.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param orderId order with an accepted customer commitment
+     * @param requestKey stable entity-scoped idempotency key
+     * @param promisedDate amended customer-promised order date
+     * @param lines new committed quantity for every current order line; zero retains a line with no promised units
+     * @return stable amendment event identifier, including on an exact retry
+     * @throws IllegalArgumentException if the request, line snapshot or timing is invalid
+     * @throws SecurityException if the actor cannot change Sales in this entity
+     */
+    long amendCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                 LocalDate promisedDate, List<SalesOrderPromiseLineRequest> lines);
+
+    /**
+     * Appends customer-accepted quantities for selected order lines without changing Sales order state or quantities.
+     * A cancellation reduces the effective commitment only when acceptance and database recording both precede the
+     * prior promised date in its captured zone; later cancellations remain recorded but ineffective.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param orderId order with an accepted customer commitment
+     * @param requestKey stable entity-scoped idempotency key
+     * @param lines positive customer-cancelled quantities on distinct committed lines
+     * @return stable customer-cancellation event identifier, including on an exact retry
+     * @throws IllegalArgumentException if the request, line quantity or remaining committed quantity is invalid
+     * @throws SecurityException if the actor cannot change Sales in this entity
+     */
+    long recordCustomerCancellation(Actor actor, long entityId, long orderId, String requestKey,
+                                    List<SalesOrderCustomerCancellationLineRequest> lines);
+
     /** Reserves an exact order-line quantity in Inventory using a stable retry key. */
     long reserveLine(Actor actor, long entityId, long orderId, int lineNumber, String requestKey,
                      BigDecimal quantity, LocalDate reservedOn, String lotCode, String serialCode);
