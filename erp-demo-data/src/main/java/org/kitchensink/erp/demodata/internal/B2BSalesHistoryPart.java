@@ -171,7 +171,9 @@ public final class B2BSalesHistoryPart implements DemoPart {
                 context.endDate(), buyers, products, random);
         List<StockItemRequest> stockLines = openingStock(actor, entity.id(), bin.id(), products,
                 completedOrders, openOrders, months.size());
-        int movementCount = postOpeningStock(actor, entity.id(), bin.id(), stockLines, context.historyStartsOn());
+        int openingStockJournals = postOpeningStock(actor, entity.id(), bin.id(), stockLines,
+                context.historyStartsOn());
+        int movementCount = openingStockJournals;
 
         List<InvoiceRecord> invoices = new ArrayList<>(completedOrders.size());
         for (PlannedOrder order : completedOrders) {
@@ -212,7 +214,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
             crm.setCreditStatus(actor, entity.id(), buyers.getFirst().account().id(), CreditStatus.ON_HOLD);
         }
         return new DemoCounts(0, 0, 0, 0, 0, 0, movementCount, 0,
-                newOrders, invoices.size(), paymentCount, 0);
+                newOrders, invoices.size(), paymentCount, openingStockJournals);
     }
 
     private List<B2BBuyer> b2bBuyers(Actor actor, long entityId) {
@@ -585,8 +587,9 @@ public final class B2BSalesHistoryPart implements DemoPart {
                                  List<StockItemRequest> receiptLines, LocalDate startsOn) {
         if (receiptLines.isEmpty()) return 0;
         long receipt = inventory.createReceipt(actor, entityId, "B2B-REC-" + shortCode(), binId, startsOn,
-                "Physical-only B2B demo stock receipt", receiptLines);
+                "B2B demo opening stock receipt", receiptLines);
         inventory.postReceipt(actor, entityId, receipt);
+        DemoOpeningStockPosting.post(actor, entityId, receipt, inventory, accounting, platform);
         return 1;
     }
 

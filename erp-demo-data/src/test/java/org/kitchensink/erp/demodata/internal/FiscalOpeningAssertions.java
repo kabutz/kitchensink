@@ -81,10 +81,12 @@ final class FiscalOpeningAssertions {
             assertEquals("1200", accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).code());
             assertEquals("2300", accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).code());
             assertEquals("5000", accounting.requireMappedAccount(actor, entity.id(), AccountRole.COGS).code());
-            var journalPage = accounting.searchJournals(actor, entity.id(), "DEMO-OPEN", JournalStatus.POSTED, 0, 10);
-            assertEquals(1, journalPage.entries().size(), entity.code() + " opening-journal count");
-            assertFalse(journalPage.hasNext());
-            JournalEntry opening = journalPage.entries().getFirst();
+            var openingSource = accounting.sourceJournals(actor, entity.id(), "OPENING",
+                    "DEMO-OPENING-" + entity.code(), 0, 1);
+            assertEquals(1L, openingSource.totalJournalCount(), entity.code() + " cash opening-journal count");
+            assertEquals(1, openingSource.journals().entries().size());
+            assertFalse(openingSource.journals().hasNext());
+            JournalEntry opening = openingSource.journals().entries().getFirst();
             assertEquals(entity.id(), opening.entityId());
             assertEquals("OPEN-" + entity.code().substring("DEMO-".length()), opening.reference());
             assertEquals("OPENING", opening.sourceType());

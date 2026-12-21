@@ -107,7 +107,7 @@ class DemoDataTinyPageTest {
                 .andReturn().getResponse().getContentAsString().replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ");
         assertTrue(done.contains("Time taken 2 min 3.456 s"), done);
         assertTrue(done.contains(defaultEndDate.toString()) && done.contains("66 SKUs"), done);
-        assertTrue(done.contains("total stock still does not reconcile to its ledger account")
+        assertTrue(done.contains("on-hand plus dispatched in-transit value reconciles to Inventory")
                 && done.contains("Shipment cost of sales is posted through Workflow and appears in profit"), done);
         for (String story : java.util.List.of("A supplier whose deliveries are getting later",
                 "A failed inspection and its consequences", "A large customer who has stopped paying",
@@ -115,7 +115,7 @@ class DemoDataTinyPageTest {
                 "A project running over budget")) {
             assertTrue(done.contains(story), story);
         }
-        assertTrue(done.contains("26 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("25 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
