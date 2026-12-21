@@ -83,6 +83,11 @@ public class JdbcProcurementService implements ProcurementService {
                     rs.getBigDecimal("received_quantity"), rs.getBigDecimal("returned_quantity"),
                     rs.getBigDecimal("cancelled_quantity"), rs.getString("unit_code"),
                     rs.getBigDecimal("unit_price"), rs.getBigDecimal("landed_cost_estimate"));
+    private static final RowMapper<SupplierReturn> SUPPLIER_RETURN_ROW = (rs, row) ->
+            new SupplierReturn(rs.getLong("id"), rs.getString("reference"), rs.getLong("receipt_id"),
+                    rs.getInt("line_number"), rs.getBigDecimal("quantity"),
+                    rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status"),
+                    rs.getBoolean("financially_posted"));
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final CrmService crm;
@@ -1205,11 +1210,8 @@ public class JdbcProcurementService implements ProcurementService {
         LocalDate date = date(returnedOn, "Return date");
         String note = required(reason, 240, "Return reason");
         List<SupplierReturn> previous = jdbc.query("SELECT id, reference, receipt_id, line_number, quantity, "
-                        + "returned_on, reason, status FROM procurement_supplier_return "
-                        + "WHERE entity_id = ? AND reference = ?",
-                (rs, row) -> new SupplierReturn(rs.getLong("id"), rs.getString("reference"),
-                        rs.getLong("receipt_id"), rs.getInt("line_number"), rs.getBigDecimal("quantity"),
-                        rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status")),
+                        + "returned_on, reason, status, financially_posted FROM procurement_supplier_return "
+                        + "WHERE entity_id = ? AND reference = ?", SUPPLIER_RETURN_ROW,
                 entityId, ref);
         if (!previous.isEmpty()) {
             SupplierReturn prior = previous.getFirst();
@@ -1245,6 +1247,41 @@ public class JdbcProcurementService implements ProcurementService {
     }
 
     @Override
+    public SupplierReturn supplierReturn(Actor actor, long entityId, long supplierReturnId) {
+        authorizeRead(actor, entityId);
+        return jdbc.query("SELECT r.id, r.reference, r.receipt_id, r.line_number, r.quantity, r.returned_on, "
+                        + "r.reason, CASE WHEN EXISTS (SELECT 1 FROM procurement_supplier_return_reversal x "
+                        + "WHERE x.entity_id = r.entity_id AND x.supplier_return_id = r.id) "
+                        + "THEN 'REVERSED' ELSE r.status END AS status, r.financially_posted "
+                        + "FROM procurement_supplier_return r WHERE r.entity_id = ? AND r.id = ?",
+                SUPPLIER_RETURN_ROW, entityId, supplierReturnId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Vendor return not found."));
+    }
+
+    @Override
+    @Transactional
+    public void markSupplierReturnFinanciallyPosted(Actor actor, long entityId, long supplierReturnId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        SupplierReturn supplierReturn = supplierReturn(actor, entityId, supplierReturnId);
+        if (supplierReturn.status().equals("REVERSED")) {
+            throw new IllegalArgumentException("A reversed vendor return cannot be financially posted.");
+        }
+        if (supplierReturn.financiallyPosted()) {
+            return;
+        }
+        int updated = jdbc.update("UPDATE procurement_supplier_return SET financially_posted = TRUE "
+                        + "WHERE entity_id = ? AND id = ? AND financially_posted = FALSE",
+                entityId, supplierReturnId);
+        if (updated != 1) {
+            throw new IllegalStateException("Vendor return changed while marking it financially posted.");
+        }
+        history(actor, entityId, "RETURN", supplierReturnId, "FINANCIALLY_POSTED",
+                "Workflow financial posting recorded");
+        audit(actor, "Vendor return financially posted by Workflow: " + supplierReturn.reference());
+    }
+
+    @Override
     @Transactional
     public long reverseSupplierReturn(Actor actor, long entityId, long supplierReturnId, String reference,
                                       LocalDate reversedOn, String reason) {
@@ -1266,12 +1303,17 @@ public class JdbcProcurementService implements ProcurementService {
             }
             return prior.id();
         }
-        ReturnForReversal original = jdbc.query("SELECT receipt_id, line_number, quantity, returned_on "
+        ReturnForReversal original = jdbc.query("SELECT receipt_id, line_number, quantity, returned_on, "
+                        + "financially_posted "
                         + "FROM procurement_supplier_return WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new ReturnForReversal(rs.getLong("receipt_id"), rs.getInt("line_number"),
-                        rs.getBigDecimal("quantity"), rs.getDate("returned_on").toLocalDate()),
+                        rs.getBigDecimal("quantity"), rs.getDate("returned_on").toLocalDate(),
+                        rs.getBoolean("financially_posted")),
                 entityId, supplierReturnId).stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Vendor return not found."));
+        if (original.financiallyPosted()) {
+            throw new IllegalArgumentException("A financially posted vendor return cannot be reversed.");
+        }
         if (date.isBefore(original.returnedOn())) {
             throw new IllegalArgumentException("Return reversal date cannot precede the vendor return.");
         }
@@ -1321,11 +1363,10 @@ public class JdbcProcurementService implements ProcurementService {
         List<SupplierReturn> records = jdbc.query("SELECT r.id, r.reference, r.receipt_id, r.line_number, "
                         + "r.quantity, r.returned_on, r.reason, CASE WHEN EXISTS (SELECT 1 "
                         + "FROM procurement_supplier_return_reversal x WHERE x.entity_id = r.entity_id "
-                        + "AND x.supplier_return_id = r.id) THEN 'REVERSED' ELSE r.status END AS status" + from
+                        + "AND x.supplier_return_id = r.id) THEN 'REVERSED' ELSE r.status END AS status, "
+                        + "r.financially_posted" + from
                         + " ORDER BY r.returned_on DESC, r.id DESC LIMIT ? OFFSET ?",
-                (rs, row) -> new SupplierReturn(rs.getLong("id"), rs.getString("reference"),
-                        rs.getLong("receipt_id"), rs.getInt("line_number"), rs.getBigDecimal("quantity"),
-                        rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status")),
+                SUPPLIER_RETURN_ROW,
                 entityId, filter, filter, filter, filter, filter, filter, size, (long) page * size);
         long total = count("SELECT COUNT(*)" + from, entityId, filter, filter, filter, filter, filter, filter);
         return new ProcurementPage<>(records, total, page, size, (long) (page + 1) * size < total);
@@ -1840,7 +1881,8 @@ public class JdbcProcurementService implements ProcurementService {
                                          long supplierId, String supplierName, String sourceKey,
                                          String reference, LocalDate receivedOn) {}
     private record ReturnReversalSnapshot(long id, long supplierReturnId, LocalDate reversedOn, String reason) {}
-    private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn) {}
+    private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn,
+                                    boolean financiallyPosted) {}
     private record ReceiptInput(PurchaseOrderLine orderLine, BigDecimal quantity, String unitCode,
                                 BigDecimal baseQuantity,
                                 String lotCode, String serial, String sourceCurrency,

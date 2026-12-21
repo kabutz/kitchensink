@@ -36,6 +36,7 @@ import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
 import org.kitchensink.erp.procurement.api.SupplierOfferLine;
+import org.kitchensink.erp.procurement.api.SupplierReturn;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.test.annotation.DirtiesContext;
@@ -48,8 +49,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Database-backed procurement rule and workflow tests with isolated transaction rollback. */
 @SpringBootTest(classes = ProcurementTestApplication.class, properties = {
@@ -79,6 +82,7 @@ class ProcurementServiceTest {
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private MockMvc mvc;
     private long supplierOne;
     private long supplierTwo;
@@ -331,6 +335,142 @@ class ProcurementServiceTest {
                 + "WHERE entity_id = 1 AND document_type = 'RETURN'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
                 Integer.class));
+    }
+
+    /** PROC-RETURN-POSTED-01: reads are entity-scoped and Workflow posting state joins the caller transaction. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierReturnReadAndFinancialPostedGuardAreEntityScopedAndTransactional() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-POSTED", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("4"), "EA",
+                        new BigDecimal("40.00"), "Financial posting guard fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-POSTED", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-POSTED-DELIVERY",
+                "RCV-RETURN-POSTED", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", "")));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-POSTED-ORIGINAL",
+                new BigDecimal("2"), TODAY, "Supplier return awaiting Workflow posting");
+        SupplierReturn initial = procurement.supplierReturn(admin, 1, returned);
+
+        assertEquals(returned, initial.id());
+        assertEquals("RECORDED", initial.status());
+        assertFalse(initial.financiallyPosted());
+        assertEquals(initial, procurement.supplierReturn(platform.localActor("viewer"), 1, returned));
+        assertEquals(initial, procurement.searchSupplierReturns(admin, 1, "RETURN-POSTED-ORIGINAL", 0, 10)
+                .entries().getFirst());
+        assertThrows(IllegalArgumentException.class, () -> procurement.supplierReturn(admin, 1, 999999));
+        assertThrows(SecurityException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(platform.localActor("viewer"), 1, returned));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(admin, 1, 999999));
+
+        platform.createLegalEntity(admin, "RETURN-POSTED-OTHER", "Other return posting books", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("RETURN-POSTED-OTHER")).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> procurement.supplierReturn(admin, otherEntity, returned));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(admin, otherEntity, returned));
+
+        int historyBeforeRollback = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned);
+        int auditBeforeRollback = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+            assertTrue(procurement.supplierReturn(admin, 1, returned).financiallyPosted());
+            status.setRollbackOnly();
+        });
+        assertFalse(procurement.supplierReturn(admin, 1, returned).financiallyPosted());
+        assertEquals(historyBeforeRollback, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned));
+        assertEquals(auditBeforeRollback, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+        SupplierReturn posted = procurement.supplierReturn(admin, 1, returned);
+        assertTrue(posted.financiallyPosted());
+        assertEquals(posted, procurement.searchSupplierReturns(admin, 1, "RETURN-POSTED-ORIGINAL", 0, 10)
+                .entries().getFirst());
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, returned,
+                "RETURN-POSTED-REVERSAL", TODAY.plusDays(1), "Posted supplier return cannot be reversed"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_return_reversal "
+                + "WHERE entity_id = 1 AND supplier_return_id = ?", Integer.class, returned));
+        assertEquals(new BigDecimal("2.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+
+        int historyAfterPosting = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned);
+        int auditAfterPosting = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+        assertEquals(historyAfterPosting, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned));
+        assertEquals(auditAfterPosting, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        long anotherReturn = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-POSTED-REVERSIBLE",
+                BigDecimal.ONE, TODAY, "Unposted return");
+        procurement.reverseSupplierReturn(admin, 1, anotherReturn, "RETURN-POSTED-REVERSIBLE-REV",
+                TODAY.plusDays(1), "Still record-only");
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(admin, 1, anotherReturn));
+    }
+
+    /** PROC-RETURN-POSTED-02: posting and record-only reversal cannot both win a concurrent race. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void concurrentSupplierReturnPostingAndReversalAllowOnlyOneTransition() throws Exception {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-POSTED-RACE", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("40.00"), "Concurrent posting fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-POSTED-RACE", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-POSTED-RACE-DELIVERY",
+                "RCV-RETURN-POSTED-RACE", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", "", "")));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-POSTED-RACE-ORIGINAL",
+                BigDecimal.ONE, TODAY, "Concurrent posting and reversal fixture");
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> post = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                try {
+                    procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+                    return true;
+                } catch (IllegalArgumentException rejected) {
+                    return false;
+                }
+            };
+            java.util.concurrent.Callable<Boolean> reverse = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                try {
+                    procurement.reverseSupplierReturn(admin, 1, returned, "RETURN-POSTED-RACE-REV",
+                            TODAY.plusDays(1), "Concurrent posting and reversal fixture");
+                    return true;
+                } catch (IllegalArgumentException rejected) {
+                    return false;
+                }
+            };
+            var posting = executor.submit(post);
+            var reversal = executor.submit(reverse);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            boolean posted = posting.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            boolean reversed = reversal.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(posted ^ reversed);
+        }
+        SupplierReturn result = procurement.supplierReturn(admin, 1, returned);
+        boolean reversed = result.status().equals("REVERSED");
+        assertTrue(result.financiallyPosted() ^ reversed);
+        assertEquals(reversed ? 1 : 0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM procurement_supplier_return_reversal WHERE entity_id = 1 "
+                        + "AND supplier_return_id = ?", Integer.class, returned));
+        assertEquals(reversed ? BigDecimal.ZERO.setScale(6) : BigDecimal.ONE.setScale(6),
+                procurement.purchaseOrder(admin, 1, order).lines().getFirst().returnedQuantity());
     }
 
     /** PROC-RETURN-REV-01: return reversals are immutable, netted once, and safe to replay. */
