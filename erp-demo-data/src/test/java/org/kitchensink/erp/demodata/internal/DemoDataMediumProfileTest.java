@@ -24,6 +24,7 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
@@ -36,6 +37,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/storefront/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/payables/db/migration,"
+                + "classpath:META-INF/kitchensink/treasury/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
                 + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
@@ -59,6 +61,7 @@ class DemoDataMediumProfileTest {
     @Autowired AccountingService accounting;
     @Autowired PricingService pricing;
     @Autowired PayablesService payables;
+    @Autowired TreasuryService treasury;
     @Autowired RiskService risk;
     @Autowired StorefrontService storefront;
     @Autowired JdbcTemplate jdbc;
@@ -69,15 +72,18 @@ class DemoDataMediumProfileTest {
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
         var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
-                procurement, receivables, accounting);
+                procurement, receivables, payables, accounting);
+        var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
+                payables, treasury, accounting);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
+        reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
 
-        assertEquals("loader-engine-v16", run.version());
+        assertEquals("loader-engine-v17", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -86,6 +92,8 @@ class DemoDataMediumProfileTest {
         assertEquals(200, run.suppliers());
         assertEquals(7_503, run.salesOrders());
         assertEquals(7_375, run.receivableInvoices());
+        assertEquals(300, run.payableInvoices());
+        assertEquals(3, run.payablePayments());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertEquals(7_746, run.movements());
@@ -119,6 +127,9 @@ class DemoDataMediumProfileTest {
         assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()), salesOrderCounts);
         assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run), invoiceCounts);
         assertEquals(run.receivablePayments(), paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(3, supplierPayables.size());
+        assertEquals(300, run.payableInvoices());
+        assertEquals(3, run.payablePayments());
         reporter.publishEntry("medium-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
                 + "; categories " + categoryCounts);

@@ -5,7 +5,8 @@ AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
 #826, B2B Sales/Receivables parts from #828, Retail history from #829, purchase history
 from #830, and Workflow purchase-receipt posting from #1149. Risk and pending-approval
-content comes from #831.
+content comes from #831; receipt-matched supplier invoices and payments come from
+#1150 (REQ-0002-R13 stage 2).
 
 ## Sizes and end date
 
@@ -83,8 +84,9 @@ peak. It posts one Receivables invoice per completed shipment, reconciles the
 subledger to account `1100`, and leaves loadable Small/Medium profiles with
 balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
 Stock receipts cover planned Retail demand and a three-month reserve; these physical
-movements do not create Inventory/COGS journals. No Retail B2B, PO-matched supplier
-invoices or COGS/stock-cost journals are created.
+movements do not create Inventory/COGS journals. No Retail B2B or shipment COGS
+journals are created. Supplier invoices are recorded later only for posted
+purchase-history receipts.
 
 `PurchaseHistoryPart` runs at orders 400–402 after all Sales history. Per entity it
 creates the profile's target count of approved, supplier-acknowledged orders from
@@ -97,8 +99,22 @@ which creates matching Inventory movements and receipt-accrual journals from
 immutable receipt valuations. The Small and
 Medium integration tests report each company's stock-month and open-purchase-week
 ratios and verify two-to-four months of stock and four-to-eight weeks outstanding.
-These receipts do not create PO-matched supplier invoices or payments; their
-Inventory debits and receipt-accrual credits remain outstanding until an invoice posts.
+These receipts are invoiced in the following supplier-payables part; Inventory
+debits and receipt-accrual credits are relieved by the matched invoices.
+
+`SupplierPayablesHistoryPart` runs at orders 450–452, after all purchase-history
+receipts have posted. It invoices only `DEMO-PO-HIST-*` receipts, using each
+Procurement matching snapshot's immutable receipt-line and base-quantity
+allocations through `PayablesService`. Matched invoices are approved and posted
+through Payables; the oldest half by invoice date is grouped into payment
+proposals, executed through Workflow's Treasury-owned batch lifecycle, and
+matched to signed supplier-payment lines in one simulated bank statement per
+entity. The statement opening balance is the Cash ledger balance before the
+payments; its closing balance reconciles to the resulting Cash ledger, and AP
+aging reconciles to the mapped AP control account. TINY has one purchase
+receipt per entity and settles that one invoice; Small and Medium leave half
+their purchase invoices open. The part adds actual invoice and payment counts
+to the manifest and progress summary.
 
 `RiskContentPart` runs at orders 500–502 after transaction history. Per company it
 creates two open risk items, two OPEN incidents with severity values 2 and 4, two
@@ -113,12 +129,17 @@ are additional to the profile's purchase-history target and are included in tota
 | Sales orders across all three entities | 48 | 1,503 | 7,503 |
 | Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
 | Allocated customer payments | 37 | date-dependent | date-dependent |
+| Posted PO-matched supplier invoices | 3 | 60 | 300 |
+| Executed supplier payments | 3 | 3 | 3 |
+| Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
 | Purchase orders (all statuses) | 15 | 306 | 1,506 |
 | Physical inventory movement rows | 109 | 1,602 | 7,746 |
 
-Small/Medium payment totals vary with the chosen end date because current and
-overdue balances are intentionally retained; the recipe is deterministic for each
-end date. Recipe `loader-engine-v16` adds Workflow-posted purchase receipts; earlier recipe
+Small/Medium customer-payment totals vary with the chosen end date because current
+and overdue balances are intentionally retained; the recipe is deterministic for
+each end date. Supplier invoices are deterministic per receipt, with half paid
+through one or more batch payments per company. Recipe `loader-engine-v17` adds
+receipt-matched supplier invoices and Treasury-reconciled payments; earlier recipe
 rows are not upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism

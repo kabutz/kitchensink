@@ -17,6 +17,8 @@ import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.demodata.api.DemoTargets;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -45,7 +47,8 @@ final class PurchaseHistoryAssertions {
     /** Asserts public Procurement and Inventory behavior and reports measured coverage for each demo company. */
     static Evidence assertHistory(Actor actor, DemoRun run, PlatformService platform, CatalogService catalog,
                                   InventoryService inventory, ProcurementService procurement,
-                                  ReceivablesService receivables, AccountingService accounting) {
+                                  ReceivablesService receivables, PayablesService payables,
+                                  AccountingService accounting) {
         List<LegalEntity> entities = platform.legalEntities(actor).stream()
                 .filter(entity -> entity.code().startsWith("DEMO-"))
                 .sorted(Comparator.comparing(LegalEntity::code)).toList();
@@ -87,7 +90,8 @@ final class PurchaseHistoryAssertions {
             }
             BigDecimal purchaseReceiptValue = purchaseReceiptValue(actor, entity, receipts, seededPurchaseOrderIds,
                     procurement);
-            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, accounting);
+            BigDecimal invoicedReceiptValue = invoicedReceiptValue(actor, entity.id(), seededPurchaseOrderIds, payables);
+            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, invoicedReceiptValue, accounting);
 
             var valuation = inventory.valuation(actor, entity.id(), null);
             Set<String> stockedCategories = new HashSet<>();
@@ -166,9 +170,30 @@ final class PurchaseHistoryAssertions {
         return value;
     }
 
+    /** Sums receipt-time source amounts already relieved by posted supplier invoices. */
+    private static BigDecimal invoicedReceiptValue(Actor actor, long entityId, Set<Long> purchaseOrderIds,
+                                                   PayablesService payables) {
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        for (int page = 0; ; page++) {
+            var result = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED, page, 100);
+            for (var invoice : result.entries()) {
+                if (invoice.purchaseOrderId() == null || !purchaseOrderIds.contains(invoice.purchaseOrderId())) continue;
+                for (var line : invoice.lines()) {
+                    for (var allocation : line.receiptAllocations()) {
+                        assertNotNull(allocation.functionalCurrencySourceAmount(),
+                                "posted invoice allocation has receipt source value");
+                        value = value.add(allocation.functionalCurrencySourceAmount());
+                    }
+                }
+            }
+            if (!result.hasNext()) return value;
+        }
+    }
+
     /** Reconciles posted receipt inventory/accrual balances and the entity's full trial balance. */
     private static void assertReceiptLedger(Actor actor, LegalEntity entity, LocalDate asOf,
-                                            BigDecimal purchaseReceiptValue, AccountingService accounting) {
+                                            BigDecimal purchaseReceiptValue, BigDecimal invoicedReceiptValue,
+                                            AccountingService accounting) {
         long inventoryId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).id();
         long accrualId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).id();
         var trialBalance = accounting.trialBalance(actor, entity.id(), asOf);
@@ -178,8 +203,9 @@ final class PurchaseHistoryAssertions {
                 .orElseThrow(() -> new AssertionError(entity.code() + " receipt-accrual account is in the trial balance"));
         assertEquals(0, inventory.debitBalance().subtract(inventory.creditBalance()).compareTo(purchaseReceiptValue),
                 entity.code() + " purchase receipts reconcile to the Inventory debit balance");
-        assertEquals(0, accrual.creditBalance().subtract(accrual.debitBalance()).compareTo(purchaseReceiptValue),
-                entity.code() + " purchase receipts reconcile to the receipt-accrual credit balance");
+        BigDecimal outstandingReceiptAccrual = purchaseReceiptValue.subtract(invoicedReceiptValue);
+        assertEquals(0, accrual.creditBalance().subtract(accrual.debitBalance()).compareTo(outstandingReceiptAccrual),
+                entity.code() + " uninvoiced purchase receipts reconcile to receipt-accrual credit balance");
         BigDecimal debits = trialBalance.stream().map(row -> row.debitTotal())
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal credits = trialBalance.stream().map(row -> row.creditTotal())

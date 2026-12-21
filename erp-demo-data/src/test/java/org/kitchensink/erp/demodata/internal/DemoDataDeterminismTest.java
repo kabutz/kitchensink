@@ -19,6 +19,7 @@ import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -36,6 +37,7 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/payables/db/migration,"
+            + "classpath:META-INF/kitchensink/treasury/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
@@ -50,12 +52,16 @@ class DemoDataDeterminismTest {
             "fulfillment_document_history", "projects_project", "projects_task",
             "workforce_employee", "demo_seed_scenario", "demo_load_part", "fiscal_period", "accounting_account",
             "accounting_journal", "accounting_journal_line", "receivables_invoice", "receivables_invoice_line",
-            "receivables_payment", "receivables_payment_allocation");
+            "receivables_payment", "receivables_payment_allocation", "payables_invoice",
+            "payables_invoice_receipt_allocation", "payables_payment", "payables_payment_allocation",
+            "payables_payment_proposal", "payables_payment_proposal_line", "treasury_bank_account",
+            "treasury_statement", "treasury_statement_line", "treasury_match_group",
+            "treasury_executable_payment_batch", "treasury_executable_payment_batch_line");
 
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
                             List<String> openingSummary, List<String> salesOrderDateSummary,
                             PurchaseHistoryAssertions.Evidence purchaseHistory,
-                            List<String> riskApprovalSummary) {}
+                            List<String> riskApprovalSummary, List<String> supplierPayablesSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -70,7 +76,12 @@ class DemoDataDeterminismTest {
             PurchaseHistoryAssertions.Evidence purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
-                    context.getBean(ReceivablesService.class), context.getBean(AccountingService.class));
+                    context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
+                    context.getBean(AccountingService.class));
+            List<String> supplierPayablesSummary = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(ProcurementService.class),
+                    context.getBean(PayablesService.class), context.getBean(TreasuryService.class),
+                    context.getBean(AccountingService.class));
             List<String> riskApprovalSummary = RiskContentAssertions.assertContent(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(RiskService.class),
                     context.getBean(PayablesService.class), context.getBean(ProcurementService.class),
@@ -84,7 +95,7 @@ class DemoDataDeterminismTest {
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
             return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory,
-                    riskApprovalSummary);
+                    riskApprovalSummary, supplierPayablesSummary);
         }
     }
 
@@ -100,6 +111,9 @@ class DemoDataDeterminismTest {
         assertEquals(first.salesOrderDateSummary(), second.salesOrderDateSummary());
         assertEquals(first.purchaseHistory(), second.purchaseHistory());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
+        assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
+        assertEquals(60, first.run().payableInvoices());
+        assertEquals(3, first.run().payablePayments());
         assertEquals(1_200, first.counts().get("catalog_sku"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
@@ -109,7 +123,9 @@ class DemoDataDeterminismTest {
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,RISK-APPROVALS-DEMO-MFG:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-MFG:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,RISK-APPROVALS-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }

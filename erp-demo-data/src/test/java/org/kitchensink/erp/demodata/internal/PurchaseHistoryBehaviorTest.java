@@ -10,15 +10,17 @@ import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** REQ-0002-R7/R9/R10: purchase history is present at the profile's declared volume. */
+/** REQ-0002-R7/R9/R10/R13: purchase history and supplier settlement remain fully reconciled. */
 class PurchaseHistoryBehaviorTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
@@ -28,6 +30,7 @@ class PurchaseHistoryBehaviorTest {
             + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/payables/db/migration,"
+            + "classpath:META-INF/kitchensink/treasury/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
             + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
@@ -47,7 +50,14 @@ class PurchaseHistoryBehaviorTest {
             var evidence = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
-                    context.getBean(ReceivablesService.class), context.getBean(AccountingService.class));
+                    context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
+                    context.getBean(AccountingService.class));
+            assertEquals(3, run.payableInvoices());
+            assertEquals(3, run.payablePayments());
+            assertEquals(3, SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(ProcurementService.class),
+                    context.getBean(PayablesService.class), context.getBean(TreasuryService.class),
+                    context.getBean(AccountingService.class)).size());
             assertTrue(evidence.documents().stream().anyMatch(document -> document.startsWith("ORDER|")));
             assertEquals(3, evidence.ratios().size());
         }

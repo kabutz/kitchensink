@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, projects, workforce, storefront, risk, workflow, assets |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -86,6 +86,9 @@ Service billing through Service, Pricing and Receivables, and approved payroll
 and reimbursement posting through Workforce and Accounting. Demo Data consumes
 Workflow's public purchase-receipt posting contract for purchase-history receipts;
 Inventory and Accounting retain ownership of the resulting movement and journals.
+Supplier settlement consumes Payables' invoice and proposal contracts, Workflow's
+executable payment batch, Treasury's statement matching, and Accounting's mapped
+balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Risk and Projects APIs. Projects owns its project/task and
 cost-snapshot records. Workforce owns workforce operations and immutable
@@ -252,8 +255,8 @@ The shared APIs available in this checkout include:
   date identify a versioned repeatable recipe. Exact retries return the
   immutable manifest; a changed profile/date is rejected. Seeding is opt-in,
   uses public module commands in per-part transactions, and writes only Demo Data's
-  V25001 control/manifest/scenario, V25002 progress table and V25003 Sales/Receivables
-  count fields.
+  V25001 control/manifest/scenario, V25002 progress table, V25003 Sales/Receivables
+  counts and V25004 Payables counts.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors export only each module's `api` package. Contract
@@ -278,7 +281,7 @@ V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
 Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
 Subscriptions V20001, Risk V22001, Workflow V23001–V23011, and Demo Data
-V25001. Applied migrations are immutable; add a new version for
+V25001–V25004. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum
@@ -294,7 +297,7 @@ strictly increasing, and a new version must be greater than every migration
 already published for that module on `master`. A migration may reference only
 objects owned by its module or by lower-range modules in its declared
 dependencies; it must not rely on tables owned by a later-range module. Seed
-and data migrations, including Demo Data V25001, must work whether a late
+and data migrations, including Demo Data V25001–V25004, must work whether a late
 lower-range migration runs before them on a fresh install or after them on an
 upgrade.
 

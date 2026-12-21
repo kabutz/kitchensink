@@ -10,6 +10,7 @@ import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
+import org.kitchensink.erp.demodata.internal.SupplierPayablesHistoryPart;
 import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -30,9 +31,11 @@ import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -171,6 +174,36 @@ public class DemoDataConfiguration {
             PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(2, "DEMO-RETAIL", "RTL", platform, crm, catalog, pricing, inventory,
                 procurement, receiptPosting, receivables);
+    }
+
+    /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */
+    @Bean
+    @Order(450)
+    public DemoPart manufacturingSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
+            PayablesService payables, AccountingService accounting, TreasuryService treasury,
+            WorkflowService workflow) {
+        return new SupplierPayablesHistoryPart("DEMO-MFG", "MFG", platform, procurement, payables,
+                accounting, treasury, workflow);
+    }
+
+    /** Registers Wholesale's receipt-matched supplier invoices and Treasury-settled payments. */
+    @Bean
+    @Order(451)
+    public DemoPart wholesaleSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
+            PayablesService payables, AccountingService accounting, TreasuryService treasury,
+            WorkflowService workflow) {
+        return new SupplierPayablesHistoryPart("DEMO-WHOLESALE", "WHL", platform, procurement, payables,
+                accounting, treasury, workflow);
+    }
+
+    /** Registers Retail's receipt-matched supplier invoices and Treasury-settled payments. */
+    @Bean
+    @Order(452)
+    public DemoPart retailSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
+            PayablesService payables, AccountingService accounting, TreasuryService treasury,
+            WorkflowService workflow) {
+        return new SupplierPayablesHistoryPart("DEMO-RETAIL", "RTL", platform, procurement, payables,
+                accounting, treasury, workflow);
     }
 
     /** Registers Manufacturing's risks, incidents and items awaiting approval. */

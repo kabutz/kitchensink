@@ -1,0 +1,213 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// AI-generated educational example. Not production software.
+package org.kitchensink.erp.demodata.internal;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.TrialBalanceRow;
+import org.kitchensink.erp.demodata.api.DemoRun;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.payables.api.PayableInvoice;
+import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
+import org.kitchensink.erp.payables.api.PayableMatchStatus;
+import org.kitchensink.erp.payables.api.PayablePayment;
+import org.kitchensink.erp.payables.api.PayablePaymentStatus;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.LegalEntity;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.procurement.api.PurchaseOrder;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
+import org.kitchensink.erp.treasury.api.BankAccount;
+import org.kitchensink.erp.treasury.api.BankReconciliation;
+import org.kitchensink.erp.treasury.api.BankStatement;
+import org.kitchensink.erp.treasury.api.StatementLineStatus;
+import org.kitchensink.erp.treasury.api.TreasuryService;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** Public-service assertions for matched supplier invoices, AP balances and bank reconciliation. */
+final class SupplierPayablesHistoryAssertions {
+    private static final BigDecimal ZERO = new BigDecimal("0.00");
+
+    private SupplierPayablesHistoryAssertions() {}
+
+    /** Verifies settlement evidence for each company and reports per-company ledger balances. */
+    static List<String> assertHistory(Actor actor, DemoRun run, PlatformService platform,
+                                      ProcurementService procurement, PayablesService payables,
+                                      TreasuryService treasury, AccountingService accounting) {
+        List<LegalEntity> entities = platform.legalEntities(actor).stream()
+                .filter(entity -> entity.code().startsWith("DEMO-"))
+                .sorted(Comparator.comparing(LegalEntity::code)).toList();
+        assertEquals(3, entities.size());
+        List<String> evidence = new ArrayList<>();
+        int invoiceCount = 0;
+        int paymentCount = 0;
+        for (LegalEntity entity : entities) {
+            String shortCode = shortCode(entity.code());
+            List<PurchaseReceiptMatchingSnapshot> receipts = purchaseHistoryReceipts(actor, entity, shortCode,
+                    procurement);
+            List<PayableInvoice> invoices = postedPurchaseInvoices(actor, entity.id(), payables);
+            assertEquals(receipts.size(), invoices.size(), entity.code() + " has one posted invoice per history receipt");
+            Set<Long> receiptIds = receipts.stream().map(PurchaseReceiptMatchingSnapshot::receiptId)
+                    .collect(java.util.stream.Collectors.toSet());
+            Set<Long> invoicedReceipts = new HashSet<>();
+            for (PayableInvoice invoice : invoices) {
+                assertEquals(entity.currency(), invoice.currency(), entity.code() + " invoice functional currency");
+                assertTrue(!invoice.invoiceDate().isBefore(run.historyStartsOn())
+                                && !invoice.invoiceDate().isAfter(run.endDate()),
+                        entity.code() + " invoice date is inside the history window");
+                assertEquals(PayableInvoiceStatus.POSTED, invoice.status());
+                assertEquals(PayableMatchStatus.MATCHED, invoice.matchStatus());
+                assertNotNull(invoice.journalId());
+                for (var line : invoice.lines()) {
+                    assertEquals(PayableMatchStatus.MATCHED, line.matchStatus());
+                    assertFalse(line.receiptAllocations().isEmpty(), "supplier invoice line has receipt allocations");
+                    BigDecimal allocatedQuantity = BigDecimal.ZERO;
+                    for (var allocation : line.receiptAllocations()) {
+                        assertTrue(receiptIds.contains(allocation.procurementReceiptId()),
+                                "invoice allocation uses a purchase-history receipt");
+                        PurchaseReceiptMatchingSnapshot receipt = receipts.stream()
+                                .filter(candidate -> candidate.receiptId() == allocation.procurementReceiptId())
+                                .findFirst().orElseThrow();
+                        var receiptLine = receipt.lines().stream()
+                                .filter(candidate -> candidate.lineNumber() == allocation.receiptLineNumber())
+                                .findFirst().orElseThrow();
+                        assertEquals(0, allocation.matchedBaseQuantity().compareTo(receiptLine.baseQuantity()),
+                                "invoice allocation matches immutable receipt base quantity");
+                        assertNotNull(allocation.functionalCurrencySourceAmount());
+                        allocatedQuantity = allocatedQuantity.add(allocation.matchedBaseQuantity());
+                        invoicedReceipts.add(allocation.procurementReceiptId());
+                    }
+                    assertEquals(0, allocatedQuantity.compareTo(line.quantity()),
+                            "EA purchase line quantity equals its receipt base allocation");
+                }
+            }
+            assertEquals(receiptIds, invoicedReceipts, entity.code() + " every history receipt is invoiced");
+
+            List<PayablePayment> payments = payments(actor, entity.id(), payables);
+            Set<Long> paidInvoices = new HashSet<>();
+            for (PayablePayment payment : payments) {
+                assertEquals(PayablePaymentStatus.ALLOCATED, payment.status());
+                assertEquals(entity.currency(), payment.currency(), entity.code() + " payment functional currency");
+                assertEquals(run.endDate(), payment.paymentDate(), entity.code() + " payment date is bounded");
+                assertNotNull(payment.journalId());
+                assertEquals(0, payment.amount().compareTo(payment.allocatedAmount()));
+                assertEquals(0, payment.remainingAmount().compareTo(ZERO));
+                payment.allocations().forEach(allocation -> paidInvoices.add(allocation.invoiceId()));
+            }
+            int expectedPaidInvoiceCount = Math.max(1, invoices.size() / 2);
+            assertEquals(expectedPaidInvoiceCount, paidInvoices.size(), entity.code() + " paid invoice share");
+            assertEquals(expectedPaidInvoiceCount,
+                    invoices.stream().filter(invoice -> invoice.openBalance().compareTo(ZERO) == 0).count(),
+                    entity.code() + " settled invoice count");
+            if (!run.profile().testOnly()) {
+                assertTrue(paidInvoices.size() < invoices.size(), entity.code() + " retains posted AP balances");
+            }
+
+            BigDecimal openInvoiceBalance = invoices.stream().map(PayableInvoice::openBalance)
+                    .reduce(ZERO, BigDecimal::add);
+            BigDecimal agingBalance = payables.aging(actor, entity.id(), run.endDate()).stream()
+                    .map(bucket -> bucket.amount()).reduce(ZERO, BigDecimal::add);
+            assertEquals(0, openInvoiceBalance.compareTo(agingBalance), entity.code() + " AP aging equals open invoices");
+
+            var trialBalance = accounting.trialBalance(actor, entity.id(), run.endDate());
+            var apAccount = accounting.requireMappedAccount(actor, entity.id(), AccountRole.ACCOUNTS_PAYABLE);
+            TrialBalanceRow apRow = row(trialBalance, apAccount.id(), entity.code() + " AP ledger account");
+            assertEquals(0, apRow.creditBalance().subtract(apRow.debitBalance()).compareTo(openInvoiceBalance),
+                    entity.code() + " AP subledger equals the AP ledger account");
+            var cashAccount = accounting.requireMappedAccount(actor, entity.id(), AccountRole.CASH);
+            TrialBalanceRow cashRow = row(trialBalance, cashAccount.id(), entity.code() + " Cash ledger account");
+            BigDecimal cashBalance = cashRow.debitBalance().subtract(cashRow.creditBalance());
+
+            String bankCode = "DEMO-BANK-" + shortCode;
+            List<BankAccount> bankAccounts = treasury.searchBankAccounts(actor, entity.id(), bankCode,
+                    true, 0, 10).entries().stream().filter(bank -> bank.code().equals(bankCode)).toList();
+            assertEquals(1, bankAccounts.size(), entity.code() + " simulated settlement bank account");
+            BankAccount bank = bankAccounts.getFirst();
+            assertEquals(entity.currency(), bank.currency(), entity.code() + " bank functional currency");
+            var statements = treasury.searchStatements(actor, entity.id(), bank.id(), "", 0, 10).entries();
+            assertEquals(1, statements.size(), entity.code() + " one imported supplier payment statement");
+            BankStatement statement = treasury.statement(actor, entity.id(), statements.getFirst().id());
+            assertEquals(payments.size(), statement.lines().size(), entity.code() + " each supplier payment is imported");
+            assertTrue(statement.lines().stream().allMatch(line -> line.status() == StatementLineStatus.MATCHED),
+                    entity.code() + " every supplier payment statement line is matched");
+            BankReconciliation reconciliation = treasury.reconcileReport(actor, entity.id(), bank.id(), run.endDate());
+            assertEquals(0, reconciliation.difference().compareTo(ZERO), entity.code() + " bank reconciliation difference");
+            assertEquals(0, reconciliation.statementBalance().compareTo(cashBalance),
+                    entity.code() + " statement balance equals Cash ledger");
+            assertEquals(0, reconciliation.bookBalance().compareTo(cashBalance),
+                    entity.code() + " reconciliation book balance equals Cash ledger");
+            assertTrue(reconciliation.unmatchedStatementLines().isEmpty(), entity.code() + " no unmatched bank lines");
+
+            BigDecimal debits = trialBalance.stream().map(TrialBalanceRow::debitTotal)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal credits = trialBalance.stream().map(TrialBalanceRow::creditTotal)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            assertEquals(0, debits.compareTo(credits), entity.code() + " trial balance remains balanced");
+            invoiceCount += invoices.size();
+            paymentCount += payments.size();
+            evidence.add(entity.code() + ": " + invoices.size() + " posted supplier invoices, "
+                    + paidInvoices.size() + " settled, " + payments.size() + " payments, AP "
+                    + openInvoiceBalance + " = ledger, statement " + reconciliation.statementBalance()
+                    + " = Cash ledger.");
+        }
+        assertEquals(run.payableInvoices(), invoiceCount, "manifest posted supplier invoice count");
+        assertEquals(run.payablePayments(), paymentCount, "manifest supplier payment count");
+        return List.copyOf(evidence);
+    }
+
+    private static List<PurchaseReceiptMatchingSnapshot> purchaseHistoryReceipts(Actor actor, LegalEntity entity,
+                                                                                 String shortCode,
+                                                                                 ProcurementService procurement) {
+        List<PurchaseReceiptMatchingSnapshot> receipts = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = procurement.searchReceipts(actor, entity.id(), "", page, 100);
+            for (var receipt : result.entries()) {
+                PurchaseOrder order = procurement.purchaseOrder(actor, entity.id(), receipt.purchaseOrderId());
+                if (order.reference().startsWith("DEMO-PO-HIST-" + shortCode + "-")) {
+                    receipts.add(procurement.receiptMatchingSnapshot(actor, entity.id(), receipt.id()));
+                }
+            }
+            if (!result.hasNext()) return List.copyOf(receipts);
+        }
+    }
+
+    private static List<PayableInvoice> postedPurchaseInvoices(Actor actor, long entityId, PayablesService payables) {
+        List<PayableInvoice> invoices = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED, page, 100);
+            invoices.addAll(result.entries().stream().filter(invoice -> invoice.purchaseOrderId() != null).toList());
+            if (!result.hasNext()) return List.copyOf(invoices);
+        }
+    }
+
+    private static List<PayablePayment> payments(Actor actor, long entityId, PayablesService payables) {
+        List<PayablePayment> payments = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = payables.searchPayments(actor, entityId, "", null, page, 100);
+            payments.addAll(result.entries());
+            if (!result.hasNext()) return List.copyOf(payments);
+        }
+    }
+
+    private static TrialBalanceRow row(List<TrialBalanceRow> rows, long accountId, String message) {
+        return rows.stream().filter(candidate -> candidate.accountId() == accountId).findFirst()
+                .orElseThrow(() -> new AssertionError(message));
+    }
+
+    private static String shortCode(String entityCode) {
+        return switch (entityCode) {
+            case "DEMO-MFG" -> "MFG";
+            case "DEMO-WHOLESALE" -> "WHL";
+            case "DEMO-RETAIL" -> "RTL";
+            default -> throw new IllegalArgumentException("Unknown demo entity: " + entityCode);
+        };
+    }
+}

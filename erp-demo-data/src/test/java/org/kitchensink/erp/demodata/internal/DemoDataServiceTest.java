@@ -31,6 +31,7 @@ import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -45,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         + "classpath:META-INF/kitchensink/storefront/db/migration,"
         + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
         + "classpath:META-INF/kitchensink/payables/db/migration,"
+        + "classpath:META-INF/kitchensink/treasury/db/migration,"
         + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
         + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
         + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
@@ -70,6 +72,7 @@ class DemoDataServiceTest {
     @Autowired WorkforceService workforce;
     @Autowired PricingService pricing;
     @Autowired PayablesService payables;
+    @Autowired TreasuryService treasury;
     @Autowired ProcurementService procurement;
     @Autowired RiskService risk;
     @Autowired StorefrontService storefront;
@@ -115,6 +118,8 @@ class DemoDataServiceTest {
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1503, run.salesOrders());
         assertEquals(1471, run.receivableInvoices());
+        assertEquals(60, run.payableInvoices());
+        assertEquals(3, run.payablePayments());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
@@ -135,6 +140,8 @@ class DemoDataServiceTest {
         var salesOrderCounts = DemoDataTestAssertions.salesOrderCountsByCompany(ADMIN, platform, sales);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
+        var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
+                payables, treasury, accounting);
         var invoiceCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice");
         var paymentCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
         var agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
@@ -160,6 +167,7 @@ class DemoDataServiceTest {
         reporter.publishEntry("small-sales-counts-by-company", "Sales orders " + salesOrderCounts
                 + "; invoices " + invoiceCounts + "; payments " + paymentCounts + "; aging " + agingSummary);
         reporter.publishEntry("small-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
+        reporter.publishEntry("small-supplier-payables", String.join("\n", supplierPayables));
         reporter.publishEntry("small-b2b-revenue-by-month", String.join("\n", revenueByMonth));
         reporter.publishEntry("small-retail-history", String.join("\n", retailHistory));
         reporter.publishEntry("small-retail-storefront-catalog", String.join("\n", retailCatalog));
