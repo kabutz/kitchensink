@@ -20,7 +20,6 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryBalance;
 import org.kitchensink.erp.inventory.api.InventoryQualityHold;
 import org.kitchensink.erp.inventory.api.InventoryService;
-import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -60,10 +59,9 @@ class InventoryQualityHoldUpgradeTest {
             catalog.changeLifecycle(ADMIN, entityId, skuId, CatalogLifecycle.ACTIVE);
             long warehouse = inventory.createWarehouse(ADMIN, entityId, "UP-WH", "Upgrade warehouse", null);
             binId = inventory.createBin(ADMIN, entityId, warehouse, "UP-BIN", "Upgrade bin");
-            long receipt = inventory.createReceipt(ADMIN, entityId, "UP-RCV", binId, DATE, "Baseline stock",
-                    List.of(new StockItemRequest(skuId, new BigDecimal("10"), "EA", new BigDecimal("4"),
-                            null, null, List.of(), "Baseline")));
-            inventory.postReceipt(ADMIN, entityId, receipt);
+            // V06001 supports adjustments; current receipt posting requires later source-lineage columns.
+            inventory.adjust(ADMIN, entityId, "UP-ADJ", binId, skuId, new BigDecimal("10"), "EA",
+                    new BigDecimal("4"), DATE, null, null, List.of(), "Baseline stock");
             // The baseline schema has no hold column; keep a reservation as a plain pre-upgrade balance fact.
             jdbc.update("UPDATE inventory_balance SET reserved = 2 WHERE entity_id = ?", entityId);
             assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
