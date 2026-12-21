@@ -1,7 +1,8 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Catalog', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -12,8 +13,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
 </head>
 <body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
+  <div id="page-content" class="container py-4">
   <nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog/publications}">Catalog publications</a> ·
     <a th:href="@{/catalog/import}">CSV import</a> · <a th:href="@{/catalog/convert}">Unit conversion</a></nav>
   <h1>Product catalog</h1>
@@ -105,6 +105,7 @@
     <div class="col-12"><button class="btn btn-success" type="submit">Create draft product</button></div>
   </form>
   <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
-</main>
+
+  </div>
 </body>
 </html>

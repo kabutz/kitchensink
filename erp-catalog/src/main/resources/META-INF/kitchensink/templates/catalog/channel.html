@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Channel catalog', ~{::#page-content})}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Channel catalog | KitchenSink ERP</title><link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4"><nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog/publications}">Publications</a> · <a th:href="@{/catalog}">Products</a></nav>
+<body>
+  <div id="page-content" class="container py-4"><nav class="mb-3"><a th:href="@{/}">Home</a> · <a th:href="@{/catalog/publications}">Publications</a> · <a th:href="@{/catalog}">Products</a></nav>
   <h1 th:text="${channel + ' catalog'}"></h1>
   <form method="get" th:action="@{/catalog/channel}" class="input-group mb-3"><input type="hidden" name="channel" th:value="${channel}">
     <label class="visually-hidden" for="text">Search channel catalog</label><input class="form-control" id="text" name="text" maxlength="100" th:value="${text}" placeholder="Search active catalog SKUs">
@@ -20,4 +21,5 @@
   <nav aria-label="Channel pages"><a th:if="${page > 0}" th:href="@{/catalog/channel(channel=${channel},text=${text},page=${page - 1})}">Previous</a>
     <span th:text="${'Page ' + (page + 1)}"></span><a th:if="${skus.hasNext()}" th:href="@{/catalog/channel(channel=${channel},text=${text},page=${page + 1})}">Next</a></nav>
   <footer class="border-top mt-4 pt-3 text-muted">AI-generated educational example. Not production software.</footer>
-</main></body></html>
+  </div>
+</body></html>

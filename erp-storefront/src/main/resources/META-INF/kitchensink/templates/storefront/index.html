@@ -2,13 +2,13 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
-      th:replace="~{platform/layout :: legacyPage('Online Store', 'storefront', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+      th:replace="~{platform/layout :: page('Online Store', ~{::#page-content})}">
 <head>
   <meta charset="utf-8">
   <title>Online Store</title>
 </head>
 <body>
-<main id="page-content" class="container-fluid py-4">
+<div id="page-content" class="container-fluid py-4">
   <header class="mb-4">
     <h1>Online Store</h1>
     <p class="text-secondary">Browse the active B2C catalog. Prices and availability are recalculated from server-owned services.</p>
@@ -145,6 +145,6 @@
       </li>
     </ul>
   </section>
-</main>
+</div>
 </body>
 </html>
