@@ -30,6 +30,8 @@ import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.foundation.api.Page;
+import org.kitchensink.erp.foundation.api.PageRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
@@ -191,6 +193,70 @@ class SubscriptionBillingWorkflowTest {
         assertEquals(invoicesBefore, invoiceCount());
         assertEquals(journalsBefore, journalCount());
         assertEquals(1, resultRows(preview.id()));
+    }
+
+    /** The bounded report read filters by inclusive dates and recorded cutoff and pages immutable outcomes. */
+    @Test
+    void searchesBillingOutcomesByDateAndRecordedCutoffWithoutRunningJobs() {
+        LocalDate startsOn = LocalDate.of(2030, 5, 1).plusDays(Integer.parseInt(suffix));
+        SubscriptionBillingPreview invoicedPreview = preview("36.00", startsOn);
+        SubscriptionBillingPreview noChargePreview = preview("0.00", startsOn.plusDays(1));
+        SubscriptionBillingResult invoiced = workflow.billPreview(ADMIN, ENTITY_ID, invoicedPreview.id(), "NL", taxCategory);
+        SubscriptionBillingResult noCharge = workflow.billPreview(ADMIN, ENTITY_ID, noChargePreview.id(), null, null);
+        int jobsBeforeSearch = jobCount();
+        LocalDate from = invoicedPreview.dueOn().isBefore(noChargePreview.dueOn())
+                ? invoicedPreview.dueOn() : noChargePreview.dueOn();
+        LocalDate through = invoicedPreview.dueOn().isAfter(noChargePreview.dueOn())
+                ? invoicedPreview.dueOn() : noChargePreview.dueOn();
+
+        Page<SubscriptionBillingResult> beforeCutoff = workflow.searchSubscriptionBillingResults(ADMIN, ENTITY_ID,
+                from, through, invoiced.recordedAt().minusNanos(1), new PageRequest(0, 10));
+        assertTrue(beforeCutoff.items().isEmpty());
+
+        Page<SubscriptionBillingResult> firstPage = workflow.searchSubscriptionBillingResults(ADMIN, ENTITY_ID,
+                from, through, invoiced.recordedAt(), new PageRequest(0, 1));
+        Page<SubscriptionBillingResult> secondPage = workflow.searchSubscriptionBillingResults(ADMIN, ENTITY_ID,
+                from, through, invoiced.recordedAt(), new PageRequest(1, 1));
+        assertEquals(1, firstPage.items().size());
+        assertTrue(firstPage.hasNext());
+        assertEquals(1, secondPage.items().size());
+        assertFalse(secondPage.hasNext());
+        List<SubscriptionBillingResult> ordered = List.of(invoiced, noCharge).stream()
+                .sorted(Comparator.comparing((SubscriptionBillingResult result) -> result.source().preview().dueOn())
+                        .thenComparingLong(result -> result.source().preview().id()))
+                .toList();
+        assertEquals(ordered.get(0), firstPage.items().getFirst());
+        assertEquals(ordered.get(1), secondPage.items().getFirst());
+        assertNotNull(invoiced.invoice());
+        assertEquals(SubscriptionBillingResult.Outcome.NO_CHARGE, noCharge.outcome());
+        assertNull(noCharge.invoice());
+        assertEquals(invoiced.recordedAt(), workflow.subscriptionBillingResult(ADMIN, ENTITY_ID,
+                invoicedPreview.id()).recordedAt());
+
+        Page<SubscriptionBillingResult> outsideDateRange = workflow.searchSubscriptionBillingResults(ADMIN,
+                ENTITY_ID, through.plusDays(1), through.plusDays(2), invoiced.recordedAt(), new PageRequest(0, 10));
+        assertTrue(outsideDateRange.items().isEmpty());
+        long otherEntity = createEntity("SBO" + suffix);
+        Page<SubscriptionBillingResult> otherEntityResults = workflow.searchSubscriptionBillingResults(ADMIN,
+                otherEntity, from, through, invoiced.recordedAt(), new PageRequest(0, 10));
+        assertTrue(otherEntityResults.items().isEmpty());
+        assertEquals(jobsBeforeSearch, jobCount());
+    }
+
+    /** The result query remains administrator-only and requires complete, ordered date and as-of bounds. */
+    @Test
+    void billingOutcomeSearchRejectsUnauthorizedAndInvalidBounds() {
+        LocalDate date = LocalDate.of(2030, 5, 1);
+        Instant recordedAt = Instant.parse("2030-06-15T10:00:00Z");
+
+        assertThrows(SecurityException.class, () -> workflow.searchSubscriptionBillingResults(VIEWER, ENTITY_ID,
+                date, date, recordedAt, new PageRequest(0, 10)));
+        assertThrows(IllegalArgumentException.class, () -> workflow.searchSubscriptionBillingResults(ADMIN, 0,
+                date, date, recordedAt, new PageRequest(0, 10)));
+        assertThrows(IllegalArgumentException.class, () -> workflow.searchSubscriptionBillingResults(ADMIN,
+                ENTITY_ID, date.plusDays(1), date, recordedAt, new PageRequest(0, 10)));
+        assertThrows(IllegalArgumentException.class, () -> workflow.searchSubscriptionBillingResults(ADMIN,
+                ENTITY_ID, null, date, recordedAt, new PageRequest(0, 10)));
     }
 
     /** Batch preview reports per-item readiness without creating job, invoice, journal or result rows. */

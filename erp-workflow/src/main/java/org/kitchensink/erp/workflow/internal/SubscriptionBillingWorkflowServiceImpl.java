@@ -4,12 +4,20 @@ package org.kitchensink.erp.workflow.internal;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.foundation.api.Page;
+import org.kitchensink.erp.foundation.api.PageRequest;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
@@ -40,6 +48,7 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
     private final PricingService pricing;
     private final ReceivablesService receivables;
     private final SubscriptionService subscriptions;
+    private final Clock clock;
 
     /** Creates the cross-module Subscription billing coordinator.
      * @param jdbc shared transaction-aware JDBC access for the Workflow-owned result
@@ -47,15 +56,17 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
      * @param pricing invoice-date tax authority
      * @param receivables invoice creation, posting and journal owner
      * @param subscriptions read-only renewal preview and source identity owner
+     * @param clock controlled source of immutable result-recorded timestamps
      */
     public SubscriptionBillingWorkflowServiceImpl(JdbcTemplate jdbc, PlatformService platform,
                                                   PricingService pricing, ReceivablesService receivables,
-                                                  SubscriptionService subscriptions) {
+                                                  SubscriptionService subscriptions, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
         this.pricing = Objects.requireNonNull(pricing);
         this.receivables = Objects.requireNonNull(receivables);
         this.subscriptions = Objects.requireNonNull(subscriptions);
+        this.clock = Objects.requireNonNull(clock);
     }
 
     /** {@inheritDoc} */
@@ -77,9 +88,9 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
             if (stored != null) {
                 return result(actor, source, stored);
             }
-            insert(actor, source, "NO_CHARGE", null, null, null, null);
+            Instant recordedAt = insert(actor, source, "NO_CHARGE", null, null, null, null);
             return new SubscriptionBillingResult(source, SubscriptionBillingResult.Outcome.NO_CHARGE,
-                    null, null, null, null);
+                    null, null, null, null, recordedAt);
         }
         String country = normalizeCountry(countryCode);
         String category = normalizeCategory(taxCategoryCode);
@@ -105,9 +116,9 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
             throw new IllegalStateException("Workflow requires a posted Subscription invoice before recording the result.");
         }
         verifyInvoice(source, entity, rule, country, category, invoice);
-        insert(actor, source, "INVOICED", invoiceId, country, category, rule.id());
+        Instant recordedAt = insert(actor, source, "INVOICED", invoiceId, country, category, rule.id());
         return new SubscriptionBillingResult(source, SubscriptionBillingResult.Outcome.INVOICED,
-                country, category, rule.id(), invoice);
+                country, category, rule.id(), invoice, recordedAt);
     }
 
     /** {@inheritDoc} */
@@ -126,19 +137,50 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
         return result(actor, source, stored);
     }
 
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public Page<SubscriptionBillingResult> searchSubscriptionBillingResults(Actor actor, long entityId,
+            LocalDate fromInvoiceDate, LocalDate throughInvoiceDate, Instant recordedAtOrBefore,
+            PageRequest pageRequest) {
+        requireAdministrator(actor);
+        requirePositive(entityId, "Legal entity");
+        platform.legalEntity(actor, entityId);
+        if (fromInvoiceDate == null || throughInvoiceDate == null || recordedAtOrBefore == null) {
+            throw new IllegalArgumentException("Subscription billing search requires date and recorded-time bounds.");
+        }
+        if (throughInvoiceDate.isBefore(fromInvoiceDate)) {
+            throw new IllegalArgumentException("Subscription billing invoice-date range must be ordered.");
+        }
+        Objects.requireNonNull(pageRequest, "pageRequest");
+        List<StoredResult> rows = jdbc.query("SELECT preview_id, source_key, invoice_id, invoice_date, "
+                        + "amount, country_code, tax_category_code, tax_rule_id, recorded_at "
+                        + "FROM workflow_subscription_billing WHERE entity_id = ? AND invoice_date >= ? "
+                        + "AND invoice_date <= ? AND recorded_at <= ? ORDER BY invoice_date, preview_id "
+                        + "LIMIT ? OFFSET ?", this::mapStoredResult, entityId, fromInvoiceDate, throughInvoiceDate,
+                OffsetDateTime.ofInstant(recordedAtOrBefore, ZoneOffset.UTC), pageRequest.size() + 1,
+                (long) pageRequest.page() * pageRequest.size());
+        boolean hasNext = rows.size() > pageRequest.size() && pageRequest.page() < 1000;
+        List<SubscriptionBillingResult> outcomes = rows.stream().limit(pageRequest.size()).map(stored -> {
+            var source = subscriptions.resolveBillingSource(actor, entityId, stored.previewId());
+            return result(actor, source, stored);
+        }).toList();
+        return new Page<>(outcomes, pageRequest, hasNext);
+    }
+
     private SubscriptionBillingResult result(Actor actor, SubscriptionBillingSource source, StoredResult stored) {
-        if (!stored.sourceKey().equals(source.sourceKey())
+        if (source.preview().id() != stored.previewId() || !stored.sourceKey().equals(source.sourceKey())
                 || stored.amount().compareTo(source.preview().amount()) != 0
                 || !stored.invoiceDate().equals(source.preview().dueOn())) {
             throw new IllegalStateException("Stored Subscription billing result does not match its source.");
         }
         if (stored.invoiceId() == null) {
             return new SubscriptionBillingResult(source, SubscriptionBillingResult.Outcome.NO_CHARGE,
-                    null, null, null, null);
+                    null, null, null, null, stored.recordedAt());
         }
         ReceivableInvoice invoice = receivables.invoice(actor, source.entityId(), stored.invoiceId());
         return new SubscriptionBillingResult(source, SubscriptionBillingResult.Outcome.INVOICED,
-                stored.countryCode(), stored.taxCategoryCode(), stored.taxRuleId(), invoice);
+                stored.countryCode(), stored.taxCategoryCode(), stored.taxRuleId(), invoice, stored.recordedAt());
     }
 
     private PricingTaxRule exclusiveRule(Actor actor, LegalEntity entity, String category, LocalDate invoiceDate) {
@@ -217,29 +259,36 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
     }
 
     private StoredResult stored(long entityId, long previewId) {
-        return jdbc.query("SELECT source_key, outcome, invoice_id, invoice_date, amount, country_code, "
-                        + "tax_category_code, tax_rule_id FROM workflow_subscription_billing "
+        return jdbc.query("SELECT preview_id, source_key, outcome, invoice_id, invoice_date, amount, country_code, "
+                        + "tax_category_code, tax_rule_id, recorded_at FROM workflow_subscription_billing "
                         + "WHERE entity_id = ? AND preview_id = ?",
-                (rs, row) -> new StoredResult(rs.getString("source_key"), rs.getObject("invoice_id", Long.class),
-                        rs.getDate("invoice_date").toLocalDate(), rs.getBigDecimal("amount"),
-                        rs.getString("country_code"), rs.getString("tax_category_code"),
-                        rs.getObject("tax_rule_id", Long.class)), entityId, previewId)
+                this::mapStoredResult, entityId, previewId)
                 .stream().findFirst().orElse(null);
     }
 
-    private void insert(Actor actor, SubscriptionBillingSource source, String outcome, Long invoiceId,
-                        String country, String category, Long ruleId) {
+    private StoredResult mapStoredResult(ResultSet rs, int row) throws SQLException {
+        return new StoredResult(rs.getLong("preview_id"), rs.getString("source_key"),
+                rs.getObject("invoice_id", Long.class), rs.getDate("invoice_date").toLocalDate(),
+                rs.getBigDecimal("amount"), rs.getString("country_code"), rs.getString("tax_category_code"),
+                rs.getObject("tax_rule_id", Long.class), rs.getObject("recorded_at", OffsetDateTime.class).toInstant());
+    }
+
+    private Instant insert(Actor actor, SubscriptionBillingSource source, String outcome, Long invoiceId,
+                           String country, String category, Long ruleId) {
         SubscriptionBillingPreview preview = source.preview();
+        Instant recordedAt = clock.instant();
         jdbc.update("INSERT INTO workflow_subscription_billing (entity_id, preview_id, source_key, outcome, "
                         + "invoice_id, invoice_date, currency, amount, country_code, tax_category_code, "
-                        + "tax_rule_id, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "tax_rule_id, recorded_at, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 source.entityId(), preview.id(), source.sourceKey(), outcome, invoiceId, preview.dueOn(),
-                preview.currency(), preview.amount(), country, category, ruleId, actor.id());
+                preview.currency(), preview.amount(), country, category, ruleId,
+                OffsetDateTime.ofInstant(recordedAt, ZoneOffset.UTC), actor.id());
+        return recordedAt;
     }
 
     private void requireAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
-            throw new SecurityException("Only administrators may invoice Subscription previews.");
+            throw new SecurityException("Only administrators may use Subscription billing Workflow operations.");
         }
     }
 
@@ -249,6 +298,7 @@ public class SubscriptionBillingWorkflowServiceImpl implements SubscriptionBilli
         }
     }
 
-    private record StoredResult(String sourceKey, Long invoiceId, LocalDate invoiceDate, BigDecimal amount,
-                                String countryCode, String taxCategoryCode, Long taxRuleId) {}
+    private record StoredResult(long previewId, String sourceKey, Long invoiceId, LocalDate invoiceDate,
+                                BigDecimal amount, String countryCode, String taxCategoryCode, Long taxRuleId,
+                                Instant recordedAt) {}
 }

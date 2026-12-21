@@ -176,6 +176,24 @@ direct controller access to Workflow, Assets, Subscription or Accounting tables.
 | `WF-JOBS-UI-03` administrator views render in the shared shell and viewers are denied | `WorkflowJobsViewsTest.administratorPagesRenderInSharedShellAndViewerIsForbidden`; `DistributionIT.workflowJobScreensRenderInSharedShellAndRejectViewer` |
 | `WF-JOBS-UI-04` completed jobs cannot be recovered | `WorkflowJobsControllerTest.viewerCannotAccessJobScreensAndCompletedJobsCannotBeRecovered` |
 
+## Subscription billing outcome reads
+
+`SubscriptionBillingWorkflowService.searchSubscriptionBillingResults` exposes a bounded, administrator-only query for
+one legal entity. It filters by an inclusive invoice-date range and inclusive `recordedAtOrBefore` instant, and returns
+stable pages ordered by invoice date and preview ID. `INVOICED` rows include their posted Receivables invoice snapshot;
+`NO_CHARGE` rows use the preview due date and carry no invoice. The read uses only Subscription and Receivables public
+APIs to hydrate snapshots and never executes a billing job.
+
+Workflow persists the immutable result-recorded instant from the controlled `subscriptionClock` in
+`workflow_subscription_billing`. Migration `V23013__subscription_billing_result_recorded_at.sql` assigns existing
+rows a cutover timestamp because the original result table did not retain the actual recording time; exact historical
+result times before that migration cannot be reconstructed.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-SUB-BILL-OUTCOME-01` date and recorded-time bounds, immutable invoice/no-charge results, and stable bounded pages | `SubscriptionBillingWorkflowTest.searchesBillingOutcomesByDateAndRecordedCutoffWithoutRunningJobs` |
+| `WF-SUB-BILL-OUTCOME-02` administrator and valid date/as-of bounds are required | `SubscriptionBillingWorkflowTest.billingOutcomeSearchRejectsUnauthorizedAndInvalidBounds` |
+
 ## Manufacturing WIP source links
 
 `ProductionRunWorkflowService.issueComponents` issues each component through
