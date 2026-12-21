@@ -61,7 +61,8 @@ class WorkflowServiceRegistrationTest {
     private static final Set<String> PROCUREMENT_SCRIPTS = Set.of(
             "V07001__procurement_sourcing_and_orders.sql",
             "V07002__supplier_return_reversals.sql",
-            "V07003__receipt_matching_price_snapshots.sql");
+            "V07003__receipt_matching_price_snapshots.sql",
+            "V07004__receipt_matching_base_quantities.sql");
     private static final String WORKFLOW_SCRIPT = "V23001__shipment_cost_posting.sql";
     private static final String FIXED_ASSET_SCRIPT = "V23005__fixed_asset_capitalization.sql";
     private static final String FIXED_ASSET_CHARGE_SCRIPT = "V23006__fixed_asset_charge.sql";
