@@ -5,6 +5,7 @@ package org.kitchensink.erp.workflow.internal;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -23,6 +24,7 @@ import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
+import org.kitchensink.erp.manufacturing.api.ProductionRunLine;
 import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderMaterial;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
@@ -38,9 +40,9 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Issues work-order components through Inventory and records the run through Manufacturing in one transaction.
- * Workflow keeps no state of its own: Inventory replays an identical {@code (entity, reference)} issue and
- * Manufacturing replays an identical {@code (entity, requestKey)} run, so a retry of the whole command is exact.
+ * Issues work-order components through Inventory, records the run through Manufacturing, then persists and links
+ * Workflow source events in one transaction. Inventory replays an identical {@code (entity, reference)} issue and
+ * Manufacturing replays an identical {@code (entity, requestKey)} run, so an exact retry reuses the same links.
  */
 public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowService {
     private static final Pattern REQUEST_KEY = Pattern.compile("[A-Z0-9][A-Z0-9-]{0,11}");
@@ -55,6 +57,7 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
     private final InventoryService inventory;
     private final WorkOrderService workOrders;
     private final WorkOrderProductionService production;
+    private final JdbcInventoryWipSourceVerifier wipSources;
 
     /**
      * Creates the coordinator.
@@ -64,14 +67,17 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
      * @param inventory owner of stock and issue movements
      * @param workOrders read access to the frozen work-order materials
      * @param production owner of production runs and their verification
+     * @param wipSources Workflow-owned source events and Inventory provenance verifier
      */
     public ProductionRunWorkflowServiceImpl(JdbcTemplate jdbc, PlatformService platform, InventoryService inventory,
-                                            WorkOrderService workOrders, WorkOrderProductionService production) {
+                                            WorkOrderService workOrders, WorkOrderProductionService production,
+                                            JdbcInventoryWipSourceVerifier wipSources) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
         this.inventory = Objects.requireNonNull(inventory);
         this.workOrders = Objects.requireNonNull(workOrders);
         this.production = Objects.requireNonNull(production);
+        this.wipSources = Objects.requireNonNull(wipSources);
     }
 
     /** {@inheritDoc} */
@@ -142,7 +148,37 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
                 || !run.issueDate().equals(command.issueDate()) || run.lines().size() != selections.size()) {
             throw new IllegalStateException("Manufacturing returned a production run that does not match the issue.");
         }
+        List<ProductionRunLine> sourceLines = sourceLines(run, selections);
+        wipSources.recordSourceEvents(actor, entityId, workOrderId, run.id(), sourceLines);
+        for (ProductionRunLine line : sourceLines) {
+            inventory.establishWipSourceLink(actor, entityId, line.movementId(), line.movementLineNumber());
+        }
         return run;
+    }
+
+    /** Orders source lines by Inventory key and verifies each run line maps to one requested issue selection. */
+    private static List<ProductionRunLine> sourceLines(ProductionRun run, List<ComponentIssueSelection> selections) {
+        Map<SourceLineKey, Integer> expected = new HashMap<>();
+        for (ComponentIssueSelection selection : selections) {
+            SourceLineKey key = new SourceLineKey(selection.issueMovementId(), selection.issueMovementLineNumber());
+            if (expected.putIfAbsent(key, selection.materialLineNumber()) != null) {
+                throw new IllegalStateException("An Inventory issue line was selected more than once.");
+            }
+        }
+        List<ProductionRunLine> lines = run.lines().stream()
+                .sorted(Comparator.comparingLong(ProductionRunLine::movementId)
+                        .thenComparingInt(ProductionRunLine::movementLineNumber)).toList();
+        for (ProductionRunLine line : lines) {
+            Integer materialLineNumber = expected.remove(new SourceLineKey(line.movementId(),
+                    line.movementLineNumber()));
+            if (materialLineNumber == null || materialLineNumber != line.materialLineNumber()) {
+                throw new IllegalStateException("Manufacturing returned a production line with different source mapping.");
+            }
+        }
+        if (!expected.isEmpty()) {
+            throw new IllegalStateException("Manufacturing omitted one or more requested Inventory issue lines.");
+        }
+        return lines;
     }
 
     /**
@@ -229,4 +265,6 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
             throw new IllegalArgumentException(label + " identifier must be positive.");
         }
     }
+
+    private record SourceLineKey(long movementId, int lineNumber) {}
 }

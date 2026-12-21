@@ -37,6 +37,7 @@ import org.kitchensink.erp.workflow.internal.FixedAssetDepreciationJobServiceImp
 import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CheckoutWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
+import org.kitchensink.erp.workflow.internal.JdbcInventoryWipSourceVerifier;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
@@ -184,19 +185,30 @@ public class WorkflowConfiguration {
         return new InventoryProductionIssueEvidence(inventory);
     }
 
+    /** Creates the Workflow-owned WIP source event store and Inventory verification port.
+     * @param jdbc transaction-aware access to immutable Workflow source events
+     * @param platform entity authorization for source-event creation
+     * @return the verifier Inventory uses to establish and authorize WIP source links
+     */
+    @Bean
+    public JdbcInventoryWipSourceVerifier inventoryWipSourceVerifier(JdbcTemplate jdbc, PlatformService platform) {
+        return new JdbcInventoryWipSourceVerifier(jdbc, platform);
+    }
+
     /** Creates the production component-issue coordinator.
      * @param jdbc transaction-aware JDBC access for the legal-entity lock
      * @param platform entity authorization
      * @param inventory owner of stock and issue movements
      * @param workOrders read access to frozen work-order materials
      * @param production owner of verified production runs
+     * @param wipSources Workflow-owned source events and Inventory provenance verifier
      * @return public production-run workflow operations
      */
     @Bean
     public ProductionRunWorkflowService productionRunWorkflowService(
             JdbcTemplate jdbc, PlatformService platform, InventoryService inventory, WorkOrderService workOrders,
-            WorkOrderProductionService production) {
-        return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production);
+            WorkOrderProductionService production, JdbcInventoryWipSourceVerifier wipSources) {
+        return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production, wipSources);
     }
   
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it

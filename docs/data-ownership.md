@@ -488,3 +488,15 @@ opt-in, never automatic on ordinary application startup. The entity and
 transaction records remain owned by their respective modules. An exact
 profile/date/recipe retry returns the saved immutable manifest, while changed
 parameters fail; use a separate database for another profile.
+
+Workflow owns `workflow_wip_source_event`, introduced by V23010. For each
+verified Manufacturing production-run line, `ProductionRunWorkflowServiceImpl`
+stores the exact Inventory movement line, work order, run and frozen material
+line before asking Inventory to establish its public WIP source link. The event,
+Inventory issue, Manufacturing run, Inventory provenance state and audit events
+share the existing REQUIRED transaction; exact retries reuse the same event.
+Workflow stores only the cross-module provenance identifiers and does not write
+Inventory or Manufacturing tables. Inventory remains the owner of the source
+classification, return gate, physical quantities and FIFO values. This slice
+does not create WIP disposition events, finished-goods receipts or ledger
+postings.

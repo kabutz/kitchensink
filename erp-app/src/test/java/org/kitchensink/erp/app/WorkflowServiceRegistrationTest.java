@@ -31,9 +31,13 @@ import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
@@ -52,6 +56,7 @@ class WorkflowServiceRegistrationTest {
     private static final String WORKFLOW_SCRIPT = "V23001__shipment_cost_posting.sql";
     private static final String FIXED_ASSET_SCRIPT = "V23005__fixed_asset_capitalization.sql";
     private static final String FIXED_ASSET_CHARGE_SCRIPT = "V23006__fixed_asset_charge.sql";
+    private static final String WORKFLOW_WIP_SOURCE_SCRIPT = "V23010__production_wip_source_events.sql";
 
     @TempDir
     Path temporary;
@@ -74,6 +79,8 @@ class WorkflowServiceRegistrationTest {
         assertNotNull(context.getBean(ShipmentPostingWorkflowService.class));
         assertNotNull(context.getBean(WorkforcePostingWorkflowService.class));
         assertNotNull(context.getBean(FixedAssetPostingWorkflowService.class));
+        assertNotNull(context.getBean(ProductionRunWorkflowService.class));
+        assertNotNull(context.getBean(InventoryWipSourceVerifier.class));
         Module workflowModule = ShipmentPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
         assertEquals("org.kitchensink.erp.workflow", workflowModule.getName());
@@ -81,24 +88,30 @@ class WorkflowServiceRegistrationTest {
         assertTrue(workflowModule.canRead(FulfillmentService.class.getModule()));
         assertTrue(workflowModule.canRead(AccountingService.class.getModule()));
         assertTrue(workflowModule.canRead(WorkforceService.class.getModule()));
+        assertTrue(workflowModule.canRead(InventoryService.class.getModule()));
+        assertTrue(workflowModule.canRead(WorkOrderProductionService.class.getModule()));
         assertTrue(workflowModule.canRead(AssetService.class.getModule()));
         assertTrue(workflowModule.canRead(PayablesService.class.getModule()));
         assertFalse(AssetService.class.getModule().canRead(workflowModule));
         assertTrue(workflowModule.canRead(Actor.class.getModule()));
         assertFalse(workflowModule.canRead(KitchenSinkApplication.class.getModule()));
         assertEquals(MigrationState.SUCCESS, workflowMigration(appFlyway).getState());
+        assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_SHIPMENT_COST_POSTING_RUN', 'WORKFLOW_SHIPMENT_COST_POSTING_LINE')", Integer.class));
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_FA_LINE_CAPACITY', 'WORKFLOW_FA_CAPITALIZATION')", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = 'WORKFLOW_WIP_SOURCE_EVENT'", Integer.class));
 
         Path freshDatabase = temporary.resolve("fresh/kitchensink");
         Files.createDirectories(freshDatabase.getParent());
         Flyway freshFlyway = flyway(freshDatabase, settings.locations(), settings);
         freshFlyway.migrate();
         assertEquals(MigrationState.SUCCESS, workflowMigration(freshFlyway).getState());
+        assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
 
@@ -119,6 +132,7 @@ class WorkflowServiceRegistrationTest {
         upgradedFlyway.migrate();
         upgradedFlyway.validate();
         assertEquals(MigrationState.OUT_OF_ORDER, workflowMigration(upgradedFlyway).getState());
+        assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
@@ -128,6 +142,7 @@ class WorkflowServiceRegistrationTest {
         Flyway restartedFlyway = flyway(baselineDatabase, settings.locations(), settings);
         restartedFlyway.validate();
         assertEquals(WORKFLOW_SCRIPT, workflowMigration(restartedFlyway).getScript());
+        assertEquals(WORKFLOW_WIP_SOURCE_SCRIPT, migration(restartedFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getScript());
     }
 
     private static FlywaySettings canonicalSettings() throws Exception {
@@ -184,7 +199,8 @@ class WorkflowServiceRegistrationTest {
             while (result.next()) {
                 String ddl = result.getString(1).trim();
                 if (!ddl.startsWith("--") && (ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_SHIPMENT_COST_")
-                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_FA_"))) {
+                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_FA_")
+                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_WIP_SOURCE_EVENT"))) {
                     statements.add(ddl.replaceAll("\\\"PUBLIC\\\"\\.\\\"CONSTRAINT_[A-F0-9_]+\\\"",
                             "\"PUBLIC\".\"GENERATED_CONSTRAINT\""));
                 }
