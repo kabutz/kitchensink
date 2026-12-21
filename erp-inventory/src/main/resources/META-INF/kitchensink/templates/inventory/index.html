@@ -38,13 +38,13 @@
       <button class="btn btn-primary" type="submit">Search stock</button>
     </form>
     <p th:if="${#lists.isEmpty(stock.entries())}">No stock or reorder thresholds match this search.</p>
-    <div class="table-responsive">
+    <div class="table-responsive" role="region" aria-label="Stock and reorder thresholds" tabindex="0">
       <table class="table table-striped">
         <caption>On-hand, reserved, quality-held, available and in-transit quantities in SKU base units</caption>
         <thead><tr><th>SKU</th><th>Warehouse/bin</th><th>Batch/serial</th><th>On hand</th>
           <th>Reserved</th><th>Quality held</th><th>Available</th><th>In transit</th><th>Reorder point</th></tr></thead>
         <tbody>
-        <tr th:each="row : ${stock.entries()}">
+        <tr th:each="row, rowStat : ${stock.entries()}">
           <td th:text="${row.sku() + ' - ' + row.productName() + ' (' + row.unitCode() + ')'}"></td>
           <td th:text="${row.warehouseCode() + '/' + row.binCode()}"></td>
           <td th:text="${row.serialCode() == null ? row.batchCode() : row.serialCode()}"></td>
@@ -55,9 +55,9 @@
             <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/inventory/reorder-points}">
               <input type="hidden" name="binId" th:value="${row.binId()}">
               <input type="hidden" name="skuId" th:value="${row.skuId()}">
-              <label th:for="${'reorder' + row.skuId() + row.binId()}">Set threshold</label>
+              <label th:for="${'reorder' + rowStat.index}">Set threshold</label>
               <input class="form-control" type="number" step="0.000001" min="0"
-                     th:id="${'reorder' + row.skuId() + row.binId()}" name="threshold">
+                     th:id="${'reorder' + rowStat.index}" name="threshold">
               <button class="btn btn-sm btn-secondary" type="submit">Save</button>
             </form>
           </td>
