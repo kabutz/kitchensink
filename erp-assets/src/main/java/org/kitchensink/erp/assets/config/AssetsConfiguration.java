@@ -54,13 +54,14 @@ public class AssetsConfiguration {
     }
 
     /**
-     * Registers the implemented Fixed Assets page in the shared application navigation.
+     * Registers Fixed Assets pages and rendered review routes in the shared application navigation.
      * @return the Fixed Assets navigation contributor
      */
     @Bean
     public ModuleNavigationContributor assetsNavigationContributor() {
         return () -> List.of(new NavigationEntry("assets", "assets", NavigationGroup.FINANCE, 6,
-                "Fixed Assets", "/assets", "entity", List.of("/assets"), Actor.Role.VIEWER,
+                "Fixed Assets", "/assets", "entity", List.of("/assets", "/assets/{assetId}/transfers",
+                        "/assets/{assetId}/disposals"), Actor.Role.VIEWER,
                 NavigationAvailability.AVAILABLE));
     }
 }

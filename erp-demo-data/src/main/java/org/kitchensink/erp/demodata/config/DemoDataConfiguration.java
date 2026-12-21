@@ -12,6 +12,11 @@ import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -36,12 +41,23 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Clock;
+import java.util.List;
 /** Explicit composition; importing this configuration never loads demo records. */
 @Configuration(proxyBeanMethods = false)
 @Import(DemoDataController.class)
 public class DemoDataConfiguration {
     /** Creates the demo configuration. */
     public DemoDataConfiguration() {}
+
+    /** Registers the administrator-only demo-data page in the Management group.
+     * @return the demo-data navigation contributor
+     */
+    @Bean
+    public ModuleNavigationContributor demoDataNavigationContributor() {
+        return () -> List.of(new NavigationEntry("demo-data", "demo-data", NavigationGroup.MANAGEMENT,
+                3, "Demo data", "/demo-data", "reports", List.of("/demo-data"),
+                Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
+    }
     /**
      * Registers the part for one company; later content packages add their own ordered {@code DemoPart} beans.
      * Order values below 1000 are reserved for the packages of REQ-0002; the three companies come first.

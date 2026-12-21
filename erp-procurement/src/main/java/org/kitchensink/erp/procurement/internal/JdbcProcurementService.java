@@ -27,6 +27,7 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementPage;
 import org.kitchensink.erp.procurement.api.ProcurementHistory;
 import org.kitchensink.erp.procurement.api.PurchaseOrderAmendment;
+import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
 import org.kitchensink.erp.procurement.api.ProcurementRequestLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrder;
@@ -872,6 +873,21 @@ public class JdbcProcurementService implements ProcurementService {
                 size, (long) page * size);
         long total = count("SELECT COUNT(*)" + from, entityId, state, state, filter, filter, filter, filter);
         return page(ids, total, page, size, id -> purchaseOrder(actor, entityId, id));
+    }
+
+    @Override
+    public List<PurchasePipelineLine> purchasePipeline(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return List.copyOf(jdbc.query("SELECT o.currency, COUNT(DISTINCT o.id) AS order_count, "
+                        + "SUM(l.unit_price * (l.ordered_quantity - l.received_quantity - l.cancelled_quantity)) "
+                        + "AS remaining_net FROM procurement_purchase_order o "
+                        + "JOIN procurement_purchase_order_line l ON l.entity_id = o.entity_id "
+                        + "AND l.purchase_order_id = o.id WHERE o.entity_id = ? "
+                        + "AND o.status IN ('APPROVED', 'ACKNOWLEDGED', 'PARTIALLY_RECEIVED') "
+                        + "AND l.ordered_quantity > l.received_quantity + l.cancelled_quantity "
+                        + "GROUP BY o.currency ORDER BY o.currency",
+                (rs, row) -> new PurchasePipelineLine(rs.getString("currency"),
+                        rs.getLong("order_count"), rs.getBigDecimal("remaining_net")), entityId));
     }
 
     @Override

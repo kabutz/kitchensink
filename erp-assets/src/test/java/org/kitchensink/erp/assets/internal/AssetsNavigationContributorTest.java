@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Verifies Fixed Assets navigation metadata against live GET mappings and Platform validation. */
+/** Verifies Fixed Assets navigation metadata against live page mappings and Platform validation. */
 @SpringBootTest(classes = AssetsTestApplication.class, properties = {
         "spring.datasource.url=jdbc:h2:mem:assets_navigation_test;DB_CLOSE_DELAY=-1",
         "spring.datasource.username=sa",
@@ -42,7 +42,7 @@ class AssetsNavigationContributorTest {
     private RequestMappingHandlerMapping handlerMapping;
 
     @Test
-    void registersOnlyImplementedGetRoutesAndPassesNavigationRegistryValidation() {
+    void registersImplementedPageRoutesAndPassesNavigationRegistryValidation() {
         List<NavigationEntry> entries = contributor.navigationEntries();
         assertEquals(1, entries.size());
         NavigationEntry entry = entries.get(0);
@@ -53,18 +53,20 @@ class AssetsNavigationContributorTest {
         assertEquals("Fixed Assets", entry.label());
         assertEquals("/assets", entry.href());
         assertEquals("entity", entry.iconKey());
-        assertEquals(List.of("/assets"), entry.pageRoutePatterns());
+        assertEquals(List.of("/assets", "/assets/{assetId}/transfers", "/assets/{assetId}/disposals"),
+                entry.pageRoutePatterns());
         assertEquals(Actor.Role.VIEWER, entry.minimumRole());
         assertEquals(NavigationAvailability.AVAILABLE, entry.availability());
 
-        Set<String> getRoutePatterns = new HashSet<>();
+        Set<String> pageRoutePatterns = new HashSet<>();
         handlerMapping.getHandlerMethods().forEach((mapping, handler) -> {
-            if (mapping.getMethodsCondition().getMethods().contains(RequestMethod.GET)) {
-                getRoutePatterns.addAll(mapping.getPatternValues());
+            if (mapping.getMethodsCondition().getMethods().contains(RequestMethod.GET)
+                    || mapping.getMethodsCondition().getMethods().contains(RequestMethod.POST)) {
+                pageRoutePatterns.addAll(mapping.getPatternValues());
             }
         });
-        assertTrue(getRoutePatterns.containsAll(entry.pageRoutePatterns()),
-                "Every Fixed Assets navigation pattern must match an implemented GET handler");
+        assertTrue(pageRoutePatterns.containsAll(entry.pageRoutePatterns()),
+                "Every Fixed Assets navigation pattern must match an implemented page handler");
         assertDoesNotThrow(() -> new NavigationRegistry(List.of(contributor)));
     }
 }
