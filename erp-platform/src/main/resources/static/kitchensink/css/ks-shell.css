@@ -527,6 +527,27 @@ body.ks-sidebar-collapsed .ks-nav-group > .ks-nav-link {
     border: 0;
   }
 
+  html.no-js .ks-sidebar {
+    position: static;
+    z-index: auto;
+    width: auto;
+    max-width: none;
+    height: auto;
+    visibility: visible;
+    transform: none;
+    overflow: visible;
+  }
+
+  html.no-js .ks-sidebar-body {
+    height: auto;
+    overflow-y: visible;
+  }
+
+  html.no-js .ks-mobile-sidebar-header .btn-close,
+  html.no-js .ks-menu-toggle {
+    display: none;
+  }
+
   .ks-mobile-sidebar-header {
     display: flex;
     min-height: 58px;
@@ -573,6 +594,10 @@ body.ks-sidebar-collapsed .ks-nav-group > .ks-nav-link {
   .ks-main {
     padding: 1rem;
   }
+}
+
+html.no-js .ks-menu-toggle {
+  display: none;
 }
 
 @media (max-width: 575.98px) {
