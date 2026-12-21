@@ -17,7 +17,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Verifies V09003 upgrades existing Sales orders without synthesizing customer acceptance evidence. */
+/** Verifies Sales commitment and evidence migrations preserve existing order and event history. */
 class SalesCustomerCommitmentMigrationTest {
     private static final String[] MIGRATION_LOCATIONS = {
             "classpath:META-INF/kitchensink/db/migration",
@@ -33,7 +33,7 @@ class SalesCustomerCommitmentMigrationTest {
     @TempDir Path directory;
 
     @Test
-    void v09003AndV09004PreserveLegacyOrdersWithoutCreatingCommitmentEvidence() {
+    void v09003ThroughV09005PreserveLegacyOrdersWithoutCreatingCommitmentEvidence() {
         String databasePath = directory.resolve("sales-commitment-upgrade").toAbsolutePath().toString();
         DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:file:" + databasePath,
                 "sa", "");
@@ -54,12 +54,14 @@ class SalesCustomerCommitmentMigrationTest {
         int appliedBeforeUpgrade = beforeUpgrade.info().applied().length;
 
         Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
-        assertEquals(2, upgrade.info().pending().length);
+        assertEquals(3, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
 
-        assertEquals(appliedBeforeUpgrade + 2, upgrade.info().applied().length);
+        assertEquals(appliedBeforeUpgrade + 3, upgrade.info().applied().length);
         assertEquals(original, legacyOrder(jdbc, reference));
+        assertEquals(0, jdbc.queryForObject("SELECT promise_evidence_watermark FROM sales_order "
+                + "WHERE entity_id = 1 AND reference = ?", Long.class, reference));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_commitment_event",
                 Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_commitment_line", Integer.class));
@@ -69,7 +71,7 @@ class SalesCustomerCommitmentMigrationTest {
 
     /** Existing V09003 promise lines remain explicitly unconverted after V09004; no Catalog data is inferred. */
     @Test
-    void v09004LeavesPreexistingCommitmentBaseSnapshotsNull() {
+    void v09004AndV09005LeaveLegacyCommitmentSnapshotsUnconvertedAndWatermarked() {
         String databasePath = directory.resolve("sales-commitment-base-upgrade").toAbsolutePath().toString();
         DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:file:" + databasePath,
                 "sa", "");
@@ -109,11 +111,11 @@ class SalesCustomerCommitmentMigrationTest {
         int appliedBeforeUpgrade = beforeUpgrade.info().applied().length;
 
         Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
-        assertEquals(1, upgrade.info().pending().length);
+        assertEquals(2, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
 
-        assertEquals(appliedBeforeUpgrade + 1, upgrade.info().applied().length);
+        assertEquals(appliedBeforeUpgrade + 2, upgrade.info().applied().length);
         assertEquals(new BigDecimal("2.000000"), jdbc.queryForObject(
                 "SELECT promised_quantity FROM sales_order_commitment_line WHERE entity_id = 1 AND event_id = ?",
                 BigDecimal.class, eventId));
@@ -126,6 +128,10 @@ class SalesCustomerCommitmentMigrationTest {
         assertNull(jdbc.queryForObject(
                 "SELECT base_unit_code FROM sales_order_commitment_line WHERE entity_id = 1 AND event_id = ?",
                 String.class, eventId));
+        assertEquals(0, jdbc.queryForObject("SELECT promise_evidence_watermark FROM sales_order "
+                + "WHERE entity_id = 1 AND id = ?", Long.class, orderId));
+        assertEquals(0, jdbc.queryForObject("SELECT promise_evidence_watermark "
+                + "FROM sales_order_commitment_event WHERE entity_id = 1 AND id = ?", Long.class, eventId));
     }
 
     private static LegacyOrder legacyOrder(JdbcTemplate jdbc, String reference) {

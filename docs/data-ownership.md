@@ -397,7 +397,7 @@ boundary for downstream order and fulfillment effects.
 
 Sales owns the `sales_*` order, line, amendment, reservation-link, return,
 history, commission-setting, invoice-allocation, checkout-source and customer-
-commitment tables introduced by V09001 and extended by V09002–V09004. Each
+commitment tables introduced by V09001 and extended by V09002–V09005. Each
 record is scoped to a legal entity. V09003 adds explicit in-app promise,
 amendment and customer-cancellation events with immutable line snapshots; it
 does not infer or backfill commitments for existing orders. Exact retry keys,
@@ -410,7 +410,13 @@ details, Catalog SKU identity and unit, Pricing currency/price/discount/tax,
 and accepted quote line amounts are
 snapshots captured through public APIs; Sales does not re-write those modules'
 tables. Sales reads accepted-quote cohorts only through Quotations' public
-contract and does not query Quotations-owned tables.
+contract and does not query Quotations-owned tables. V09005 adds a
+transaction-serialized evidence watermark to new orders and commitment events;
+legacy rows remain at zero without inferred history. The bounded
+`searchOrderPromiseEvidence` contract uses a 30-minute persisted token scoped to
+actor, entity and inclusive cutoff, and reads only Sales-owned order/event/line
+snapshots. Expired tokens are removed when a new snapshot starts; no reporting
+module or cross-module table query is introduced.
 
 Inventory exclusively owns reservation allocations, batch quantities and
 stock movements. Sales invokes Inventory reservation/release/fulfillment

@@ -11,11 +11,13 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -40,6 +42,9 @@ import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderCustomerCancellationLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidence;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidencePage;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidenceType;
 import org.kitchensink.erp.sales.api.SalesOrderPromiseLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -138,6 +143,9 @@ class SalesCustomerCommitmentTest {
         if (originalTimeZone != null) {
             platform.setEntityTimeZone(ADMIN, 1, originalTimeZone);
         }
+        jdbc.update("UPDATE sales_order SET created_at = ? WHERE entity_id = 1 "
+                        + "AND reference LIKE 'SC-EVIDENCE-%'",
+                Instant.now().atOffset(ZoneOffset.UTC));
     }
 
     /** A promise is gated by credit approval, snapshots all lines and is exact-key idempotent. */
@@ -217,6 +225,16 @@ class SalesCustomerCommitmentTest {
         assertEquals(caseUnitCode, cancellationLine.unitCode());
         assertEquals(new BigDecimal("6.000000"), cancellationLine.baseQuantity());
         assertEquals("EA", cancellationLine.baseUnitCode());
+
+        SalesOrderPromiseEvidence evidence = sales.searchOrderPromiseEvidence(ADMIN, 1,
+                        clock.instant().plusSeconds(10), null, 0, 100).entries().stream()
+                .filter(row -> row.orderId() == orderId && row.eventId() != null && row.eventId() == promiseId)
+                .findFirst()
+                .orElseThrow();
+        assertEquals(new BigDecimal("2.000000"), evidence.quantity());
+        assertEquals(caseUnitCode, evidence.unitCode());
+        assertEquals(new BigDecimal("24.000000"), evidence.baseQuantity());
+        assertEquals("EA", evidence.baseUnitCode());
     }
 
     /** A stale Catalog reference leaves base data absent rather than inferring a conversion. */
@@ -236,6 +254,14 @@ class SalesCustomerCommitmentTest {
         assertNull(lines.getFirst().baseUnitCode());
         assertEquals(new BigDecimal("3.000000"), lines.get(1).baseQuantity());
         assertEquals("EA", lines.get(1).baseUnitCode());
+        SalesOrderPromiseEvidence evidence = sales.searchOrderPromiseEvidence(ADMIN, 1,
+                        clock.instant().plusSeconds(10), null, 0, 100).entries().stream()
+                .filter(row -> row.orderId() == orderId && row.eventId() != null && row.eventId() == promiseId
+                        && row.lineNumber() == 1)
+                .findFirst()
+                .orElseThrow();
+        assertNull(evidence.baseQuantity());
+        assertNull(evidence.baseUnitCode());
     }
 
     /** Amendments preserve prior history and become effective only before the prior promised date. */
@@ -412,6 +438,219 @@ class SalesCustomerCommitmentTest {
         assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
     }
 
+    /** Promise evidence pages include complete event history and apply the inclusive cutoff to all event times. */
+    @Test
+    void promiseEvidencePagesIncludeSnapshotEventHistoryAndInclusiveBoundaries() {
+        Instant asOf = Instant.parse("2000-01-01T00:00:00Z");
+        LocalDate promisedDate = LocalDate.of(2000, 1, 10);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+
+        long noPromiseOrderId = createOrder("SC-EVIDENCE-NONE-" + suffix);
+        long historyOrderId = createOrder("SC-EVIDENCE-HISTORY-" + suffix);
+        long boundaryOrderId = createOrder("SC-EVIDENCE-BOUNDARY-" + suffix);
+        long acceptedAfterOrderId = createOrder("SC-EVIDENCE-ACCEPTED-AFTER-" + suffix);
+        long recordedAfterOrderId = createOrder("SC-EVIDENCE-RECORDED-AFTER-" + suffix);
+        long createdAfterOrderId = createOrder("SC-EVIDENCE-CREATED-AFTER-" + suffix);
+        for (long orderId : List.of(noPromiseOrderId, historyOrderId, boundaryOrderId,
+                acceptedAfterOrderId, recordedAfterOrderId)) {
+            setOrderCreatedAt(orderId, asOf.minusSeconds(60));
+        }
+
+        clock.set(asOf.minusSeconds(30));
+        long promiseId = sales.recordCustomerCommitment(ADMIN, 1, historyOrderId,
+                "SC-EVIDENCE-PROMISE-" + suffix, promisedDate);
+        clock.set(asOf.minusSeconds(20));
+        long amendmentId = sales.amendCustomerCommitment(ADMIN, 1, historyOrderId,
+                "SC-EVIDENCE-AMENDMENT-" + suffix, promisedDate.plusDays(2),
+                List.of(new SalesOrderPromiseLineRequest(1, new BigDecimal("4")),
+                        new SalesOrderPromiseLineRequest(2, new BigDecimal("2"))));
+        clock.set(asOf.minusSeconds(10));
+        long cancellationId = sales.recordCustomerCancellation(ADMIN, 1, historyOrderId,
+                "SC-EVIDENCE-CANCELLATION-" + suffix,
+                List.of(new SalesOrderCustomerCancellationLineRequest(1, new BigDecimal("0.5"))));
+
+        clock.set(asOf.minusSeconds(5));
+        long boundaryEventId = sales.recordCustomerCommitment(ADMIN, 1, boundaryOrderId,
+                "SC-EVIDENCE-BOUNDARY-EVENT-" + suffix, promisedDate);
+        setCommitmentEventTimes(boundaryEventId, asOf, asOf);
+        long acceptedAfterEventId = sales.recordCustomerCommitment(ADMIN, 1, acceptedAfterOrderId,
+                "SC-EVIDENCE-ACCEPTED-AFTER-EVENT-" + suffix, promisedDate);
+        setCommitmentEventTimes(acceptedAfterEventId, asOf.plusSeconds(1), asOf);
+        long recordedAfterEventId = sales.recordCustomerCommitment(ADMIN, 1, recordedAfterOrderId,
+                "SC-EVIDENCE-RECORDED-AFTER-EVENT-" + suffix, promisedDate);
+        setCommitmentEventTimes(recordedAfterEventId, asOf, asOf.plusSeconds(1));
+
+        var firstPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 0, 3);
+        var secondPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, firstPage.snapshotToken(), 1, 3);
+        var thirdPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, firstPage.snapshotToken(), 2, 3);
+        var lastPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, firstPage.snapshotToken(), 3, 3);
+        var emptyPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, firstPage.snapshotToken(), 4, 3);
+        List<SalesOrderPromiseEvidence> entries = new ArrayList<>(firstPage.entries());
+        entries.addAll(secondPage.entries());
+        entries.addAll(thirdPage.entries());
+        entries.addAll(lastPage.entries());
+
+        assertEquals(asOf, firstPage.asOf());
+        assertTrue(firstPage.snapshotWatermark() > 0);
+        assertEquals(10, firstPage.total());
+        assertEquals(3, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertTrue(secondPage.hasNext());
+        assertTrue(thirdPage.hasNext());
+        assertFalse(lastPage.hasNext());
+        assertTrue(emptyPage.entries().isEmpty());
+        assertEquals(10, emptyPage.total());
+        assertFalse(emptyPage.hasNext());
+        assertEquals(firstPage.snapshotToken(), secondPage.snapshotToken());
+        assertEquals(firstPage.snapshotToken(), lastPage.snapshotToken());
+        assertEquals(firstPage.snapshotWatermark(), lastPage.snapshotWatermark());
+        assertEquals(List.of(noPromiseOrderId, historyOrderId, boundaryOrderId,
+                        acceptedAfterOrderId, recordedAfterOrderId),
+                entries.stream().map(SalesOrderPromiseEvidence::orderId).distinct().toList());
+
+        SalesOrderPromiseEvidence noPromise = entries.stream()
+                .filter(row -> row.orderId() == noPromiseOrderId).findFirst().orElseThrow();
+        assertEquals(SalesOrderPromiseEvidenceType.NO_PROMISE, noPromise.type());
+        assertNull(noPromise.eventId());
+        assertNull(noPromise.revisionNumber());
+        assertNull(noPromise.previousRevisionId());
+        assertNull(noPromise.lineNumber());
+        assertNull(noPromise.skuId());
+        assertNull(noPromise.customerAcceptedAt());
+        assertNull(noPromise.recordedAt());
+        assertNull(noPromise.promisedDate());
+        assertNull(noPromise.entityTimeZone());
+        assertNull(noPromise.effective());
+        assertNull(noPromise.quantity());
+        assertNull(noPromise.unitCode());
+        assertNull(noPromise.baseQuantity());
+        assertNull(noPromise.baseUnitCode());
+
+        List<SalesOrderPromiseEvidence> history = entries.stream()
+                .filter(row -> row.orderId() == historyOrderId).toList();
+        assertEquals(List.of(SalesOrderPromiseEvidenceType.PROMISE, SalesOrderPromiseEvidenceType.PROMISE,
+                        SalesOrderPromiseEvidenceType.AMENDMENT, SalesOrderPromiseEvidenceType.AMENDMENT,
+                        SalesOrderPromiseEvidenceType.CUSTOMER_CANCELLATION),
+                history.stream().map(SalesOrderPromiseEvidence::type).toList());
+        assertEquals(List.of(1, 2, 1, 2, 1), history.stream().map(SalesOrderPromiseEvidence::lineNumber).toList());
+        assertEquals(promiseId, history.getFirst().eventId());
+        assertEquals(amendmentId, history.get(2).eventId());
+        assertEquals(cancellationId, history.getLast().eventId());
+        assertEquals(1, history.getFirst().revisionNumber());
+        assertEquals(2, history.get(2).revisionNumber());
+        assertEquals(promiseId, history.get(2).previousRevisionId());
+        assertEquals(amendmentId, history.getLast().previousRevisionId());
+        assertEquals(new BigDecimal("5.000000"), history.getFirst().quantity());
+        assertEquals("EA", history.getFirst().unitCode());
+        assertEquals(new BigDecimal("5.000000"), history.getFirst().baseQuantity());
+        assertEquals("EA", history.getFirst().baseUnitCode());
+        assertTrue(history.getFirst().effective());
+        assertEquals(new BigDecimal("0.500000"), history.getLast().quantity());
+        assertEquals(asOf, entries.stream().filter(row -> row.eventId() != null)
+                .filter(row -> row.eventId() == boundaryEventId).findFirst().orElseThrow().customerAcceptedAt());
+        assertTrue(entries.stream().filter(row -> row.orderId() == acceptedAfterOrderId
+                || row.orderId() == recordedAfterOrderId)
+                .allMatch(row -> row.type() == SalesOrderPromiseEvidenceType.NO_PROMISE));
+        assertFalse(entries.stream().anyMatch(row -> row.orderId() == createdAfterOrderId));
+        var maximumPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 0, 100);
+        assertEquals(100, maximumPage.size());
+        assertEquals(10, maximumPage.entries().size());
+        assertEquals(10, maximumPage.total());
+    }
+
+    /** A token binds its actor, entity and nanosecond-precise cutoff, and is rejected after its lifetime. */
+    @Test
+    void promiseEvidenceSnapshotTokensValidateScopeExpiryAndPaging() {
+        Instant asOf = Instant.parse("2000-01-01T00:00:00Z");
+        var firstPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 0, 1);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 1, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, asOf.plusNanos(1),
+                        firstPage.snapshotToken(), 1, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(VIEWER, 1, asOf, firstPage.snapshotToken(), 1, 1));
+        String otherEntityCode = "SC-EVIDENCE-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Other evidence entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?", Long.class,
+                otherEntityCode);
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, otherEntityId, asOf,
+                        firstPage.snapshotToken(), 1, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, "not-a-token", 1, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, null, null, 0, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 1001, 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 0, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, Instant.MAX, null, 0, 1));
+        assertTrue(sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, firstPage.snapshotToken(), 1000, 100)
+                .entries().isEmpty());
+
+        clock.set(clock.instant().plus(Duration.ofMinutes(30)));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, firstPage.snapshotToken(), 1, 1));
+    }
+
+    /** In-flight commitments and later-created orders cannot enter an already-issued evidence page token. */
+    @Test
+    void promiseEvidenceWatermarkExcludesConcurrentUncommittedAndLaterWrites() throws Exception {
+        Instant asOf = Instant.parse("2000-01-01T00:00:00Z");
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long firstOrderId = createOrder("SC-EVIDENCE-CONCURRENT-FIRST-" + suffix);
+        long writingOrderId = createOrder("SC-EVIDENCE-CONCURRENT-WRITE-" + suffix);
+        setOrderCreatedAt(firstOrderId, asOf.minusSeconds(60));
+        setOrderCreatedAt(writingOrderId, asOf.minusSeconds(60));
+        clock.set(asOf.minusSeconds(30));
+        CountDownLatch eventInserted = new CountDownLatch(1);
+        CountDownLatch allowCommit = new CountDownLatch(1);
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            var writer = executor.submit(() -> new TransactionTemplate(transactionManager).execute(status -> {
+                long eventId = sales.recordCustomerCommitment(ADMIN, 1, writingOrderId,
+                        "SC-EVIDENCE-IN-FLIGHT-" + suffix, LocalDate.of(2000, 1, 10));
+                eventInserted.countDown();
+                try {
+                    if (!allowCommit.await(5, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Promise evidence writer was not released.");
+                    }
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Promise evidence writer was interrupted.", ex);
+                }
+                return eventId;
+            }));
+            SalesOrderPromiseEvidencePage firstPage = null;
+            try {
+                assertTrue(eventInserted.await(5, TimeUnit.SECONDS));
+                firstPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 0, 1);
+            } finally {
+                allowCommit.countDown();
+            }
+            assertTrue(writer.get(10, TimeUnit.SECONDS) > 0);
+            assertNotNull(firstPage);
+            assertEquals(2, firstPage.total());
+            assertEquals(firstOrderId, firstPage.entries().getFirst().orderId());
+
+            var stableSecondPage = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf,
+                    firstPage.snapshotToken(), 1, 1);
+            assertEquals(2, stableSecondPage.total());
+            assertEquals(firstPage.snapshotWatermark(), stableSecondPage.snapshotWatermark());
+            assertEquals(writingOrderId, stableSecondPage.entries().getFirst().orderId());
+            assertEquals(SalesOrderPromiseEvidenceType.NO_PROMISE, stableSecondPage.entries().getFirst().type());
+
+            long laterOrderId = createOrder("SC-EVIDENCE-CONCURRENT-LATER-" + suffix);
+            setOrderCreatedAt(laterOrderId, asOf.minusSeconds(30));
+            var freshSnapshot = sales.searchOrderPromiseEvidence(ADMIN, 1, asOf, null, 0, 10);
+            assertEquals(4, freshSnapshot.total());
+            assertTrue(freshSnapshot.entries().stream().anyMatch(row -> row.orderId() == laterOrderId
+                    && row.type() == SalesOrderPromiseEvidenceType.NO_PROMISE));
+        }
+    }
+
     private long recordAfterRelease(CountDownLatch ready, CountDownLatch start, long orderId,
                                     String requestKey, LocalDate date) throws InterruptedException {
         ready.countDown();
@@ -432,6 +671,17 @@ class SalesCustomerCommitmentTest {
         return sales.createOrder(ADMIN, 1, reference, accountId, priceBookId, ORDER_DATE, "DE",
                 List.of(new SalesOrderLineRequest(firstSkuId, new BigDecimal("5"), null, null),
                         new SalesOrderLineRequest(secondSkuId, new BigDecimal("3"), null, null)));
+    }
+
+    private void setOrderCreatedAt(long orderId, Instant createdAt) {
+        jdbc.update("UPDATE sales_order SET created_at = ? WHERE entity_id = 1 AND id = ?",
+                createdAt.atOffset(ZoneOffset.UTC), orderId);
+    }
+
+    private void setCommitmentEventTimes(long eventId, Instant acceptedAt, Instant recordedAt) {
+        jdbc.update("UPDATE sales_order_commitment_event SET customer_accepted_at = ?, recorded_at = ? "
+                        + "WHERE entity_id = 1 AND id = ?",
+                acceptedAt.atOffset(ZoneOffset.UTC), recordedAt.atOffset(ZoneOffset.UTC), eventId);
     }
 
     private long approvedOpenOrder(String reference) {
