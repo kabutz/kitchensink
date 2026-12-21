@@ -17,8 +17,10 @@ import java.time.temporal.TemporalAdjusters;
 import java.time.DayOfWeek;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.regex.Pattern;
 import org.kitchensink.erp.accounting.api.AccountingService;
@@ -51,11 +53,16 @@ import org.kitchensink.erp.workforce.api.WorkforceTeam;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntry;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryCorrection;
 import org.kitchensink.erp.workforce.api.WorkforceTimeEntryReversal;
+import org.kitchensink.erp.workforce.api.WorkforceUtilizationEmployee;
+import org.kitchensink.erp.workforce.api.WorkforceUtilizationEmployeePage;
+import org.kitchensink.erp.workforce.api.WorkforceUtilizationTotals;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC implementation for fictional workforce workflows and externally posted source snapshots. */
@@ -316,6 +323,54 @@ public class JdbcWorkforceService implements WorkforceService {
         platform.legalEntity(actor, entityId);
         return jdbc.query("SELECT * FROM workforce_employee WHERE entity_id = ? ORDER BY id",
                 EMPLOYEE_ROW, entityId);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public WorkforceUtilizationTotals workforceUtilizationTotals(Actor actor, long entityId,
+                                                                 LocalDate startsOn, LocalDate endsOn) {
+        requireAdministrator(actor);
+        UtilizationWindow window = utilizationWindow(startsOn, endsOn);
+        ZoneId timeZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        Map<Long, UtilizationSeconds> totals = utilizationSeconds(entityId, window, null);
+        UtilizationSeconds entityTotals = new UtilizationSeconds();
+        totals.values().forEach(entityTotals::add);
+        return new WorkforceUtilizationTotals(entityId, startsOn, endsOn, timeZone, clock.instant(),
+                entityTotals.scheduledSeconds, entityTotals.approvedLeaveScheduledSeconds,
+                entityTotals.approvedWorkedSeconds);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public WorkforceUtilizationEmployeePage workforceUtilizationEmployeePage(Actor actor, long entityId,
+                                                                               LocalDate startsOn, LocalDate endsOn,
+                                                                               int page, int size) {
+        requireAdministrator(actor);
+        UtilizationWindow window = utilizationWindow(startsOn, endsOn);
+        if (page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Employee page must be nonnegative and size must be from 1 to 100.");
+        }
+        ZoneId timeZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        long offset = (long) page * size;
+        List<UtilizationEmployeeIdentity> selected = jdbc.query("""
+                SELECT id, reference, display_name FROM workforce_employee
+                WHERE entity_id = ? ORDER BY id LIMIT ? OFFSET ?
+                """, (rs, row) -> new UtilizationEmployeeIdentity(rs.getLong("id"), rs.getString("reference"),
+                rs.getString("display_name")), entityId, size + 1, offset);
+        boolean hasNext = selected.size() > size;
+        List<UtilizationEmployeeIdentity> pageEmployees = hasNext
+                ? selected.subList(0, size) : selected;
+        List<Long> employeeIds = pageEmployees.stream().map(UtilizationEmployeeIdentity::employeeId).toList();
+        Map<Long, UtilizationSeconds> secondsByEmployee = utilizationSeconds(entityId, window, employeeIds);
+        List<WorkforceUtilizationEmployee> rows = pageEmployees.stream()
+                .map(employee -> {
+                    UtilizationSeconds seconds = secondsByEmployee.get(employee.employeeId());
+                    return new WorkforceUtilizationEmployee(employee.employeeId(), employee.reference(),
+                            employee.displayName(), seconds.scheduledSeconds,
+                            seconds.approvedLeaveScheduledSeconds, seconds.approvedWorkedSeconds);
+                }).toList();
+        return new WorkforceUtilizationEmployeePage(entityId, startsOn, endsOn, timeZone, clock.instant(),
+                page, size, hasNext, rows);
     }
 
     @Override
@@ -2463,6 +2518,148 @@ public class JdbcWorkforceService implements WorkforceService {
         return rows.getFirst();
     }
 
+    /** Validates the inclusive dates and derives their half-open local-time interval. */
+    private UtilizationWindow utilizationWindow(LocalDate startsOn, LocalDate endsOn) {
+        if (startsOn == null || endsOn == null || endsOn.isBefore(startsOn)) {
+            throw new IllegalArgumentException("Utilization dates are required and must be ordered.");
+        }
+        if (endsOn.equals(LocalDate.MAX)) {
+            throw new IllegalArgumentException("Utilization end date must have a representable exclusive boundary.");
+        }
+        return new UtilizationWindow(startsOn, endsOn, startsOn.atStartOfDay(), endsOn.plusDays(1).atStartOfDay());
+    }
+
+    /** Loads and calculates all utilization sources using entity and optional employee filters. */
+    private Map<Long, UtilizationSeconds> utilizationSeconds(long entityId, UtilizationWindow window,
+                                                              List<Long> employeeIds) {
+        Map<Long, UtilizationSeconds> secondsByEmployee = new HashMap<>();
+        if (employeeIds != null) {
+            employeeIds.forEach(employeeId -> secondsByEmployee.put(employeeId, new UtilizationSeconds()));
+            if (employeeIds.isEmpty()) {
+                return secondsByEmployee;
+            }
+        }
+
+        String shiftFilter = utilizationEmployeeFilter("s", employeeIds);
+        List<Object> shiftParameters = new ArrayList<>(List.of(entityId, window.endExclusive(), window.startInclusive()));
+        addEmployeeParameters(shiftParameters, employeeIds);
+        List<UtilizationShift> shifts = jdbc.query("""
+                SELECT s.employee_id, s.starts_at, s.ends_at FROM workforce_shift s
+                WHERE s.entity_id = ? AND s.status = 'SCHEDULED' AND s.starts_at < ? AND s.ends_at > ?
+                """ + shiftFilter + " ORDER BY s.employee_id, s.starts_at, s.ends_at, s.id",
+                (rs, row) -> new UtilizationShift(rs.getLong("employee_id"),
+                        rs.getObject("starts_at", LocalDateTime.class), rs.getObject("ends_at", LocalDateTime.class)),
+                shiftParameters.toArray());
+
+        String leaveFilter = utilizationEmployeeFilter("l", employeeIds);
+        List<Object> leaveParameters = new ArrayList<>(List.of(entityId, window.endsOn(), window.startsOn()));
+        addEmployeeParameters(leaveParameters, employeeIds);
+        List<UtilizationLeaveRange> approvedLeave = jdbc.query("""
+                SELECT l.employee_id, l.starts_on, l.ends_on FROM workforce_leave_request l
+                WHERE l.entity_id = ? AND l.status = 'APPROVED' AND l.starts_on <= ? AND l.ends_on >= ?
+                """ + leaveFilter + " ORDER BY l.employee_id, l.starts_on, l.ends_on, l.id",
+                (rs, row) -> new UtilizationLeaveRange(rs.getLong("employee_id"),
+                        rs.getDate("starts_on").toLocalDate(), rs.getDate("ends_on").toLocalDate()),
+                leaveParameters.toArray());
+        Map<Long, List<UtilizationLeaveRange>> leaveByEmployee = new HashMap<>();
+        approvedLeave.forEach(leave -> leaveByEmployee.computeIfAbsent(leave.employeeId(), ignored -> new ArrayList<>())
+                .add(leave));
+
+        Map<Long, LocalDateTime> previousShiftEnds = new HashMap<>();
+        for (UtilizationShift shift : shifts) {
+            Duration duration = Duration.between(shift.startsAt(), shift.endsAt());
+            if (!shift.endsAt().isAfter(shift.startsAt()) || duration.compareTo(Duration.ofHours(12)) > 0
+                    || shift.startsAt().getNano() != 0 || shift.endsAt().getNano() != 0) {
+                throw new IllegalStateException("Scheduled shift has invalid duration data for utilization.");
+            }
+            LocalDateTime previousEnd = previousShiftEnds.put(shift.employeeId(), shift.endsAt());
+            if (previousEnd != null && shift.startsAt().isBefore(previousEnd)) {
+                throw new IllegalStateException("Overlapping scheduled shifts prevent a valid utilization total.");
+            }
+            LocalDateTime clippedStart = laterOf(shift.startsAt(), window.startInclusive());
+            LocalDateTime clippedEnd = earlierOf(shift.endsAt(), window.endExclusive());
+            if (!clippedStart.isBefore(clippedEnd)) {
+                continue;
+            }
+            UtilizationSeconds seconds = secondsByEmployee.computeIfAbsent(shift.employeeId(),
+                    ignored -> new UtilizationSeconds());
+            seconds.addScheduled(Duration.between(clippedStart, clippedEnd).getSeconds());
+            addApprovedLeaveSeconds(seconds, clippedStart, clippedEnd,
+                    leaveByEmployee.getOrDefault(shift.employeeId(), List.of()));
+        }
+
+        String timeFilter = utilizationEmployeeFilter("t", employeeIds);
+        List<Object> timeParameters = new ArrayList<>(List.of(entityId, window.startsOn(), window.endsOn()));
+        addEmployeeParameters(timeParameters, employeeIds);
+        jdbc.query("""
+                SELECT t.employee_id, SUM(CASE WHEN r.id IS NULL THEN t.hours ELSE 0 END) AS approved_hours
+                FROM workforce_time_entry t
+                LEFT JOIN workforce_time_entry_reversal r
+                    ON r.entity_id = t.entity_id AND r.time_entry_id = t.id
+                WHERE t.entity_id = ? AND t.status = 'APPROVED' AND t.work_date >= ? AND t.work_date <= ?
+                """ + timeFilter + " GROUP BY t.employee_id",
+                rs -> {
+                    while (rs.next()) {
+                        long employeeId = rs.getLong("employee_id");
+                        BigDecimal hours = rs.getBigDecimal("approved_hours");
+                        long seconds = hours.multiply(BigDecimal.valueOf(3_600)).longValueExact();
+                        secondsByEmployee.computeIfAbsent(employeeId, ignored -> new UtilizationSeconds())
+                                .addWorked(seconds);
+                    }
+                    return null;
+                }, timeParameters.toArray());
+        return secondsByEmployee;
+    }
+
+    /** Adds the unique weekday leave coverage intersecting one already-clipped shift. */
+    private void addApprovedLeaveSeconds(UtilizationSeconds seconds, LocalDateTime shiftStart,
+                                        LocalDateTime shiftEnd, List<UtilizationLeaveRange> leaveRanges) {
+        LocalDate date = shiftStart.toLocalDate();
+        LocalDate lastDate = shiftEnd.minusNanos(1).toLocalDate();
+        while (!date.isAfter(lastDate)) {
+            boolean weekday = date.getDayOfWeek() != DayOfWeek.SATURDAY && date.getDayOfWeek() != DayOfWeek.SUNDAY;
+            boolean covered = false;
+            if (weekday) {
+                for (UtilizationLeaveRange leave : leaveRanges) {
+                    if (leave.covers(date)) {
+                        covered = true;
+                        break;
+                    }
+                }
+            }
+            if (covered) {
+                LocalDateTime dayStart = date.atStartOfDay();
+                LocalDateTime dayEnd = date.plusDays(1).atStartOfDay();
+                LocalDateTime overlapStart = laterOf(shiftStart, dayStart);
+                LocalDateTime overlapEnd = earlierOf(shiftEnd, dayEnd);
+                seconds.addApprovedLeave(Duration.between(overlapStart, overlapEnd).getSeconds());
+            }
+            date = date.plusDays(1);
+        }
+    }
+
+    private String utilizationEmployeeFilter(String alias, List<Long> employeeIds) {
+        if (employeeIds == null) {
+            return "";
+        }
+        String placeholders = String.join(", ", employeeIds.stream().map(ignored -> "?").toList());
+        return " AND " + alias + ".employee_id IN (" + placeholders + ")";
+    }
+
+    private void addEmployeeParameters(List<Object> parameters, List<Long> employeeIds) {
+        if (employeeIds != null) {
+            parameters.addAll(employeeIds);
+        }
+    }
+
+    private LocalDateTime laterOf(LocalDateTime first, LocalDateTime second) {
+        return first.isAfter(second) ? first : second;
+    }
+
+    private LocalDateTime earlierOf(LocalDateTime first, LocalDateTime second) {
+        return first.isBefore(second) ? first : second;
+    }
+
     private void requireAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Workforce mutations and sensitive payroll data require an administrator.");
@@ -2507,6 +2704,48 @@ public class JdbcWorkforceService implements WorkforceService {
 
     private OffsetDateTime offset(Instant instant) {
         return instant.atOffset(ZoneOffset.UTC);
+    }
+
+    /** Inclusive date range and matching half-open local date-time boundaries. */
+    private record UtilizationWindow(LocalDate startsOn, LocalDate endsOn, LocalDateTime startInclusive,
+                                     LocalDateTime endExclusive) {}
+
+    /** Employee fields needed by the bounded detail page without pay information. */
+    private record UtilizationEmployeeIdentity(long employeeId, String reference, String displayName) {}
+
+    /** Local shift interval needed for overlap validation and duration calculation. */
+    private record UtilizationShift(long employeeId, LocalDateTime startsAt, LocalDateTime endsAt) {}
+
+    /** Inclusive approved leave date range for one employee. */
+    private record UtilizationLeaveRange(long employeeId, LocalDate startsOn, LocalDate endsOn) {
+        private boolean covers(LocalDate date) {
+            return !date.isBefore(startsOn) && !date.isAfter(endsOn);
+        }
+    }
+
+    /** Mutable exact-second totals used only while assembling one result. */
+    private static final class UtilizationSeconds {
+        private long scheduledSeconds;
+        private long approvedLeaveScheduledSeconds;
+        private long approvedWorkedSeconds;
+
+        private void addScheduled(long seconds) {
+            scheduledSeconds = Math.addExact(scheduledSeconds, seconds);
+        }
+
+        private void addApprovedLeave(long seconds) {
+            approvedLeaveScheduledSeconds = Math.addExact(approvedLeaveScheduledSeconds, seconds);
+        }
+
+        private void addWorked(long seconds) {
+            approvedWorkedSeconds = Math.addExact(approvedWorkedSeconds, seconds);
+        }
+
+        private void add(UtilizationSeconds other) {
+            addScheduled(other.scheduledSeconds);
+            addApprovedLeave(other.approvedLeaveScheduledSeconds);
+            addWorked(other.approvedWorkedSeconds);
+        }
     }
 
     private record PayrollInput(long employeeId, String employeeReference, BigDecimal hourlyRate, BigDecimal hours) {}
