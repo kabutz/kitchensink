@@ -17,9 +17,12 @@ import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
+import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
+import org.kitchensink.erp.reporting.internal.WorkforceUtilizationCsv;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -35,6 +38,8 @@ import org.springframework.web.server.ResponseStatusException;
 /** Serves entity-authorized views and exports of public Reporting queries. */
 @Controller
 public class ReportingController {
+    private record WorkforceUtilizationView(WorkforceUtilizationReport report,
+                                            WorkforceUtilizationDetailPage detailPage) {}
     private final ReportingService reporting;
     private final PlatformService platform;
 
@@ -96,6 +101,60 @@ public class ReportingController {
             model.addAttribute("projectMarginReport", queryProjectMargin(session, status, page));
             model.addAttribute("projectStatuses", ProjectStatus.values());
             return "reporting/project-margin-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows the authorized workforce summary and one bounded employee detail page. */
+    @GetMapping("/reporting/workforce-utilization")
+    public String workforceUtilization(@RequestParam(required = false) LocalDate startsOn,
+                                       @RequestParam(required = false) LocalDate endsOn,
+                                       @RequestParam(defaultValue = "0") int page,
+                                       HttpSession session, Model model) {
+        try {
+            addWorkforceUtilizationModel(queryWorkforceUtilization(session, startsOn, endsOn, page), model);
+            return "reporting/workforce-utilization";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same authorized summary and employee detail page shown by the report. */
+    @GetMapping("/reporting/workforce-utilization.csv")
+    public ResponseEntity<String> exportWorkforceUtilization(@RequestParam(required = false) LocalDate startsOn,
+                                                              @RequestParam(required = false) LocalDate endsOn,
+                                                              @RequestParam(defaultValue = "0") int page,
+                                                              HttpSession session) {
+        try {
+            WorkforceUtilizationView view = queryWorkforceUtilization(session, startsOn, endsOn, page);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("workforce-utilization.csv").build().toString())
+                    .body(WorkforceUtilizationCsv.render(view.report(), view.detailPage()));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same authorized summary and detail page. */
+    @StandalonePrintView
+    @GetMapping("/reporting/workforce-utilization/print")
+    public String printWorkforceUtilization(@RequestParam(required = false) LocalDate startsOn,
+                                            @RequestParam(required = false) LocalDate endsOn,
+                                            @RequestParam(defaultValue = "0") int page,
+                                            HttpSession session, Model model) {
+        try {
+            addWorkforceUtilizationModel(queryWorkforceUtilization(session, startsOn, endsOn, page), model);
+            return "reporting/workforce-utilization-print";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -286,6 +345,27 @@ public class ReportingController {
         LocalDate reportAsOf = asOf == null
                 ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
         return reporting.overdueBalances(actor, entityId, reportAsOf);
+    }
+
+    private WorkforceUtilizationView queryWorkforceUtilization(HttpSession session, LocalDate startsOn,
+                                                               LocalDate endsOn, int page) {
+        Actor actor = actor(session);
+        long entityId = entityId(session);
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        LocalDate reportEndsOn = endsOn == null ? LocalDate.now(zone) : endsOn;
+        LocalDate reportStartsOn = startsOn == null
+                ? (reportEndsOn.isBefore(LocalDate.MIN.plusDays(6)) ? reportEndsOn : reportEndsOn.minusDays(6))
+                : startsOn;
+        WorkforceUtilizationReport report = reporting.workforceUtilization(actor, entityId,
+                reportStartsOn, reportEndsOn);
+        WorkforceUtilizationDetailPage detailPage = reporting.workforceUtilizationEmployeePage(actor, entityId,
+                reportStartsOn, reportEndsOn, page, 50);
+        return new WorkforceUtilizationView(report, detailPage);
+    }
+
+    private static void addWorkforceUtilizationModel(WorkforceUtilizationView view, Model model) {
+        model.addAttribute("utilizationReport", view.report());
+        model.addAttribute("utilizationDetailPage", view.detailPage());
     }
 
     private static void addDashboardModel(FinancialDashboard dashboard, Model model) {

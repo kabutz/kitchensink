@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects |
+| reporting | foundation, platform, accounting, risk, projects, workforce |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -87,7 +87,10 @@ and reimbursement posting through Workforce and Accounting. Demo Data consumes
 Workflow's public purchase-receipt posting contract for purchase-history receipts;
 Inventory and Accounting retain ownership of the resulting movement and journals.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
-Accounting, Risk and Projects APIs. Projects owns its project/task and
+Accounting, Risk, Projects and Workforce APIs. Workforce owns its utilization
+source aggregate and bounded employee pages; Reporting derives and renders only
+administrator-facing summaries and detail without querying Workforce tables.
+Projects owns its project/task and
 cost-snapshot records. Workforce owns workforce operations and immutable
 payroll and reimbursement snapshots; payroll calculations are illustrative,
 and Workflow posts only approved snapshots to Accounting. Assets owns its asset
@@ -124,9 +127,10 @@ own plan/results.
 
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
-from the named module; the read-only dashboard composes Platform, Accounting,
-Risk and Projects public queries without owning migrations or depending on
-Workflow.
+from the named module; the financial dashboard, inventory aging, overdue balance,
+project margin, and workforce utilization reports compose Platform, Accounting,
+Risk, Projects, and Workforce public queries without owning migrations or querying
+owner-module tables.
 
 ## Registered Workflow module
 

@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Workforce utilization', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workforce utilization | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a> ·
+      <a th:href="@{/reporting/project-margin}">Project margin</a></nav>
+    <h1>Workforce utilization</h1>
+    <p><strong>Entity:</strong> <span th:text="${utilizationReport.entity().name()}">Legal entity</span>
+      (<span th:text="${utilizationReport.entity().code()}">ENTITY</span>)</p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/workforce-utilization}">
+      <div class="col-md-4">
+        <label class="form-label" for="startsOn">Start date</label>
+        <input class="form-control" id="startsOn" name="startsOn" type="date"
+               th:value="${utilizationReport.startsOn()}" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="endsOn">End date</label>
+        <input class="form-control" id="endsOn" name="endsOn" type="date"
+               th:value="${utilizationReport.endsOn()}" required>
+      </div>
+      <div class="col-md-4"><button class="btn btn-primary" type="submit">Run report</button></div>
+    </form>
+
+    <p>Source snapshot generated <time th:text="${utilizationReport.generatedAt()}">instant</time>
+      using <span th:text="${utilizationReport.timeZone()}">UTC</span>.</p>
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/workforce-utilization.csv(startsOn=${utilizationReport.startsOn()},endsOn=${utilizationReport.endsOn()},page=${utilizationDetailPage.page()})}">Download this page as CSV</a>
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/workforce-utilization/print(startsOn=${utilizationReport.startsOn()},endsOn=${utilizationReport.endsOn()},page=${utilizationDetailPage.page()})}">Printable view</a>
+    </p>
+
+    <section aria-labelledby="utilization-summary-title">
+      <h2 id="utilization-summary-title">Period summary</h2>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Workforce utilization totals for the inclusive selected period</caption>
+          <thead><tr><th scope="col">Scheduled hours</th><th scope="col">Approved leave hours</th>
+            <th scope="col">Available hours</th><th scope="col">Approved worked hours</th>
+            <th scope="col">Utilization</th><th scope="col">Over plan hours</th><th scope="col">Status</th></tr></thead>
+          <tbody><tr>
+            <td th:text="${utilizationReport.scheduledHours().toPlainString()}">0.0000</td>
+            <td th:text="${utilizationReport.approvedLeaveScheduledHours().toPlainString()}">0.0000</td>
+            <td th:text="${utilizationReport.availableHours().toPlainString()}">0.0000</td>
+            <td th:text="${utilizationReport.approvedWorkedHours().toPlainString()}">0.0000</td>
+            <td th:if="${utilizationReport.utilizationPercent() != null}"
+                th:text="${utilizationReport.utilizationPercent().toPlainString() + '%'}">0.00%</td>
+            <td th:if="${utilizationReport.utilizationPercent() == null}">Not available</td>
+            <td th:text="${utilizationReport.overPlanHours().toPlainString()}">0.0000</td>
+            <td th:text="${utilizationReport.status().name()}">CALCULATED</td>
+          </tr></tbody>
+        </table>
+      </div>
+      <p class="alert alert-info" role="note" th:text="${utilizationReport.limitationNote()}">Limitation note</p>
+    </section>
+
+    <section aria-labelledby="utilization-detail-title">
+      <h2 id="utilization-detail-title">Employee details</h2>
+      <p>Page <span th:text="${utilizationDetailPage.page() + 1}">1</span> ·
+        <span th:text="${utilizationDetailPage.rows().size()}">0</span> employees ·
+        maximum <span th:text="${utilizationDetailPage.pageSize()}">50</span> per page</p>
+      <nav aria-label="Workforce utilization pages" class="d-flex gap-2 mb-3">
+        <a class="btn btn-sm btn-outline-secondary" th:if="${utilizationDetailPage.hasPrevious()}"
+           th:href="@{/reporting/workforce-utilization(startsOn=${utilizationReport.startsOn()},endsOn=${utilizationReport.endsOn()},page=${utilizationDetailPage.page() - 1})}">Previous page</a>
+        <a class="btn btn-sm btn-outline-secondary" th:if="${utilizationDetailPage.hasNext()}"
+           th:href="@{/reporting/workforce-utilization(startsOn=${utilizationReport.startsOn()},endsOn=${utilizationReport.endsOn()},page=${utilizationDetailPage.page() + 1})}">Next page</a>
+      </nav>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Administrator-only employee scheduled, leave, worked and utilization detail</caption>
+          <thead><tr><th scope="col">Employee reference</th><th scope="col">Employee</th>
+            <th scope="col">Scheduled</th><th scope="col">Approved leave</th><th scope="col">Available</th>
+            <th scope="col">Approved worked</th><th scope="col">Utilization</th><th scope="col">Over plan</th>
+            <th scope="col">Status</th></tr></thead>
+          <tbody>
+            <tr th:if="${#lists.isEmpty(utilizationDetailPage.rows())}"><td colspan="9">No employees are available for this entity.</td></tr>
+            <tr th:each="row : ${utilizationDetailPage.rows()}">
+              <td th:text="${row.reference()}">EMP-001</td>
+              <td th:text="${row.displayName()}">Employee</td>
+              <td th:text="${row.scheduledHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.approvedLeaveScheduledHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.availableHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.approvedWorkedHours().toPlainString()}">0.0000</td>
+              <td th:if="${row.utilizationPercent() != null}"
+                  th:text="${row.utilizationPercent().toPlainString() + '%'}">0.00%</td>
+              <td th:if="${row.utilizationPercent() == null}">Not available</td>
+              <td th:text="${row.overPlanHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.status().name()}">CALCULATED</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p>Detail snapshot generated <time th:text="${utilizationDetailPage.generatedAt()}">instant</time>.
+        This employee page is a separate current-state snapshot from the period summary above.</p>
+    </section>
+  </div>
+</body>
+</html>

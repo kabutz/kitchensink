@@ -12,6 +12,7 @@ import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.risk.api.RiskService;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.web.ReportingController;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -27,12 +28,13 @@ public class ReportingAutoConfiguration {
      * @param accounting financial owner queries
      * @param risk inventory owner queries
      * @param projects project owner queries
+     * @param workforce entity-wide utilization source and employee detail pages
      * @return the public Reporting service contract
      */
     @Bean
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
-                                             RiskService risk, ProjectsService projects) {
-        return new ReportingServiceImpl(platform, accounting, risk, projects);
+                                             RiskService risk, ProjectsService projects, WorkforceService workforce) {
+        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce);
     }
 
     /** Registers the implemented Reporting pages in the Management group.
@@ -43,7 +45,8 @@ public class ReportingAutoConfiguration {
         return () -> List.of(new NavigationEntry("reporting", "reporting", NavigationGroup.MANAGEMENT,
                 2, "Reports", "/reporting/project-margin", "reports",
                 List.of("/reporting/project-margin", "/reporting/financial-dashboard",
-                        "/reporting/inventory-aging", "/reporting/overdue-balances"),
+                        "/reporting/inventory-aging", "/reporting/overdue-balances",
+                        "/reporting/workforce-utilization"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }
