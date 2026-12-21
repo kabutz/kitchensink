@@ -495,8 +495,8 @@ This amendment records the accepted inputs and module handoff against
 `origin/master` `9f5f2d086feb5e4f6f39ffa7d1c4a7e2225ffa65`. It supersedes
 conflicting field-source, event-authorization and implementation-slice details
 above, without changing the owner-approved explicit-allocation policy. It is a
-proposal only; none of the APIs below is available until implemented and
-integrated.
+proposal only; except for the Inventory WIP-disposition read noted below, the
+proposed APIs remain unavailable until implemented and integrated.
 
 #### Manufacturing request and immutable result
 
@@ -583,6 +583,59 @@ integrated.
   exact event, source line, `PRODUCTION` kind and hash while retaining the
   original source event as the work-order/run provenance. Use one stable event
   ID per allocation, not one shared ID for all source lines or output lines.
+- Define the per-allocation `requestHash` as lowercase hexadecimal SHA-256 of
+  the following UTF-8 preimage, with these fields in this exact order and one
+  LF after every line, including the final line:
+
+  ```text
+  schemaVersion=1
+  reportRequestFingerprint=<64 lowercase hexadecimal characters>
+  outputLineNumber=<positive base-10 integer>
+  disposition=<uppercase enum name>
+  productionRunId=<positive base-10 integer>
+  productionRunLineNumber=<positive base-10 integer>
+  issueMovementId=<positive base-10 integer>
+  issueLineNumber=<positive base-10 integer>
+  baseQuantity=<canonical positive decimal>
+  ```
+
+  `reportRequestFingerprint` is the canonical fingerprint of the complete
+  parent report request, the same value Manufacturing persists as
+  `OutputReport.requestFingerprint`; Workflow computes it before authorizing
+  Inventory, and Manufacturing independently recomputes it. It binds the
+  request's entity, work order, output lines and all report inputs. The other
+  fields bind this allocation's one-based output-line target, disposition,
+  production-run source line, exact Inventory movement/line and allocated
+  quantity. Identifiers use unsigned base-10 digits with no sign or leading
+  zero; the fingerprint is 64 lowercase hexadecimal digits; disposition is
+  the exact uppercase enum name. Render `baseQuantity` with
+  `BigDecimal.stripTrailingZeros().toPlainString()` (no exponent or
+  insignificant trailing zeroes). The preimage contains only the fixed ASCII
+  keys and normalized values shown above; no locale, platform charset, JSON
+  serializer or caller-provided free-form string is involved. Other report
+  strings are bound only through the parent's canonical request fingerprint;
+  do not independently normalize or serialize them into this hash. Exclude the
+  generated Workflow `workflowEventId`, Inventory disposition-event sequence
+  or record identity, and Manufacturing report ID: these are assigned after
+  hashing, not request data. The existing source movement/line IDs are
+  included. The parent fingerprint binds all remaining report fields.
+
+  Worked example (the parent fingerprint and identifiers are illustrative):
+
+  ```text
+  schemaVersion=1
+  reportRequestFingerprint=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+  outputLineNumber=2
+  disposition=GOOD
+  productionRunId=41
+  productionRunLineNumber=3
+  issueMovementId=701
+  issueLineNumber=4
+  baseQuantity=1.25
+  ```
+
+  The resulting `requestHash` is
+  `f343265862abf4f332ee37d737894e9ef9f62c82ad31dd7659887e94ac007c81`.
 - Pass the Workflow-generated allocation references to Manufacturing as a
   separate internal handoff, not as user-controlled fields on
   `OutputReportRequest`. The proposed type above identifies the output line,
@@ -591,13 +644,15 @@ integrated.
   one-to-one mapping to the report's material input allocations, recomputes the
   canonical hash from the report request and allocation target, and reads the
   persisted Inventory result before accepting the report.
-- Add an entity-scoped public Inventory read, for example
-  `InventoryWipDispositionEvent wipDispositionEvent(Actor actor, long entityId,
-  long workflowEventId, long issueMovementId, int issueLineNumber)`. It returns
-  the persisted event by its complete identity, enforces entity read access,
-  and fails if the event is absent or belongs to a different source. This is a
-  missing **Inventory-owned** API; the internal persistence and
-  `recordWipProductionDisposition` result are not a public reload contract.
+- The **Inventory-owned** entity-scoped read
+  `InventoryWipDispositionEvent InventoryService.wipDispositionEvent(Actor actor, long entityId,
+  long workflowEventId, long issueMovementId, int issueLineNumber)` is available
+  on `origin/master`, integrated by PR #1271 (merge commit
+  `c3db7b0e0f32c55c4d8ff9c9f0a19cbfdfa54351`). It reloads the persisted event
+  by its complete identity, enforces entity read access, and fails when the
+  event is absent or belongs to a different source; the internal persistence
+  and `recordWipProductionDisposition` result alone are not a public reload
+  contract.
 - Add a **Workflow-owned** output-report coordinator API, for example
   `OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId,
   OutputReportRequest request)`. It persists/replays the canonical request,
@@ -605,13 +660,13 @@ integrated.
   source-line order, then calls a Manufacturing-owned
   `WorkOrderProductionService.recordOutputReport` overload with the report
   request and Workflow-generated `List<OutputMaterialDispositionEvidenceRef>`.
-  Manufacturing reads the Inventory event through the new public API and
-  persists only matching `PRODUCTION` evidence whose event ID, source line,
-  quantity and request hash match the Workflow allocation. No caller-supplied
-  event result or cost amount is trusted. The complete handoff is one required
-  transaction using the accepted lock order: legal entity, sorted Inventory
-  source lines, then Manufacturing work-order row. Manufacturing never takes
-  the legal-entity lock or depends on Workflow.
+  Manufacturing reads the Inventory event through the published entity-scoped
+  public API, then persists only matching `PRODUCTION` evidence whose event
+  ID, source line, quantity and request hash match the Workflow allocation. No
+  caller-supplied event result or cost amount is trusted. The complete handoff
+  is one required transaction using the accepted lock order: legal entity,
+  sorted Inventory source lines, then Manufacturing work-order row.
+  Manufacturing never takes the legal-entity lock or depends on Workflow.
 - Catalog's existing effective SKU tracking policy is the policy source;
   Manufacturing owns recording and reading the produced identity. Core owns
   global migration ordering. Do not reserve `V14011` or another migration
@@ -620,13 +675,16 @@ integrated.
 #### Proposed re-slice of #1206 for Planning
 
 The following are independently owned follow-ups for Planning to create and
-sequence; this contract amendment does not dispatch or implement them. Each
-slice remains blocked until its native prerequisites are integrated.
+sequence; this contract amendment does not dispatch or implement them. Slice 1
+is complete as recorded below; Planning should re-evaluate the remaining
+slices against their native prerequisites.
 
-1. **Inventory disposition evidence read — Inventory module.** Add the
-   entity-scoped public read by Workflow event and exact source line, with
-   absent/foreign-event and exact-replay regression coverage. No new cost stream
-   or migration is implied by the existing disposition-event table.
+1. **COMPLETE — Inventory disposition evidence read — Inventory module.** The
+   entity-scoped public read by Workflow event and exact source line was
+   delivered by #1263 and merged in PR #1271 at
+   `c3db7b0e0f32c55c4d8ff9c9f0a19cbfdfa54351`; current `origin/master` includes
+   the implementation and regression coverage. No new cost stream or migration
+   was required for the existing disposition-event table.
 2. **Output-allocation authorization — Workflow module.** Persist stable
    per-material-allocation Workflow events with source, output-line target,
    disposition and canonical request hash; extend the verifier to authorize
