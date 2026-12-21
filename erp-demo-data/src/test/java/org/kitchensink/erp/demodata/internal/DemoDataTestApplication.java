@@ -29,7 +29,7 @@ import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
         FulfillmentConfiguration.class, ReceivablesConfiguration.class, ProcurementConfiguration.class,
         QuotationConfiguration.class, SalesConfiguration.class, ProjectsConfiguration.class,
         WorkforceConfiguration.class, StorefrontConfiguration.class, PayablesConfiguration.class,
-        RiskConfiguration.class, DemoDataConfiguration.class})
+        RiskConfiguration.class, DemoDataConfiguration.class, DemoDataTestShellContextAdvice.class})
 public class DemoDataTestApplication {
     /** Creates the test configuration. */
     public DemoDataTestApplication() {}
