@@ -2,8 +2,7 @@
 # KitchenSink ERP
 
 AI-generated educational example. Not production software. This independent
-case study is not endorsed by Apache OFBiz. The organization and data are
-fictional.
+case study has a fictional organization and data.
 
 The repository is a large educational ERP baseline with local workflows across
 multiple business domains, but cross-functional posting, reconciliation and
