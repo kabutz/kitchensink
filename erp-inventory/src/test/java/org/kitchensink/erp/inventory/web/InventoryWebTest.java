@@ -269,6 +269,47 @@ class InventoryWebTest {
                 .andExpect(status().isOk()).andExpect(view().name("inventory/serials"));
     }
 
+    /** Reorder threshold controls stay uniquely labelable and the stock table remains keyboard-scrollable. */
+    @Test
+    void serialStockRowsHaveUniqueThresholdIdsAndFocusableScrollRegion() throws Exception {
+        Actor admin = new Actor("admin", Actor.Role.ADMIN);
+        platform.createLegalEntity(admin, "INV-WEB-THRESHOLD", "Threshold entity", "EUR");
+        long entity = platform.legalEntities(admin).stream()
+                .filter(row -> row.code().equals("INV-WEB-THRESHOLD")).findFirst().orElseThrow().id();
+        catalog.createFamily(admin, entity, "THRESHOLD-FAMILY", "Threshold fixtures");
+        catalog.createCategory(admin, entity, "THRESHOLD-CATEGORY", "Threshold fixtures", null);
+        catalog.createUnit(admin, entity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        long sku = catalog.createProduct(admin, entity, "THRESHOLD-SKU", "Threshold serial SKU",
+                "THRESHOLD-FAMILY", "THRESHOLD-CATEGORY", "EA", TrackingPolicy.SERIAL,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(admin, entity, sku, CatalogLifecycle.ACTIVE);
+        long warehouse = inventory.createWarehouse(admin, entity, "THRESHOLD-WH", "Threshold warehouse", null);
+        long bin = inventory.createBin(admin, entity, warehouse, "THRESHOLD-BIN", "Threshold bin");
+        long receipt = inventory.createReceipt(admin, entity, "THRESHOLD-RCV", bin,
+                java.time.LocalDate.of(2030, 6, 15), "Two serials", java.util.List.of(
+                        new StockItemRequest(sku, BigDecimal.ONE, "EA", BigDecimal.TEN,
+                                null, null, java.util.List.of("THRESHOLD-SERIAL-A"), "First serial"),
+                        new StockItemRequest(sku, BigDecimal.ONE, "EA", BigDecimal.TEN,
+                                null, null, java.util.List.of("THRESHOLD-SERIAL-B"), "Second serial")));
+        inventory.postReceipt(admin, entity, receipt);
+        inventory.setReorderPoint(admin, entity, bin, sku, BigDecimal.ONE);
+        assertEquals(2, inventory.searchStock(admin, entity, "", null, bin, 0, 20).entries().size());
+
+        MockHttpSession session = session("admin");
+        session.setAttribute("entityId", entity);
+        String html = mvc.perform(get("/inventory").session(session))
+                .andExpect(status().isOk()).andExpect(view().name("inventory/index"))
+                .andReturn().getResponse().getContentAsString();
+        org.junit.jupiter.api.Assertions.assertAll(
+                () -> assertTrue(html.contains("for=\"reorder0\""), "first row label must target its input"),
+                () -> assertTrue(html.contains("id=\"reorder0\""), "first row input id must be unique"),
+                () -> assertTrue(html.contains("for=\"reorder1\""), "second row label must target its input"),
+                () -> assertTrue(html.contains("id=\"reorder1\""), "second row input id must be unique"),
+                () -> assertTrue(html.contains("<div class=\"table-responsive\" role=\"region\" "
+                        + "aria-label=\"Stock and reorder thresholds\" tabindex=\"0\">"),
+                        "stock table scroll region must be named and keyboard-focusable"));
+    }
+
     /** INV-READ-02: the stock page links to later pages containing only reorder thresholds. */
     @Test
     void reorderOnlyDashboardHasReachableSecondPage() throws Exception {

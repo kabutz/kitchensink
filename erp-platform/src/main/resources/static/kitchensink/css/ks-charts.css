@@ -67,6 +67,7 @@
 .ks-chart-bar-track { fill: rgb(var(--ks-tone-neutral) / 16%); }
 .ks-chart-bar-fill { fill: var(--ks-chart-series-color); }
 .ks-chart-aging-visual { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 1rem; align-items: center; }
+.ks-dashboard-aging .ks-chart-aging-visual { grid-template-columns: minmax(0, 1fr); }
 .ks-chart-donut { display: block; width: 240px; max-width: 100%; height: auto; margin: 0 auto; }
 .ks-chart-donut-track,
 .ks-chart-donut-segment { fill: none; }

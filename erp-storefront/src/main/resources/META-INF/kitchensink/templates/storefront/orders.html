@@ -25,7 +25,7 @@
                   + ', tax ' + line.taxAmount() + ' ' + checkout.currency()
                   + ', gross ' + line.grossAmount() + ' ' + checkout.currency()
                   + ', discount ' + line.discount() + ' ' + checkout.sourceCurrency()}"></li></ul>
-      <form th:if="${actor.role().name() == 'ADMIN' and checkout.accountId() != null and checkout.status().name() == 'APPROVED_PENDING_WORKFLOW'}"
+      <form th:if="${shell.actor().role().name() == 'ADMIN' and checkout.accountId() != null and checkout.status().name() == 'APPROVED_PENDING_WORKFLOW'}"
             method="post" th:action="@{/storefront/reorder}">
         <input type="hidden" name="checkoutId" th:value="${checkout.id()}">
         <button class="btn btn-outline-primary" type="submit">Rebuild B2B basket</button>

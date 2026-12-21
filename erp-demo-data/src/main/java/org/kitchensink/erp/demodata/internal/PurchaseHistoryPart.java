@@ -3,6 +3,7 @@
 package org.kitchensink.erp.demodata.internal;
 
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -23,7 +24,6 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryBin;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.InventoryWarehouse;
-import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
@@ -37,8 +37,9 @@ import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 
-/** Adds approved, acknowledged and partly received purchase history for one company without posting supplier invoices. */
+/** Adds approved purchase history and Workflow-posted receipts for one company without supplier invoices. */
 public final class PurchaseHistoryPart implements DemoPart {
     private static final BigDecimal B2B_COST_RATE = new BigDecimal("0.65");
     private static final BigDecimal RETAIL_COST_RATE = new BigDecimal("0.48");
@@ -63,13 +64,15 @@ public final class PurchaseHistoryPart implements DemoPart {
     private final PricingService pricing;
     private final InventoryService inventory;
     private final ProcurementService procurement;
+    private final PurchaseReceiptPostingWorkflowService receiptPosting;
     private final ReceivablesService receivables;
 
     /** Captures the public owner-module operations required for one company's purchase history. */
     public PurchaseHistoryPart(int companyIndex, String companyCode, String shortCode,
                                PlatformService platform, CrmService crm, CatalogService catalog,
                                PricingService pricing, InventoryService inventory,
-                               ProcurementService procurement, ReceivablesService receivables) {
+                               ProcurementService procurement, PurchaseReceiptPostingWorkflowService receiptPosting,
+                               ReceivablesService receivables) {
         this.companyIndex = companyIndex;
         this.companyCode = companyCode;
         this.shortCode = shortCode;
@@ -79,6 +82,7 @@ public final class PurchaseHistoryPart implements DemoPart {
         this.pricing = pricing;
         this.inventory = inventory;
         this.procurement = procurement;
+        this.receiptPosting = receiptPosting;
         this.receivables = receivables;
     }
 
@@ -138,6 +142,7 @@ public final class PurchaseHistoryPart implements DemoPart {
         for (int index = 0; index < orderCount; index++) {
             PurchaseProduct product = products.get(index % products.size());
             BigDecimal quantity = orderValue.divide(product.unitCost(), 6, RoundingMode.HALF_UP);
+            if (index < partialCount) quantity = exactHalfReceiptQuantity(quantity, product.unitCost());
             if (quantity.compareTo(new BigDecimal("0.000002")) < 0) quantity = new BigDecimal("0.000002");
             LocalDate orderDate = context.endDate().minusDays(random.nextLong(3, 43));
             String orderReference = orderReference(index + 1);
@@ -149,17 +154,13 @@ public final class PurchaseHistoryPart implements DemoPart {
             procurement.acknowledgePurchaseOrder(actor, entity.id(), purchaseOrderId,
                     acknowledgementReference(index + 1), orderDate.plusDays(1));
             if (index < partialCount) {
-                BigDecimal received = quantity.multiply(PARTIAL_RECEIPT_RATE).setScale(6, RoundingMode.DOWN);
+                BigDecimal received = quantity.multiply(PARTIAL_RECEIPT_RATE).setScale(6, RoundingMode.UNNECESSARY);
                 LocalDate receivedOn = orderDate.plusDays(2);
                 String receiptReference = receiptReference(index + 1);
-                procurement.recordReceipt(actor, entity.id(), purchaseOrderId, sourceKey(index + 1),
+                long receiptId = procurement.recordReceipt(actor, entity.id(), purchaseOrderId, sourceKey(index + 1),
                         receiptReference, receivedOn, List.of(new PurchaseReceiptLineRequest(1, received,
                                 product.sku().unitCode(), null, null)));
-                long inventoryReceiptId = inventory.createReceipt(actor, entity.id(), inventoryReference(index + 1),
-                        bin.id(), receivedOn, "Physical-only supplier delivery; pending ledger integration",
-                        List.of(new StockItemRequest(product.sku().id(), received, product.sku().unitCode(),
-                                product.unitCost(), null, null, List.of(), "Purchase history receipt")));
-                inventory.postReceipt(actor, entity.id(), inventoryReceiptId);
+                receiptPosting.postReceipt(actor, entity.id(), receiptId, bin.id());
                 movements++;
             }
         }
@@ -203,6 +204,16 @@ public final class PurchaseHistoryPart implements DemoPart {
             if (products.size() == CATEGORY_COUNT) break;
         }
         return List.copyOf(products);
+    }
+
+    /** Aligns a partial order so its half-receipt extension is exact to currency cents. */
+    private static BigDecimal exactHalfReceiptQuantity(BigDecimal quantity, BigDecimal unitCost) {
+        BigInteger centsPerUnit = unitCost.movePointRight(2).toBigIntegerExact();
+        BigInteger cents = BigInteger.valueOf(100);
+        BigInteger orderStepCents = cents.divide(centsPerUnit.gcd(cents)).multiply(BigInteger.TWO);
+        BigDecimal orderStep = new BigDecimal(orderStepCents, 2);
+        BigDecimal aligned = quantity.divide(orderStep, 0, RoundingMode.HALF_UP).multiply(orderStep);
+        return aligned.signum() > 0 ? aligned : orderStep;
     }
 
     /** Finds the first eligible SKU for one category using bounded Catalog pages. */

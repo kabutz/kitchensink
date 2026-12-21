@@ -26,7 +26,9 @@ import java.util.Set;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.CatalogSku;
@@ -71,6 +73,9 @@ import org.kitchensink.erp.receivables.api.ReceivablePayment;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentAllocation;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePostingPreviewLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
+import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
 import org.kitchensink.erp.receivables.api.ReceivableWriteOff;
 import org.kitchensink.erp.receivables.api.ReceivablesPage;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -166,25 +171,77 @@ public final class JdbcReceivablesService implements ReceivablesService {
     public long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                    long salesOrderId, LocalDate invoiceDate,
                                    List<ReceivableInvoiceLineRequest> requestedLines) {
+        return createSalesInvoice(actor, entityId, reference, sourceKey, salesOrderId,
+                invoiceDate, requestedLines, null, null, false, false);
+    }
+
+    @Override
+    @Transactional
+    public long createSalesInvoiceWithShipping(Actor actor, long entityId, String reference, String sourceKey,
+                                               long salesOrderId, LocalDate invoiceDate,
+                                               List<ReceivableInvoiceLineRequest> requestedLines,
+                                               ReceivableSalesShippingCharge requestedShipping) {
+        return createSalesInvoice(actor, entityId, reference, sourceKey, salesOrderId,
+                invoiceDate, requestedLines, null, requestedShipping, true, false);
+    }
+
+    @Override
+    @Transactional
+    public long createSalesInvoiceWithCapturedLineAmounts(Actor actor, long entityId, String reference,
+                                                          String sourceKey, long salesOrderId,
+                                                          LocalDate invoiceDate,
+                                                          List<ReceivableSalesInvoiceLine> requestedLines,
+                                                          ReceivableSalesShippingCharge requestedShipping) {
+        return createSalesInvoice(actor, entityId, reference, sourceKey, salesOrderId,
+                invoiceDate, null, requestedLines, requestedShipping, true, true);
+    }
+
+    private long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
+                                    long salesOrderId, LocalDate invoiceDate,
+                                    List<ReceivableInvoiceLineRequest> requestedLines,
+                                    List<ReceivableSalesInvoiceLine> requestedCapturedLines,
+                                    ReceivableSalesShippingCharge requestedShipping,
+                                    boolean shippingRequired, boolean capturedLineAmounts) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
+        if (shippingRequired && requestedShipping == null) {
+            throw new IllegalArgumentException("Captured shipping charge is required.");
+        }
         String ref = code(reference, 40, "invoice reference");
         String key = code(sourceKey, 60, "invoice source key");
         LocalDate date = requiredDate(invoiceDate, "invoice date");
-        List<ReceivableInvoiceLineRequest> lines = salesLines(requestedLines);
-        String hash = payloadHash("SALES|" + salesOrderId + "|" + date + "|"
+        List<SalesInvoiceLineInput> lines = capturedLineAmounts
+                ? capturedSalesLines(requestedCapturedLines) : salesLines(requestedLines);
+        CapturedShipping shipping = requestedShipping == null ? null : capturedShipping(requestedShipping);
+        String payload = "SALES" + (capturedLineAmounts ? "-CAPTURED" : "") + "|"
+                + salesOrderId + "|" + date + "|"
                 + lines.stream().map(line -> line.salesOrderLineNumber() + ":"
-                + decimal(line.quantity()) + ":" + nullSafe(line.shipmentId())).toList());
+                + decimal(line.quantity()) + ":" + nullSafe(line.shipmentId())
+                + (line.amounts() == null ? "" : ":" + decimal(line.amounts().net()) + ":"
+                + decimal(line.amounts().tax()) + ":" + decimal(line.amounts().gross()))).toList();
+        if (shipping != null) {
+            payload += "|SHIPPING|" + shipping.currency() + "|" + decimal(shipping.netAmount()) + "|"
+                    + decimal(shipping.taxAmount()) + "|" + decimal(shipping.grossAmount()) + "|"
+                    + shipping.taxCategory() + "|" + shipping.taxRuleId() + "|"
+                    + decimal(shipping.taxRatePercent()) + "|" + shipping.taxInclusive();
+        }
+        String hash = payloadHash(payload);
         Long existing = existingBySourceKey(entityId, key);
         if (existing != null) {
             return requireIdenticalPayload(entityId, existing, ref, hash);
         }
         SalesOrder order = sales.order(actor, entityId, salesOrderId);
+        if (shipping != null && !shipping.currency().equals(currency(order.currency()))) {
+            throw new IllegalArgumentException("Shipping currency must match the Sales order currency.");
+        }
+        if (shipping != null && lines.size() >= 40) {
+            throw new IllegalArgumentException("A Sales invoice with shipping may contain at most 39 order lines.");
+        }
         CrmAccount account = customerAccount(actor, entityId, order.accountId());
         List<BuiltLine> built = new ArrayList<>();
         Set<Integer> seen = new HashSet<>();
         int lineNumber = 0;
-        for (ReceivableInvoiceLineRequest request : lines) {
+        for (SalesInvoiceLineInput request : lines) {
             if (!seen.add(request.salesOrderLineNumber())) {
                 throw new IllegalArgumentException("Duplicate sales order line number on invoice.");
             }
@@ -207,12 +264,23 @@ public final class JdbcReceivablesService implements ReceivablesService {
                             "Shipment does not belong to the invoice sales order.");
                 }
             }
-            LineAmounts amounts = taxAmounts(quantity, orderLine.unitPrice(), orderLine.taxRate(),
-                    orderLine.taxInclusive());
+            LineAmounts amounts = request.amounts() == null
+                    ? taxAmounts(quantity, orderLine.unitPrice(), orderLine.taxRate(), orderLine.taxInclusive())
+                    : request.amounts();
             built.add(new BuiltLine(++lineNumber, request.salesOrderLineNumber(), request.shipmentId(),
                     orderLine.skuId(), orderLine.skuCode(), orderLine.description(), quantity,
                     orderLine.unitPrice(), orderLine.taxCategory(), null, orderLine.taxRate(),
                     orderLine.taxInclusive(), amounts));
+        }
+        if (shipping != null) {
+            BigDecimal baseAmount = shipping.taxInclusive() ? shipping.grossAmount() : shipping.netAmount();
+            built.add(new BuiltLine(++lineNumber, null, null, null, null, "Captured shipping", BigDecimal.ONE,
+                    moneyPrice(baseAmount, "shipping amount"), shipping.taxCategory(), shipping.taxRuleId(),
+                    shipping.taxRatePercent(), shipping.taxInclusive(), new LineAmounts(shipping.netAmount(),
+                    shipping.taxAmount(), shipping.grossAmount())));
+        }
+        if (capturedLineAmounts) {
+            requireBalancedCapturedInvoice(built);
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
                 ReceivableInvoiceSourceType.SALES, salesOrderId, order.currency(), date,
@@ -601,6 +669,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
         if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES) {
             SalesOrder order = sales.order(actor, entityId, invoice.salesOrderId());
             for (ReceivableInvoiceLine line : invoice.lines()) {
+                if (line.salesOrderLineNumber() == null) {
+                    continue;
+                }
                 SalesOrderLine orderLine = order.lines().stream()
                         .filter(candidate -> candidate.lineNumber() == line.salesOrderLineNumber())
                         .findFirst()
@@ -639,6 +710,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 dueDate, invoice.grossAmount(), journalId, entityId, invoiceId);
         if (invoice.sourceType() == ReceivableInvoiceSourceType.SALES) {
             for (ReceivableInvoiceLine line : invoice.lines()) {
+                if (line.salesOrderLineNumber() == null) {
+                    continue;
+                }
                 sales.recordInvoicedQuantity(actor, entityId,
                         "INV-" + invoice.id() + "-" + line.lineNumber(),
                         invoice.salesOrderId(), line.salesOrderLineNumber(), line.quantity());
@@ -854,6 +928,57 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 (rs, row) -> rs.getLong(1), entityId, statusFilter, statusFilter, needle, needle,
                 needle, needle, offset, pageSize);
         List<ReceivableCreditNote> entries = ids.stream().map(id -> loadCredit(entityId, id)).toList();
+        long count = total == null ? 0 : total;
+        return new ReceivablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivablesPage<ReceivableSubscriptionInvoiceAdjustment> searchPostedSubscriptionInvoiceAdjustments(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "adjustment start date");
+        LocalDate to = requiredDate(toDate, "adjustment end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Adjustment start date cannot be after its end date.");
+        }
+        int pageSize = pageSize(size);
+        long offset = offset(page, pageSize);
+        String creditRows = "SELECT 'CREDIT_NOTE' AS document_type, c.id AS adjustment_id, c.entity_id, "
+                + "c.reference, c.invoice_id, i.reference AS invoice_reference, "
+                + "c.credit_date AS document_date, c.currency, c.net_amount, c.tax_amount, c.gross_amount, "
+                + "c.journal_id FROM receivables_credit_note c JOIN receivables_invoice i "
+                + "ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND c.journal_id IS NOT NULL "
+                + "AND i.status = 'POSTED' AND i.source_type = 'SUBSCRIPTION' "
+                + "AND c.credit_date >= ? AND c.credit_date <= ?";
+        String debitRows = "SELECT 'DEBIT_NOTE' AS document_type, d.id AS adjustment_id, d.entity_id, "
+                + "d.reference, d.invoice_id, i.reference AS invoice_reference, "
+                + "d.debit_date AS document_date, d.currency, d.net_amount, d.tax_amount, d.gross_amount, "
+                + "d.journal_id FROM receivables_debit_note d JOIN receivables_invoice i "
+                + "ON i.entity_id = d.entity_id AND i.id = d.invoice_id "
+                + "WHERE d.entity_id = ? AND d.status = 'POSTED' AND d.journal_id IS NOT NULL "
+                + "AND i.status = 'POSTED' AND i.source_type = 'SUBSCRIPTION' "
+                + "AND d.debit_date >= ? AND d.debit_date <= ?";
+        String union = "(" + creditRows + " UNION ALL " + debitRows + ") AS adjustments";
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM " + union, Long.class,
+                entityId, from, to, entityId, from, to);
+        List<SubscriptionAdjustmentRow> rows = jdbc.query("SELECT * FROM " + union
+                        + " ORDER BY document_date DESC, document_type ASC, adjustment_id DESC "
+                        + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                (rs, row) -> new SubscriptionAdjustmentRow(rs.getLong("adjustment_id"),
+                        rs.getLong("entity_id"),
+                        ReceivableSubscriptionInvoiceAdjustment.DocumentType.valueOf(
+                                rs.getString("document_type")),
+                        rs.getString("reference"), rs.getLong("invoice_id"), rs.getString("invoice_reference"),
+                        rs.getDate("document_date").toLocalDate(), rs.getString("currency"),
+                        rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("tax_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("gross_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getLong("journal_id")),
+                entityId, from, to, entityId, from, to, offset, pageSize);
+        List<ReceivableSubscriptionInvoiceAdjustment> entries = rows.stream()
+                .map(adjustment -> subscriptionInvoiceAdjustment(actor, adjustment)).toList();
         long count = total == null ? 0 : total;
         return new ReceivablesPage<>(entries, count, offset + entries.size() < count);
     }
@@ -2027,6 +2152,38 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 rs.getBoolean("pro_forma"), rs.getTimestamp("created_at").toInstant(), lines);
     }
 
+    private ReceivableSubscriptionInvoiceAdjustment subscriptionInvoiceAdjustment(
+            Actor actor, SubscriptionAdjustmentRow adjustment) {
+        JournalEntry journal;
+        try {
+            journal = accounting.journal(actor, adjustment.entityId(), adjustment.journalId());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Posted Subscription adjustment is missing its Accounting journal.",
+                    exception);
+        }
+        String expectedSourceType = switch (adjustment.documentType()) {
+            case CREDIT_NOTE -> "CUSTOMER-CREDIT";
+            case DEBIT_NOTE -> "CUSTOMER-DEBIT";
+        };
+        boolean reversed = journal.status() == JournalStatus.REVERSED;
+        if (journal.id() != adjustment.journalId() || journal.entityId() != adjustment.entityId()
+                || !expectedSourceType.equals(journal.sourceType())
+                || !adjustment.reference().equals(journal.sourceReference())
+                || !adjustment.documentDate().equals(journal.journalDate())
+                || !adjustment.currency().equals(journal.currency())
+                || journal.postedAt() == null
+                || journal.status() != JournalStatus.POSTED && !reversed
+                || journal.reversalOfId() != null
+                || reversed != (journal.reversedById() != null)) {
+            throw new IllegalStateException("Posted Subscription adjustment has inconsistent Accounting evidence.");
+        }
+        return new ReceivableSubscriptionInvoiceAdjustment(adjustment.id(), adjustment.entityId(),
+                adjustment.documentType(), adjustment.reference(), adjustment.invoiceId(),
+                adjustment.invoiceReference(), adjustment.documentDate(), adjustment.currency(),
+                adjustment.netAmount(), adjustment.taxAmount(), adjustment.grossAmount(), journal.id(),
+                journal.reference(), journal.journalDate(), reversed, journal.postedAt());
+    }
+
     private ReceivableCreditNote loadCredit(long entityId, long creditId) {
         List<ReceivableCreditNote> headers = jdbc.query(
                 "SELECT * FROM receivables_credit_note WHERE entity_id = ? AND id = ?",
@@ -2398,6 +2555,44 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return new LineAmounts(extended, tax, extended.add(tax).setScale(2, RoundingMode.HALF_UP));
     }
 
+    private CapturedShipping capturedShipping(ReceivableSalesShippingCharge request) {
+        String currencyCode = currency(request.currency());
+        String taxCategory = code(request.taxCategory(), 30, "shipping tax category");
+        if (request.taxRuleId() < 1) {
+            throw new IllegalArgumentException("Shipping tax-rule identifier must be positive.");
+        }
+        BigDecimal rate = request.taxRatePercent();
+        if (rate == null || rate.signum() < 0 || rate.stripTrailingZeros().scale() > 4) {
+            throw new IllegalArgumentException("Shipping tax rate must be non-negative with at most 4 decimals.");
+        }
+        rate = rate.setScale(4, RoundingMode.UNNECESSARY);
+        if (rate.precision() > 9) {
+            throw new IllegalArgumentException("Shipping tax rate exceeds the supported precision.");
+        }
+        BigDecimal net = capturedMoney(request.netAmount(), "shipping net amount");
+        BigDecimal tax = capturedMoney(request.taxAmount(), "shipping tax amount");
+        BigDecimal gross = capturedMoney(request.grossAmount(), "shipping gross amount");
+        if (net.add(tax).compareTo(gross) != 0) {
+            throw new IllegalArgumentException("Captured shipping net, tax and gross amounts do not balance.");
+        }
+        return new CapturedShipping(currencyCode, net, tax, gross, taxCategory, request.taxRuleId(),
+                rate, request.taxInclusive());
+    }
+
+    private void requireBalancedCapturedInvoice(List<BuiltLine> lines) {
+        BigDecimal net = ZERO;
+        BigDecimal tax = ZERO;
+        BigDecimal gross = ZERO;
+        for (BuiltLine line : lines) {
+            net = net.add(line.amounts().net());
+            tax = tax.add(line.amounts().tax());
+            gross = gross.add(line.amounts().gross());
+        }
+        if (net.add(tax).compareTo(gross) != 0) {
+            throw new IllegalArgumentException("Captured invoice net, tax and gross totals must balance.");
+        }
+    }
+
     private LineAmounts cumulativeCreditAmounts(ReceivableInvoiceLine invoiceLine, BigDecimal quantity) {
         if (invoiceLine.netAmount().add(invoiceLine.taxAmount()).compareTo(invoiceLine.grossAmount()) != 0) {
             throw new IllegalArgumentException("Invoice line net, tax and gross snapshots do not balance.");
@@ -2483,11 +2678,27 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 rs.getTimestamp("changed_at").toInstant());
     }
 
-    private List<ReceivableInvoiceLineRequest> salesLines(List<ReceivableInvoiceLineRequest> lines) {
+    private List<SalesInvoiceLineInput> salesLines(List<ReceivableInvoiceLineRequest> lines) {
         if (lines == null || lines.isEmpty() || lines.size() > 40) {
             throw new IllegalArgumentException("An invoice must contain 1–40 lines.");
         }
-        return List.copyOf(lines);
+        return List.copyOf(lines).stream()
+                .map(line -> new SalesInvoiceLineInput(line.salesOrderLineNumber(), line.quantity(),
+                        line.shipmentId(), null))
+                .toList();
+    }
+
+    private List<SalesInvoiceLineInput> capturedSalesLines(List<ReceivableSalesInvoiceLine> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("An invoice must contain 1–40 lines.");
+        }
+        return List.copyOf(lines).stream()
+                .map(line -> new SalesInvoiceLineInput(line.salesOrderLineNumber(), line.quantity(),
+                        line.shipmentId(), new LineAmounts(
+                        capturedMoney(line.netAmount(), "Sales line net amount"),
+                        capturedMoney(line.taxAmount(), "Sales line tax amount"),
+                        capturedMoney(line.grossAmount(), "Sales line gross amount"))))
+                .toList();
     }
 
     private List<ManualInvoiceLineRequest> manualLines(List<ManualInvoiceLineRequest> lines) {
@@ -2599,6 +2810,13 @@ public final class JdbcReceivablesService implements ReceivablesService {
     private BigDecimal positiveMoney(BigDecimal value, String label) {
         if (value == null || value.signum() <= 0 || value.scale() > 2) {
             throw new IllegalArgumentException(label + " must be a positive amount with at most 2 decimals.");
+        }
+        return value.setScale(2, RoundingMode.UNNECESSARY);
+    }
+
+    private BigDecimal capturedMoney(BigDecimal value, String label) {
+        if (value == null || value.signum() < 0 || value.stripTrailingZeros().scale() > 2) {
+            throw new IllegalArgumentException(label + " must be non-negative with at most 2 decimals.");
         }
         return value.setScale(2, RoundingMode.UNNECESSARY);
     }
@@ -2735,7 +2953,20 @@ public final class JdbcReceivablesService implements ReceivablesService {
         }
     }
 
+    private record SubscriptionAdjustmentRow(long id, long entityId,
+                                             ReceivableSubscriptionInvoiceAdjustment.DocumentType documentType,
+                                             String reference, long invoiceId, String invoiceReference,
+                                             LocalDate documentDate, String currency, BigDecimal netAmount,
+                                             BigDecimal taxAmount, BigDecimal grossAmount, long journalId) {}
+
     private record LineAmounts(BigDecimal net, BigDecimal tax, BigDecimal gross) {}
+
+    private record SalesInvoiceLineInput(int salesOrderLineNumber, BigDecimal quantity, Long shipmentId,
+                                          LineAmounts amounts) {}
+
+    private record CapturedShipping(String currency, BigDecimal netAmount, BigDecimal taxAmount,
+                                    BigDecimal grossAmount, String taxCategory, long taxRuleId,
+                                    BigDecimal taxRatePercent, boolean taxInclusive) {}
 
     private record BuiltLine(int lineNumber, Integer salesOrderLineNumber, Long shipmentId, Long skuId,
                              String skuCode, String description, BigDecimal quantity, BigDecimal unitPrice,

@@ -23,7 +23,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 /** Verifies Reporting navigation metadata against live page handlers and Platform validation. */
 class ReportingNavigationContributorTest {
     private static final List<String> PAGE_ROUTES = List.of("/reporting/project-margin",
-            "/reporting/financial-dashboard", "/reporting/inventory-aging", "/reporting/overdue-balances");
+            "/reporting/financial-dashboard", "/reporting/inventory-aging", "/reporting/overdue-balances",
+            "/reporting/workforce-utilization");
 
     /** Registers only shell pages, excluding the Reporting print and CSV companions. */
     @Test

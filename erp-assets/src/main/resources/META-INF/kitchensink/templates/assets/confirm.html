@@ -10,7 +10,7 @@
   <div th:replace="~{platform/fragments/components :: pageHeader('Review asset change', 'Confirm the operational register consequences', 'Operations')}"></div>
   <section class="ks-panel" aria-labelledby="asset-review-title">
     <h2 id="asset-review-title" th:text="${isDisposal ? 'Disposal review' : 'Transfer review'}">Asset review</h2>
-    <p>Legal entity: <strong th:text="${selectedEntity.code() + ' — ' + selectedEntity.name()}">Entity</strong></p>
+    <p>Legal entity: <strong th:text="${shell.selectedEntity().code() + ' — ' + shell.selectedEntity().name()}">Entity</strong></p>
     <dl class="row">
       <dt class="col-sm-3">Asset reference</dt><dd class="col-sm-9" th:text="${asset.reference()}">Asset</dd>
       <dt class="col-sm-3">Catalog SKU</dt><dd class="col-sm-9" th:text="${asset.skuReferenceSnapshot() + ' — ' + asset.skuNameSnapshot()}">SKU</dd>

@@ -27,7 +27,10 @@ import java.util.Set;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
+import org.kitchensink.erp.accounting.api.JournalLine;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -48,6 +51,8 @@ import org.kitchensink.erp.payables.api.PayableInvoice;
 import org.kitchensink.erp.payables.api.PayableInvoiceKind;
 import org.kitchensink.erp.payables.api.PayableInvoiceLine;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
+import org.kitchensink.erp.payables.api.PayableInvoiceReceiptAllocation;
+import org.kitchensink.erp.payables.api.PayableInvoiceReceiptAllocationRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePayment;
@@ -56,6 +61,7 @@ import org.kitchensink.erp.payables.api.PayablePaymentAllocationReversal;
 import org.kitchensink.erp.payables.api.PayablePaymentReversal;
 import org.kitchensink.erp.payables.api.PayablePaymentScheduleEntry;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
+import org.kitchensink.erp.payables.api.PayableReturnCreditLineRequest;
 import org.kitchensink.erp.payables.api.PayablesPage;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.payables.api.PayablesSettings;
@@ -64,18 +70,23 @@ import org.kitchensink.erp.payables.api.PaymentProposalLine;
 import org.kitchensink.erp.payables.api.PaymentProposalReservation;
 import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
 import org.kitchensink.erp.payables.api.PaymentProposalStatus;
+import org.kitchensink.erp.payables.api.PurchaseOrderSpendAggregate;
 import org.kitchensink.erp.payables.api.SupplierStatement;
 import org.kitchensink.erp.payables.api.SupplierStatementLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrder;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLine;
 import org.kitchensink.erp.procurement.api.PurchaseReceipt;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshotLine;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
+import org.kitchensink.erp.procurement.api.SupplierReturn;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
-import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
  * JDBC implementation for entity-scoped AP invoices, three-way match, credits, payments and aging.
@@ -160,7 +171,10 @@ public final class JdbcPayablesService implements PayablesService {
                 + supplierNumber + "|" + lines.stream().map(line -> line.purchaseOrderLineNumber() + ":"
                 + decimal(line.quantity()) + ":" + decimal(line.unitPrice()) + ":"
                 + value(line.taxCategoryCode()) + ":" + nullSafe(line.receiptId()) + ":"
-                + nullSafe(line.receiptLineNumber())).toList());
+                + nullSafe(line.receiptLineNumber()) + (line.receiptAllocations().isEmpty() ? "" : ":"
+                + line.receiptAllocations().stream()
+                .map(allocation -> allocation.procurementReceiptId() + ":" + allocation.receiptLineNumber()
+                        + ":" + decimal(allocation.matchedBaseQuantity())).toList())).toList());
         Long existing = existingInvoiceBySourceKey(entityId, key);
         if (existing != null) {
             return requireIdenticalInvoicePayload(entityId, existing, hash, ref);
@@ -200,6 +214,14 @@ public final class JdbcPayablesService implements PayablesService {
                             "Purchase order line " + request.purchaseOrderLineNumber() + " was not found."));
             BigDecimal quantity = positiveQuantity(request.quantity(), "invoice quantity");
             BigDecimal unitPrice = moneyPrice(request.unitPrice(), "invoice unit price");
+            if (request.receiptLineNumber() != null && request.receiptId() == null) {
+                throw new IllegalArgumentException("A receipt line number requires a receipt identifier.");
+            }
+            if (!request.receiptAllocations().isEmpty()
+                    && (request.receiptId() != null || request.receiptLineNumber() != null)) {
+                throw new IllegalArgumentException(
+                        "Use either explicit receipt allocations or the single-receipt reference, not both.");
+            }
             if (request.receiptId() != null) {
                 PurchaseReceipt receipt = procurement.receipt(actor, entityId, request.receiptId());
                 if (receipt.purchaseOrderId() != purchaseOrderId) {
@@ -215,13 +237,16 @@ public final class JdbcPayablesService implements PayablesService {
                     }
                 }
             }
+            List<BuiltReceiptAllocation> receiptAllocations = buildReceiptAllocations(actor, entityId,
+                    order, orderLine, request, quantity);
             String taxCategory = code(request.taxCategoryCode(), 30, "tax category code");
             PricingTaxRule taxRule = pricing.taxRule(actor, entityId, taxCategory, date);
             LineAmounts amounts = taxAmounts(quantity, unitPrice, taxRule.ratePercent(), taxRule.inclusive());
             built.add(new BuiltLine(++lineNumber, request.purchaseOrderLineNumber(), request.receiptId(),
                     request.receiptLineNumber(), orderLine.skuId(), orderLine.skuCode(),
                     orderLine.description(), orderLine.unitCode(), quantity, unitPrice,
-                    orderLine.unitPrice(), taxCategory, taxRule.ratePercent(), taxRule.inclusive(), amounts));
+                    orderLine.unitPrice(), taxCategory, taxRule.ratePercent(), taxRule.inclusive(), amounts,
+                    receiptAllocations));
         }
         return insertInvoice(actor, entityId, ref, key, hash, supplier, order, supplierNumber, date, built);
     }
@@ -292,14 +317,23 @@ public final class JdbcPayablesService implements PayablesService {
                     .setScale(6, RoundingMode.HALF_UP);
             BigDecimal maxAllowed = remainingReceived.add(overageAllowance);
             List<String> reasons = new ArrayList<>();
-            BigDecimal qtyVariance = line.quantity().subtract(remainingReceived)
+            ReceiptAllocationMatch receiptAllocationMatch = line.receiptAllocations().isEmpty()
+                    ? null : matchReceiptAllocations(actor, entityId, invoice, order, orderLine, line);
+            BigDecimal qtyVariance = receiptAllocationMatch == null
+                    ? line.quantity().subtract(remainingReceived).setScale(6, RoundingMode.HALF_UP)
+                    : line.quantity().subtract(receiptAllocationMatch.matchedSourceQuantity())
                     .setScale(6, RoundingMode.HALF_UP);
             if (line.quantity().compareTo(maxAllowed) > 0) {
                 reasons.add("Quantity exceeds unmatched received qty plus tolerance.");
             }
+            if (receiptAllocationMatch != null
+                    && line.quantity().compareTo(receiptAllocationMatch.matchedSourceQuantity()) > 0) {
+                reasons.add("Quantity exceeds explicitly allocated receipt quantity.");
+            }
             BigDecimal priceVariancePct = BigDecimal.ZERO;
-            BigDecimal priceVarianceAmt = money(line.quantity().multiply(
-                    line.invoiceUnitPrice().subtract(line.poUnitPrice())));
+            BigDecimal priceVarianceAmt = receiptAllocationMatch == null
+                    ? money(line.quantity().multiply(line.invoiceUnitPrice().subtract(line.poUnitPrice())))
+                    : money(line.netAmount().subtract(receiptAllocationMatch.sourceAmount()));
             if (line.poUnitPrice().signum() == 0) {
                 if (line.invoiceUnitPrice().signum() > 0) {
                     reasons.add("Price variance: PO unit price is zero.");
@@ -319,8 +353,9 @@ public final class JdbcPayablesService implements PayablesService {
                 anyException = true;
             }
             String reason = reasons.isEmpty() ? null : String.join(" ", reasons);
-            BigDecimal matchedQty = lineStatus == PayableMatchStatus.MATCHED
-                    ? line.quantity() : BigDecimal.ZERO.setScale(6);
+            BigDecimal matchedQty = receiptAllocationMatch != null
+                    ? receiptAllocationMatch.matchedSourceQuantity()
+                    : lineStatus == PayableMatchStatus.MATCHED ? line.quantity() : BigDecimal.ZERO.setScale(6);
             jdbc.update("UPDATE payables_invoice_line SET match_status = ?, match_reason = ?, "
                             + "quantity_variance = ?, price_variance_amount = ?, matched_quantity = ? "
                             + "WHERE entity_id = ? AND invoice_id = ? AND line_number = ?",
@@ -364,7 +399,13 @@ public final class JdbcPayablesService implements PayablesService {
                             + "WHERE entity_id = ? AND id = ?",
                     entityId, invoiceId);
             jdbc.update("UPDATE payables_invoice_line SET match_status = 'MATCHED', match_reason = NULL, "
-                            + "matched_quantity = quantity WHERE entity_id = ? AND invoice_id = ?",
+                            + "matched_quantity = CASE WHEN EXISTS (SELECT 1 "
+                            + "FROM payables_invoice_receipt_allocation a WHERE a.entity_id = "
+                            + "payables_invoice_line.entity_id AND a.invoice_id = payables_invoice_line.invoice_id "
+                            + "AND a.invoice_line_number = payables_invoice_line.line_number "
+                            + "AND a.functional_currency_source_amount IS NOT NULL) "
+                            + "THEN matched_quantity ELSE quantity END "
+                            + "WHERE entity_id = ? AND invoice_id = ?",
                     entityId, invoiceId);
             appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.EXCEPTION.name(),
                     PayableInvoiceStatus.PENDING_APPROVAL.name(), "Override: " + override);
@@ -425,6 +466,9 @@ public final class JdbcPayablesService implements PayablesService {
                         + "matched_quantity = 0, quantity_variance = 0, price_variance_amount = 0 "
                         + "WHERE entity_id = ? AND invoice_id = ?",
                 entityId, invoiceId);
+        jdbc.update("UPDATE payables_invoice_receipt_allocation SET functional_currency_source_amount = NULL "
+                        + "WHERE entity_id = ? AND invoice_id = ?",
+                entityId, invoiceId);
         appendInvoiceHistory(actor, entityId, invoiceId, PayableInvoiceStatus.PENDING_APPROVAL.name(),
                 PayableInvoiceStatus.DRAFT.name(), note);
         audit(actor, "Payables invoice rejected: " + invoice.reference());
@@ -467,7 +511,16 @@ public final class JdbcPayablesService implements PayablesService {
                     AccountRole.RECEIPT_ACCRUAL);
             BigDecimal accrualClear = ZERO;
             for (PayableInvoiceLine line : invoice.lines()) {
-                accrualClear = money(accrualClear.add(line.quantity().multiply(line.poUnitPrice())));
+                if (line.receiptAllocations().isEmpty()) {
+                    accrualClear = money(accrualClear.add(line.quantity().multiply(line.poUnitPrice())));
+                } else {
+                    for (PayableInvoiceReceiptAllocation allocation : line.receiptAllocations()) {
+                        if (allocation.functionalCurrencySourceAmount() == null) {
+                            throw new IllegalStateException("Matched receipt allocation has no source amount.");
+                        }
+                        accrualClear = money(accrualClear.add(allocation.functionalCurrencySourceAmount()));
+                    }
+                }
             }
             BigDecimal variance = money(invoice.netAmount().subtract(accrualClear));
             if (accrualClear.signum() > 0) {
@@ -523,6 +576,9 @@ public final class JdbcPayablesService implements PayablesService {
         jdbc.update("UPDATE payables_invoice_line SET match_status = 'UNMATCHED', matched_quantity = 0 "
                         + "WHERE entity_id = ? AND invoice_id = ?",
                 entityId, invoiceId);
+        jdbc.update("UPDATE payables_invoice_receipt_allocation SET functional_currency_source_amount = NULL "
+                        + "WHERE entity_id = ? AND invoice_id = ?",
+                entityId, invoiceId);
         appendInvoiceHistory(actor, entityId, invoiceId, from, PayableInvoiceStatus.CANCELLED.name(), note);
         audit(actor, "Payables invoice cancelled: " + invoice.reference());
     }
@@ -542,16 +598,45 @@ public final class JdbcPayablesService implements PayablesService {
     public long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
                                  long invoiceId, LocalDate creditDate,
                                  List<PayableCreditLineRequest> requestedLines) {
+        return createCreditNote(actor, entityId, reference, sourceKey, invoiceId, creditDate,
+                requestedLines, null, false);
+    }
+
+    @Override
+    @Transactional
+    public long createReturnCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                                       long invoiceId, LocalDate creditDate,
+                                       List<PayableReturnCreditLineRequest> requestedLines) {
+        return createCreditNote(actor, entityId, reference, sourceKey, invoiceId, creditDate,
+                null, requestedLines, true);
+    }
+
+    /** Builds either a generic or source-linked draft while preserving shared invoice-capacity checks. */
+    private long createCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                                  long invoiceId, LocalDate creditDate,
+                                  List<PayableCreditLineRequest> requestedLines,
+                                  List<PayableReturnCreditLineRequest> requestedReturnLines,
+                                  boolean returnLinked) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         lockInvoice(entityId, invoiceId);
         String ref = code(reference, 40, "credit note reference");
         String key = code(sourceKey, 60, "credit note source key");
         LocalDate date = requiredDate(creditDate, "credit date");
-        List<PayableCreditLineRequest> lines = creditLines(requestedLines);
-        String hash = payloadHash(invoiceId + "|" + date + "|"
+        List<PayableReturnCreditLineRequest> returnLines = returnLinked
+                ? returnCreditLines(requestedReturnLines) : null;
+        List<PayableCreditLineRequest> lines = returnLinked
+                ? returnLines.stream().map(line -> new PayableCreditLineRequest(
+                        line.invoiceLineNumber(), line.quantity())).toList()
+                : creditLines(requestedLines);
+        String payload = invoiceId + "|" + date + "|"
                 + lines.stream().map(line -> line.invoiceLineNumber() + ":"
-                + decimal(line.quantity())).toList());
+                + decimal(line.quantity())).toList();
+        if (returnLinked) {
+            payload = "RETURN-CREDIT|" + payload + "|"
+                    + returnLines.stream().map(PayableReturnCreditLineRequest::supplierReturnId).toList();
+        }
+        String hash = payloadHash(payload);
         Long existing = jdbc.query("SELECT id FROM payables_credit_note WHERE entity_id = ? "
                         + "AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key).stream().findFirst().orElse(null);
@@ -570,21 +655,32 @@ public final class JdbcPayablesService implements PayablesService {
         if (invoice.status() != PayableInvoiceStatus.POSTED) {
             throw new IllegalArgumentException("Credit notes require a posted supplier invoice.");
         }
+        if (returnLinked) {
+            requirePostedSourceInvoiceJournal(actor, entityId, invoice);
+        }
         List<BuiltCreditLine> built = new ArrayList<>();
         Set<Integer> seen = new HashSet<>();
+        Set<Long> seenReturns = new HashSet<>();
         int lineNumber = 0;
         BigDecimal net = ZERO;
         BigDecimal tax = ZERO;
         BigDecimal gross = ZERO;
-        for (PayableCreditLineRequest request : lines) {
+        for (int index = 0; index < lines.size(); index++) {
+            PayableCreditLineRequest request = lines.get(index);
             if (!seen.add(request.invoiceLineNumber())) {
                 throw new IllegalArgumentException("Duplicate invoice line number on credit note.");
+            }
+            PayableReturnCreditLineRequest returnRequest = returnLinked ? returnLines.get(index) : null;
+            if (returnRequest != null && !seenReturns.add(returnRequest.supplierReturnId())) {
+                throw new IllegalArgumentException("A supplier return can only be linked once per credit note.");
             }
             PayableInvoiceLine invoiceLine = invoice.lines().stream()
                     .filter(line -> line.lineNumber() == request.invoiceLineNumber())
                     .findFirst()
                     .orElseThrow(() -> new IllegalArgumentException(
                             "Invoice line " + request.invoiceLineNumber() + " was not found."));
+            ReturnCreditSource returnSource = returnRequest == null ? null
+                    : returnCreditSource(actor, entityId, invoice, invoiceLine, returnRequest, 0);
             BigDecimal quantity = positiveQuantity(request.quantity(), "credit quantity");
             BigDecimal remaining = invoiceLine.quantity().subtract(invoiceLine.creditedQuantity())
                     .subtract(draftCreditReserved(entityId, invoiceId, request.invoiceLineNumber()));
@@ -592,12 +688,31 @@ public final class JdbcPayablesService implements PayablesService {
                 throw new IllegalArgumentException(
                         "Credit quantity exceeds remaining uncredited invoice line capacity.");
             }
+            BigDecimal sourceAccrualAmount = null;
+            if (returnSource != null) {
+                BigDecimal before = cumulativeReceiptAmount(returnSource.totalSourceAmount(),
+                        returnSource.previousBaseQuantity(), returnSource.matchedBaseQuantity());
+                BigDecimal after = cumulativeReceiptAmount(returnSource.totalSourceAmount(),
+                        returnSource.previousBaseQuantity().add(returnSource.returnBaseQuantity()),
+                        returnSource.matchedBaseQuantity());
+                sourceAccrualAmount = money(after.subtract(before));
+                if (returnSource.previousSourceAmount().add(sourceAccrualAmount)
+                        .compareTo(returnSource.totalSourceAmount()) > 0) {
+                    throw new IllegalArgumentException("Return credit exceeds its remaining receipt source amount.");
+                }
+            }
             LineAmounts amounts = taxAmounts(quantity, invoiceLine.invoiceUnitPrice(),
                     invoiceLine.taxRate(), invoiceLine.taxInclusive());
             built.add(new BuiltCreditLine(++lineNumber, request.invoiceLineNumber(), invoiceLine.skuId(),
                     invoiceLine.skuCode(), invoiceLine.description(), quantity,
                     invoiceLine.invoiceUnitPrice(), invoiceLine.taxCategory(), invoiceLine.taxRate(),
-                    invoiceLine.taxInclusive(), amounts));
+                    invoiceLine.taxInclusive(), amounts,
+                    returnSource == null ? null : returnSource.supplierReturnId(),
+                    returnSource == null ? null : returnSource.procurementReceiptId(),
+                    returnSource == null ? null : returnSource.receiptLineNumber(),
+                    returnSource == null ? null : returnSource.receiptAccrualJournalId(),
+                    returnSource == null ? null : returnSource.returnBaseQuantity(),
+                    sourceAccrualAmount));
             net = money(net.add(amounts.net()));
             tax = money(tax.add(amounts.tax()));
             gross = money(gross.add(amounts.gross()));
@@ -611,12 +726,16 @@ public final class JdbcPayablesService implements PayablesService {
         for (BuiltCreditLine line : built) {
             jdbc.update("INSERT INTO payables_credit_line (entity_id, credit_id, line_number, "
                             + "invoice_line_number, sku_id, sku_code, description, quantity, unit_price, "
-                            + "tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, gross_amount) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "tax_category, tax_rate, tax_inclusive, net_amount, tax_amount, gross_amount, "
+                            + "supplier_return_id, procurement_receipt_id, receipt_line_number, "
+                            + "receipt_accrual_journal_id, return_base_quantity, receipt_source_accrual_amount) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     entityId, creditId, line.lineNumber(), line.invoiceLineNumber(), line.skuId(),
                     line.skuCode(), line.description(), line.quantity(), line.unitPrice(),
                     line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
-                    line.amounts().tax(), line.amounts().gross());
+                    line.amounts().tax(), line.amounts().gross(), line.supplierReturnId(),
+                    line.procurementReceiptId(), line.receiptLineNumber(), line.receiptAccrualJournalId(),
+                    line.returnBaseQuantity(), line.receiptSourceAccrualAmount());
         }
         appendCreditHistory(actor, entityId, creditId, null, PayableCreditStatus.DRAFT.name(),
                 "Credit note draft created");
@@ -655,6 +774,112 @@ public final class JdbcPayablesService implements PayablesService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public PayablesPage<PurchaseOrderSpendAggregate> searchPostedPurchaseOrderSpend(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "spend start date");
+        LocalDate to = requiredDate(toDate, "spend end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Spend start date cannot be after its end date.");
+        }
+        int pageSize = pageSize(size);
+        int offset = offset(page, pageSize);
+        String groupedRows = "WITH eligible_invoices AS ("
+                + "SELECT entity_id, id, supplier_id, supplier_reference, supplier_name, purchase_order_id, "
+                + "purchase_order_reference, currency, net_amount, tax_amount, gross_amount "
+                + "FROM payables_invoice WHERE entity_id = ? AND invoice_kind = 'PO' AND status = 'POSTED' "
+                + "AND invoice_date >= ? AND invoice_date <= ?), "
+                + "allocation_facts AS ("
+                + "SELECT a.entity_id, a.invoice_id, a.invoice_line_number, COUNT(*) AS allocation_count, "
+                + "SUM(CASE WHEN a.functional_currency_source_amount IS NULL THEN 1 ELSE 0 END) "
+                + "AS allocations_without_source_amount, "
+                + "SUM(CASE WHEN a.functional_currency_source_amount IS NOT NULL THEN 1 ELSE 0 END) "
+                + "AS allocations_with_source_amount FROM payables_invoice_receipt_allocation a "
+                + "JOIN eligible_invoices e ON e.entity_id = a.entity_id AND e.id = a.invoice_id "
+                + "GROUP BY a.entity_id, a.invoice_id, a.invoice_line_number), "
+                + "line_coverage AS ("
+                + "SELECT l.entity_id, l.invoice_id, COUNT(*) AS invoice_line_count, "
+                + "SUM(CASE WHEN COALESCE(a.allocation_count, 0) > 0 THEN 1 ELSE 0 END) "
+                + "AS invoice_lines_with_allocations, "
+                + "SUM(CASE WHEN COALESCE(a.allocation_count, 0) = 0 THEN 1 ELSE 0 END) "
+                + "AS invoice_lines_without_allocations, SUM(COALESCE(a.allocation_count, 0)) "
+                + "AS receipt_allocation_count, SUM(COALESCE(a.allocations_with_source_amount, 0)) "
+                + "AS receipt_allocations_with_source_amount, "
+                + "SUM(COALESCE(a.allocations_without_source_amount, 0)) "
+                + "AS receipt_allocations_without_source_amount FROM payables_invoice_line l "
+                + "JOIN eligible_invoices e ON e.entity_id = l.entity_id AND e.id = l.invoice_id "
+                + "LEFT JOIN allocation_facts a ON a.entity_id = l.entity_id AND a.invoice_id = l.invoice_id "
+                + "AND a.invoice_line_number = l.line_number GROUP BY l.entity_id, l.invoice_id), "
+                + "spend_documents AS ("
+                + "SELECT e.entity_id, e.supplier_id, e.supplier_reference, e.supplier_name, "
+                + "e.purchase_order_id, e.purchase_order_reference, e.currency, "
+                + "e.net_amount AS invoice_net, e.tax_amount AS invoice_tax, e.gross_amount AS invoice_gross, "
+                + "CAST(1 AS BIGINT) AS invoice_count, CAST(0 AS DECIMAL(19, 2)) AS credit_net, "
+                + "CAST(0 AS DECIMAL(19, 2)) AS credit_tax, CAST(0 AS DECIMAL(19, 2)) AS credit_gross, "
+                + "CAST(0 AS BIGINT) AS credit_count, COALESCE(c.invoice_line_count, 0) AS invoice_line_count, "
+                + "COALESCE(c.invoice_lines_with_allocations, 0) AS invoice_lines_with_allocations, "
+                + "COALESCE(c.invoice_lines_without_allocations, 0) AS invoice_lines_without_allocations, "
+                + "COALESCE(c.receipt_allocation_count, 0) AS receipt_allocation_count, "
+                + "COALESCE(c.receipt_allocations_with_source_amount, 0) "
+                + "AS receipt_allocations_with_source_amount, "
+                + "COALESCE(c.receipt_allocations_without_source_amount, 0) "
+                + "AS receipt_allocations_without_source_amount FROM eligible_invoices e "
+                + "LEFT JOIN line_coverage c ON c.entity_id = e.entity_id AND c.invoice_id = e.id "
+                + "UNION ALL "
+                + "SELECT c.entity_id, c.supplier_id, c.supplier_reference, c.supplier_name, "
+                + "i.purchase_order_id, i.purchase_order_reference, c.currency, "
+                + "CAST(0 AS DECIMAL(19, 2)) AS invoice_net, CAST(0 AS DECIMAL(19, 2)) AS invoice_tax, "
+                + "CAST(0 AS DECIMAL(19, 2)) AS invoice_gross, CAST(0 AS BIGINT) AS invoice_count, "
+                + "c.net_amount AS credit_net, c.tax_amount AS credit_tax, c.gross_amount AS credit_gross, "
+                + "CAST(1 AS BIGINT) AS credit_count, CAST(0 AS BIGINT) AS invoice_line_count, "
+                + "CAST(0 AS BIGINT) AS invoice_lines_with_allocations, "
+                + "CAST(0 AS BIGINT) AS invoice_lines_without_allocations, "
+                + "CAST(0 AS BIGINT) AS receipt_allocation_count, "
+                + "CAST(0 AS BIGINT) AS receipt_allocations_with_source_amount, "
+                + "CAST(0 AS BIGINT) AS receipt_allocations_without_source_amount "
+                + "FROM payables_credit_note c JOIN payables_invoice i "
+                + "ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.invoice_kind = 'PO' "
+                + "AND i.status = 'POSTED' AND c.credit_date >= ? AND c.credit_date <= ?) "
+                + "SELECT entity_id, supplier_id, supplier_reference, supplier_name, purchase_order_id, "
+                + "purchase_order_reference, currency, SUM(invoice_net) AS posted_invoice_net_amount, "
+                + "SUM(invoice_tax) AS posted_invoice_tax_amount, SUM(invoice_gross) AS posted_invoice_gross_amount, "
+                + "SUM(invoice_count) AS posted_invoice_count, SUM(credit_net) AS posted_credit_net_amount, "
+                + "SUM(credit_tax) AS posted_credit_tax_amount, SUM(credit_gross) AS posted_credit_gross_amount, "
+                + "SUM(credit_count) AS posted_credit_count, SUM(invoice_line_count) AS invoice_line_count, "
+                + "SUM(invoice_lines_with_allocations) AS invoice_lines_with_receipt_allocations, "
+                + "SUM(invoice_lines_without_allocations) AS invoice_lines_without_receipt_allocations, "
+                + "SUM(receipt_allocation_count) AS receipt_allocation_count, "
+                + "SUM(receipt_allocations_with_source_amount) AS receipt_allocations_with_source_amount, "
+                + "SUM(receipt_allocations_without_source_amount) AS receipt_allocations_without_source_amount "
+                + "FROM spend_documents GROUP BY entity_id, supplier_id, supplier_reference, supplier_name, "
+                + "purchase_order_id, purchase_order_reference, currency";
+        Object[] queryParameters = {entityId, from, to, entityId, from, to};
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + groupedRows + ") AS spend_groups",
+                Long.class, queryParameters);
+        List<PurchaseOrderSpendAggregate> entries = jdbc.query(groupedRows
+                        + " ORDER BY supplier_name, purchase_order_reference, currency, supplier_id, purchase_order_id "
+                        + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                (rs, row) -> new PurchaseOrderSpendAggregate(rs.getLong("entity_id"),
+                        rs.getLong("supplier_id"), rs.getString("supplier_reference"),
+                        rs.getString("supplier_name"), rs.getLong("purchase_order_id"),
+                        rs.getString("purchase_order_reference"), rs.getString("currency"),
+                        rs.getLong("posted_invoice_count"), rs.getBigDecimal("posted_invoice_net_amount"),
+                        rs.getBigDecimal("posted_invoice_tax_amount"), rs.getBigDecimal("posted_invoice_gross_amount"),
+                        rs.getLong("posted_credit_count"), rs.getBigDecimal("posted_credit_net_amount"),
+                        rs.getBigDecimal("posted_credit_tax_amount"), rs.getBigDecimal("posted_credit_gross_amount"),
+                        rs.getLong("invoice_line_count"), rs.getLong("invoice_lines_with_receipt_allocations"),
+                        rs.getLong("invoice_lines_without_receipt_allocations"),
+                        rs.getLong("receipt_allocation_count"),
+                        rs.getLong("receipt_allocations_with_source_amount"),
+                        rs.getLong("receipt_allocations_without_source_amount")),
+                entityId, from, to, entityId, from, to, offset, pageSize);
+        long count = total == null ? 0 : total;
+        return new PayablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
     @Transactional
     public void postCreditNote(Actor actor, long entityId, long creditId) {
         authorizeWrite(actor, entityId);
@@ -672,6 +897,13 @@ public final class JdbcPayablesService implements PayablesService {
         if (credit.grossAmount().compareTo(invoice.openBalance()) > 0) {
             throw new IllegalArgumentException("Credit gross exceeds invoice open balance.");
         }
+        boolean returnLinked = credit.lines().stream().anyMatch(line -> line.supplierReturnId() != null);
+        if (returnLinked) {
+            if (credit.lines().stream().anyMatch(line -> line.supplierReturnId() == null)) {
+                throw new IllegalArgumentException("Return-linked and generic credit lines cannot be mixed.");
+            }
+            requirePostedSourceInvoiceJournal(actor, entityId, invoice);
+        }
         for (PayableCreditLine line : credit.lines()) {
             PayableInvoiceLine invoiceLine = invoice.lines().stream()
                     .filter(candidate -> candidate.lineNumber() == line.invoiceLineNumber())
@@ -680,6 +912,9 @@ public final class JdbcPayablesService implements PayablesService {
             if (line.quantity().compareTo(remaining) > 0) {
                 throw new IllegalArgumentException(
                         "Credit quantity exceeds remaining capacity at post time.");
+            }
+            if (line.supplierReturnId() != null) {
+                validateReturnCreditEvidence(actor, entityId, invoice, invoiceLine, creditId, line);
             }
         }
         AccountingAccount accrual = accounting.requireMappedAccount(actor, entityId,
@@ -692,7 +927,11 @@ public final class JdbcPayablesService implements PayablesService {
             PayableInvoiceLine invoiceLine = invoice.lines().stream()
                     .filter(candidate -> candidate.lineNumber() == line.invoiceLineNumber())
                     .findFirst().orElseThrow();
-            accrualClear = money(accrualClear.add(line.quantity().multiply(invoiceLine.poUnitPrice())));
+            if (line.supplierReturnId() == null) {
+                accrualClear = money(accrualClear.add(line.quantity().multiply(invoiceLine.poUnitPrice())));
+            } else {
+                accrualClear = money(accrualClear.add(line.receiptSourceAccrualAmount()));
+            }
         }
         BigDecimal variance = money(credit.netAmount().subtract(accrualClear));
         List<JournalLineRequest> journalLines = new ArrayList<>();
@@ -1174,7 +1413,7 @@ public final class JdbcPayablesService implements PayablesService {
             LineAmounts amounts = taxAmounts(quantity, netAmount, taxRule.ratePercent(), taxRule.inclusive());
             built.add(new BuiltLine(++lineNumber, 0, null, null, null, null, description, "EA",
                     quantity, netAmount, ZERO.setScale(6), taxCategory, taxRule.ratePercent(),
-                    taxRule.inclusive(), amounts));
+                    taxRule.inclusive(), amounts, List.of()));
         }
         BigDecimal net = ZERO;
         BigDecimal tax = ZERO;
@@ -1763,6 +2002,13 @@ public final class JdbcPayablesService implements PayablesService {
                     line.unitCode(), line.quantity(), line.invoiceUnitPrice(), line.poUnitPrice(),
                     line.taxCategory(), line.taxRate(), line.taxInclusive(), line.amounts().net(),
                     line.amounts().tax(), line.amounts().gross());
+            for (BuiltReceiptAllocation allocation : line.receiptAllocations()) {
+                jdbc.update("INSERT INTO payables_invoice_receipt_allocation (entity_id, invoice_id, "
+                                + "invoice_line_number, procurement_receipt_id, receipt_line_number, "
+                                + "matched_base_quantity) VALUES (?, ?, ?, ?, ?, ?)",
+                        entityId, invoiceId, line.lineNumber(), allocation.procurementReceiptId(),
+                        allocation.receiptLineNumber(), allocation.matchedBaseQuantity());
+            }
         }
         appendInvoiceHistory(actor, entityId, invoiceId, null, PayableInvoiceStatus.DRAFT.name(),
                 "Supplier invoice draft created");
@@ -1793,7 +2039,8 @@ public final class JdbcPayablesService implements PayablesService {
                         PayableMatchStatus.valueOf(rs.getString("match_status")),
                         rs.getString("match_reason"), rs.getBigDecimal("quantity_variance"),
                         rs.getBigDecimal("price_variance_amount"), rs.getBigDecimal("matched_quantity"),
-                        rs.getBigDecimal("credited_quantity")),
+                        rs.getBigDecimal("credited_quantity"),
+                        loadInvoiceReceiptAllocations(entityId, invoiceId, rs.getInt("line_number"))),
                 entityId, invoiceId);
         return new PayableInvoice(header.id(), header.entityId(), header.reference(), header.sourceKey(),
                 header.supplierId(), header.supplierReference(), header.supplierName(),
@@ -1802,6 +2049,18 @@ public final class JdbcPayablesService implements PayablesService {
                 header.currency(), header.invoiceDate(), header.dueDate(), header.netAmount(),
                 header.taxAmount(), header.grossAmount(), header.openBalance(), header.journalId(),
                 header.expenseAccountMemo(), header.cancelReason(), header.createdAt(), lines);
+    }
+
+    private List<PayableInvoiceReceiptAllocation> loadInvoiceReceiptAllocations(long entityId, long invoiceId,
+                                                                                 int lineNumber) {
+        return jdbc.query("SELECT procurement_receipt_id, receipt_line_number, matched_base_quantity, "
+                        + "functional_currency_source_amount FROM payables_invoice_receipt_allocation "
+                        + "WHERE entity_id = ? AND invoice_id = ? AND invoice_line_number = ? "
+                        + "ORDER BY procurement_receipt_id, receipt_line_number",
+                (rs, row) -> new PayableInvoiceReceiptAllocation(rs.getLong("procurement_receipt_id"),
+                        rs.getInt("receipt_line_number"), rs.getBigDecimal("matched_base_quantity"),
+                        rs.getBigDecimal("functional_currency_source_amount")),
+                entityId, invoiceId, lineNumber);
     }
 
     private PayableInvoice mapInvoiceHeader(ResultSet rs) throws SQLException {
@@ -1847,7 +2106,13 @@ public final class JdbcPayablesService implements PayablesService {
                         rs.getBigDecimal("quantity"), rs.getBigDecimal("unit_price"),
                         rs.getString("tax_category"), rs.getBigDecimal("tax_rate"),
                         rs.getBoolean("tax_inclusive"), rs.getBigDecimal("net_amount"),
-                        rs.getBigDecimal("tax_amount"), rs.getBigDecimal("gross_amount")),
+                        rs.getBigDecimal("tax_amount"), rs.getBigDecimal("gross_amount"),
+                        (Long) rs.getObject("supplier_return_id"),
+                        (Long) rs.getObject("procurement_receipt_id"),
+                        (Integer) rs.getObject("receipt_line_number"),
+                        (Long) rs.getObject("receipt_accrual_journal_id"),
+                        rs.getBigDecimal("return_base_quantity"),
+                        rs.getBigDecimal("receipt_source_accrual_amount")),
                 entityId, creditId);
         return new PayableCreditNote(header.id(), header.entityId(), header.reference(), header.sourceKey(),
                 header.invoiceId(), header.supplierId(), header.supplierReference(), header.supplierName(),
@@ -1901,9 +2166,394 @@ public final class JdbcPayablesService implements PayablesService {
                         + "JOIN payables_invoice i ON i.entity_id = l.entity_id AND i.id = l.invoice_id "
                         + "WHERE l.entity_id = ? AND i.purchase_order_id = ? "
                         + "AND l.purchase_order_line_number = ? AND i.id <> ? "
-                        + "AND i.status NOT IN ('CANCELLED') AND l.match_status = 'MATCHED'",
+                        + "AND i.status NOT IN ('CANCELLED') AND (l.match_status = 'MATCHED' OR EXISTS ("
+                        + "SELECT 1 FROM payables_invoice_receipt_allocation a "
+                        + "WHERE a.entity_id = l.entity_id AND a.invoice_id = l.invoice_id "
+                        + "AND a.invoice_line_number = l.line_number "
+                        + "AND a.functional_currency_source_amount IS NOT NULL))",
                 BigDecimal.class, entityId, purchaseOrderId, poLineNumber, excludeInvoiceId);
         return value == null ? BigDecimal.ZERO.setScale(6) : value.setScale(6, RoundingMode.HALF_UP);
+    }
+
+    private List<BuiltReceiptAllocation> buildReceiptAllocations(Actor actor, long entityId,
+                                                                 PurchaseOrder order,
+                                                                 PurchaseOrderLine orderLine,
+                                                                 PayableInvoiceLineRequest request,
+                                                                 BigDecimal invoiceQuantity) {
+        List<PayableInvoiceReceiptAllocationRequest> requested = request.receiptAllocations();
+        boolean singleReference = requested.isEmpty() && request.receiptId() != null
+                && request.receiptLineNumber() != null;
+        if (requested.isEmpty() && !singleReference) {
+            if (request.receiptId() != null) {
+                PurchaseReceiptMatchingSnapshot snapshot = procurement.receiptMatchingSnapshot(
+                        actor, entityId, request.receiptId());
+                if (snapshot.purchaseOrderId() != order.id()) {
+                    throw new IllegalArgumentException("Receipt does not belong to the invoice purchase order.");
+                }
+                if (snapshot.lines().stream().filter(line -> line.orderLineNumber() == orderLine.lineNumber())
+                        .anyMatch(line -> line.valuationStatus() == PurchaseReceiptValuationStatus.HELD)) {
+                    throw new IllegalArgumentException("Foreign-currency receipt valuation cannot be allocated.");
+                }
+            }
+            return List.of();
+        }
+        if (singleReference) {
+            PurchaseReceiptMatchingSnapshotLine source = receiptMatchingLine(actor, entityId, order.id(),
+                    orderLine, request.receiptId(), request.receiptLineNumber());
+            if (source.valuationStatus() == PurchaseReceiptValuationStatus.UNAVAILABLE) {
+                return List.of();
+            }
+            requireAvailableReceiptCurrency(order, source);
+            BigDecimal matchedSourceQuantity = invoiceQuantity.min(source.quantity());
+            BigDecimal matchedBaseQuantity = source.baseQuantity().multiply(matchedSourceQuantity)
+                    .divide(source.quantity(), 6, RoundingMode.HALF_UP);
+            if (matchedBaseQuantity.signum() <= 0) {
+                throw new IllegalArgumentException("Receipt allocation is below the supported base quantity.");
+            }
+            return List.of(new BuiltReceiptAllocation(request.receiptId(), request.receiptLineNumber(),
+                    matchedBaseQuantity));
+        }
+
+        List<BuiltReceiptAllocation> allocations = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        BigDecimal totalSourceQuantity = BigDecimal.ZERO.setScale(6);
+        boolean unavailable = false;
+        for (PayableInvoiceReceiptAllocationRequest allocation : requested) {
+            String sourceKey = allocation.procurementReceiptId() + ":" + allocation.receiptLineNumber();
+            if (!seen.add(sourceKey)) {
+                throw new IllegalArgumentException("An invoice line cannot repeat a receipt-line allocation.");
+            }
+            PurchaseReceiptMatchingSnapshotLine source = receiptMatchingLine(actor, entityId, order.id(),
+                    orderLine, allocation.procurementReceiptId(), allocation.receiptLineNumber());
+            if (source.valuationStatus() == PurchaseReceiptValuationStatus.HELD) {
+                throw new IllegalArgumentException("Foreign-currency receipt valuation cannot be allocated.");
+            }
+            if (source.valuationStatus() == PurchaseReceiptValuationStatus.UNAVAILABLE) {
+                unavailable = true;
+                continue;
+            }
+            requireAvailableReceiptCurrency(order, source);
+            BigDecimal baseQuantity = positiveQuantity(allocation.matchedBaseQuantity(),
+                    "matched receipt base quantity");
+            if (baseQuantity.compareTo(source.baseQuantity()) > 0) {
+                throw new IllegalArgumentException("Receipt allocation exceeds the source line base quantity.");
+            }
+            totalSourceQuantity = totalSourceQuantity.add(sourceQuantityFromBase(baseQuantity, source));
+            allocations.add(new BuiltReceiptAllocation(allocation.procurementReceiptId(),
+                    allocation.receiptLineNumber(), baseQuantity));
+        }
+        if (unavailable) {
+            if (!allocations.isEmpty()) {
+                throw new IllegalArgumentException(
+                        "Available and unavailable receipt valuations cannot be mixed on one invoice line.");
+            }
+            return List.of();
+        }
+        if (totalSourceQuantity.compareTo(invoiceQuantity) > 0) {
+            throw new IllegalArgumentException("Receipt allocations exceed the invoice line quantity.");
+        }
+        return List.copyOf(allocations);
+    }
+
+    private PurchaseReceiptMatchingSnapshotLine receiptMatchingLine(Actor actor, long entityId, long purchaseOrderId,
+                                                                     PurchaseOrderLine orderLine, long receiptId,
+                                                                     int receiptLineNumber) {
+        PurchaseReceiptMatchingSnapshot snapshot = procurement.receiptMatchingSnapshot(actor, entityId, receiptId);
+        if (snapshot.purchaseOrderId() != purchaseOrderId) {
+            throw new IllegalArgumentException("Receipt does not belong to the invoice purchase order.");
+        }
+        PurchaseReceiptMatchingSnapshotLine source = snapshot.lines().stream()
+                .filter(line -> line.lineNumber() == receiptLineNumber)
+                .findFirst().orElseThrow(() -> new IllegalArgumentException("Receipt line was not found."));
+        if (source.orderLineNumber() != orderLine.lineNumber() || source.skuId() != orderLine.skuId()
+                || !source.unitCode().equals(orderLine.unitCode())) {
+            throw new IllegalArgumentException("Receipt line does not match the invoice purchase-order line.");
+        }
+        if (source.valuationStatus() == PurchaseReceiptValuationStatus.AVAILABLE
+                && (source.baseQuantity() == null || source.sourceExtension() == null)) {
+            throw new IllegalArgumentException("Available receipt valuation is missing base quantity or source amount.");
+        }
+        return source;
+    }
+
+    private void requireAvailableReceiptCurrency(PurchaseOrder order,
+                                                 PurchaseReceiptMatchingSnapshotLine source) {
+        if (source.valuationStatus() == PurchaseReceiptValuationStatus.HELD) {
+            throw new IllegalArgumentException("Foreign-currency receipt valuation cannot be allocated.");
+        }
+        if (!order.currency().equals(source.currency())) {
+            throw new IllegalArgumentException("Receipt source currency does not match the purchase order.");
+        }
+    }
+
+    private ReceiptAllocationMatch matchReceiptAllocations(Actor actor, long entityId, PayableInvoice invoice,
+                                                            PurchaseOrder order, PurchaseOrderLine orderLine,
+                                                            PayableInvoiceLine line) {
+        BigDecimal sourceAmount = ZERO;
+        BigDecimal matchedSourceQuantity = BigDecimal.ZERO.setScale(6);
+        for (PayableInvoiceReceiptAllocation allocation : line.receiptAllocations()) {
+            PurchaseReceiptMatchingSnapshotLine source = receiptMatchingLine(actor, entityId,
+                    invoice.purchaseOrderId(), orderLine,
+                    allocation.procurementReceiptId(), allocation.receiptLineNumber());
+            if (source.valuationStatus() != PurchaseReceiptValuationStatus.AVAILABLE) {
+                throw new IllegalArgumentException("Only available receipt valuations can be allocated.");
+            }
+            requireAvailableReceiptCurrency(order, source);
+            BigDecimal alreadyMatched = matchedBaseQuantityForReceiptLine(entityId,
+                    allocation.procurementReceiptId(), allocation.receiptLineNumber(), invoice.id());
+            BigDecimal matchedAfter = alreadyMatched.add(allocation.matchedBaseQuantity())
+                    .setScale(6, RoundingMode.UNNECESSARY);
+            if (matchedAfter.compareTo(source.baseQuantity()) > 0) {
+                throw new IllegalArgumentException("Cumulative receipt allocation exceeds source line quantity.");
+            }
+            BigDecimal amountBefore = matchedSourceAmountForReceiptLine(entityId,
+                    allocation.procurementReceiptId(), allocation.receiptLineNumber(), invoice.id());
+            BigDecimal amountAfter = cumulativeReceiptAmount(source.sourceExtension(),
+                    matchedAfter, source.baseQuantity());
+            if (amountBefore.compareTo(amountAfter) > 0) {
+                throw new IllegalArgumentException("Existing receipt allocations exceed their cumulative source amount.");
+            }
+            BigDecimal allocationAmount = money(amountAfter.subtract(amountBefore));
+            if (allocationAmount.signum() < 0
+                    || money(amountBefore.add(allocationAmount)).compareTo(source.sourceExtension()) > 0) {
+                throw new IllegalArgumentException("Cumulative receipt allocation exceeds its source amount.");
+            }
+            int updated = jdbc.update("UPDATE payables_invoice_receipt_allocation "
+                            + "SET functional_currency_source_amount = ? WHERE entity_id = ? AND invoice_id = ? "
+                            + "AND invoice_line_number = ? AND procurement_receipt_id = ? AND receipt_line_number = ?",
+                    allocationAmount, entityId, invoice.id(), line.lineNumber(),
+                    allocation.procurementReceiptId(), allocation.receiptLineNumber());
+            if (updated != 1) {
+                throw new IllegalStateException("Invoice receipt allocation is missing from persistence.");
+            }
+            sourceAmount = money(sourceAmount.add(allocationAmount));
+            matchedSourceQuantity = matchedSourceQuantity.add(
+                    sourceQuantityFromBase(allocation.matchedBaseQuantity(), source));
+        }
+        return new ReceiptAllocationMatch(matchedSourceQuantity.setScale(6, RoundingMode.HALF_UP), sourceAmount);
+    }
+
+    private BigDecimal matchedBaseQuantityForReceiptLine(long entityId, long receiptId, int receiptLineNumber,
+                                                         long excludeInvoiceId) {
+        BigDecimal value = jdbc.queryForObject("SELECT COALESCE(SUM(a.matched_base_quantity), 0) "
+                        + "FROM payables_invoice_receipt_allocation a "
+                        + "JOIN payables_invoice i ON i.entity_id = a.entity_id AND i.id = a.invoice_id "
+                        + "WHERE a.entity_id = ? AND a.procurement_receipt_id = ? AND a.receipt_line_number = ? "
+                        + "AND a.invoice_id <> ? AND a.functional_currency_source_amount IS NOT NULL "
+                        + "AND i.status IN ('MATCHED', 'EXCEPTION', 'PENDING_APPROVAL', 'APPROVED', 'POSTED')",
+                BigDecimal.class, entityId, receiptId, receiptLineNumber, excludeInvoiceId);
+        return value == null ? BigDecimal.ZERO.setScale(6) : value.setScale(6, RoundingMode.HALF_UP);
+    }
+
+    private BigDecimal matchedSourceAmountForReceiptLine(long entityId, long receiptId, int receiptLineNumber,
+                                                         long excludeInvoiceId) {
+        BigDecimal value = jdbc.queryForObject("SELECT COALESCE(SUM(a.functional_currency_source_amount), 0) "
+                        + "FROM payables_invoice_receipt_allocation a "
+                        + "JOIN payables_invoice i ON i.entity_id = a.entity_id AND i.id = a.invoice_id "
+                        + "WHERE a.entity_id = ? AND a.procurement_receipt_id = ? AND a.receipt_line_number = ? "
+                        + "AND a.invoice_id <> ? AND a.functional_currency_source_amount IS NOT NULL "
+                        + "AND i.status IN ('MATCHED', 'EXCEPTION', 'PENDING_APPROVAL', 'APPROVED', 'POSTED')",
+                BigDecimal.class, entityId, receiptId, receiptLineNumber, excludeInvoiceId);
+        return value == null ? ZERO : money(value);
+    }
+
+    /** Resolves a recorded return to its immutable receipt and invoice-allocation source amounts. */
+    private ReturnCreditSource returnCreditSource(Actor actor, long entityId, PayableInvoice invoice,
+                                                  PayableInvoiceLine invoiceLine,
+                                                  PayableReturnCreditLineRequest request,
+                                                  long excludeCreditId) {
+        if (invoice.invoiceKind() != PayableInvoiceKind.PO || invoice.purchaseOrderId() == null) {
+            throw new IllegalArgumentException("Return-linked credits require a posted PO invoice.");
+        }
+        SupplierReturn supplierReturn = procurement.supplierReturn(actor, entityId, request.supplierReturnId());
+        if (supplierReturn.id() != request.supplierReturnId() || !"RECORDED".equals(supplierReturn.status())
+                || supplierReturn.financiallyPosted()
+                || supplierReturn.quantity().compareTo(request.quantity()) != 0) {
+            throw new IllegalArgumentException("Supplier return is reversed, posted, or has changed quantity.");
+        }
+        Integer duplicate = jdbc.queryForObject("SELECT COUNT(*) FROM payables_credit_line l "
+                        + "JOIN payables_credit_note c ON c.entity_id = l.entity_id AND c.id = l.credit_id "
+                        + "WHERE l.entity_id = ? AND l.supplier_return_id = ? "
+                        + "AND c.status IN ('DRAFT', 'POSTED') AND c.id <> ?",
+                Integer.class, entityId, supplierReturn.id(), excludeCreditId);
+        if (duplicate != null && duplicate > 0) {
+            throw new IllegalArgumentException("Supplier return is already linked to an active credit note.");
+        }
+        PurchaseReceiptMatchingSnapshot snapshot = procurement.receiptMatchingSnapshot(
+                actor, entityId, supplierReturn.receiptId());
+        if (snapshot.entityId() != entityId || snapshot.receiptId() != supplierReturn.receiptId()
+                || snapshot.purchaseOrderId() != invoice.purchaseOrderId()
+                || snapshot.supplierId() != invoice.supplierId()
+                || !invoice.currency().equals(snapshot.currency())) {
+            throw new IllegalArgumentException("Supplier return receipt does not match the posted invoice source.");
+        }
+        PurchaseReceiptMatchingSnapshotLine source = snapshot.lines().stream()
+                .filter(line -> line.lineNumber() == supplierReturn.lineNumber())
+                .findFirst().orElseThrow(() -> new IllegalArgumentException(
+                        "Supplier return receipt line was not found."));
+        if (source.orderLineNumber() != invoiceLine.purchaseOrderLineNumber()
+                || invoiceLine.skuId() == null || source.skuId() != invoiceLine.skuId()
+                || !source.unitCode().equals(invoiceLine.unitCode())
+                || source.valuationStatus() != PurchaseReceiptValuationStatus.AVAILABLE
+                || source.baseQuantity() == null || source.sourceExtension() == null
+                || source.quantity().compareTo(supplierReturn.quantity()) < 0
+                || !invoice.currency().equals(source.currency())) {
+            throw new IllegalArgumentException("Supplier return does not match available receipt-time invoice evidence.");
+        }
+        Long receiptAccrualJournalId = receiptAccrualJournalId(actor, entityId, supplierReturn, snapshot, source);
+        List<PayableInvoiceReceiptAllocation> allocations = invoiceLine.receiptAllocations().stream()
+                .filter(allocation -> allocation.procurementReceiptId() == supplierReturn.receiptId()
+                        && allocation.receiptLineNumber() == supplierReturn.lineNumber())
+                .toList();
+        if (allocations.size() != 1 || allocations.getFirst().functionalCurrencySourceAmount() == null) {
+            throw new IllegalArgumentException("Supplier return is not covered by a valued invoice receipt allocation.");
+        }
+        PayableInvoiceReceiptAllocation allocation = allocations.getFirst();
+        BigDecimal returnBaseQuantity = source.baseQuantity().multiply(request.quantity())
+                .divide(source.quantity(), 6, RoundingMode.HALF_UP);
+        BigDecimal previousBaseQuantity = linkedReturnBaseQuantity(entityId, invoice.id(), invoiceLine.lineNumber(),
+                supplierReturn.receiptId(), supplierReturn.lineNumber(), excludeCreditId);
+        BigDecimal previousSourceAmount = linkedReturnSourceAmount(entityId, invoice.id(),
+                invoiceLine.lineNumber(), supplierReturn.receiptId(), supplierReturn.lineNumber(), excludeCreditId);
+        if (previousBaseQuantity.add(returnBaseQuantity).compareTo(allocation.matchedBaseQuantity()) > 0) {
+            throw new IllegalArgumentException("Supplier return exceeds the matched invoice receipt allocation.");
+        }
+        return new ReturnCreditSource(supplierReturn.id(), supplierReturn.receiptId(), supplierReturn.lineNumber(),
+                receiptAccrualJournalId, returnBaseQuantity, previousBaseQuantity, previousSourceAmount,
+                allocation.matchedBaseQuantity(), allocation.functionalCurrencySourceAmount());
+    }
+
+    /** Resolves and locks the Workflow-owned receipt-accrual journal through Accounting's exact source API. */
+    private Long receiptAccrualJournalId(Actor actor, long entityId, SupplierReturn supplierReturn,
+                                         PurchaseReceiptMatchingSnapshot snapshot,
+                                         PurchaseReceiptMatchingSnapshotLine source) {
+        String sourceReference = "RECEIPT:" + supplierReturn.receiptId() + ":LINE:" + supplierReturn.lineNumber();
+        List<JournalEntry> sourceJournals = receiptAccrualJournals(actor, entityId, sourceReference);
+        if (source.sourceExtension().signum() == 0) {
+            if (!sourceJournals.isEmpty()) {
+                throw new IllegalArgumentException("Zero-valued receipt line unexpectedly has an accrual journal.");
+            }
+            return null;
+        }
+        if (sourceJournals.size() != 1) {
+            throw new IllegalArgumentException("Valued receipt line must have exactly one source accrual journal.");
+        }
+        JournalEntry journal = accounting.lockPostedSourceJournal(actor, entityId,
+                sourceJournals.getFirst().id());
+        AccountingAccount inventory = accounting.requireMappedAccount(actor, entityId, AccountRole.INVENTORY);
+        AccountingAccount accrual = accounting.requireMappedAccount(actor, entityId, AccountRole.RECEIPT_ACCRUAL);
+        JournalLine inventoryDebit = journal.lines().stream().filter(line -> line.accountId() == inventory.id())
+                .findFirst().orElseThrow(() -> new IllegalArgumentException(
+                        "Receipt accrual journal has no Inventory debit."));
+        JournalLine accrualCredit = journal.lines().stream().filter(line -> line.accountId() == accrual.id())
+                .findFirst().orElseThrow(() -> new IllegalArgumentException(
+                        "Receipt accrual journal has no accrual credit."));
+        if (journal.entityId() != entityId || !"PROCUREMENT-RECEIPT".equals(journal.sourceType())
+                || !sourceReference.equals(journal.sourceReference())
+                || !snapshot.receivedOn().equals(journal.journalDate())
+                || !snapshot.currency().equals(journal.currency()) || journal.lines().size() != 2
+                || inventoryDebit.debit().compareTo(source.sourceExtension()) != 0
+                || inventoryDebit.credit().signum() != 0 || accrualCredit.debit().signum() != 0
+                || accrualCredit.credit().compareTo(source.sourceExtension()) != 0) {
+            throw new IllegalArgumentException("Receipt accrual journal does not match immutable receipt evidence.");
+        }
+        return journal.id();
+    }
+
+    /** Resolves the exact Workflow source, falling back to transaction-visible reads for uncommitted posts. */
+    private List<JournalEntry> receiptAccrualJournals(Actor actor, long entityId, String sourceReference) {
+        var exact = accounting.sourceJournals(actor, entityId, "PROCUREMENT-RECEIPT", sourceReference, 0, 1);
+        if (exact.totalJournalCount() > 1 || exact.journals().hasNext()) {
+            throw new IllegalArgumentException("Receipt source key resolves to multiple Accounting journals.");
+        }
+        if (exact.totalJournalCount() == 1) {
+            if (exact.journals().entries().size() != 1) {
+                throw new IllegalArgumentException("Receipt source journal is missing its exact Accounting entry.");
+            }
+            return exact.journals().entries();
+        }
+        var visible = accounting.searchJournals(actor, entityId, sourceReference, null, 0, 100);
+        List<JournalEntry> matches = visible.entries().stream()
+                .filter(journal -> "PROCUREMENT-RECEIPT".equals(journal.sourceType())
+                        && sourceReference.equals(journal.sourceReference()))
+                .toList();
+        if (matches.size() > 1) {
+            throw new IllegalArgumentException("Receipt source key resolves to multiple Accounting journals.");
+        }
+        return matches;
+    }
+
+    /** Totals active return-linked base quantities already assigned to this receipt allocation. */
+    private BigDecimal linkedReturnBaseQuantity(long entityId, long invoiceId, int invoiceLineNumber,
+                                                long receiptId, int receiptLineNumber, long excludeCreditId) {
+        BigDecimal reserved = jdbc.queryForObject("SELECT COALESCE(SUM(l.return_base_quantity), 0) "
+                        + "FROM payables_credit_line l JOIN payables_credit_note c "
+                        + "ON c.entity_id = l.entity_id AND c.id = l.credit_id "
+                        + "WHERE l.entity_id = ? AND c.invoice_id = ? AND l.invoice_line_number = ? "
+                        + "AND l.procurement_receipt_id = ? AND l.receipt_line_number = ? "
+                        + "AND l.supplier_return_id IS NOT NULL AND c.status IN ('DRAFT', 'POSTED') AND c.id <> ?",
+                BigDecimal.class, entityId, invoiceId, invoiceLineNumber, receiptId, receiptLineNumber,
+                excludeCreditId);
+        return reserved == null ? BigDecimal.ZERO.setScale(6) : reserved.setScale(6, RoundingMode.UNNECESSARY);
+    }
+
+    /** Totals active source-accrual amounts already assigned to this receipt allocation. */
+    private BigDecimal linkedReturnSourceAmount(long entityId, long invoiceId, int invoiceLineNumber,
+                                                long receiptId, int receiptLineNumber, long excludeCreditId) {
+        BigDecimal reserved = jdbc.queryForObject("SELECT COALESCE(SUM(l.receipt_source_accrual_amount), 0) "
+                        + "FROM payables_credit_line l JOIN payables_credit_note c "
+                        + "ON c.entity_id = l.entity_id AND c.id = l.credit_id "
+                        + "WHERE l.entity_id = ? AND c.invoice_id = ? AND l.invoice_line_number = ? "
+                        + "AND l.procurement_receipt_id = ? AND l.receipt_line_number = ? "
+                        + "AND l.supplier_return_id IS NOT NULL AND c.status IN ('DRAFT', 'POSTED') AND c.id <> ?",
+                BigDecimal.class, entityId, invoiceId, invoiceLineNumber, receiptId, receiptLineNumber,
+                excludeCreditId);
+        return reserved == null ? ZERO : money(reserved);
+    }
+
+    /** Revalidates the saved return, allocation and receipt journal without recalculating saved credit amounts. */
+    private void validateReturnCreditEvidence(Actor actor, long entityId, PayableInvoice invoice,
+                                              PayableInvoiceLine invoiceLine, long creditId,
+                                              PayableCreditLine line) {
+        PayableReturnCreditLineRequest request = new PayableReturnCreditLineRequest(
+                line.supplierReturnId(), line.invoiceLineNumber(), line.quantity());
+        ReturnCreditSource source = returnCreditSource(actor, entityId, invoice, invoiceLine, request, creditId);
+        if (source.supplierReturnId() != line.supplierReturnId()
+                || source.procurementReceiptId() != line.procurementReceiptId()
+                || source.receiptLineNumber() != line.receiptLineNumber()
+                || !java.util.Objects.equals(source.receiptAccrualJournalId(), line.receiptAccrualJournalId())
+                || source.returnBaseQuantity().compareTo(line.returnBaseQuantity()) != 0
+                || source.previousSourceAmount().add(line.receiptSourceAccrualAmount())
+                .compareTo(source.totalSourceAmount()) > 0) {
+            throw new IllegalArgumentException("Return credit source evidence changed or exceeds its receipt allocation.");
+        }
+    }
+
+    /** Locks the AP invoice source journal and verifies it remains the current posted source. */
+    private void requirePostedSourceInvoiceJournal(Actor actor, long entityId, PayableInvoice invoice) {
+        if (invoice.journalId() == null) {
+            throw new IllegalArgumentException("Return-linked credits require a posted AP invoice journal.");
+        }
+        JournalEntry journal = accounting.lockPostedSourceJournal(actor, entityId, invoice.journalId());
+        if (journal.status() != JournalStatus.POSTED || journal.reversalOfId() != null
+                || journal.reversedById() != null || !"SUPPLIER-INVOICE".equals(journal.sourceType())
+                || !invoice.reference().equals(journal.sourceReference())
+                || !invoice.invoiceDate().equals(journal.journalDate())
+                || !invoice.currency().equals(journal.currency()) || journal.postedAt() == null) {
+            throw new IllegalArgumentException("Return-linked credit source AP invoice journal is not current.");
+        }
+    }
+
+    private BigDecimal cumulativeReceiptAmount(BigDecimal receiptAmount, BigDecimal cumulativeBaseQuantity,
+                                               BigDecimal receiptBaseQuantity) {
+        return money(receiptAmount.multiply(cumulativeBaseQuantity)
+                .divide(receiptBaseQuantity, MathContext.DECIMAL128));
+    }
+
+    private BigDecimal sourceQuantityFromBase(BigDecimal baseQuantity,
+                                              PurchaseReceiptMatchingSnapshotLine source) {
+        return baseQuantity.multiply(source.quantity())
+                .divide(source.baseQuantity(), 6, RoundingMode.HALF_UP);
     }
 
     private BigDecimal draftCreditReserved(long entityId, long invoiceId, int invoiceLineNumber) {
@@ -2356,6 +3006,14 @@ public final class JdbcPayablesService implements PayablesService {
         return List.copyOf(lines);
     }
 
+    /** Validates the bounded return-linked credit request. */
+    private List<PayableReturnCreditLineRequest> returnCreditLines(List<PayableReturnCreditLineRequest> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("A return credit note must contain 1–40 lines.");
+        }
+        return List.copyOf(lines);
+    }
+
     private void authorizeRead(Actor actor, long entityId) {
         if (actor == null || entityId < 1) {
             throw new IllegalArgumentException("Actor and legal entity are required.");
@@ -2567,12 +3225,29 @@ public final class JdbcPayablesService implements PayablesService {
                              Integer receiptLineNumber, Long skuId, String skuCode, String description,
                              String unitCode, BigDecimal quantity, BigDecimal invoiceUnitPrice,
                              BigDecimal poUnitPrice, String taxCategory, BigDecimal taxRate,
-                             boolean taxInclusive, LineAmounts amounts) {}
+                             boolean taxInclusive, LineAmounts amounts,
+                             List<BuiltReceiptAllocation> receiptAllocations) {}
 
+    private record BuiltReceiptAllocation(long procurementReceiptId, int receiptLineNumber,
+                                          BigDecimal matchedBaseQuantity) {}
+
+    private record ReceiptAllocationMatch(BigDecimal matchedSourceQuantity, BigDecimal sourceAmount) {}
+
+    /** Validated credit-line snapshot before the draft header and lines are persisted. */
     private record BuiltCreditLine(int lineNumber, int invoiceLineNumber, Long skuId, String skuCode,
                                    String description, BigDecimal quantity, BigDecimal unitPrice,
                                    String taxCategory, BigDecimal taxRate, boolean taxInclusive,
-                                   LineAmounts amounts) {}
+                                   LineAmounts amounts, Long supplierReturnId, Long procurementReceiptId,
+                                   Integer receiptLineNumber, Long receiptAccrualJournalId,
+                                   BigDecimal returnBaseQuantity,
+                                   BigDecimal receiptSourceAccrualAmount) {}
+
+    /** Receipt, matched-allocation and active-return totals used to derive one credit-line source amount. */
+    private record ReturnCreditSource(long supplierReturnId, long procurementReceiptId, int receiptLineNumber,
+                                      Long receiptAccrualJournalId, BigDecimal returnBaseQuantity,
+                                      BigDecimal previousBaseQuantity,
+                                      BigDecimal previousSourceAmount, BigDecimal matchedBaseQuantity,
+                                      BigDecimal totalSourceAmount) {}
 
     private record StoredPayload(String hash, String reference) {}
 

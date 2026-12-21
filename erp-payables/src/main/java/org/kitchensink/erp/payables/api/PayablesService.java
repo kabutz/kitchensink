@@ -27,7 +27,10 @@ public interface PayablesService {
      * Supplier must have a CRM supplierIdentifier and must not be procurement-blocked.
      * Idempotent on entity + sourceKey for an identical payload, including the document reference;
      * reusing a source key with any changed payload is rejected. Duplicate supplier invoice numbers
-     * per entity+supplier are rejected. Match status starts UNMATCHED.
+     * per entity+supplier are rejected. Match status starts UNMATCHED. A line may identify one receipt
+     * line or supply explicit receipt allocations; allocations must belong to this order and PO line.
+     * Available values are captured from Procurement's immutable receipt snapshot, while legacy
+     * UNAVAILABLE valuation keeps the existing PO-price path.
      */
     long createSupplierInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                long supplierAccountId, long purchaseOrderId, LocalDate invoiceDate,
@@ -41,11 +44,11 @@ public interface PayablesService {
                                                 PayableInvoiceStatus status, int page, int size);
 
     /**
-     * Three-way match against PO ordered/received quantities and PO unit prices.
-     * Invoice quantity must be &lt;= remaining unmatched received quantity, plus overage up to
-     * quantityTolerancePercent of the PO line ordered quantity. Price variance outside
-     * priceTolerancePercent marks EXCEPTION. Clean match sets MATCHED and auto-APPROVED when
-     * gross &lt;= approvalLimit.
+     * Three-way match against PO ordered/received quantities and PO unit prices. For available
+     * receipt allocations, matched base quantity is reserved per receipt line and cannot exceed its
+     * immutable base quantity; an invoice quantity above the explicitly allocated receipt quantity
+     * is an exception. Price variance outside priceTolerancePercent marks EXCEPTION. Clean match sets
+     * MATCHED and auto-APPROVED when gross &lt;= approvalLimit.
      */
     void matchInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -64,8 +67,9 @@ public interface PayablesService {
     /**
      * Posts an APPROVED invoice to the GL using {@code SUPPLIER-INVOICE} for PO invoices or
      * {@code SUPPLIER-EXPENSE} for expenses, with the invoice reference as the Accounting source
-     * reference. PO invoices debit RECEIPT_ACCRUAL (quantity × PO unit price) and INPUT_VAT,
-     * post any variance to EXPENSE, and credit AP gross; expense invoices debit EXPENSE and
+     * reference. PO invoices debit RECEIPT_ACCRUAL for persisted available receipt-source allocations
+     * (or quantity × PO unit price when no allocation is available), debit INPUT_VAT, post any
+     * invoice-net-to-accrual variance to EXPENSE, and credit AP gross; expense invoices debit EXPENSE and
      * INPUT_VAT and credit AP gross. The invoice retains the Accounting journal ID. Paired
      * receipt-accrual creation remains Workflow/Inventory's job. A generic Accounting journal
      * reversal is ledger-only and does not change this AP invoice or its open balance; use a
@@ -90,6 +94,30 @@ public interface PayablesService {
                           long invoiceId, LocalDate creditDate,
                           List<PayableCreditLineRequest> lines);
 
+    /**
+     * Creates a draft credit note explicitly linked to recorded supplier returns. Each return must match an
+     * allocation on the posted PO invoice line; receipt-time source accrual is snapshotted from that allocation,
+     * not the mutable PO price. Each valued receipt line resolves its journal by exact Accounting source identity
+     * and guards it through Accounting. Existing generic credit notes remain available through
+     * {@link #createCreditNote(Actor, long, String, String, long, LocalDate, List)}. The request payload, including
+     * every return ID, participates in entity/source-key idempotency.
+     *
+     * @param actor administrator creating the draft
+     * @param entityId owning legal entity
+     * @param reference stable credit-note reference
+     * @param sourceKey entity-scoped idempotency key
+     * @param invoiceId posted PO invoice being credited
+     * @param creditDate explicit credit document date
+     * @param lines return-linked invoice lines and quantities in the invoice unit
+     * @return existing or newly created credit-note ID for an identical request
+     * @throws IllegalArgumentException if a return is reversed, already financially posted, mismatched, already
+     *         linked, not covered by the invoice receipt allocation, or missing a current receipt/AP source journal
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createReturnCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                                long invoiceId, LocalDate creditDate,
+                                List<PayableReturnCreditLineRequest> lines);
+
     /** Reads one credit note with lines. */
     PayableCreditNote creditNote(Actor actor, long entityId, long creditId);
 
@@ -98,9 +126,31 @@ public interface PayablesService {
                                                       PayableCreditStatus status, int page, int size);
 
     /**
+     * Reads a bounded document-date aggregate of posted PO invoice net/tax/gross and posted credits linked to PO
+     * invoices. Invoice dates and credit dates are filtered independently and inclusively; a credit-only period
+     * may have negative net spend. Results group immutable supplier snapshots, PO and currency, count each document
+     * once, and report receipt-allocation coverage for invoices dated in the range. This is Payables document spend,
+     * not cash paid, receipt value or a ledger-reconciled total; no currency conversion is performed.
+     *
+     * @param actor persona allowed to read the entity's Payables records
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first invoice or credit document date
+     * @param toDate inclusive last invoice or credit document date
+     * @param page zero-based page index
+     * @param size page size from 1 through 100
+     * @return bounded supplier/PO/currency aggregate page
+     * @throws IllegalArgumentException if the range is null/reversed, page is negative, or size is outside 1–100
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    PayablesPage<PurchaseOrderSpendAggregate> searchPostedPurchaseOrderSpend(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size);
+
+    /**
      * Posts a draft credit note through Accounting as {@code SUPPLIER-CREDIT}, using the credit
      * reference as source reference (Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT / variance), and
-     * reduces the linked invoice's open balance and credited quantities.
+     * reduces the linked invoice's open balance and credited quantities. Return-linked credits revalidate the
+     * supplier return, lock the posted AP-invoice source journal against reversal, and use the persisted receipt
+     * source accrual amount to calculate the invoice variance reversal.
      */
     void postCreditNote(Actor actor, long entityId, long creditId);
 

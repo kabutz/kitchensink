@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Subscription billing batches', ~{::#page-content})}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscription billing batches | KitchenSink ERP</title></head>
+<body>
+<main id="page-content" class="container-fluid py-4">
+  <nav class="mb-3"><a th:href="@{/workflow/jobs}">Workflow jobs</a></nav>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Subscription billing batches',
+       'Choose saved renewal previews and provide explicit country and tax inputs.', 'Workflow jobs')}"></div>
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+
+  <section aria-labelledby="subscription-source-title">
+    <h2 id="subscription-source-title">Select renewal previews</h2>
+    <form class="row g-2 mb-3" method="get" th:action="@{/workflow/jobs/subscription-billing}">
+      <div class="col-md-8"><label class="form-label" for="subscriptionSearch">Search preview or contract reference</label>
+        <input id="subscriptionSearch" class="form-control" name="search" maxlength="100" th:value="${search}"></div>
+      <div class="col-md-2"><label class="form-label" for="subscriptionPage">Page</label>
+        <input id="subscriptionPage" class="form-control" type="number" name="page" min="0" max="1000" th:value="${page}"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary" type="submit">Search</button></div>
+    </form>
+    <form method="post" th:action="@{/workflow/jobs/subscription-billing/preview}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div class="table-responsive"><table class="table table-sm table-striped">
+        <thead><tr><th scope="col">Select</th><th scope="col">Preview</th><th scope="col">Contract</th>
+          <th scope="col">Service period</th><th scope="col">Due</th><th scope="col" class="text-end">Pre-tax charge</th>
+          <th scope="col">Country</th><th scope="col">Tax category</th><th scope="col">Status</th></tr></thead>
+        <tbody>
+        <tr th:each="preview : ${sourcePreviews}">
+          <td><input class="form-check-input" type="checkbox" name="previewIds" th:value="${preview.id()}"
+                     th:attr="aria-label=${'Select preview ' + preview.id()}"></td>
+          <td th:text="${preview.id()}"></td><td th:text="${preview.contractReference()}"></td>
+          <td th:text="${preview.periodStart() + ' – ' + preview.periodEnd()}"></td>
+          <td th:text="${preview.dueOn()}"></td>
+          <td class="text-end" th:text="${preview.currency() + ' ' + preview.amount().toPlainString()}"></td>
+          <td><label class="visually-hidden" th:for="${'country-' + preview.id()}">Invoice country</label>
+            <input class="form-control form-control-sm" type="text" maxlength="2"
+                   th:id="${'country-' + preview.id()}" th:name="${'countryCode_' + preview.id()}" placeholder="US"></td>
+          <td><label class="visually-hidden" th:for="${'tax-' + preview.id()}">Tax category</label>
+            <input class="form-control form-control-sm" type="text" maxlength="30"
+                   th:id="${'tax-' + preview.id()}" th:name="${'taxCategoryCode_' + preview.id()}" placeholder="STANDARD"></td>
+          <td><span th:replace="~{platform/fragments/components :: statusBadge(${preview.status()}, 'neutral')}"></span></td>
+        </tr>
+        </tbody>
+      </table></div>
+      <div th:if="${#lists.isEmpty(sourcePreviews)}"
+           th:replace="~{platform/fragments/components :: emptyState('No renewal previews', 'No saved previews match this search.', null, null)}"></div>
+      <nav class="d-flex gap-3 mb-3" aria-label="Subscription preview pages">
+        <a th:if="${page > 0}" th:href="@{/workflow/jobs/subscription-billing(search=${search},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${sourcePage.hasNext()}" th:href="@{/workflow/jobs/subscription-billing(search=${search},page=${page + 1})}">Next</a>
+      </nav>
+      <button class="btn btn-outline-primary" type="submit">Preview selected sources</button>
+    </form>
+  </section>
+
+  <section class="mt-4" aria-labelledby="subscription-batch-preview-title" th:if="${pendingPreview != null}">
+    <h2 id="subscription-batch-preview-title">Read-only batch preview</h2>
+    <p>Only READY and NO_CHARGE rows can run. Other readiness states require the source or tax inputs to be corrected.</p>
+    <div class="table-responsive"><table class="table table-sm">
+      <thead><tr><th scope="col">Item</th><th scope="col">Preview / source</th><th scope="col">Customer</th>
+        <th scope="col">Inputs</th><th scope="col" class="text-end">Pre-tax amount</th>
+        <th scope="col">Readiness</th><th scope="col">Detail</th></tr></thead>
+      <tbody><tr th:each="item : ${pendingPreview.items()}">
+        <td th:text="${item.itemNumber()}"></td>
+        <td th:text="${item.source().preview().id() + ' / ' + item.source().preview().contractReference()}"></td>
+        <td th:text="${item.source().accountId()}"></td>
+        <td th:text="${item.countryCode() == null ? 'No tax inputs' : item.countryCode() + ' / ' + item.taxCategoryCode()}"></td>
+        <td class="text-end" th:text="${item.source().preview().currency() + ' ' + item.source().preview().amount().toPlainString()}"></td>
+        <td><span th:replace="~{platform/fragments/components :: statusBadge(${item.readiness()}, 'neutral')}"></span></td>
+        <td th:text="${item.detail()}"></td>
+      </tr></tbody>
+    </table></div>
+    <form th:if="${pendingRunnable}" class="mt-3" method="post" th:action="@{/workflow/jobs/subscription-billing/run}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <input type="hidden" name="requestKey" th:value="${pendingRequestKey}">
+      <button class="btn btn-success" type="submit">Run this exact batch</button>
+    </form>
+    <p th:unless="${pendingRunnable}" class="alert alert-warning mt-3">This preview is not runnable. No job was created.</p>
+  </section>
+</main>
+</body>
+</html>

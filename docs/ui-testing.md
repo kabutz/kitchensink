@@ -202,6 +202,24 @@ Actual screenshots from packaged revision `e7d65b5`:
 check was not available because Node is not installed in this environment;
 the shell script executed in Chromium during the checks above.
 
+## Issue #1208: dashboard responsiveness and no-script navigation
+
+The remote-browser regression requires a packaged app reachable at
+`http://ui:8081` with the `SMALL` demo profile loaded. It switches to the
+`DEMO-MFG` entity, checks that the document does not exceed the 1024px and
+1440px viewports, verifies the JavaScript mobile toggle remains synchronized,
+then disables JavaScript at 360px and verifies the primary navigation stays
+visible while its non-functional toggle is hidden. Run it from the repository
+root:
+
+```sh
+PYTHONDONTWRITEBYTECODE=1 /usr/local/bin/playwright-python \
+  erp-app/src/test/scripts/dashboard_responsive_browser_test.py
+```
+
+Set `KITCHENSINK_UI_URL` or `KITCHENSINK_BROWSER_WS` to override the local
+service addresses.
+
 ## KS-30-005 packaged resources and notification contrast
 
 Use Java 25 and Python 3 (standard library only). From the repository root:

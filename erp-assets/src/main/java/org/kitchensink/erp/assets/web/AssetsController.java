@@ -25,8 +25,6 @@ import org.kitchensink.erp.assets.api.DepreciationPreview;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.foundation.api.Actor;
-import org.kitchensink.erp.platform.api.LegalEntity;
-import org.kitchensink.erp.platform.api.NotificationReadStatus;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Controller;
@@ -66,7 +64,6 @@ public class AssetsController {
                         HttpSession session, Model model) {
         Actor actor = actor(session);
         long entityId = selectedEntityId(session);
-        addShell(actor, entityId, session, model);
         if (actor.role() != Actor.Role.ADMIN) {
             model.addAttribute("canManage", false);
             model.addAttribute("error", "Asset register and financial estimates require an administrator.");
@@ -261,7 +258,6 @@ public class AssetsController {
                     facts, targetCenter, centerLabel(actor, entityId, targetCenter), date,
                     proceeds, reference, reason, key);
             session.setAttribute("assetChangeReview", change);
-            addShell(actor, entityId, session, model);
             model.addAttribute("asset", facts.asset());
             model.addAttribute("isDisposal", proceeds != null);
             model.addAttribute("date", date);
@@ -351,30 +347,6 @@ public class AssetsController {
         return "redirect:/assets";
     }
 
-    private void addShell(Actor actor, long entityId, HttpSession session, Model model) {
-        LegalEntity selected;
-        try {
-            selected = platform.legalEntity(actor, entityId);
-        } catch (SecurityException ex) {
-            entityId = 1L;
-            session.setAttribute("entityId", entityId);
-            selected = platform.legalEntity(actor, entityId);
-        }
-        var entityPage = platform.searchLegalEntities(actor, "", 0, 10);
-        List<LegalEntity> entities = new ArrayList<>(entityPage.entries());
-        long selectedId = selected.id();
-        if (entities.stream().noneMatch(entity -> entity.id() == selectedId)) {
-            entities.add(selected);
-        }
-        var personaPage = platform.searchSelectablePersonas("", 0, 10);
-        model.addAttribute("actor", actor);
-        model.addAttribute("currentPersona", platform.selectablePersona(actor.id()));
-        model.addAttribute("personaChoices", personaPage.entries());
-        model.addAttribute("selectedEntity", selected);
-        model.addAttribute("entities", entities);
-        model.addAttribute("unreadCount", platform.searchNotifications(actor, selected.id(), "",
-                NotificationReadStatus.UNREAD, 0, 100).entries().size());
-    }
 
     private Actor actor(HttpSession session) {
         Object selected = session.getAttribute("persona");

@@ -9,6 +9,7 @@ import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.catalog.api.CatalogChannel;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.CatalogUnit;
 import org.kitchensink.erp.catalog.api.PublicationStatus;
 import org.kitchensink.erp.catalog.api.RelationshipType;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -82,6 +83,38 @@ class CatalogServiceTest {
         assertThrows(IllegalArgumentException.class, () -> catalog.searchFamilies(VIEWER, 1, "", 0, 101));
         assertThrows(SecurityException.class, () -> catalog.createUnit(VIEWER, 1, "DENIED", "Denied", "MASS", BigDecimal.ONE));
         assertThrows(IllegalArgumentException.class, () -> catalog.searchFamilies(VIEWER, 999, "", 0, 10));
+    }
+
+    /** CAT-016: resolves the product's base unit, not a variant's sales unit. */
+    @Test
+    void productBaseUnitLookupUsesProductAndEntityOwnership() {
+        Fixture fixture = fixture("BASE-UNIT");
+        catalog.createUnit(ADMIN, 1, "CASE", "Case of twelve", "COUNT", new BigDecimal("12"));
+        long rootSkuId = product(fixture, "BASE-UNIT-ROOT", "Base unit root");
+        long productId = catalog.sku(VIEWER, 1, rootSkuId).productId();
+        long variantSkuId = catalog.createVariant(ADMIN, 1, productId, "BASE-UNIT-CASE", "Case variant", "CASE",
+                TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO,
+                "", Map.of("COLOR", "BLUE"));
+
+        CatalogUnit baseUnit = catalog.productBaseUnit(VIEWER, 1, productId);
+
+        assertEquals("EA", baseUnit.code());
+        assertEquals("COUNT", baseUnit.dimension());
+        assertEquals("CASE", catalog.sku(VIEWER, 1, variantSkuId).unitCode());
+        assertEquals(new BigDecimal("24.000000"),
+                catalog.convertQuantity(VIEWER, 1, new BigDecimal("2"), "CASE", baseUnit.code()));
+        assertThrows(IllegalArgumentException.class, () -> catalog.productBaseUnit(ADMIN, 1, 0));
+        assertThrows(IllegalArgumentException.class, () -> catalog.productBaseUnit(ADMIN, 1, Long.MAX_VALUE));
+
+        String otherEntityCode = "CAT-BASE-OTHER";
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Catalog base-unit other", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class, () -> catalog.productBaseUnit(VIEWER, otherEntity, productId));
     }
 
     /** Tests attribute constraints, unique variants, lifecycle history, packaging and cycle prevention. */

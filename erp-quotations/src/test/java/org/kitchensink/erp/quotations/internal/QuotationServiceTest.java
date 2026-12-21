@@ -3,6 +3,9 @@
 package org.kitchensink.erp.quotations.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -20,6 +23,7 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.crm.api.CrmWorkflowService;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -27,6 +31,7 @@ import org.kitchensink.erp.pricing.api.DiscountKind;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 import org.kitchensink.erp.quotations.api.QuotationLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationConversionLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -66,6 +71,7 @@ class QuotationServiceTest {
     @Autowired private QuotationService quotations;
     @Autowired private PlatformService platform;
     @Autowired private CrmService crm;
+    @Autowired private CrmWorkflowService crmWorkflows;
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private JdbcTemplate jdbc;
@@ -91,6 +97,22 @@ class QuotationServiceTest {
         pricing.setBookItem(ADMIN, 1, priceBookId, firstSku, new BigDecimal("100.00"), "STANDARD");
         pricing.setBookItem(ADMIN, 1, priceBookId, secondSku, new BigDecimal("50.00"), "STANDARD");
         pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+    }
+
+    /** A converted lead becomes eligible for quotations through the public CRM and Quotations APIs. */
+    @Test
+    void convertedLeadCanCreateQuotationThroughPublicServices() {
+        long leadId = crmWorkflows.createLead(ADMIN, 1, "QUOTE-LEAD-ELIGIBLE", "Quotable Lead",
+                "Quotable Company", AccountType.ORGANIZATION, "quote-lead@example.invalid", "", "Trade show");
+        crmWorkflows.qualifyLead(ADMIN, 1, leadId, true);
+        long accountId = crmWorkflows.convertLead(ADMIN, 1, leadId);
+
+        long quoteId = assertDoesNotThrow(() -> quotations.createQuote(ADMIN, 1, "QT-LEAD-ELIGIBLE",
+                accountId, TODAY, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Lead customer", firstSku, "1", false, "30"))));
+
+        assertNotNull(crm.account(VIEWER, 1, accountId).customerIdentifier());
+        assertEquals(accountId, quotations.quote(VIEWER, 1, quoteId).accountId());
     }
 
     /** Checks alternative pricing, optional acceptance, revision preservation and idempotent partial conversion. */
@@ -463,6 +485,90 @@ class QuotationServiceTest {
         assertEquals(auditAfterCancellation, platform.audit(ADMIN).size());
         assertThrows(IllegalArgumentException.class,
                 () -> quotations.cancelQuote(ADMIN, 1, quoteId, "Changed reason"));
+    }
+
+    /** Verifies accepted-history event boundaries, deterministic cohort ordering and bounded page behavior. */
+    @Test
+    void acceptedQuoteCohortUsesHistoryEventAndPagesDeterministically() {
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        Instant from = Instant.parse("2030-01-01T00:00:00Z");
+        Instant before = Instant.parse("2030-02-01T00:00:00Z");
+        long first = acceptedQuote("QT-COHORT-START");
+        long second = acceptedQuote("QT-COHORT-START-2");
+        long last = acceptedQuote("QT-COHORT-LAST");
+        long upperBound = acceptedQuote("QT-COHORT-UPPER");
+        long lowerBound = acceptedQuote("QT-COHORT-LOWER");
+        long draft = quotations.createQuote(ADMIN, 1, "QT-COHORT-DRAFT", customerId, TODAY,
+                priceBookId, "DE", "BASE", List.of(line("BASE", "Draft", firstSku, "1", false, "30")));
+        setAcceptanceTimes(first, from, from.minusSeconds(86_400));
+        setAcceptanceTimes(second, from, from);
+        setAcceptanceTimes(last, before.minusSeconds(1), before.minusSeconds(1));
+        setAcceptanceTimes(upperBound, before, before);
+        setAcceptanceTimes(lowerBound, from.minusSeconds(1), from.minusSeconds(1));
+
+        var firstPage = quotations.acceptedQuotes(ADMIN, 1, from, before, 0, 2);
+        var secondPage = quotations.acceptedQuotes(VIEWER, 1, from, before, 1, 2);
+
+        assertEquals(3, firstPage.total());
+        assertEquals(List.of(first, second), firstPage.entries().stream()
+                .map(AcceptedQuotation::quoteId).toList());
+        assertEquals(from, firstPage.entries().getFirst().acceptedAt());
+        assertEquals("QT-COHORT-START", firstPage.entries().getFirst().reference());
+        assertEquals("EUR", firstPage.entries().getFirst().currency());
+        assertEquals(new BigDecimal("119.00"), firstPage.entries().getFirst().acceptedTotal());
+        assertTrue(firstPage.hasNext());
+        assertEquals(List.of(last), secondPage.entries().stream().map(AcceptedQuotation::quoteId).toList());
+        assertEquals(3, secondPage.total());
+        assertFalse(secondPage.hasNext());
+        assertEquals(QuotationStatus.DRAFT, quotations.quote(ADMIN, 1, draft).status());
+
+        var empty = quotations.acceptedQuotes(ADMIN, 1, Instant.parse("2040-01-01T00:00:00Z"),
+                Instant.parse("2041-01-01T00:00:00Z"), 0, 100);
+        assertTrue(empty.entries().isEmpty());
+        assertEquals(0, empty.total());
+        assertFalse(empty.hasNext());
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.acceptedQuotes(ADMIN, 1, before, from, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.acceptedQuotes(ADMIN, 1, from, before, -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.acceptedQuotes(ADMIN, 1, from, before, 0, 101));
+
+        String otherEntityCode = "QT-COHORT-OTHER";
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Other quotation entity", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class,
+                () -> quotations.acceptedQuotes(VIEWER, otherEntity, from, before, 0, 10));
+    }
+
+    /** Creates and accepts one approved quote for cohort paging assertions.
+     * @param reference unique quote reference
+     * @return the accepted quote identifier
+     */
+    private long acceptedQuote(String reference) {
+        long quoteId = quotations.createQuote(ADMIN, 1, reference, customerId, TODAY, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Accepted cohort", firstSku, "1", false, "30")));
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of());
+        return quoteId;
+    }
+
+    /** Sets event and snapshot times independently to verify the cohort uses the ACCEPTED history event.
+     * @param quoteId accepted quotation identifier
+     * @param historyAt ACCEPTED history event instant
+     * @param acceptedAt acceptance snapshot instant
+     */
+    private void setAcceptanceTimes(long quoteId, Instant historyAt, Instant acceptedAt) {
+        jdbc.update("UPDATE quotation_history SET changed_at = ? WHERE entity_id = 1 AND quote_id = ? "
+                        + "AND status = 'ACCEPTED'", historyAt.atOffset(ZoneOffset.UTC), quoteId);
+        jdbc.update("UPDATE quotation_acceptance SET accepted_at = ? WHERE entity_id = 1 AND quote_id = ?",
+                acceptedAt.atOffset(ZoneOffset.UTC), quoteId);
     }
 
     private long activeSku(String code) {

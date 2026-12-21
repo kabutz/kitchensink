@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<header xmlns:th="http://www.thymeleaf.org" th:fragment="topbar(actor, currentPersona, selectedEntity, entities, personaChoices, unreadCount)"
+<header xmlns:th="http://www.thymeleaf.org" th:fragment="topbar(shell)"
         class="ks-topbar">
   <div class="ks-topbar-start">
     <button class="ks-icon-button ks-menu-toggle" type="button" data-ks-sidebar-toggle
@@ -10,12 +10,12 @@
       <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#menu"></use></svg>
     </button>
     <details class="ks-context-menu">
-      <summary><span class="ks-context-caption">Company</span><strong th:text="${selectedEntity.name()}">Current entity</strong></summary>
+      <summary><span class="ks-context-caption">Company</span><strong th:text="${shell.selectedEntity().name()}">Current entity</strong></summary>
       <form method="post" th:action="@{/entity/select}" class="ks-context-form">
         <label for="ks-entity-choice">Legal entity</label>
         <select id="ks-entity-choice" name="id" class="form-select">
-          <option th:each="entity : ${entities}" th:value="${entity.id()}"
-                  th:selected="${entity.id() == selectedEntity.id()}"
+          <option th:each="entity : ${shell.entities()}" th:value="${entity.id()}"
+                  th:selected="${entity.id() == shell.selectedEntity().id()}"
                   th:text="${entity.code() + ' — ' + entity.name()}"></option>
         </select>
         <button class="btn btn-primary btn-sm" type="submit">Switch entity</button>
@@ -31,22 +31,22 @@
       <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#help"></use></svg>
     </a>
     <a class="ks-icon-button ks-notification-link" th:href="@{/notifications}"
-       th:attr="aria-label=${unreadCount == 0 ? 'Notifications' : 'Notifications, ' + unreadCount + ' unread'}"
+       th:attr="aria-label=${shell.unreadCount() == 0 ? 'Notifications' : 'Notifications, ' + shell.unreadCount() + ' unread'}"
        title="Notifications">
       <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#bell"></use></svg>
-      <span class="ks-notification-count" th:if="${unreadCount > 0}" th:text="${unreadCount}">0</span>
+      <span class="ks-notification-count" th:if="${shell.unreadCount() > 0}" th:text="${shell.unreadCount()}">0</span>
     </a>
     <details class="ks-context-menu ks-persona-menu">
       <summary>
-        <span class="ks-avatar" aria-hidden="true" th:text="${#strings.substring(currentPersona.displayName(), 0, 1)}">K</span>
-        <span class="ks-persona-copy"><strong th:text="${currentPersona.displayName()}">Local persona</strong>
-          <small th:text="${currentPersona.role().name() + ' · Local demo'}">VIEWER · Local demo</small></span>
+        <span class="ks-avatar" aria-hidden="true" th:text="${#strings.substring(shell.currentPersona().displayName(), 0, 1)}">K</span>
+        <span class="ks-persona-copy"><strong th:text="${shell.currentPersona().displayName()}">Local persona</strong>
+          <small th:text="${shell.currentPersona().role().name() + ' · Local demo'}">VIEWER · Local demo</small></span>
       </summary>
       <form method="post" th:action="@{/persona}" class="ks-context-form">
         <label for="ks-persona-choice">Switch local demo persona</label>
         <select id="ks-persona-choice" name="persona" class="form-select">
-          <option th:each="persona : ${personaChoices}" th:value="${persona.id()}"
-                  th:selected="${persona.id() == actor.id()}"
+          <option th:each="persona : ${shell.personaChoices()}" th:value="${persona.id()}"
+                  th:selected="${persona.id() == shell.actor().id()}"
                   th:text="${persona.displayName() + ' (' + persona.role().name() + ')'}"></option>
         </select>
         <button class="btn btn-primary btn-sm" type="submit">Switch persona</button>

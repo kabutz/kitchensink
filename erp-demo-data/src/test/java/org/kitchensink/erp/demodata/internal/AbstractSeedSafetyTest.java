@@ -12,7 +12,10 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -22,6 +25,7 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
 
@@ -37,10 +41,11 @@ abstract class AbstractSeedSafetyTest {
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/payables/db/migration,"
+            + "classpath:META-INF/kitchensink/treasury/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-            + "classpath:META-INF/kitchensink/risk/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     @TempDir
@@ -76,7 +81,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(15, demo.progress(ADMIN).partsCompleted());
+            assertEquals(18, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -89,6 +94,10 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(26, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
+                    context.getBean(AccountingService.class));
+            PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, context.getBean(CatalogService.class),
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
                     context.getBean(AccountingService.class));
             assertSalesHistory(run, platform, context.getBean(SalesService.class),
                     context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),

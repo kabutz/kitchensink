@@ -9,17 +9,30 @@ import java.util.List;
  * @param salesOrders direct Sales orders created by the recipe
  * @param receivableInvoices posted Sales invoices created by the recipe
  * @param receivablePayments posted Sales payments created by the recipe
+ * @param payableInvoices posted purchase-order supplier invoices created by the recipe
+ * @param payablePayments executed supplier payments created by the recipe
  */
 public record DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                       int entities, int skus, int customers, int suppliers, int warehouses,
                       int storeLocations, int movements, int purchaseOrders, int salesOrders,
-                      int receivableInvoices, int receivablePayments, List<DemoScenario> scenarios) {
+                      int receivableInvoices, int receivablePayments, int payableInvoices,
+                      int payablePayments, List<DemoScenario> scenarios) {
+    /** Retains the transaction-count constructor used before supplier invoice and payment counts were added. */
+    public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
+                   int entities, int skus, int customers, int suppliers, int warehouses,
+                   int storeLocations, int movements, int purchaseOrders, int salesOrders,
+                   int receivableInvoices, int receivablePayments, List<DemoScenario> scenarios) {
+        this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
+                storeLocations, movements, purchaseOrders, salesOrders, receivableInvoices, receivablePayments,
+                0, 0, scenarios);
+    }
+
     /** Retains the original constructor for manifest readers without transaction-count fields. */
     public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                    int entities, int skus, int customers, int suppliers, int warehouses,
                    int storeLocations, int movements, int purchaseOrders, List<DemoScenario> scenarios) {
         this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
-                storeLocations, movements, purchaseOrders, 0, 0, 0, scenarios);
+                storeLocations, movements, purchaseOrders, 0, 0, 0, 0, 0, scenarios);
     }
     /** Defensively captures the scenario list. */
     public DemoRun { scenarios = List.copyOf(scenarios); }

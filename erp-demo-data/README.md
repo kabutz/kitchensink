@@ -18,10 +18,11 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 ## Tests: normal build equals TINY, slow tests on demand
 
 The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 48 Sales orders, 37
-Receivables invoices and 37 payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+Receivables invoices/payments, 3 posted supplier invoices and 3 supplier payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
-property), `PurchaseHistoryBehaviorTest` (profile target, acknowledged and partial receipts),
+property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
+reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
 Slow: `DemoDataServiceTest`, `DemoDataSeedSafetyTest` (same checks at Small, via `AbstractSeedSafetyTest`),
 `DemoDataMediumProfileTest`, `DemoDataDeterminismTest`, `DemoLoadTimingTest`. Content packages must test their part at TINY.
@@ -53,9 +54,13 @@ The first usable spec 25 slice includes:
 | Sales orders (all statuses) | 1,503 | 7,503 |
 | Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
 | Allocated customer payments | date-dependent | date-dependent |
+| Posted PO-matched supplier invoices | 60 | 300 |
+| Executed supplier payments | 3 | 3 |
+| Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
 | Opening cash/equity accounts | 6 | 6 |
 | Sales receivables/VAT/revenue accounts | 9 | 9 |
+| Payables control/input VAT/variance accounts | 9 | 9 |
 | Opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
@@ -103,7 +108,8 @@ After the transaction histories, each company receives two open risk items and t
 open incidents with severity values 2 and 4. Payables creates two pending, unposted
 expense invoices; Procurement creates two submitted purchase orders; Sales creates
 one additional credit-held order. These approval examples add three Sales orders
-and six purchase orders to each profile without creating supplier payments, journals,
+and six purchase orders to each profile. The pending expense invoices remain unposted
+and create no payable journals or payments; submitted purchase orders create no
 receipts or stock reservations.
 Small seeds 10 and Medium 33 `ACTIVE` customer-linked projects per
 entity (30 / 100 total), each with two `PLANNED` tasks (60 / 200
@@ -126,15 +132,22 @@ receivables overdue; TINY pays its invoices in full for the normal-build determi
 fixture.
 Purchase orders extend the original partial supplier-delivery example to the profile
 targets. They use active bulk SKUs across all six categories, date acknowledgments and
-partial deliveries inside the history window, and post received quantities to physical
-Inventory through its public API. Outstanding purchase value targets six weeks of the
-company's modeled cost of sales from its preceding twelve months; Small/Medium tests
-measure and verify the resulting four-to-eight-week open-order and two-to-four-month
-stock coverage. These physical receipts do not post to the ledger. No PO-matched supplier
-invoices or payments are created; the six expense invoices remain pending and unposted.
-No stock-cost/COGS journals, Treasury bank accounts, assets,
-subscriptions, production orders or service tickets are seeded. Required Workflow,
-Quality, Service and Reporting orchestration is absent. This is not completion of spec 25.
+partial deliveries inside the history window. Purchase-history receipts go through
+`PurchaseReceiptPostingWorkflowService`, which posts the Inventory movement and matching
+`INVENTORY` / `RECEIPT_ACCRUAL` journal from the receipt-time valuation. Outstanding
+purchase value targets six weeks of the company's modeled cost of sales from its preceding
+twelve months; Small/Medium tests measure and verify the resulting four-to-eight-week
+open-order and two-to-four-month stock coverage. After receipt posting, each purchase-history
+receipt gets a PO-matched supplier invoice with explicit receipt-line allocations. The oldest
+half of those invoices is paid (TINY pays its single invoice per company) through Payables
+payment proposals and Workflow's executable Treasury batch; simulated statement lines are
+matched to those payments. AP aging, the AP control account, the statement and Cash ledger
+reconcile; purchase-receipt Inventory/accrual remains matched. The six approval expense
+invoices remain pending and unposted. B2B and Retail shipments post movement-line COGS
+through Workflow, so cost of sales appears in profit. Opening and Sales stock receipts
+remain physical-only, so total stock does not fully reconcile to its ledger account.
+No assets, subscriptions, production orders or service tickets are seeded. This is not
+completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
 Part-specific seeded generators (`DemoLoadContext.random`) determine B2B/Retail
@@ -148,7 +161,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v15` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v18` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -158,13 +171,15 @@ Each new entity receives open, inclusive calendar-month posting periods covering
 history dates; periods remain open for later demo parts. Platform creates every
 period through its public API.
 
-Accounting creates `1000 Cash in hand` and `3000 Opening equity` and posts one
+Accounting creates `1000 Cash in hand`, `1200 Inventory`, `2300 Receipt accrual` and
+`3000 Opening equity`, maps the Inventory and receipt-accrual roles, and posts one
 balanced, idempotent `OPENING` journal per entity on the first history date. Each entry is
 100,000.00 in that entity's functional currency and uses
 `AccountingService.postOpeningBalances`. This is a general-ledger opening only,
 for physical cash-in-hand rather than a Treasury bank account or business
-transaction. No receivable, payable or stock-cost balances are fabricated in
-this part; it asserts no bank balance.
+transaction. The Inventory and receipt-accrual accounts have no opening balance; no
+receivable, payable or stock balance is fabricated in this part, and it asserts no bank
+balance.
 
 ## Physical and purchasing examples
 
@@ -183,9 +198,11 @@ The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt d
 not also receive stock. The separate opening-balance entry is not derived from
 these stock or PO examples. B2B shipments consume separately received trade SKUs;
 Retail receives planned B2C stock and fulfills dated web orders. Purchase history
-adds physical receipts across six categories without changing the reserved sink,
-transfer valve or FIFO seal-kit examples. Their invoices and cash-in-hand payments
-post through Receivables, but the seed creates no Inventory/COGS journal or purchase invoice.
+adds Workflow-posted purchase receipts across six categories without changing the
+reserved sink, transfer valve or FIFO seal-kit examples. Sales invoices and payments post
+through Receivables; supplier invoices and payments clear a selected share of those
+receipt accruals through Payables and Treasury. Shipment COGS posts through Workflow,
+while opening and Sales stock receipts remain physical-only.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration
@@ -200,9 +217,9 @@ immutable manifest is inserted only after every part succeeds. DEMO-02: exact co
 retries return the manifest; changed profile/date rejects. DEMO-03: registered ADMIN
 only, including metadata reads, with the composed application's standard session/CSRF
 protection. No foreign-table writes or new reverse dependencies. V25001 owns the
-control/manifest/scenario tables, V25002 owns per-part progress, and V25003 adds actual
-Sales-order/Receivables counts; never change applied migrations or enable out-of-order
-migrations to conceal upgrade-ordering problems.
+control/manifest/scenario tables, V25002 owns per-part progress, V25003 adds actual
+Sales-order/Receivables counts, and V25004 adds Payables counts; never change applied
+migrations or enable out-of-order migrations to conceal upgrade-ordering problems.
 
 `DemoDataServiceTest` verifies a real database fresh seed, simultaneous retry
 under a one-second database lock timeout, exact counts/quantities/valuation, draft

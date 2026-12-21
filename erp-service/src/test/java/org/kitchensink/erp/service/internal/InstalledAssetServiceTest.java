@@ -26,6 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.Instant;
@@ -77,6 +78,7 @@ import org.kitchensink.erp.service.api.InstalledAssetRegistrationRequest;
 import org.kitchensink.erp.service.api.InstalledAssetSnapshot;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.BusinessHoursCalendar;
+import org.kitchensink.erp.service.api.ServiceSlaBacklogSnapshot;
 import org.kitchensink.erp.service.api.ServiceSlaPolicy;
 import org.kitchensink.erp.service.api.ServiceEstimatePreview;
 import org.kitchensink.erp.service.api.ServiceEstimateReviewStatus;
@@ -775,6 +777,96 @@ class InstalledAssetServiceTest {
         assertEquals(ticketStatesBefore, ticketStates());
     }
 
+    /** SRV-TICKET-SLA-POPULATION-01: reads active entity tickets at exact boundaries using saved SLA evidence. */
+    @Test
+    void snapshotsActiveTicketSlaPopulationUsingExactIntervalAndStoredCalendars() {
+        Instant openedAtFrom = Instant.parse("2026-03-13T14:00:00Z");
+        Instant openedAtBefore = Instant.parse("2026-03-15T10:00:00Z");
+        ServiceTicket utcTicket = openTicketAt(ENTITY_ID, openedAtFrom);
+        ServiceTicket berlinTicket = openTicketAt(ENTITY_ID, openedAtFrom);
+        jdbc.update("UPDATE service_ticket SET sla_zone_id = ? WHERE entity_id = ? AND id = ?",
+                "Europe/Berlin", ENTITY_ID, berlinTicket.id());
+        transitionForStateCounts(berlinTicket, ServiceTicketCommand.START_WORK);
+
+        ServiceTicket holidayTicket = openTicketAt(ENTITY_ID, openedAtFrom);
+        ServiceTicket holidayInProgress = transitionForStateCounts(holidayTicket, ServiceTicketCommand.START_WORK);
+        transitionForStateCounts(holidayInProgress, ServiceTicketCommand.WAIT_FOR_PARTS);
+        jdbc.update("DELETE FROM service_ticket_holiday WHERE entity_id = ? AND ticket_id = ?",
+                ENTITY_ID, holidayTicket.id());
+        jdbc.update("INSERT INTO service_ticket_holiday (entity_id, ticket_id, holiday_date) VALUES (?, ?, ?)",
+                ENTITY_ID, holidayTicket.id(), java.sql.Date.valueOf(LocalDate.of(2026, 3, 13)));
+
+        openTicketAt(ENTITY_ID, openedAtFrom.minusNanos(1));
+        openTicketAt(ENTITY_ID, openedAtBefore);
+        openTicketAt(ENTITY_ID, openedAtBefore.minusNanos(1));
+        ServiceTicket completed = openTicketAt(ENTITY_ID, openedAtFrom);
+        ServiceTicket completing = transitionForStateCounts(completed, ServiceTicketCommand.START_WORK);
+        transitionForStateCounts(completing, ServiceTicketCommand.COMPLETE_NO_PARTS);
+        ServiceTicket cancelled = openTicketAt(ENTITY_ID, openedAtFrom);
+        transitionForStateCounts(cancelled, ServiceTicketCommand.CANCEL);
+        ServiceTicket completedWithParts = openTicketAt(ENTITY_ID, openedAtFrom);
+        jdbc.update("UPDATE service_ticket SET state = ? WHERE entity_id = ? AND id = ?",
+                ServiceTicketState.COMPLETED_WITH_PARTS.name(), ENTITY_ID, completedWithParts.id());
+        openTicketAt(2, openedAtFrom);
+
+        long ticketsBefore = count("service_ticket");
+        long eventsBefore = count("service_ticket_event");
+        ServiceSlaBacklogSnapshot snapshot = tickets.slaBacklog(VIEWER, ENTITY_ID, openedAtFrom,
+                openedAtBefore, NOW);
+
+        assertEquals(ENTITY_ID, snapshot.entityId());
+        assertEquals(openedAtFrom, snapshot.openedAtFromInclusive());
+        assertEquals(openedAtBefore, snapshot.openedAtBeforeExclusive());
+        assertEquals(NOW, snapshot.measuredAt());
+        assertEquals(NOW, snapshot.sourceSnapshotAt());
+        assertEquals(4, snapshot.eligibleTicketCount());
+        assertEquals(1, snapshot.breachedTicketCount());
+        assertEquals(ticketsBefore, count("service_ticket"));
+        assertEquals(eventsBefore, count("service_ticket_event"));
+        assertEquals(ServiceTicketState.OPEN, utcTicket.state());
+    }
+
+    /** SRV-TICKET-SLA-POPULATION-02: shares one measurement instant and returns a valid zero-population result. */
+    @Test
+    void excludesTicketsOpenedAfterMeasurementAndReturnsZeroForNoEligibleTickets() {
+        ServiceTicket beforeMeasurement = openTicketAt(ENTITY_ID, NOW.minusNanos(1));
+        ServiceTicket atMeasurement = openTicketAt(ENTITY_ID, NOW);
+        openTicketAt(ENTITY_ID, NOW.plusNanos(1));
+
+        ServiceSlaBacklogSnapshot snapshot = tickets.slaBacklog(VIEWER, ENTITY_ID, NOW.minusSeconds(1),
+                NOW.plusSeconds(2), NOW);
+        assertEquals(2, snapshot.eligibleTicketCount());
+        assertEquals(0, snapshot.breachedTicketCount());
+        assertEquals(NOW, snapshot.measuredAt());
+        assertEquals(NOW, snapshot.sourceSnapshotAt());
+        assertTrue(beforeMeasurement.openedAt().isBefore(atMeasurement.openedAt()));
+
+        ServiceSlaBacklogSnapshot empty = tickets.slaBacklog(VIEWER, ENTITY_ID,
+                NOW.plusSeconds(10), NOW.plusSeconds(20), NOW);
+        assertEquals(0, empty.eligibleTicketCount());
+        assertEquals(0, empty.breachedTicketCount());
+    }
+
+    /** SRV-TICKET-SLA-POPULATION-03: rejects invalid access/ranges and fails closed on malformed SLA evidence. */
+    @Test
+    void rejectsInvalidSlaBacklogRangeDeniedEntityAndMalformedCalendar() {
+        Instant openedAtFrom = NOW.minusSeconds(60);
+        Instant openedAtBefore = NOW.plusSeconds(60);
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.slaBacklog(VIEWER, ENTITY_ID, NOW, NOW, NOW));
+        assertThrows(NullPointerException.class,
+                () -> tickets.slaBacklog(VIEWER, ENTITY_ID, null, openedAtBefore, NOW));
+        when(platform.legalEntity(eq(VIEWER), eq(4L))).thenThrow(new SecurityException("Entity access denied"));
+        assertThrows(SecurityException.class,
+                () -> tickets.slaBacklog(VIEWER, 4, openedAtFrom, openedAtBefore, NOW));
+
+        ServiceTicket malformed = openTicketAt(ENTITY_ID, openedAtFrom);
+        jdbc.update("UPDATE service_ticket SET sla_zone_id = ? WHERE entity_id = ? AND id = ?",
+                "Invalid/Service-Zone", ENTITY_ID, malformed.id());
+        assertThrows(DateTimeException.class,
+                () -> tickets.slaBacklog(VIEWER, ENTITY_ID, openedAtFrom, openedAtBefore, NOW));
+    }
+
     /** SRV-TICKET-05: snapshots expired coverage as chargeable eligibility without creating any billing effect. */
     @Test
     void snapshotsExpiredWarrantyWhenOpeningTicketWithoutBilling() {
@@ -1338,6 +1430,18 @@ class InstalledAssetServiceTest {
                 request("state-count-asset-" + fixture, shipmentId, serial));
         return tickets.openTicket(ADMIN, entityId,
                 ticketRequest("state-count-open-" + fixture, asset.id(), fixture));
+    }
+
+    /** Creates and reloads a persisted ticket with the requested opening instant for SLA population tests.
+     * @param entityId owning legal entity
+     * @param openedAt opening instant to store
+     * @return the persisted ticket reloaded through the public Service API
+     */
+    private ServiceTicket openTicketAt(long entityId, Instant openedAt) {
+        ServiceTicket ticket = openTicketForStateCounts(entityId);
+        jdbc.update("UPDATE service_ticket SET opened_at = ? WHERE entity_id = ? AND id = ?",
+                openedAt.toString(), entityId, ticket.id());
+        return tickets.ticket(ADMIN, entityId, ticket.id());
     }
 
     private ServiceTicket transitionForStateCounts(ServiceTicket ticket, ServiceTicketCommand command) {

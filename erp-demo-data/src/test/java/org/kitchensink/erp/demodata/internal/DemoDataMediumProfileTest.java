@@ -24,6 +24,7 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
@@ -36,9 +37,11 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/storefront/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
                 + "classpath:META-INF/kitchensink/payables/db/migration,"
+                + "classpath:META-INF/kitchensink/treasury/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
                 + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+                + "classpath:META-INF/kitchensink/workflow/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
 })
@@ -58,6 +61,7 @@ class DemoDataMediumProfileTest {
     @Autowired AccountingService accounting;
     @Autowired PricingService pricing;
     @Autowired PayablesService payables;
+    @Autowired TreasuryService treasury;
     @Autowired RiskService risk;
     @Autowired StorefrontService storefront;
     @Autowired JdbcTemplate jdbc;
@@ -67,16 +71,20 @@ class DemoDataMediumProfileTest {
     @Test
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
+        assertRiskCustomerLookupRequiresLaterPage();
         var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
-                procurement, receivables);
+                procurement, receivables, payables, accounting);
+        var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
+                payables, treasury, accounting);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
+        reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
 
-        assertEquals("loader-engine-v15", run.version());
+        assertEquals("loader-engine-v18", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -85,6 +93,8 @@ class DemoDataMediumProfileTest {
         assertEquals(200, run.suppliers());
         assertEquals(7_503, run.salesOrders());
         assertEquals(7_375, run.receivableInvoices());
+        assertEquals(300, run.payableInvoices());
+        assertEquals(3, run.payablePayments());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertEquals(7_746, run.movements());
@@ -118,6 +128,9 @@ class DemoDataMediumProfileTest {
         assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()), salesOrderCounts);
         assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run), invoiceCounts);
         assertEquals(run.receivablePayments(), paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(3, supplierPayables.size());
+        assertEquals(300, run.payableInvoices());
+        assertEquals(3, run.payablePayments());
         reporter.publishEntry("medium-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
                 + "; categories " + categoryCounts);
@@ -158,5 +171,30 @@ class DemoDataMediumProfileTest {
         assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
         assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+    }
+
+    private void assertRiskCustomerLookupRequiresLaterPage() {
+        int laterPageMatches = 0;
+        for (var entity : platform.legalEntities(ADMIN).stream().filter(row -> row.code().startsWith("DEMO-"))
+                .toList()) {
+            var firstPage = crm.searchAccounts(ADMIN, entity.id(), "DEMO-CUST-1", 0, 100);
+            boolean exactOnFirstPage = firstPage.entries().stream().anyMatch(account ->
+                    account.reference().equals("DEMO-CUST-1") && account.customerIdentifier() != null);
+            if (exactOnFirstPage) continue;
+            assertTrue(firstPage.hasNext(), entity.code() + " should have another page of DEMO-CUST-1 matches");
+            boolean exactOnLaterPage = false;
+            for (int pageNumber = 1; pageNumber <= 1000; pageNumber++) {
+                var page = crm.searchAccounts(ADMIN, entity.id(), "DEMO-CUST-1", pageNumber, 100);
+                if (page.entries().stream().anyMatch(account -> account.reference().equals("DEMO-CUST-1")
+                        && account.customerIdentifier() != null)) {
+                    exactOnLaterPage = true;
+                    break;
+                }
+                if (!page.hasNext()) break;
+            }
+            assertTrue(exactOnLaterPage, entity.code() + " did not find DEMO-CUST-1 on a later page");
+            laterPageMatches++;
+        }
+        assertTrue(laterPageMatches > 0, "at least one risk-content customer must be beyond page zero");
     }
 }

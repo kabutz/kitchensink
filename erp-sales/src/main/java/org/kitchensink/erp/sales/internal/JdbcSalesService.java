@@ -9,10 +9,16 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
+import java.sql.SQLException;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.OffsetDateTime;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -23,6 +29,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.CatalogSku;
@@ -38,6 +45,7 @@ import org.kitchensink.erp.pricing.api.PricingQuoteLineRequest;
 import org.kitchensink.erp.pricing.api.PricingQuoteRequest;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingTaxRule;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 import org.kitchensink.erp.quotations.api.Quotation;
 import org.kitchensink.erp.quotations.api.QuotationConversion;
 import org.kitchensink.erp.quotations.api.QuotationConversionLine;
@@ -54,12 +62,18 @@ import org.kitchensink.erp.sales.api.SalesCommission;
 import org.kitchensink.erp.sales.api.SalesHistory;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
+import org.kitchensink.erp.sales.api.SalesOrderCustomerCancellationLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidence;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidencePage;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidenceType;
+import org.kitchensink.erp.sales.api.SalesOrderPromiseLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesOrderSummary;
 import org.kitchensink.erp.sales.api.SalesPage;
+import org.kitchensink.erp.sales.api.SalesQuoteConversionSummary;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
 import org.kitchensink.erp.sales.api.SalesReservation;
 import org.kitchensink.erp.sales.api.SalesReturnAuthorization;
@@ -71,6 +85,8 @@ import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -85,6 +101,67 @@ public final class JdbcSalesService implements SalesService {
     private static final int MAX_PAGE = 1000;
     private static final int MAX_SIZE = 100;
     private static final int MAX_ORDER_COUNT_RANGE_DAYS = 366;
+    private static final Duration PROMISE_EVIDENCE_TOKEN_TTL = Duration.ofMinutes(30);
+    private static final String PROMISE_EVIDENCE_ROWS = """
+            WITH visible_orders AS (
+                SELECT entity_id, id, reference, created_at
+                FROM sales_order
+                WHERE entity_id = ? AND created_at <= ? AND promise_evidence_watermark <= ?
+            ),
+            visible_events AS (
+                SELECT e.*
+                FROM sales_order_commitment_event e
+                JOIN visible_orders o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                WHERE e.promise_evidence_watermark <= ?
+                    AND e.customer_accepted_at <= ? AND e.recorded_at <= ?
+            ),
+            event_line_rows AS (
+                SELECT o.id AS order_id, o.reference AS order_reference, o.created_at AS order_created_at,
+                    e.event_type, e.id AS event_id, e.revision_number, e.previous_revision_id,
+                    l.line_number, l.sku_id, l.sku_code, l.description,
+                    e.customer_accepted_at, e.recorded_at, e.promised_date, e.entity_time_zone, e.effective,
+                    l.promised_quantity AS quantity, l.unit_code, l.base_quantity, l.base_unit_code
+                FROM visible_events e
+                JOIN visible_orders o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                JOIN sales_order_commitment_line l
+                    ON l.entity_id = e.entity_id AND l.order_id = e.order_id AND l.event_id = e.id
+                WHERE e.event_type IN ('PROMISE', 'AMENDMENT')
+                UNION ALL
+                SELECT o.id AS order_id, o.reference AS order_reference, o.created_at AS order_created_at,
+                    e.event_type, e.id AS event_id, e.revision_number, e.previous_revision_id,
+                    l.line_number, l.sku_id, l.sku_code, l.description,
+                    e.customer_accepted_at, e.recorded_at, e.promised_date, e.entity_time_zone, e.effective,
+                    l.cancelled_quantity AS quantity, l.unit_code, l.base_quantity, l.base_unit_code
+                FROM visible_events e
+                JOIN visible_orders o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                JOIN sales_order_customer_cancellation_line l
+                    ON l.entity_id = e.entity_id AND l.order_id = e.order_id AND l.event_id = e.id
+                WHERE e.event_type = 'CUSTOMER_CANCELLATION'
+            ),
+            promise_evidence_rows AS (
+                SELECT order_id, order_reference, order_created_at, event_type, event_id,
+                    revision_number, previous_revision_id, line_number, sku_id, sku_code, description,
+                    customer_accepted_at, recorded_at, promised_date, entity_time_zone, effective,
+                    quantity, unit_code, base_quantity, base_unit_code
+                FROM event_line_rows
+                UNION ALL
+                SELECT o.id AS order_id, o.reference AS order_reference, o.created_at AS order_created_at,
+                    'NO_PROMISE' AS event_type, CAST(NULL AS BIGINT) AS event_id,
+                    CAST(NULL AS INTEGER) AS revision_number, CAST(NULL AS BIGINT) AS previous_revision_id,
+                    CAST(NULL AS INTEGER) AS line_number, CAST(NULL AS BIGINT) AS sku_id,
+                    CAST(NULL AS VARCHAR(60)) AS sku_code, CAST(NULL AS VARCHAR(160)) AS description,
+                    CAST(NULL AS TIMESTAMP WITH TIME ZONE) AS customer_accepted_at,
+                    CAST(NULL AS TIMESTAMP WITH TIME ZONE) AS recorded_at,
+                    CAST(NULL AS DATE) AS promised_date, CAST(NULL AS VARCHAR(60)) AS entity_time_zone,
+                    CAST(NULL AS BOOLEAN) AS effective, CAST(NULL AS DECIMAL(19, 6)) AS quantity,
+                    CAST(NULL AS VARCHAR(20)) AS unit_code, CAST(NULL AS DECIMAL(19, 6)) AS base_quantity,
+                    CAST(NULL AS VARCHAR(20)) AS base_unit_code
+                FROM visible_orders o
+                WHERE NOT EXISTS (
+                    SELECT 1 FROM visible_events e WHERE e.entity_id = o.entity_id AND e.order_id = o.id
+                )
+            )
+            """;
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -453,6 +530,133 @@ public final class JdbcSalesService implements SalesService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<SalesQuoteConversionSummary> quoteConversionSummary(Actor actor, long entityId,
+                                                                     List<AcceptedQuotation> acceptedQuotes,
+                                                                     Instant asOf) {
+        authorizeRead(actor, entityId);
+        if (acceptedQuotes == null || acceptedQuotes.size() > MAX_SIZE || asOf == null) {
+            throw new IllegalArgumentException("A conversion summary needs a cutoff and no more than 100 quotes.");
+        }
+        Set<Long> quoteIds = new HashSet<>();
+        List<Instant> windowEnds = new ArrayList<>(acceptedQuotes.size());
+        for (AcceptedQuotation acceptedQuote : acceptedQuotes) {
+            Instant windowEnd = quoteObservationWindowEnd(acceptedQuote);
+            if (!quoteIds.add(acceptedQuote.quoteId())) {
+                throw new IllegalArgumentException("A conversion summary can include each quote only once.");
+            }
+            windowEnds.add(windowEnd);
+        }
+        if (acceptedQuotes.isEmpty()) {
+            return List.of();
+        }
+
+        StringBuilder query = new StringBuilder();
+        List<Object> arguments = new ArrayList<>(acceptedQuotes.size() * 6);
+        for (int index = 0; index < acceptedQuotes.size(); index++) {
+            if (index > 0) {
+                query.append(" UNION ALL ");
+            }
+            AcceptedQuotation acceptedQuote = acceptedQuotes.get(index);
+            query.append("SELECT ").append(index).append(" AS input_order, EXISTS (SELECT 1 FROM sales_order o ")
+                    .append("WHERE o.entity_id = ? AND o.source_type = 'QUOTE' AND o.quotation_id = ? ")
+                    .append("AND o.quotation_revision = ? AND o.quotation_conversion_id IS NOT NULL ")
+                    .append("AND o.created_at >= ? AND o.created_at < ? AND o.created_at <= ?) AS has_order");
+            arguments.add(entityId);
+            arguments.add(acceptedQuote.quoteId());
+            arguments.add(acceptedQuote.revisionNumber());
+            arguments.add(acceptedQuote.acceptedAt().atOffset(ZoneOffset.UTC));
+            arguments.add(windowEnds.get(index).atOffset(ZoneOffset.UTC));
+            arguments.add(asOf.atOffset(ZoneOffset.UTC));
+        }
+        query.append(" ORDER BY input_order");
+        List<Boolean> matches = jdbc.query(query.toString(),
+                (rs, row) -> rs.getBoolean("has_order"), arguments.toArray());
+        if (matches.size() != acceptedQuotes.size()) {
+            throw new IllegalStateException("Sales did not return one conversion result per accepted quote.");
+        }
+        List<SalesQuoteConversionSummary> summaries = new ArrayList<>(acceptedQuotes.size());
+        for (int index = 0; index < acceptedQuotes.size(); index++) {
+            AcceptedQuotation acceptedQuote = acceptedQuotes.get(index);
+            summaries.add(new SalesQuoteConversionSummary(acceptedQuote.quoteId(),
+                    acceptedQuote.revisionNumber(), acceptedQuote.acceptedAt(), matches.get(index)));
+        }
+        return List.copyOf(summaries);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SalesPage<SalesOrder> quoteConversionOrders(Actor actor, long entityId,
+                                                        AcceptedQuotation acceptedQuote, Instant asOf,
+                                                        int page, int size) {
+        authorizeRead(actor, entityId);
+        Instant windowEnd = quoteObservationWindowEnd(acceptedQuote);
+        if (asOf == null) {
+            throw new IllegalArgumentException("Conversion-order observation cutoff is required.");
+        }
+        validateSearch(null, page, size);
+        String matchingOrders = "FROM sales_order o WHERE o.entity_id = ? AND o.source_type = 'QUOTE' "
+                + "AND o.quotation_id = ? AND o.quotation_revision = ? "
+                + "AND o.quotation_conversion_id IS NOT NULL AND o.created_at >= ? "
+                + "AND o.created_at < ? AND o.created_at <= ?";
+        List<Object> filterArguments = List.of(entityId, acceptedQuote.quoteId(), acceptedQuote.revisionNumber(),
+                acceptedQuote.acceptedAt().atOffset(ZoneOffset.UTC), windowEnd.atOffset(ZoneOffset.UTC),
+                asOf.atOffset(ZoneOffset.UTC));
+        Long total = jdbc.queryForObject("SELECT COUNT(*) " + matchingOrders, Long.class,
+                filterArguments.toArray());
+        List<Object> pageArguments = new ArrayList<>(filterArguments);
+        pageArguments.add(size + 1);
+        pageArguments.add((long) page * size);
+        List<Long> ids = jdbc.queryForList("SELECT o.id " + matchingOrders
+                        + " ORDER BY o.created_at ASC, o.id ASC LIMIT ? OFFSET ?",
+                Long.class, pageArguments.toArray());
+        return orderPage(actor, entityId, ids, total == null ? 0 : total, page, size);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public SalesOrderPromiseEvidencePage searchOrderPromiseEvidence(Actor actor, long entityId, Instant asOf,
+                                                                     String snapshotToken, int page, int size) {
+        authorizeRead(actor, entityId);
+        OffsetDateTime cutoff = promiseEvidenceCutoff(asOf);
+        validateSearch(null, page, size);
+        if (snapshotToken == null && page != 0) {
+            throw new IllegalArgumentException("The first promise-evidence snapshot page must be page zero.");
+        }
+        PromiseEvidenceSnapshot snapshot = promiseEvidenceSnapshot(actor, entityId, cutoff, snapshotToken);
+        List<Object> arguments = List.of(entityId, cutoff, snapshot.watermark(), snapshot.watermark(), cutoff, cutoff);
+        Long total = jdbc.queryForObject(PROMISE_EVIDENCE_ROWS + "SELECT COUNT(*) FROM promise_evidence_rows",
+                Long.class, arguments.toArray());
+        List<Object> pageArguments = new ArrayList<>(arguments);
+        pageArguments.add(size);
+        pageArguments.add((long) page * size);
+        List<SalesOrderPromiseEvidence> entries = jdbc.query(PROMISE_EVIDENCE_ROWS
+                        + "SELECT * FROM promise_evidence_rows ORDER BY order_id, COALESCE(event_id, 0), "
+                        + "COALESCE(line_number, 0) LIMIT ? OFFSET ?",
+                this::promiseEvidenceRow, pageArguments.toArray());
+        long matching = total == null ? 0 : total;
+        return new SalesOrderPromiseEvidencePage(entries, asOf, snapshot.watermark(), snapshot.token(),
+                page, size, matching, (long) (page + 1) * size < matching);
+    }
+
+    private SalesOrderPromiseEvidence promiseEvidenceRow(java.sql.ResultSet rs, int row) throws SQLException {
+        java.sql.Timestamp customerAcceptedAt = rs.getTimestamp("customer_accepted_at");
+        java.sql.Timestamp recordedAt = rs.getTimestamp("recorded_at");
+        java.sql.Date promisedDate = rs.getDate("promised_date");
+        return new SalesOrderPromiseEvidence(rs.getLong("order_id"), rs.getString("order_reference"),
+                rs.getTimestamp("order_created_at").toInstant(),
+                SalesOrderPromiseEvidenceType.valueOf(rs.getString("event_type")),
+                nullableLong(rs, "event_id"), nullableInteger(rs, "revision_number"),
+                nullableLong(rs, "previous_revision_id"), nullableInteger(rs, "line_number"),
+                nullableLong(rs, "sku_id"), rs.getString("sku_code"), rs.getString("description"),
+                customerAcceptedAt == null ? null : customerAcceptedAt.toInstant(),
+                recordedAt == null ? null : recordedAt.toInstant(),
+                promisedDate == null ? null : promisedDate.toLocalDate(), rs.getString("entity_time_zone"),
+                (Boolean) rs.getObject("effective"), rs.getBigDecimal("quantity"), rs.getString("unit_code"),
+                rs.getBigDecimal("base_quantity"), rs.getString("base_unit_code"));
+    }
+
+    @Override
     public SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size) {
         return searchOrders(actor, entityId, text, SalesOrderStatus.ON_HOLD, page, size);
     }
@@ -589,6 +793,145 @@ public final class JdbcSalesService implements SalesService {
         appendOrderHistory(actor, entityId, orderId, order.status(), next,
                 "Line " + lineNumber + " amended: " + note);
         audit(actor, "Sales order line amended: " + order.reference() + " line " + lineNumber);
+    }
+
+    @Override
+    @Transactional
+    public long recordCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                         LocalDate promisedDate) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "customer commitment retry key");
+        LocalDate date = requiredDate(promisedDate, "customer promised date");
+        String hash = payloadHash("PROMISE|" + entityId + "|" + orderId + "|" + date);
+        Long existingId = existingCommitmentEvent(entityId, key, hash);
+        if (existingId != null) {
+            return existingId;
+        }
+
+        SalesOrder order = order(actor, entityId, orderId);
+        if (crm.account(actor, entityId, order.accountId()).creditStatus() != CreditStatus.APPROVED) {
+            throw new IllegalArgumentException("A customer commitment requires approved CRM credit.");
+        }
+        Integer promises = jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_commitment_event "
+                        + "WHERE entity_id = ? AND order_id = ? AND event_type = 'PROMISE'",
+                Integer.class, entityId, orderId);
+        if (promises != null && promises != 0) {
+            throw new IllegalArgumentException("A customer commitment already exists for this order.");
+        }
+        String timeZone = platform.entityTimeZone(actor, entityId);
+        ZoneId.of(timeZone);
+        Instant acceptedAt = clock.instant();
+        Instant recordedAt = clock.instant();
+        long evidenceWatermark = nextPromiseEvidenceWatermark();
+        long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, "
+                        + "promise_evidence_watermark, event_type, revision_number, request_key, request_hash, "
+                        + "customer_accepted_at, recorded_at, promised_date, entity_time_zone, effective, recorded_by) "
+                        + "VALUES (?, ?, ?, 'PROMISE', 1, ?, ?, ?, ?, ?, ?, TRUE, ?)",
+                entityId, orderId, evidenceWatermark, key, hash, acceptedAt.atOffset(ZoneOffset.UTC),
+                recordedAt.atOffset(ZoneOffset.UTC), date, timeZone, actor.id());
+        for (SalesOrderLine line : order.lines()) {
+            insertCommitmentLine(actor, entityId, orderId, eventId, line, line.orderedQuantity());
+        }
+        audit(actor, "Sales customer commitment recorded for order " + order.reference());
+        return eventId;
+    }
+
+    @Override
+    @Transactional
+    public long amendCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                        LocalDate promisedDate, List<SalesOrderPromiseLineRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "customer commitment amendment retry key");
+        LocalDate date = requiredDate(promisedDate, "amended customer promised date");
+        List<SalesOrderPromiseLineRequest> requestedLines = normalizePromiseLines(lines);
+        String hash = promiseAmendmentHash(orderId, date, requestedLines);
+        Long existingId = existingCommitmentEvent(entityId, key, hash);
+        if (existingId != null) {
+            return existingId;
+        }
+
+        SalesOrder order = order(actor, entityId, orderId);
+        CommitmentRevision prior = currentCommitmentRevision(entityId, orderId);
+        Map<Integer, SalesOrderLine> orderLines = orderLinesByNumber(order);
+        validateCompletePromiseLines(requestedLines, orderLines);
+        int revisionNumber = nextCommitmentRevision(entityId, orderId);
+        String timeZone = platform.entityTimeZone(actor, entityId);
+        ZoneId.of(timeZone);
+        Instant acceptedAt = clock.instant();
+        Instant recordedAt = clock.instant();
+        Instant priorDue = promiseDateStart(prior.promisedDate(), prior.zone());
+        boolean effective = acceptedAt.isBefore(priorDue) && recordedAt.isBefore(priorDue);
+        long evidenceWatermark = nextPromiseEvidenceWatermark();
+        long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, "
+                        + "promise_evidence_watermark, event_type, revision_number, previous_revision_id, "
+                        + "request_key, request_hash, customer_accepted_at, recorded_at, promised_date, "
+                        + "entity_time_zone, effective, recorded_by) "
+                        + "VALUES (?, ?, ?, 'AMENDMENT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, evidenceWatermark, revisionNumber, prior.id(), key, hash,
+                acceptedAt.atOffset(ZoneOffset.UTC),
+                recordedAt.atOffset(ZoneOffset.UTC), date, timeZone, effective, actor.id());
+        for (SalesOrderPromiseLineRequest requested : requestedLines) {
+            SalesOrderLine line = orderLines.get(requested.lineNumber());
+            insertCommitmentLine(actor, entityId, orderId, eventId, line, requested.promisedQuantity());
+        }
+        audit(actor, "Sales customer commitment amended for order " + order.reference());
+        return eventId;
+    }
+
+    @Override
+    @Transactional
+    public long recordCustomerCancellation(Actor actor, long entityId, long orderId, String requestKey,
+                                           List<SalesOrderCustomerCancellationLineRequest> lines) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        lockOrder(entityId, orderId);
+        String key = code(requestKey, 60, "customer cancellation retry key");
+        List<SalesOrderCustomerCancellationLineRequest> requestedLines = normalizeCustomerCancellationLines(lines);
+        String hash = customerCancellationHash(orderId, requestedLines);
+        Long existingId = existingCommitmentEvent(entityId, key, hash);
+        if (existingId != null) {
+            return existingId;
+        }
+
+        SalesOrder order = order(actor, entityId, orderId);
+        CommitmentRevision prior = currentCommitmentRevision(entityId, orderId);
+        Map<Integer, SalesOrderLine> orderLines = orderLinesByNumber(order);
+        Map<Integer, BigDecimal> promisedQuantities = commitmentQuantities(entityId, orderId, prior.id());
+        Map<Integer, BigDecimal> cancelledQuantities = effectiveCustomerCancellationQuantities(
+                entityId, orderId, prior.id());
+        for (SalesOrderCustomerCancellationLineRequest requested : requestedLines) {
+            BigDecimal promised = promisedQuantities.get(requested.lineNumber());
+            if (promised == null || !orderLines.containsKey(requested.lineNumber())) {
+                throw new IllegalArgumentException("Customer cancellation line is not part of the current commitment.");
+            }
+            BigDecimal previouslyCancelled = cancelledQuantities.getOrDefault(requested.lineNumber(), BigDecimal.ZERO);
+            if (requested.cancelledQuantity().compareTo(promised.subtract(previouslyCancelled)) > 0) {
+                throw new IllegalArgumentException("Customer cancellation exceeds the remaining committed quantity.");
+            }
+        }
+
+        Instant acceptedAt = clock.instant();
+        Instant recordedAt = clock.instant();
+        Instant priorDue = promiseDateStart(prior.promisedDate(), prior.zone());
+        boolean effective = acceptedAt.isBefore(priorDue) && recordedAt.isBefore(priorDue);
+        long evidenceWatermark = nextPromiseEvidenceWatermark();
+        long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, "
+                        + "promise_evidence_watermark, event_type, previous_revision_id, request_key, request_hash, "
+                        + "customer_accepted_at, recorded_at, promised_date, entity_time_zone, effective, recorded_by) "
+                        + "VALUES (?, ?, ?, 'CUSTOMER_CANCELLATION', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, evidenceWatermark, prior.id(), key, hash,
+                acceptedAt.atOffset(ZoneOffset.UTC),
+                recordedAt.atOffset(ZoneOffset.UTC), prior.promisedDate(), prior.zone().getId(), effective, actor.id());
+        for (SalesOrderCustomerCancellationLineRequest requested : requestedLines) {
+            insertCustomerCancellationLine(actor, entityId, orderId, eventId,
+                    orderLines.get(requested.lineNumber()), requested.cancelledQuantity());
+        }
+        audit(actor, "Sales customer cancellation recorded for order " + order.reference());
+        return eventId;
     }
 
     @Override
@@ -1036,12 +1379,14 @@ public final class JdbcSalesService implements SalesService {
             throw new IllegalArgumentException("A sales order must contain 1–40 lines.");
         }
         BigDecimal rate = configuredCommissionRate(entityId);
+        long evidenceWatermark = nextPromiseEvidenceWatermark();
         return insertId("INSERT INTO sales_order (entity_id, reference, payload_hash, account_id, "
-                        + "account_reference, account_name, status, currency, order_date, price_book_id, "
+                        + "promise_evidence_watermark, account_reference, account_name, status, currency, "
+                        + "order_date, price_book_id, "
                         + "source_type, quotation_id, quotation_revision, quotation_conversion_id, "
                         + "credit_status, sales_rep_id, commission_rate, commission_estimate, created_by) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
-                entityId, reference, hash, account.id(), accountReference, accountName, currency,
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                entityId, reference, hash, account.id(), evidenceWatermark, accountReference, accountName, currency,
                 orderDate, priceBookId, sourceType, quotationId, quotationRevision, conversionId,
                 account.creditStatus().name(), actor.id(), rate, actor.id());
     }
@@ -1390,11 +1735,304 @@ public final class JdbcSalesService implements SalesService {
         }
     }
 
+    private long nextPromiseEvidenceWatermark() {
+        int updated = jdbc.update("UPDATE sales_order_promise_evidence_watermark "
+                + "SET sequence_value = sequence_value + 1 WHERE id = 1");
+        if (updated != 1) {
+            throw new IllegalStateException("Sales promise-evidence watermark is unavailable.");
+        }
+        Long watermark = jdbc.queryForObject("SELECT sequence_value FROM sales_order_promise_evidence_watermark "
+                + "WHERE id = 1", Long.class);
+        if (watermark == null) {
+            throw new IllegalStateException("Sales promise-evidence watermark is unavailable.");
+        }
+        return watermark;
+    }
+
+    private PromiseEvidenceSnapshot promiseEvidenceSnapshot(Actor actor, long entityId, OffsetDateTime cutoff,
+                                                              String snapshotToken) {
+        if (snapshotToken == null) {
+            Instant issuedAt = clock.instant();
+            Instant expiresAt;
+            try {
+                expiresAt = issuedAt.plus(PROMISE_EVIDENCE_TOKEN_TTL);
+            } catch (DateTimeException | ArithmeticException ex) {
+                throw new IllegalArgumentException("Sales promise-evidence snapshot time is out of range.", ex);
+            }
+            Long watermark = jdbc.queryForObject("SELECT sequence_value FROM sales_order_promise_evidence_watermark "
+                    + "WHERE id = 1", Long.class);
+            if (watermark == null) {
+                throw new IllegalStateException("Sales promise-evidence watermark is unavailable.");
+            }
+            String token = UUID.randomUUID().toString();
+            jdbc.update("DELETE FROM sales_order_promise_evidence_snapshot WHERE expires_at <= ?",
+                    issuedAt.atOffset(ZoneOffset.UTC));
+            int inserted = jdbc.update("INSERT INTO sales_order_promise_evidence_snapshot (token, entity_id, "
+                            + "actor_id, actor_role, as_of, promise_evidence_watermark, issued_at, expires_at) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    token, entityId, actor.id(), actor.role().name(), cutoff, watermark,
+                    issuedAt.atOffset(ZoneOffset.UTC), expiresAt.atOffset(ZoneOffset.UTC));
+            if (inserted != 1) {
+                throw new IllegalStateException("Sales promise-evidence snapshot was not persisted.");
+            }
+            return new PromiseEvidenceSnapshot(token, entityId, actor.id(), actor.role().name(), cutoff.toInstant(),
+                    watermark, expiresAt);
+        }
+
+        String token;
+        try {
+            UUID parsed = UUID.fromString(snapshotToken);
+            token = parsed.toString();
+            if (!token.equals(snapshotToken)) {
+                throw new IllegalArgumentException("Sales promise-evidence snapshot token is invalid.");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Sales promise-evidence snapshot token is invalid.", ex);
+        }
+        List<PromiseEvidenceSnapshot> snapshots = jdbc.query("SELECT token, entity_id, actor_id, actor_role, as_of, "
+                        + "promise_evidence_watermark, expires_at FROM sales_order_promise_evidence_snapshot "
+                        + "WHERE token = ?",
+                (rs, row) -> new PromiseEvidenceSnapshot(rs.getString("token"), rs.getLong("entity_id"),
+                        rs.getString("actor_id"), rs.getString("actor_role"),
+                        rs.getObject("as_of", OffsetDateTime.class).toInstant(),
+                        rs.getLong("promise_evidence_watermark"),
+                        rs.getObject("expires_at", OffsetDateTime.class).toInstant()), token);
+        if (snapshots.isEmpty()) {
+            throw new IllegalArgumentException("Sales promise-evidence snapshot token is unknown or expired.");
+        }
+        PromiseEvidenceSnapshot snapshot = snapshots.getFirst();
+        if (!snapshot.expiresAt().isAfter(clock.instant())) {
+            throw new IllegalArgumentException("Sales promise-evidence snapshot token is unknown or expired.");
+        }
+        if (snapshot.entityId() != entityId || !snapshot.actorId().equals(actor.id())
+                || !snapshot.actorRole().equals(actor.role().name()) || !snapshot.asOf().equals(cutoff.toInstant())) {
+            throw new IllegalArgumentException("Sales promise-evidence snapshot token does not match this request.");
+        }
+        return snapshot;
+    }
+
+    private static OffsetDateTime promiseEvidenceCutoff(Instant asOf) {
+        if (asOf == null) {
+            throw new IllegalArgumentException("Sales promise-evidence cutoff is required.");
+        }
+        try {
+            return asOf.atOffset(ZoneOffset.UTC);
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Sales promise-evidence cutoff is out of range.", ex);
+        }
+    }
+
     private void lockOrder(long entityId, long orderId) {
         List<Long> ids = jdbc.query("SELECT id FROM sales_order WHERE entity_id = ? AND id = ? FOR UPDATE",
                 (rs, row) -> rs.getLong(1), entityId, orderId);
         if (ids.isEmpty()) {
             throw new IllegalArgumentException("Sales order not found.");
+        }
+    }
+
+    private Long existingCommitmentEvent(long entityId, String requestKey, String requestHash) {
+        List<CommitmentReplay> existing = jdbc.query("SELECT id, request_hash FROM sales_order_commitment_event "
+                        + "WHERE entity_id = ? AND request_key = ?",
+                (rs, row) -> new CommitmentReplay(rs.getLong("id"), rs.getString("request_hash")),
+                entityId, requestKey);
+        if (existing.isEmpty()) {
+            return null;
+        }
+        CommitmentReplay replay = existing.getFirst();
+        if (!requestHash.equals(replay.requestHash())) {
+            throw new IllegalArgumentException("Customer commitment retry key already belongs to another request.");
+        }
+        return replay.id();
+    }
+
+    private CommitmentRevision currentCommitmentRevision(long entityId, long orderId) {
+        return jdbc.query("SELECT id, revision_number, promised_date, entity_time_zone "
+                                + "FROM sales_order_commitment_event WHERE entity_id = ? AND order_id = ? "
+                                + "AND event_type IN ('PROMISE', 'AMENDMENT') AND effective = TRUE "
+                                + "ORDER BY revision_number DESC LIMIT 1",
+                        (rs, row) -> new CommitmentRevision(rs.getLong("id"), rs.getInt("revision_number"),
+                                rs.getDate("promised_date").toLocalDate(),
+                                ZoneId.of(rs.getString("entity_time_zone"))), entityId, orderId).stream()
+                .findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("An accepted customer commitment is required."));
+    }
+
+    private int nextCommitmentRevision(long entityId, long orderId) {
+        Integer revision = jdbc.queryForObject("SELECT COALESCE(MAX(revision_number), 0) + 1 "
+                + "FROM sales_order_commitment_event WHERE entity_id = ? AND order_id = ?",
+                Integer.class, entityId, orderId);
+        return revision == null ? 1 : revision;
+    }
+
+    private static Instant promiseDateStart(LocalDate promisedDate, ZoneId timeZone) {
+        try {
+            return promisedDate.atStartOfDay(timeZone).toInstant();
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Promised date cannot be represented in its captured time zone.", ex);
+        }
+    }
+
+    private static Map<Integer, SalesOrderLine> orderLinesByNumber(SalesOrder order) {
+        Map<Integer, SalesOrderLine> lines = new HashMap<>();
+        for (SalesOrderLine line : order.lines()) {
+            lines.put(line.lineNumber(), line);
+        }
+        return lines;
+    }
+
+    private List<SalesOrderPromiseLineRequest> normalizePromiseLines(List<SalesOrderPromiseLineRequest> requests) {
+        if (requests == null || requests.isEmpty() || requests.size() > 100) {
+            throw new IllegalArgumentException("A commitment amendment needs 1–100 order lines.");
+        }
+        Map<Integer, SalesOrderPromiseLineRequest> unique = new HashMap<>();
+        for (SalesOrderPromiseLineRequest request : requests) {
+            if (request == null || request.lineNumber() < 1) {
+                throw new IllegalArgumentException("Commitment line numbers must be positive.");
+            }
+            BigDecimal promised = quantity(request.promisedQuantity(), "promised quantity");
+            if (unique.putIfAbsent(request.lineNumber(),
+                    new SalesOrderPromiseLineRequest(request.lineNumber(), promised)) != null) {
+                throw new IllegalArgumentException("A commitment amendment cannot repeat an order line.");
+            }
+        }
+        List<SalesOrderPromiseLineRequest> normalized = unique.values().stream()
+                .sorted((first, second) -> Integer.compare(first.lineNumber(), second.lineNumber()))
+                .toList();
+        if (normalized.stream().noneMatch(line -> line.promisedQuantity().signum() > 0)) {
+            throw new IllegalArgumentException("A commitment amendment must retain positive promised quantity.");
+        }
+        return normalized;
+    }
+
+    private List<SalesOrderCustomerCancellationLineRequest> normalizeCustomerCancellationLines(
+            List<SalesOrderCustomerCancellationLineRequest> requests) {
+        if (requests == null || requests.isEmpty() || requests.size() > 100) {
+            throw new IllegalArgumentException("A customer cancellation needs 1–100 order lines.");
+        }
+        Map<Integer, SalesOrderCustomerCancellationLineRequest> unique = new HashMap<>();
+        for (SalesOrderCustomerCancellationLineRequest request : requests) {
+            if (request == null || request.lineNumber() < 1) {
+                throw new IllegalArgumentException("Customer cancellation line numbers must be positive.");
+            }
+            BigDecimal cancelled = positiveQuantity(request.cancelledQuantity(), "customer-cancelled quantity");
+            if (unique.putIfAbsent(request.lineNumber(), new SalesOrderCustomerCancellationLineRequest(
+                    request.lineNumber(), cancelled)) != null) {
+                throw new IllegalArgumentException("A customer cancellation cannot repeat an order line.");
+            }
+        }
+        return unique.values().stream()
+                .sorted((first, second) -> Integer.compare(first.lineNumber(), second.lineNumber()))
+                .toList();
+    }
+
+    private static void validateCompletePromiseLines(List<SalesOrderPromiseLineRequest> requested,
+                                                      Map<Integer, SalesOrderLine> orderLines) {
+        if (requested.size() != orderLines.size()) {
+            throw new IllegalArgumentException("A commitment amendment must include every current order line.");
+        }
+        for (SalesOrderPromiseLineRequest line : requested) {
+            SalesOrderLine orderLine = orderLines.get(line.lineNumber());
+            if (orderLine == null || line.promisedQuantity().compareTo(orderLine.orderedQuantity()) > 0) {
+                throw new IllegalArgumentException("Amended commitment quantity must match an order line and not "
+                        + "exceed its ordered quantity.");
+            }
+        }
+    }
+
+    private void insertCommitmentLine(Actor actor, long entityId, long orderId, long eventId,
+                                      SalesOrderLine line, BigDecimal promisedQuantity) {
+        BaseUnitSnapshot base = baseUnitSnapshot(actor, entityId, line, promisedQuantity);
+        jdbc.update("INSERT INTO sales_order_commitment_line (entity_id, order_id, event_id, line_number, sku_id, "
+                        + "sku_code, description, promised_quantity, unit_code, base_quantity, base_unit_code) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                promisedQuantity, line.unitCode(), base.quantity(), base.unitCode());
+    }
+
+    private void insertCustomerCancellationLine(Actor actor, long entityId, long orderId, long eventId,
+                                                 SalesOrderLine line, BigDecimal cancelledQuantity) {
+        BaseUnitSnapshot base = baseUnitSnapshot(actor, entityId, line, cancelledQuantity);
+        jdbc.update("INSERT INTO sales_order_customer_cancellation_line (entity_id, order_id, event_id, line_number, "
+                        + "sku_id, sku_code, description, cancelled_quantity, unit_code, base_quantity, base_unit_code) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                cancelledQuantity, line.unitCode(), base.quantity(), base.unitCode());
+    }
+
+    /** Converts an order-line quantity to its Catalog-owned product base unit when that public lookup is available.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param line immutable Sales line identity and unit snapshot
+     * @param quantity line quantity to convert
+     * @return the converted quantity/unit or a pair of null values when Catalog cannot resolve the conversion
+     */
+    private BaseUnitSnapshot baseUnitSnapshot(Actor actor, long entityId, SalesOrderLine line, BigDecimal quantity) {
+        try {
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            var baseUnit = catalog.productBaseUnit(actor, entityId, sku.productId());
+            BigDecimal baseQuantity = catalog.convertQuantity(actor, entityId, quantity, line.unitCode(), baseUnit.code());
+            return new BaseUnitSnapshot(baseQuantity, baseUnit.code());
+        } catch (IllegalArgumentException ex) {
+            return BaseUnitSnapshot.unavailable();
+        }
+    }
+
+    private Map<Integer, BigDecimal> commitmentQuantities(long entityId, long orderId, long eventId) {
+        Map<Integer, BigDecimal> quantities = new HashMap<>();
+        jdbc.query("SELECT line_number, promised_quantity FROM sales_order_commitment_line "
+                        + "WHERE entity_id = ? AND order_id = ? AND event_id = ?",
+                (rs, row) -> quantities.put(rs.getInt("line_number"), rs.getBigDecimal("promised_quantity")),
+                entityId, orderId, eventId);
+        return quantities;
+    }
+
+    private Map<Integer, BigDecimal> effectiveCustomerCancellationQuantities(long entityId, long orderId,
+                                                                              long revisionId) {
+        Map<Integer, BigDecimal> quantities = new HashMap<>();
+        jdbc.query("SELECT c.line_number, SUM(c.cancelled_quantity) AS cancelled_quantity "
+                        + "FROM sales_order_customer_cancellation_line c JOIN sales_order_commitment_event e "
+                        + "ON e.entity_id = c.entity_id AND e.order_id = c.order_id AND e.id = c.event_id "
+                        + "WHERE c.entity_id = ? AND c.order_id = ? AND e.previous_revision_id = ? "
+                        + "AND e.event_type = 'CUSTOMER_CANCELLATION' AND e.effective = TRUE "
+                        + "GROUP BY c.line_number",
+                (rs, row) -> quantities.put(rs.getInt("line_number"), rs.getBigDecimal("cancelled_quantity")),
+                entityId, orderId, revisionId);
+        return quantities;
+    }
+
+    private String promiseAmendmentHash(long orderId, LocalDate promisedDate,
+                                        List<SalesOrderPromiseLineRequest> lines) {
+        StringBuilder payload = new StringBuilder("AMENDMENT|").append(orderId).append('|').append(promisedDate);
+        for (SalesOrderPromiseLineRequest line : lines) {
+            payload.append('|').append(line.lineNumber()).append(':').append(decimal(line.promisedQuantity()));
+        }
+        return payloadHash(payload.toString());
+    }
+
+    private String customerCancellationHash(long orderId,
+                                            List<SalesOrderCustomerCancellationLineRequest> lines) {
+        StringBuilder payload = new StringBuilder("CUSTOMER_CANCELLATION|").append(orderId);
+        for (SalesOrderCustomerCancellationLineRequest line : lines) {
+            payload.append('|').append(line.lineNumber()).append(':').append(decimal(line.cancelledQuantity()));
+        }
+        return payloadHash(payload.toString());
+    }
+
+    /** Calculates the exclusive end of an accepted quote's 30-elapsed-day observation window.
+     * @param acceptedQuote source quote with a positive identifier, revision and acceptance instant
+     * @return the exclusive observation-window end instant
+     * @throws IllegalArgumentException if the accepted quote is incomplete or its window overflows
+     */
+    private static Instant quoteObservationWindowEnd(AcceptedQuotation acceptedQuote) {
+        if (acceptedQuote == null || acceptedQuote.quoteId() < 1 || acceptedQuote.revisionNumber() < 1
+                || acceptedQuote.acceptedAt() == null) {
+            throw new IllegalArgumentException("A positive quote ID, revision and acceptance instant are required.");
+        }
+        try {
+            return acceptedQuote.acceptedAt().plus(Duration.ofDays(30));
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Accepted quote is outside the supported 30-day observation range.",
+                    ex);
         }
     }
 
@@ -1932,6 +2570,23 @@ public final class JdbcSalesService implements SalesService {
         }
         return key.longValue();
     }
+
+    /** Existing commitment request identity and canonical payload hash. */
+    private record CommitmentReplay(long id, String requestHash) {}
+
+    /** Persisted token scope and transaction-ordered Sales evidence watermark. */
+    private record PromiseEvidenceSnapshot(String token, long entityId, String actorId, String actorRole,
+                                           Instant asOf, long watermark, Instant expiresAt) {}
+
+    /** Catalog conversion captured with a commitment line, or both null when no conversion is available. */
+    private record BaseUnitSnapshot(BigDecimal quantity, String unitCode) {
+        private static BaseUnitSnapshot unavailable() {
+            return new BaseUnitSnapshot(null, null);
+        }
+    }
+
+    /** Latest effective promise revision used to decide amendment and cancellation timing. */
+    private record CommitmentRevision(long id, int revisionNumber, LocalDate promisedDate, ZoneId zone) {}
 
     private record OrderHeader(long id, long entityId, String reference, long accountId, String accountName,
                                SalesOrderStatus status, String currency, LocalDate orderDate, long priceBookId,

@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -23,7 +24,12 @@ import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalEntry;
+import org.kitchensink.erp.accounting.api.JournalLine;
+import org.kitchensink.erp.assets.api.AssetDisposalLedgerFacts;
+import org.kitchensink.erp.assets.api.AssetDisposalPreview;
 import org.kitchensink.erp.assets.api.AssetLedgerPosting;
+import org.kitchensink.erp.assets.api.AssetLedgerPostingEventType;
+import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.api.DepreciationMethod;
 import org.kitchensink.erp.assets.api.DepreciationPreview;
@@ -37,11 +43,16 @@ import org.kitchensink.erp.payables.api.ExpenseLineRequest;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivable;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivableStatus;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.workflow.api.AssetDisposalProceedsRequest;
 import org.kitchensink.erp.workflow.api.FixedAssetChargeResult;
 import org.kitchensink.erp.workflow.api.FixedAssetDepreciationBatchItemRequest;
 import org.kitchensink.erp.workflow.api.FixedAssetDepreciationBatchPreview;
 import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJob;
 import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
+import org.kitchensink.erp.workflow.api.FixedAssetPostingResult;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
@@ -54,13 +65,13 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * Verifies approved depreciation and impairment charges and durable depreciation batches against real Payables,
- * Accounting, Assets and Workflow: the decision #29 examples 010 and 011 and the EUR 2,000 at 24% scenario.
+ * Verifies fixed-asset charges, disposals and durable depreciation batches against real owner modules.
  */
 @SpringBootTest(classes = FixedAssetPostingTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -73,6 +84,10 @@ class FixedAssetChargeWorkflowTest {
     private static final LocalDate JAN_31 = LocalDate.of(2026, 1, 31);
     private static final LocalDate FEB_1 = LocalDate.of(2026, 2, 1);
     private static final LocalDate FEB_28 = LocalDate.of(2026, 2, 28);
+    private static final LocalDate MAR_1 = LocalDate.of(2026, 3, 1);
+    private static final LocalDate MAR_31 = LocalDate.of(2026, 3, 31);
+    private static final LocalDate APR_1 = LocalDate.of(2026, 4, 1);
+    private static final LocalDate APR_30 = LocalDate.of(2026, 4, 30);
     private static final BigDecimal COST = new BigDecimal("2000.00");
     private static final String MIGRATIONS = "classpath:META-INF/kitchensink/db/migration,"
             + "classpath:META-INF/kitchensink/crm/db/migration,"
@@ -83,6 +98,7 @@ class FixedAssetChargeWorkflowTest {
             + "classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/payables/db/migration,"
+            + "classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration";
     private static final AtomicInteger RUN = new AtomicInteger();
 
@@ -96,6 +112,7 @@ class FixedAssetChargeWorkflowTest {
     @Autowired private PayablesService payables;
     @Autowired private AccountingService accounting;
     @Autowired private AssetService assets;
+    @Autowired private ReceivablesService receivables;
     @Autowired private FixedAssetPostingWorkflowService workflow;
     @Autowired private FixedAssetDepreciationJobService depreciationJobs;
     @Autowired private JdbcTemplate jdbc;
@@ -118,7 +135,7 @@ class FixedAssetChargeWorkflowTest {
         registry.add("spring.aop.proxy-target-class", () -> "false");
     }
 
-    /** Creates an open 2026 year, a supplier, a tax and the five asset account mappings. */
+    /** Creates an open 2026 year, a supplier, a tax and the fixed-asset and disposal account mappings. */
     @BeforeEach
     void setUpFixture() {
         FixedAssetPostingTestApplication.clearFault();
@@ -133,6 +150,12 @@ class FixedAssetChargeWorkflowTest {
         map(AccountRole.DEPRECIATION_EXPENSE, AccountType.EXPENSE);
         map(AccountRole.ACCUMULATED_IMPAIRMENT, AccountType.ASSET);
         map(AccountRole.IMPAIRMENT_LOSS, AccountType.EXPENSE);
+        map(AccountRole.ACCOUNTS_RECEIVABLE, AccountType.ASSET);
+        map(AccountRole.CASH, AccountType.ASSET);
+        map(AccountRole.OUTPUT_VAT, AccountType.LIABILITY);
+        map(AccountRole.ASSET_DISPOSAL_CLEARING, AccountType.ASSET);
+        map(AccountRole.ASSET_DISPOSAL_GAIN, AccountType.REVENUE);
+        map(AccountRole.ASSET_DISPOSAL_LOSS, AccountType.EXPENSE);
         supplierId = crm.createAccount(ADMIN, ENTITY_ID, "FC-SUP-" + suffix, "Charge supplier " + suffix,
                 org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, null, "FC-VENDOR-" + suffix);
         taxCategory = "FCTAX" + suffix;
@@ -191,6 +214,271 @@ class FixedAssetChargeWorkflowTest {
         assertEquals(3, assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).stream()
                 .filter(posting -> posting.eventType() != org.kitchensink.erp.assets.api
                         .AssetLedgerPostingEventType.CAPITALIZATION).count());
+    }
+
+    /** Finance example 012T: the Receivables invoice and exact asset gain journal are separate owner postings. */
+    @Test
+    void positiveGainDisposalPostsReceivableAndReplaysWithoutDuplicateEffects() {
+        long assetId = disposalAsset("gain");
+        long buyerId = buyerAccount();
+        AssetDisposalPreview disposal = confirmedDisposal(assetId, "gain", new BigDecimal("350.00"));
+        AssetDisposalProceedsRequest request = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-012T", taxCategory);
+        String sourceReference = "ASSET:" + assetId + ":DISPOSAL:" + disposal.id();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id()));
+        assertEquals(0, journalCount("FA-DISPOSAL", sourceReference));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.assetDisposalReceivableForDisposal(ADMIN, ENTITY_ID, disposal.id()));
+
+        int auditsBefore = auditCount();
+        FixedAssetPostingResult result = workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request);
+        AssetDisposalReceivable receivable = receivables.assetDisposalReceivableForDisposal(
+                ADMIN, ENTITY_ID, disposal.id());
+
+        assertEquals(AssetDisposalReceivableStatus.POSTED, receivable.status());
+        assertEquals(buyerId, receivable.crmAccountId());
+        assertEquals(request.buyerObligationReference(), receivable.buyerObligationReference());
+        assertEquals(new BigDecimal("350.00"), receivable.netProceeds());
+        assertEquals(new BigDecimal("70.00"), receivable.taxAmount());
+        assertEquals(new BigDecimal("420.00"), receivable.grossAmount());
+        assertEquals("D" + ENTITY_ID + "-" + disposal.id(), receivable.reference());
+        assertEquals("AD-" + ENTITY_ID + "-" + disposal.id(), receivable.sourceKey());
+        assertEquals(receivable.invoiceId(), result.invoiceId());
+        assertEquals(receivable.journalId(), result.apJournalId());
+        assertTrue(result.apPostedByWorkflow());
+        assertEquals(0, result.lineNumber());
+        assertEquals(new BigDecimal("300.00"), result.amount());
+        assertEquals("FA-DISPOSAL", result.sourceType());
+        assertEquals(sourceReference, result.sourceReference());
+        assertEquals(request.buyerObligationReference(), result.reason());
+        assertEquals(MAR_31, result.postingDate());
+        assertDisposalJournal(result, assetId, disposal.id(), MAR_31, new BigDecimal("900.00"), BigDecimal.ZERO,
+                new BigDecimal("350.00"), new BigDecimal("50.00"), BigDecimal.ZERO);
+        assertReceivableJournal(receivable);
+
+        AssetLedgerPosting evidence = assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).stream()
+                .filter(posting -> posting.eventType() == AssetLedgerPostingEventType.DISPOSAL)
+                .findFirst().orElseThrow();
+        AssetDisposalLedgerFacts facts = evidence.disposalFacts();
+        assertEquals(result.assetEvidenceId(), evidence.id());
+        assertEquals(result.id(), evidence.workflowPostingId());
+        assertEquals(new BigDecimal("1200.00"), facts.costAmount());
+        assertEquals(new BigDecimal("900.00"), facts.accumulatedDepreciation());
+        assertEquals(new BigDecimal("0.00"), facts.accumulatedImpairment());
+        assertEquals(new BigDecimal("350.00"), facts.proceeds());
+        assertEquals(new BigDecimal("50.00"), facts.gain());
+        assertEquals(new BigDecimal("0.00"), facts.loss());
+        assertEquals(receivable.invoiceId(), facts.proceedsReceivableId());
+        assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.asset(ADMIN, ENTITY_ID, assetId).ledgerStatus());
+        assertTrue(auditCount() > auditsBefore);
+
+        long paymentId = receivables.recordPayment(ADMIN, ENTITY_ID, "FC-PAY-" + suffix,
+                "FC-PAY-KEY-" + suffix, buyerId, new BigDecimal("100.00"), "EUR", MAR_31.plusDays(1));
+        receivables.allocatePayment(ADMIN, ENTITY_ID, paymentId, receivable.invoiceId(),
+                "FC-ALLOC-" + suffix, new BigDecimal("100.00"));
+        AssetDisposalReceivable partiallySettled = receivables.assetDisposalReceivableForDisposal(
+                ADMIN, ENTITY_ID, disposal.id());
+        assertEquals(AssetDisposalReceivableStatus.PARTIALLY_SETTLED, partiallySettled.status());
+        assertEquals(new BigDecimal("320.00"), partiallySettled.openBalance());
+
+        int auditsAfter = auditCount();
+        assertEquals(result, workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request));
+        assertEquals(auditsAfter, auditCount());
+        try (ConfigurableApplicationContext reloaded = reloadApplication()) {
+            FixedAssetPostingWorkflowService reloadedWorkflow = reloaded.getBean(FixedAssetPostingWorkflowService.class);
+            assertEquals(result, reloadedWorkflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request));
+        }
+        assertEquals(auditsAfter, auditCount());
+        assertEquals(1, journalCount("FA-DISPOSAL", sourceReference));
+        assertEquals(1, journalCount("ASSET-DISPOSAL-AR", receivable.reference()));
+        assertEquals(1, assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).stream()
+                .filter(posting -> posting.eventType() == AssetLedgerPostingEventType.DISPOSAL).count());
+        assertThrows(IllegalArgumentException.class, () -> workflow.postDisposal(ADMIN, ENTITY_ID, assetId,
+                disposal.id(), new AssetDisposalProceedsRequest(buyerId, "CHANGED-" + suffix, taxCategory)));
+        assertEquals(1, journalCount("FA-DISPOSAL", sourceReference));
+    }
+
+    /** A foreign entity cannot consume another entity's confirmed disposal or create any posting effects. */
+    @Test
+    void crossEntityDisposalIsRejectedWithoutOwnerEffects() {
+        long assetId = disposalAsset("foreign");
+        long buyerId = buyerAccount();
+        AssetDisposalPreview disposal = confirmedDisposal(assetId, "foreign", new BigDecimal("350.00"));
+        AssetDisposalProceedsRequest request = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-FOREIGN", taxCategory);
+        String sourceReference = "ASSET:" + assetId + ":DISPOSAL:" + disposal.id();
+        String foreignCode = "FC-FOREIGN-" + suffix;
+        platform.createLegalEntity(ADMIN, foreignCode, "Foreign disposal test " + suffix, "EUR");
+        long foreignEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(foreignCode)).findFirst().orElseThrow().id();
+        int auditsBefore = auditCount();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> workflow.postDisposal(ADMIN, foreignEntityId, assetId, disposal.id(), request));
+
+        assertEquals(0, journalCount("FA-DISPOSAL", sourceReference));
+        assertEquals(0, journalCount("ASSET-DISPOSAL-AR", "D" + ENTITY_ID + "-" + disposal.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.assetDisposalReceivableForDisposal(ADMIN, ENTITY_ID, disposal.id()));
+        assertEquals(4, assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).size());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, ENTITY_ID, assetId).ledgerStatus());
+        assertEquals(auditsBefore, auditCount());
+    }
+
+    /** Finance examples 013 and 018: positive proceeds can recognize a loss; zero proceeds create no receivable. */
+    @Test
+    void positiveLossAndZeroProceedsDisposalsUseOnlyTheirExactJournalVectors() {
+        long lossAssetId = impairedDisposalAsset("loss");
+        long buyerId = buyerAccount();
+        AssetDisposalPreview lossDisposal = confirmedDisposal(lossAssetId, "loss", new BigDecimal("140.00"), APR_30);
+        AssetDisposalProceedsRequest lossRequest = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-013", taxCategory);
+        FixedAssetPostingResult lossResult = workflow.postDisposal(ADMIN, ENTITY_ID, lossAssetId,
+                lossDisposal.id(), lossRequest);
+        AssetDisposalReceivable lossReceivable = receivables.assetDisposalReceivableForDisposal(
+                ADMIN, ENTITY_ID, lossDisposal.id());
+
+        assertEquals(new BigDecimal("140.00"), lossReceivable.netProceeds());
+        assertEquals(new BigDecimal("28.00"), lossReceivable.taxAmount());
+        assertEquals(new BigDecimal("168.00"), lossReceivable.grossAmount());
+        assertDisposalJournal(lossResult, lossAssetId, lossDisposal.id(), APR_30, new BigDecimal("910.00"),
+                new BigDecimal("100.00"), new BigDecimal("140.00"), BigDecimal.ZERO, new BigDecimal("50.00"));
+
+        long zeroNbvAssetId = fullyDepreciatedDisposalAsset("zero-nbv");
+        AssetDisposalPreview zeroNbvDisposal = confirmedDisposal(zeroNbvAssetId, "zero-nbv",
+                new BigDecimal("350.00"));
+        AssetDisposalProceedsRequest zeroNbvRequest = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-ZERO-NBV", taxCategory);
+        FixedAssetPostingResult zeroNbvResult = workflow.postDisposal(ADMIN, ENTITY_ID, zeroNbvAssetId,
+                zeroNbvDisposal.id(), zeroNbvRequest);
+        AssetLedgerPosting zeroNbvEvidence = assets.ledgerPostings(ADMIN, ENTITY_ID, zeroNbvAssetId).stream()
+                .filter(posting -> posting.eventType() == AssetLedgerPostingEventType.DISPOSAL)
+                .findFirst().orElseThrow();
+        assertEquals(new BigDecimal("0.00"), zeroNbvResult.amount());
+        assertEquals(new BigDecimal("0.00"), zeroNbvEvidence.eventAmount());
+        assertEquals(new BigDecimal("350.00"), zeroNbvEvidence.disposalFacts().gain());
+        assertDisposalJournal(zeroNbvResult, zeroNbvAssetId, zeroNbvDisposal.id(), MAR_31,
+                new BigDecimal("1200.00"), BigDecimal.ZERO, new BigDecimal("350.00"),
+                new BigDecimal("350.00"), BigDecimal.ZERO);
+
+        long zeroAssetId = disposalAsset("zero");
+        AssetDisposalPreview zeroDisposal = confirmedDisposal(zeroAssetId, "zero", BigDecimal.ZERO);
+        AssetDisposalProceedsRequest invalidRequest = new AssetDisposalProceedsRequest(buyerId,
+                "SHOULD-NOT-BE-USED", taxCategory);
+        assertThrows(IllegalArgumentException.class, () -> workflow.postDisposal(ADMIN, ENTITY_ID, zeroAssetId,
+                zeroDisposal.id(), invalidRequest));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.assetDisposalReceivableForDisposal(ADMIN, ENTITY_ID, zeroDisposal.id()));
+        String zeroSourceReference = "ASSET:" + zeroAssetId + ":DISPOSAL:" + zeroDisposal.id();
+        assertEquals(0, journalCount("FA-DISPOSAL", zeroSourceReference));
+
+        FixedAssetPostingResult zeroResult = workflow.postDisposal(ADMIN, ENTITY_ID, zeroAssetId, zeroDisposal.id());
+        assertEquals(0, zeroResult.invoiceId());
+        assertEquals(0, zeroResult.apJournalId());
+        assertEquals(new BigDecimal("300.00"), zeroResult.amount());
+        assertFalse(zeroResult.apPostedByWorkflow());
+        assertDisposalJournal(zeroResult, zeroAssetId, zeroDisposal.id(), MAR_31, new BigDecimal("900.00"),
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, new BigDecimal("300.00"));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.assetDisposalReceivableForDisposal(ADMIN, ENTITY_ID, zeroDisposal.id()));
+        assertEquals(zeroResult, workflow.postDisposal(ADMIN, ENTITY_ID, zeroAssetId, zeroDisposal.id()));
+    }
+
+    /** Failure after Assets writes rolls back both journals, the receivable, evidence and audit events. */
+    @Test
+    void failureAfterDisposalEvidenceRollsBackEveryOwnerAndAllowsRetry() {
+        long assetId = disposalAsset("rollback");
+        long buyerId = buyerAccount();
+        AssetDisposalPreview disposal = confirmedDisposal(assetId, "rollback", new BigDecimal("350.00"));
+        AssetDisposalProceedsRequest request = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-ROLLBACK", taxCategory);
+        String sourceReference = "ASSET:" + assetId + ":DISPOSAL:" + disposal.id();
+        int auditsBefore = auditCount();
+
+        FixedAssetPostingTestApplication.failAfter("recordLedgerPosting");
+        IllegalStateException failure = assertThrows(IllegalStateException.class,
+                () -> workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request));
+        assertEquals("Injected failure after recordLedgerPosting", failure.getMessage());
+        FixedAssetPostingTestApplication.clearFault();
+
+        assertEquals(0, journalCount("FA-DISPOSAL", sourceReference));
+        assertEquals(0, journalCount("ASSET-DISPOSAL-AR", "D" + ENTITY_ID + "-" + disposal.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.assetDisposalReceivableForDisposal(ADMIN, ENTITY_ID, disposal.id()));
+        assertEquals(4, assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).size());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, ENTITY_ID, assetId).ledgerStatus());
+        assertEquals(auditsBefore, auditCount());
+
+        FixedAssetPostingResult retried = workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request);
+        assertEquals(1, journalCount("FA-DISPOSAL", sourceReference));
+        assertEquals(1, journalCount("ASSET-DISPOSAL-AR", "D" + ENTITY_ID + "-" + disposal.id()));
+        assertEquals(AssetLedgerStatus.DISPOSAL_POSTED, assets.asset(ADMIN, ENTITY_ID, assetId).ledgerStatus());
+        assertTrue(auditCount() > auditsBefore);
+        assertEquals(0, retried.amount().compareTo(new BigDecimal("300.00")));
+    }
+
+    /** A closed disposal period rolls back the positive-proceeds invoice draft and every coupled write. */
+    @Test
+    void closedPeriodRejectsDisposalWithoutPartialReceivablesOrAssetsEffects() {
+        long assetId = disposalAssetInYear("closed", 2025, "FC-CL-" + suffix);
+        long buyerId = buyerAccount();
+        AssetDisposalPreview disposal = confirmedDisposal(assetId, "closed", new BigDecimal("350.00"),
+                LocalDate.of(2025, 3, 31));
+        AssetDisposalProceedsRequest request = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-CLOSED", taxCategory);
+        String sourceReference = "ASSET:" + assetId + ":DISPOSAL:" + disposal.id();
+        long periodId = platform.fiscalPeriods(ADMIN, ENTITY_ID).stream()
+                .filter(period -> period.name().equals("FC-CL-" + suffix)).findFirst().orElseThrow().id();
+        platform.closeFiscalPeriod(ADMIN, ENTITY_ID, periodId);
+        int auditsBefore = auditCount();
+
+        assertThrows(RuntimeException.class,
+                () -> workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request));
+
+        assertEquals(0, journalCount("FA-DISPOSAL", sourceReference));
+        assertEquals(0, journalCount("ASSET-DISPOSAL-AR", "D" + ENTITY_ID + "-" + disposal.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.assetDisposalReceivableForDisposal(ADMIN, ENTITY_ID, disposal.id()));
+        assertEquals(4, assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).size());
+        assertEquals(AssetLedgerStatus.POSTED, assets.asset(ADMIN, ENTITY_ID, assetId).ledgerStatus());
+        assertEquals(auditsBefore, auditCount());
+    }
+
+    /** The entity lock serializes identical disposal calls into one receivable and one asset journal. */
+    @Test
+    void concurrentIdenticalDisposalRequestsReturnOneCommittedResult() throws Exception {
+        long assetId = disposalAsset("concurrent");
+        long buyerId = buyerAccount();
+        AssetDisposalPreview disposal = confirmedDisposal(assetId, "concurrent", new BigDecimal("350.00"));
+        AssetDisposalProceedsRequest request = new AssetDisposalProceedsRequest(buyerId,
+                "SALE-" + suffix + "-CONCURRENT", taxCategory);
+        String sourceReference = "ASSET:" + assetId + ":DISPOSAL:" + disposal.id();
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try {
+            List<Future<FixedAssetPostingResult>> futures = List.of(
+                    executor.submit(() -> {
+                        start.await();
+                        return workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request);
+                    }),
+                    executor.submit(() -> {
+                        start.await();
+                        return workflow.postDisposal(ADMIN, ENTITY_ID, assetId, disposal.id(), request);
+                    }));
+            start.countDown();
+            FixedAssetPostingResult first = futures.getFirst().get(60, TimeUnit.SECONDS);
+            FixedAssetPostingResult second = futures.getLast().get(60, TimeUnit.SECONDS);
+
+            assertEquals(first, second);
+            assertEquals(1, journalCount("FA-DISPOSAL", sourceReference));
+            assertEquals(1, journalCount("ASSET-DISPOSAL-AR", "D" + ENTITY_ID + "-" + disposal.id()));
+            assertEquals(1, assets.ledgerPostings(ADMIN, ENTITY_ID, assetId).stream()
+                    .filter(posting -> posting.eventType() == AssetLedgerPostingEventType.DISPOSAL).count());
+        } finally {
+            executor.shutdownNow();
+        }
     }
 
     /** An exact retry replays the stored charge: no second journal, evidence or audit. */
@@ -680,8 +968,14 @@ class FixedAssetChargeWorkflowTest {
 
     private long capitalizedAsset(String scenario, BigDecimal cost, BigDecimal residual, LocalDate acquiredOn,
                                   LocalDate invoiceDate) {
-        long assetId = asset(cost, scenario, residual, acquiredOn);
-        String reference = "FC-INV-" + suffix + "-" + scenario;
+        return capitalizedAsset(scenario, cost, residual, acquiredOn, invoiceDate, 60,
+                DepreciationMethod.DECLINING_BALANCE);
+    }
+
+    private long capitalizedAsset(String scenario, BigDecimal cost, BigDecimal residual, LocalDate acquiredOn,
+                                  LocalDate invoiceDate, int usefulLifeMonths, DepreciationMethod method) {
+        long assetId = asset(cost, scenario, residual, acquiredOn, usefulLifeMonths, method);
+        String reference = "FC-INV-" + suffix + "-" + scenario.toUpperCase(Locale.ROOT);
         long invoiceId = payables.createExpenseInvoice(ADMIN, ENTITY_ID, reference, reference + "-KEY", supplierId,
                 invoiceDate, reference + "-SUP", "EUR", "Fictional equipment purchase",
                 List.of(new ExpenseLineRequest("Fictional workshop press", cost, taxCategory)));
@@ -696,7 +990,12 @@ class FixedAssetChargeWorkflowTest {
     }
 
     private long asset(BigDecimal cost, String scenario, BigDecimal residual, LocalDate acquiredOn) {
-        String code = suffix + "-" + scenario + "-" + RUN.incrementAndGet();
+        return asset(cost, scenario, residual, acquiredOn, 60, DepreciationMethod.DECLINING_BALANCE);
+    }
+
+    private long asset(BigDecimal cost, String scenario, BigDecimal residual, LocalDate acquiredOn,
+                       int usefulLifeMonths, DepreciationMethod method) {
+        String code = suffix + "-" + scenario.toUpperCase(Locale.ROOT) + "-" + RUN.incrementAndGet();
         catalog.createFamily(ADMIN, ENTITY_ID, "FCF-" + code, "Fictional asset family");
         catalog.createCategory(ADMIN, ENTITY_ID, "FCC-" + code, "Fictional asset category", null);
         try {
@@ -709,10 +1008,134 @@ class FixedAssetChargeWorkflowTest {
                 BigDecimal.ZERO, "", Map.of());
         catalog.changeLifecycle(ADMIN, ENTITY_ID, skuId, CatalogLifecycle.ACTIVE);
         long assetId = assets.registerAcquisition(ADMIN, ENTITY_ID, "FC-AST-" + code, skuId, null,
-                "SUPPLIER-TEXT-" + code, acquiredOn, cost, residual, 60, DepreciationMethod.DECLINING_BALANCE,
-                new BigDecimal("24"), null, "fc-asset-" + code);
+                "SUPPLIER-TEXT-" + code, acquiredOn, cost, residual, usefulLifeMonths, method,
+                method == DepreciationMethod.DECLINING_BALANCE ? new BigDecimal("24") : null,
+                null, "fc-asset-" + code);
         assets.activateAsset(ADMIN, ENTITY_ID, assetId, acquiredOn, "In service for charge tests");
         return assetId;
+    }
+
+    private long disposalAsset(String scenario) {
+        return disposalAssetInYear(scenario, 2026, "FC-FY26");
+    }
+
+    private long disposalAssetInYear(String scenario, int year, String periodName) {
+        LocalDate yearStart = LocalDate.of(year, 1, 1);
+        if (platform.fiscalPeriods(ADMIN, ENTITY_ID).stream().noneMatch(period -> period.name().equals(periodName))) {
+            platform.createFiscalPeriod(ADMIN, ENTITY_ID, periodName, yearStart, LocalDate.of(year, 12, 31));
+        }
+        long assetId = capitalizedAsset(scenario, new BigDecimal("1200.00"), BigDecimal.ZERO, yearStart,
+                LocalDate.of(year, 1, 5), 4, DepreciationMethod.STRAIGHT_LINE);
+        LocalDate[][] periods = {{yearStart, LocalDate.of(year, 1, 31)},
+                {LocalDate.of(year, 2, 1), LocalDate.of(year, 2, 28)},
+                {LocalDate.of(year, 3, 1), LocalDate.of(year, 3, 31)}};
+        for (int index = 0; index < periods.length; index++) {
+            DepreciationPreview preview = approvedDepreciation(assetId, periods[index][0], periods[index][1],
+                    "disposal-" + scenario + "-" + index);
+            assertEquals(new BigDecimal("300.00"), preview.depreciationAmount());
+            workflow.postDepreciation(ADMIN, ENTITY_ID, assetId, preview.id());
+        }
+        return assetId;
+    }
+
+    private long impairedDisposalAsset(String scenario) {
+        long assetId = capitalizedAsset(scenario, new BigDecimal("1200.00"), BigDecimal.ZERO, JAN_1,
+                LocalDate.of(2026, 1, 5), 5, DepreciationMethod.STRAIGHT_LINE);
+        LocalDate[][] periods = {{JAN_1, JAN_31}, {FEB_1, FEB_28}, {MAR_1, MAR_31}};
+        for (int index = 0; index < periods.length; index++) {
+            DepreciationPreview preview = approvedDepreciation(assetId, periods[index][0], periods[index][1],
+                    "impaired-disposal-" + scenario + "-" + index);
+            assertEquals(new BigDecimal("240.00"), preview.depreciationAmount());
+            workflow.postDepreciation(ADMIN, ENTITY_ID, assetId, preview.id());
+        }
+        AssetImpairmentPreview impairment = assets.recordImpairment(ADMIN, ENTITY_ID, assetId, APR_1,
+                new BigDecimal("100.00"), "FC-IMP-" + suffix + "-DISPOSAL", "Fictional disposal impairment",
+                "FC-IMPAIRMENT-" + suffix + "-DISPOSAL");
+        assets.approveImpairmentPreview(ADMIN, ENTITY_ID, impairment.id());
+        workflow.postImpairment(ADMIN, ENTITY_ID, assetId, impairment.id());
+        DepreciationPreview april = approvedDepreciation(assetId, APR_1, APR_30, "impaired-disposal-" + scenario);
+        assertEquals(new BigDecimal("190.00"), april.depreciationAmount());
+        workflow.postDepreciation(ADMIN, ENTITY_ID, assetId, april.id());
+        return assetId;
+    }
+
+    private long fullyDepreciatedDisposalAsset(String scenario) {
+        long assetId = capitalizedAsset(scenario, new BigDecimal("1200.00"), BigDecimal.ZERO, JAN_1,
+                LocalDate.of(2026, 1, 5), 3, DepreciationMethod.STRAIGHT_LINE);
+        LocalDate[][] periods = {{JAN_1, JAN_31}, {FEB_1, FEB_28}, {MAR_1, MAR_31}};
+        for (int index = 0; index < periods.length; index++) {
+            DepreciationPreview preview = approvedDepreciation(assetId, periods[index][0], periods[index][1],
+                    "zero-nbv-disposal-" + scenario + "-" + index);
+            assertEquals(new BigDecimal("400.00"), preview.depreciationAmount());
+            workflow.postDepreciation(ADMIN, ENTITY_ID, assetId, preview.id());
+        }
+        return assetId;
+    }
+
+    private AssetDisposalPreview confirmedDisposal(long assetId, String scenario, BigDecimal proceeds) {
+        return confirmedDisposal(assetId, scenario, proceeds, MAR_31);
+    }
+
+    private AssetDisposalPreview confirmedDisposal(long assetId, String scenario, BigDecimal proceeds,
+                                                    LocalDate effectiveOn) {
+        var review = assets.reviewDisposal(ADMIN, ENTITY_ID, assetId, effectiveOn, proceeds);
+        String reference = "FC-DSP-" + suffix + "-" + scenario.toUpperCase(Locale.ROOT);
+        return assets.confirmDisposal(ADMIN, ENTITY_ID, assetId, effectiveOn, proceeds,
+                reference, "Fictional disposal for Workflow test",
+                "FC-DISPOSAL-" + suffix + "-" + scenario.toUpperCase(Locale.ROOT), review.revision());
+    }
+
+    private long buyerAccount() {
+        return crm.createAccount(ADMIN, ENTITY_ID, "FC-BUY-" + suffix, "Disposal buyer " + suffix,
+                org.kitchensink.erp.crm.api.AccountType.ORGANIZATION, null, "FC-CUSTOMER-" + suffix, null);
+    }
+
+    private void assertDisposalJournal(FixedAssetPostingResult result, long assetId, long disposalId,
+                                       LocalDate postingDate,
+                                       BigDecimal depreciation, BigDecimal impairment, BigDecimal proceeds,
+                                       BigDecimal gain, BigDecimal loss) {
+        JournalEntry journal = accounting.journal(ADMIN, ENTITY_ID, result.reclassJournalId());
+        assertEquals("FA-DISPOSAL", journal.sourceType());
+        assertEquals("ASSET:" + assetId + ":DISPOSAL:" + disposalId, journal.sourceReference());
+        assertEquals(postingDate, journal.journalDate());
+        assertEquals("FAD" + Long.toString(result.id(), 36).toUpperCase(), journal.reference());
+        BigDecimal netBookValue = new BigDecimal("1200.00").subtract(depreciation).subtract(impairment);
+        assertEquals(0, result.amount().compareTo(netBookValue));
+        assertJournalLine(journal, AccountRole.ACCUMULATED_DEPRECIATION, depreciation, BigDecimal.ZERO);
+        assertJournalLine(journal, AccountRole.ACCUMULATED_IMPAIRMENT, impairment, BigDecimal.ZERO);
+        assertJournalLine(journal, AccountRole.ASSET_DISPOSAL_CLEARING, proceeds, BigDecimal.ZERO);
+        assertJournalLine(journal, AccountRole.ASSET_DISPOSAL_LOSS, loss, BigDecimal.ZERO);
+        assertJournalLine(journal, AccountRole.FIXED_ASSET_COST, BigDecimal.ZERO, new BigDecimal("1200.00"));
+        assertJournalLine(journal, AccountRole.ASSET_DISPOSAL_GAIN, BigDecimal.ZERO, gain);
+        int expectedLines = (int) List.of(depreciation, impairment, proceeds, gain, loss,
+                        new BigDecimal("1200.00")).stream().filter(amount -> amount.signum() > 0).count();
+        assertEquals(expectedLines, journal.lines().size());
+        BigDecimal debits = journal.lines().stream().map(JournalLine::debit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal credits = journal.lines().stream().map(JournalLine::credit).reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(0, debits.compareTo(credits));
+    }
+
+    private void assertReceivableJournal(AssetDisposalReceivable receivable) {
+        JournalEntry journal = accounting.journal(ADMIN, ENTITY_ID, receivable.journalId());
+        assertEquals("ASSET-DISPOSAL-AR", journal.sourceType());
+        assertEquals(receivable.reference(), journal.sourceReference());
+        assertEquals(MAR_31, journal.journalDate());
+        assertJournalLine(journal, AccountRole.ACCOUNTS_RECEIVABLE, receivable.grossAmount(), BigDecimal.ZERO);
+        assertJournalLine(journal, AccountRole.ASSET_DISPOSAL_CLEARING, BigDecimal.ZERO, receivable.netProceeds());
+        assertJournalLine(journal, AccountRole.OUTPUT_VAT, BigDecimal.ZERO, receivable.taxAmount());
+        assertEquals(3, journal.lines().size());
+    }
+
+    private void assertJournalLine(JournalEntry journal, AccountRole role, BigDecimal debit, BigDecimal credit) {
+        long accountId = accounting.requireMappedAccount(ADMIN, ENTITY_ID, role).id();
+        List<JournalLine> lines = journal.lines().stream().filter(line -> line.accountId() == accountId).toList();
+        if (debit.signum() == 0 && credit.signum() == 0) {
+            assertTrue(lines.isEmpty(), role.name());
+            return;
+        }
+        assertEquals(1, lines.size(), role.name());
+        assertEquals(0, debit.compareTo(lines.getFirst().debit()), role.name());
+        assertEquals(0, credit.compareTo(lines.getFirst().credit()), role.name());
     }
 
     private int chargeRows(long assetId) {

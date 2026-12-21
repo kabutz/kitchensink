@@ -76,6 +76,43 @@ limit under the order lock. This is an authorization only: it does not receive
 stock, create a credit note or refund money. Those downstream effects belong
 to Workflow prompt 23.
 
+## Customer commitments
+
+An administrator may record one simulated in-app customer commitment when the
+current CRM credit status is APPROVED; the Sales order may remain ON_HOLD until
+the separate hold-release command. The append-only event captures the
+customer-promised date, entity time zone, accepted and Sales-recorded instants,
+and every order line's quantity and unit. When Catalog can resolve conversion,
+each line also snapshots its product-base quantity and unit; otherwise both
+base fields remain null. Exact entity-scoped request retries are idempotent; no
+external document reference is recorded and
+the Sales order status and quantities do not change.
+
+Customer-accepted amendments append a complete replacement line snapshot;
+customer cancellations append selected line quantities and available base
+snapshots. Both affect the effective commitment only when acceptance and Sales
+recording occur before the previous promised date begins in its captured time
+zone. Late events are
+retained as ineffective history and do not change Sales lifecycle or quantities.
+Existing orders are not backfilled with inferred customer commitments.
+
+`SalesService.searchOrderPromiseEvidence` exposes a bounded, deterministic
+order/event/line history read. It includes orders created by the inclusive
+`asOf` cutoff, every promise event whose customer-accepted and Sales-recorded
+instants are also at or before that cutoff, and one `NO_PROMISE` row for an
+order without visible commitment evidence. A null token starts page zero;
+the returned UUID token binds the actor, entity, exact cutoff and committed
+Sales watermark for 30 minutes. New orders and commitment events receive a
+transaction-serialized watermark so an in-flight write or a later write cannot
+shift pages; legacy rows remain at watermark zero. This Sales-owned read does
+not query another module or add a Reporting screen.
+
+The public accepted-quote cohort API reads Quotations acceptance history, and
+the Sales conversion API counts linked order creation instants for the accepted
+revision in the exact 30-day observation window and through the supplied
+inclusive cutoff. These bounded module APIs do not add a Reporting screen or
+read another module's tables.
+
 ## Calculations
 
 Money uses EUR or the selected Pricing book currency, two decimal places and
@@ -113,7 +150,7 @@ All routes are local,
 entity-scoped and use the repository's persona model; personas are not
 production authentication.
 
-Migrations V09001 and V09002 own the Sales schema. SA-001 through SA-013 in
+Migrations V09001 through V09005 own the Sales schema. SA-001 through SA-019 in
 `docs/business-rules.md` link the rules to service/database, MVC and packaged
 distribution tests. Schema and ownership are listed in
 `docs/data-dictionary.md` and `docs/data-ownership.md`; the integration

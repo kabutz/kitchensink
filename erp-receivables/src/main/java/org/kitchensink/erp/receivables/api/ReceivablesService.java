@@ -26,6 +26,55 @@ public interface ReceivablesService {
                             List<ReceivableInvoiceLineRequest> lines);
 
     /**
+     * Creates a Sales invoice with the billable order lines and one caller-supplied captured shipping line.
+     * Shipping amounts and tax evidence are retained as snapshots; they are not resolved or recalculated from Pricing.
+     * Net, tax and gross must balance, and the shipping currency must equal the Sales order currency.
+     * The source key covers the order lines and shipping snapshot together, so changed retries conflict.
+     *
+     * @param actor administrator creating the invoice draft
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param sourceKey entity-scoped idempotency key shared with Sales invoice creation
+     * @param salesOrderId Sales order whose billable quantities are invoiced
+     * @param invoiceDate explicit invoice date
+     * @param lines billable Sales order lines
+     * @param shippingCharge captured shipping amounts, currency and tax evidence
+     * @return existing or newly created invoice ID for an identical source payload
+     * @throws IllegalArgumentException if the order, currency, captured amounts or tax evidence are invalid,
+     *         or the source key is reused with a different payload
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createSalesInvoiceWithShipping(Actor actor, long entityId, String reference, String sourceKey,
+                                        long salesOrderId, LocalDate invoiceDate,
+                                        List<ReceivableInvoiceLineRequest> lines,
+                                        ReceivableSalesShippingCharge shippingCharge);
+
+    /**
+     * Creates a Sales invoice with caller-captured net, tax and gross amounts for each billable order line,
+     * plus one captured shipping line. The line amounts are retained as supplied rather than recalculated
+     * from Sales prices or Pricing rules. Sales still supplies line identity, tax snapshots and billable
+     * quantities. The source key is shared with the other Sales invoice methods and includes every captured
+     * line and shipping amount; the combined invoice totals must balance for posting.
+     *
+     * @param actor administrator creating the invoice draft
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param sourceKey entity-scoped idempotency key shared with Sales invoice creation
+     * @param salesOrderId Sales order whose billable quantities are invoiced
+     * @param invoiceDate explicit invoice date
+     * @param lines billable Sales order lines and their captured transaction-currency amounts
+     * @param shippingCharge captured shipping amounts, currency and tax evidence
+     * @return existing or newly created invoice ID for an identical source payload
+     * @throws IllegalArgumentException if the order, currency, captured amounts or tax evidence are invalid,
+     *         or the source key is reused with a different payload
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createSalesInvoiceWithCapturedLineAmounts(Actor actor, long entityId, String reference, String sourceKey,
+                                                   long salesOrderId, LocalDate invoiceDate,
+                                                   List<ReceivableSalesInvoiceLine> lines,
+                                                   ReceivableSalesShippingCharge shippingCharge);
+
+    /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
      * A foreign-currency draft may be retained, but posting requires the entity's functional
      * currency. Idempotent on entity + sourceKey for an identical payload, including the reference.
@@ -184,6 +233,26 @@ public interface ReceivablesService {
     ReceivablesPage<ReceivableCreditNote> searchCreditNotes(Actor actor, long entityId, String text,
                                                             ReceivableCreditStatus status,
                                                             int page, int size);
+
+    /**
+     * Reads posted credit and debit notes against posted {@code SUBSCRIPTION} invoices, filtered by the
+     * inclusive note-document date range. Results are ordered newest first and include Accounting posting
+     * evidence; {@code journalPostedAt} is the immutable original posting timestamp, while
+     * {@code journalReversed} reflects a later reversal of that posting.
+     *
+     * @param actor persona allowed to read the entity's Receivables records
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first note-document date
+     * @param toDate inclusive last note-document date
+     * @param page zero-based page index
+     * @param size page size from 1 through 100
+     * @return bounded mixed page of posted Subscription invoice adjustments
+     * @throws IllegalArgumentException if the range is null/reversed, page is negative, or size is outside 1–100
+     * @throws SecurityException if the actor cannot read the entity
+     * @throws IllegalStateException if a posted note has inconsistent Accounting posting evidence
+     */
+    ReceivablesPage<ReceivableSubscriptionInvoiceAdjustment> searchPostedSubscriptionInvoiceAdjustments(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size);
 
     /**
      * Posts a draft credit note (Dr REVENUE / Dr OUTPUT_VAT / Cr AR), reduces invoice open balance

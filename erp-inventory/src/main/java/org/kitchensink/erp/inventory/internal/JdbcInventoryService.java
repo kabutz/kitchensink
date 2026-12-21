@@ -46,6 +46,8 @@ import org.kitchensink.erp.inventory.api.InventoryReservation;
 import org.kitchensink.erp.inventory.api.InventoryReservationAllocation;
 import org.kitchensink.erp.inventory.api.InventorySerial;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventorySupplierReturnAllocation;
+import org.kitchensink.erp.inventory.api.InventorySupplierReturnResult;
 import org.kitchensink.erp.inventory.api.InventoryTraceCompleteness;
 import org.kitchensink.erp.inventory.api.InventoryTraceEntry;
 import org.kitchensink.erp.inventory.api.InventoryTracePage;
@@ -368,10 +370,12 @@ public class JdbcInventoryService implements InventoryService {
                 long batchId = ensureBatch(entityId, sku, batchCode, line.expiresOn(), serialCode,
                         line.unitCost());
                 addBalance(entityId, receipt.binId(), sku.id(), batchId, quantityPerBatch, BigDecimal.ZERO);
+                int movementLineNumber = ++movementLine;
                 long layerId = createLayer(entityId, receipt.binId(), sku.id(), batchId,
-                        null, null, quantityPerBatch, line.unitCost());
+                        movementId, movementLineNumber, quantityPerBatch, line.unitCost());
+                linkReceiptLayer(entityId, layerId, receiptId, line.lineNumber());
                 BigDecimal value = money(quantityPerBatch.multiply(line.unitCost()));
-                insertMovementLine(entityId, movementId, ++movementLine, sku, sku.unitCode(),
+                insertMovementLine(entityId, movementId, movementLineNumber, sku, sku.unitCode(),
                         null, receipt.binId(), batchId, batchCode, serialCode, quantityPerBatch,
                         line.unitCost(), value, line.memo(), null, null);
                 setSerialState(entityId, sku.id(), batchId, serialCode, "AVAILABLE", receipt.binId(),
@@ -1349,6 +1353,95 @@ public class JdbcInventoryService implements InventoryService {
 
     @Override
     @Transactional
+    public InventorySupplierReturnResult issueSupplierReturn(Actor actor, long entityId, long supplierReturnId,
+                                                               long inventoryReceiptId, int receiptLineNumber,
+                                                               BigDecimal baseQuantity, List<String> serialNumbers,
+                                                               LocalDate date, String reason) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        if (supplierReturnId < 1 || inventoryReceiptId < 1 || receiptLineNumber < 1) {
+            throw new IllegalArgumentException("Supplier return and source receipt identifiers must be positive.");
+        }
+        BigDecimal quantity = positiveQuantity(baseQuantity, "supplier-return quantity");
+        LocalDate returnedOn = requiredDate(date, "supplier-return date");
+        String note = required(reason, 240, "supplier-return reason");
+        List<String> serials = supplierReturnSerials(serialNumbers);
+        SupplierReturnHeader prior = supplierReturnHeader(entityId, supplierReturnId);
+        if (prior != null) {
+            InventorySupplierReturnResult result = supplierReturnResult(entityId, prior);
+            verifySupplierReturnRetry(prior, result, inventoryReceiptId, receiptLineNumber,
+                    quantity, returnedOn, note, serials);
+            return result;
+        }
+
+        InventoryReceipt receipt = receipt(actor, entityId, inventoryReceiptId);
+        if (!"POSTED".equals(receipt.status())) {
+            throw new IllegalArgumentException("Supplier return requires a posted Inventory receipt.");
+        }
+        if (returnedOn.isBefore(receipt.receiptDate())) {
+            throw new IllegalArgumentException("Supplier-return date cannot precede the source receipt.");
+        }
+        InventoryReceiptLine sourceLine = receipt.lines().stream()
+                .filter(line -> line.lineNumber() == receiptLineNumber).findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Source receipt line not found."));
+        List<SupplierReturnSourceLayer> sourceLayers = supplierReturnSourceLayers(
+                entityId, inventoryReceiptId, receiptLineNumber);
+        if (sourceLayers.isEmpty()) {
+            throw new IllegalArgumentException("Source receipt line has no verified FIFO-layer lineage.");
+        }
+        InventoryMovement sourceMovement = findMovement(entityId, "RECEIPT", Long.toString(inventoryReceiptId));
+        if (sourceMovement == null) {
+            throw new IllegalStateException("Posted Inventory receipt has no source movement.");
+        }
+        validateSupplierReturnSourceLayers(receipt, sourceLine, sourceMovement, sourceLayers);
+        List<SupplierReturnSourceLayer> selectedLayers = selectSupplierReturnLayers(
+                sourceLine, quantity, serials, sourceLayers);
+        bin(actor, entityId, receipt.binId(), true);
+        for (SupplierReturnSourceLayer layer : selectedLayers) {
+            BigDecimal layerQuantity = sourceLine.serialNumbers().isEmpty() ? quantity : BigDecimal.ONE;
+            if (layer.binId() != receipt.binId() || layer.quantityRemaining().compareTo(layerQuantity) < 0) {
+                throw new IllegalArgumentException("Requested quantity is no longer available on its original FIFO layer.");
+            }
+            validateSupplierReturnLayerAvailability(entityId, layer, layerQuantity);
+        }
+
+        String reference = "SUPRET-" + supplierReturnId;
+        long movementId;
+        try {
+            movementId = createMovement(actor, entityId, reference, "SUPPLIER_RETURN",
+                    Long.toString(supplierReturnId), returnedOn, note);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalStateException("Supplier-return movement exists without its source record.", ex);
+        }
+        jdbc.update("INSERT INTO inventory_supplier_return (entity_id, supplier_return_id, inventory_receipt_id, "
+                        + "receipt_line_number, movement_id, quantity, returned_on, reason, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, supplierReturnId, inventoryReceiptId, receiptLineNumber, movementId,
+                quantity, returnedOn, note, actor.id());
+        CatalogSku sku = catalog.sku(actor, entityId, sourceLine.skuId());
+        int movementLineNumber = 0;
+        for (SupplierReturnSourceLayer layer : selectedLayers) {
+            BigDecimal layerQuantity = sourceLine.serialNumbers().isEmpty() ? quantity : BigDecimal.ONE;
+            CostResult cost = consumeSupplierReturnLayer(entityId, layer, layerQuantity);
+            int currentMovementLine = ++movementLineNumber;
+            insertMovementLine(entityId, movementId, currentMovementLine, sku, sourceLine.unitCode(),
+                    layer.binId(), null, layer.batchId(), layer.batchCode(), layer.serialCode(),
+                    layerQuantity, cost.unitCost(), cost.value(), note, null, null);
+            setSerialState(entityId, sku.id(), layer.batchId(), layer.serialCode(), "ISSUED", null,
+                    returnedOn, reference);
+            jdbc.update("INSERT INTO inventory_supplier_return_allocation (entity_id, supplier_return_id, "
+                            + "movement_id, movement_line_number, source_layer_id, quantity, unit_cost, "
+                            + "extended_cost) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, supplierReturnId, movementId, currentMovementLine,
+                    layer.id(), layerQuantity, cost.unitCost(), cost.value());
+        }
+        audit(actor, "Supplier stock issued from original receipt layer: " + reference);
+        return supplierReturnResult(entityId, new SupplierReturnHeader(supplierReturnId, inventoryReceiptId,
+                receiptLineNumber, movementId, quantity, returnedOn, note));
+    }
+
+    @Override
+    @Transactional
     public void establishWipSourceLink(Actor actor, long entityId, long issueMovementId, int issueLineNumber) {
         authorizeWrite(actor, entityId);
         if (issueMovementId < 1 || issueLineNumber < 1) {
@@ -1517,6 +1610,19 @@ public class JdbcInventoryService implements InventoryService {
         }
         return saveWipDisposition(actor, entityId, issueMovementId, issueLineNumber, workflowEventId,
                 InventoryWipDispositionKind.RETURN, quantity, hash, allocation, outcome, movementId);
+    }
+
+    @Override
+    public InventoryWipDispositionEvent wipDispositionEvent(Actor actor, long entityId, long workflowEventId,
+                                                              long issueMovementId, int issueLineNumber) {
+        authorizeRead(actor, entityId);
+        requirePositiveWipIdentity(workflowEventId, issueMovementId, issueLineNumber);
+        InventoryWipDispositionEvent event = findWipDispositionEvent(entityId, issueMovementId,
+                issueLineNumber, workflowEventId);
+        if (event == null) {
+            throw new IllegalArgumentException("WIP disposition event not found for this entity and source line.");
+        }
+        return event;
     }
 
     /** Historical physical return key; date/bin/reason are immutable movement snapshots. */
@@ -2516,6 +2622,16 @@ public class JdbcInventoryService implements InventoryService {
                 entityId, binId, skuId, batchId, movementId, lineNumber, quantity, quantity, value, unitCost);
     }
 
+    private void linkReceiptLayer(long entityId, long layerId, long receiptId, int receiptLineNumber) {
+        int changed = jdbc.update("UPDATE inventory_fifo_layer SET source_receipt_id = ?, "
+                        + "source_receipt_line_number = ? WHERE entity_id = ? AND id = ? "
+                        + "AND source_receipt_id IS NULL AND source_receipt_line_number IS NULL",
+                receiptId, receiptLineNumber, entityId, layerId);
+        if (changed != 1) {
+            throw new IllegalStateException("Inventory FIFO layer could not be linked to its receipt line.");
+        }
+    }
+
     private long createMovement(Actor actor, long entityId, String reference, String sourceType,
                                 String sourceReference, LocalDate date, String description) {
         return insertId("INSERT INTO inventory_movement (entity_id, reference, source_type, source_reference, "
@@ -2636,6 +2752,149 @@ public class JdbcInventoryService implements InventoryService {
                 .orElseThrow(() -> new IllegalArgumentException("Serial number is not registered for this SKU."));
     }
 
+    private List<String> supplierReturnSerials(List<String> serialNumbers) {
+        if (serialNumbers == null) {
+            throw new IllegalArgumentException("Supplier-return serial selection is required.");
+        }
+        List<String> serials = serialNumbers.stream().map(value -> serial(value)).toList();
+        if (serials.stream().distinct().count() != serials.size()) {
+            throw new IllegalArgumentException("Supplier-return serial numbers must be distinct.");
+        }
+        return serials;
+    }
+
+    private List<SupplierReturnSourceLayer> supplierReturnSourceLayers(long entityId, long receiptId,
+                                                                        int receiptLineNumber) {
+        return jdbc.query("SELECT l.id, l.bin_id, l.sku_id, l.batch_id, b.batch_code, b.serial_code, "
+                        + "l.source_movement_id, l.source_line_number, l.quantity_received, l.quantity_remaining, "
+                        + "l.value_remaining, l.unit_cost FROM inventory_fifo_layer l "
+                        + "JOIN inventory_batch b ON b.entity_id = l.entity_id AND b.sku_id = l.sku_id "
+                        + "AND b.id = l.batch_id WHERE l.entity_id = ? AND l.source_receipt_id = ? "
+                        + "AND l.source_receipt_line_number = ? ORDER BY l.id",
+                (rs, row) -> new SupplierReturnSourceLayer(rs.getLong("id"), rs.getLong("bin_id"),
+                        rs.getLong("sku_id"), rs.getLong("batch_id"), rs.getString("batch_code"),
+                        rs.getString("serial_code"), rs.getLong("source_movement_id"),
+                        rs.getInt("source_line_number"), rs.getBigDecimal("quantity_received"),
+                        rs.getBigDecimal("quantity_remaining"), rs.getBigDecimal("value_remaining"),
+                        rs.getBigDecimal("unit_cost")), entityId, receiptId, receiptLineNumber);
+    }
+
+    private void validateSupplierReturnSourceLayers(InventoryReceipt receipt, InventoryReceiptLine sourceLine,
+                                                     InventoryMovement sourceMovement,
+                                                     List<SupplierReturnSourceLayer> sourceLayers) {
+        BigDecimal received = BigDecimal.ZERO;
+        Set<String> serials = new HashSet<>();
+        for (SupplierReturnSourceLayer layer : sourceLayers) {
+            received = received.add(layer.quantityReceived());
+            InventoryMovementLine movementLine = sourceMovement.lines().stream()
+                    .filter(line -> line.lineNumber() == layer.sourceMovementLineNumber()).findFirst().orElse(null);
+            BigDecimal originalValue = money(layer.quantityReceived().multiply(layer.unitCost()));
+            if (layer.sourceMovementId() != sourceMovement.id() || movementLine == null
+                    || layer.binId() != receipt.binId() || layer.skuId() != sourceLine.skuId()
+                    || layer.quantityRemaining().compareTo(layer.quantityReceived()) > 0
+                    || layer.valueRemaining().compareTo(originalValue) > 0
+                    || layer.unitCost().compareTo(sourceLine.unitCost()) != 0
+                    || movementLine.fromBinId() != null || !Objects.equals(movementLine.toBinId(), receipt.binId())
+                    || movementLine.skuId() != sourceLine.skuId()
+                    || movementLine.quantity().compareTo(layer.quantityReceived()) != 0
+                    || movementLine.unitCost().compareTo(layer.unitCost()) != 0
+                    || movementLine.extendedCost().compareTo(originalValue) != 0
+                    || !movementLine.batchCode().equals(layer.batchCode())
+                    || !Objects.equals(movementLine.serialCode(), layer.serialCode())) {
+                throw new IllegalStateException("Receipt-line FIFO source lineage does not match its posted movement.");
+            }
+            if (layer.serialCode() != null && !serials.add(layer.serialCode())) {
+                throw new IllegalStateException("Receipt-line FIFO source lineage repeats a serial layer.");
+            }
+        }
+        if (received.compareTo(sourceLine.baseQuantity()) != 0) {
+            throw new IllegalStateException("Receipt-line FIFO source quantities do not reconcile.");
+        }
+        if (sourceLine.serialNumbers().isEmpty()) {
+            String expectedBatch = sourceLine.lotCode() == null ? BULK_BATCH : sourceLine.lotCode();
+            if (sourceLayers.size() != 1 || sourceLayers.getFirst().serialCode() != null
+                    || !sourceLayers.getFirst().batchCode().equals(expectedBatch)
+                    || sourceLayers.getFirst().quantityReceived().compareTo(sourceLine.baseQuantity()) != 0) {
+                throw new IllegalStateException("Receipt line has ambiguous original FIFO layers.");
+            }
+        } else if (sourceLayers.size() != sourceLine.serialNumbers().size()
+                || !serials.equals(new HashSet<>(sourceLine.serialNumbers()))
+                || sourceLayers.stream().anyMatch(layer -> layer.quantityReceived().compareTo(BigDecimal.ONE) != 0
+                || !layer.batchCode().equals(layer.serialCode()))) {
+            throw new IllegalStateException("Receipt-line serial FIFO source layers do not reconcile.");
+        }
+    }
+
+    private List<SupplierReturnSourceLayer> selectSupplierReturnLayers(InventoryReceiptLine sourceLine,
+                                                                        BigDecimal quantity,
+                                                                        List<String> serials,
+                                                                        List<SupplierReturnSourceLayer> layers) {
+        if (sourceLine.serialNumbers().isEmpty()) {
+            if (!serials.isEmpty()) {
+                throw new IllegalArgumentException("Only serialized source lines accept serial selections.");
+            }
+            if (layers.size() != 1) {
+                throw new IllegalStateException("Receipt line has ambiguous original FIFO layers.");
+            }
+            if (quantity.compareTo(layers.getFirst().quantityRemaining()) > 0) {
+                throw new IllegalArgumentException("Supplier return exceeds the remaining original FIFO layer.");
+            }
+            return layers;
+        }
+        if (serials.isEmpty() || quantity.compareTo(BigDecimal.valueOf(serials.size())) != 0
+                || !new HashSet<>(sourceLine.serialNumbers()).containsAll(serials)) {
+            throw new IllegalArgumentException("Serialized supplier-return quantity must match source serials.");
+        }
+        List<SupplierReturnSourceLayer> selected = layers.stream()
+                .filter(layer -> serials.contains(layer.serialCode())).toList();
+        if (selected.size() != serials.size()) {
+            throw new IllegalArgumentException("Requested serials are not on the original receipt line.");
+        }
+        return selected;
+    }
+
+    private void validateSupplierReturnLayerAvailability(long entityId, SupplierReturnSourceLayer layer,
+                                                           BigDecimal quantity) {
+        BalanceState balance = jdbc.query("SELECT on_hand, reserved, quality_held FROM inventory_balance "
+                        + "WHERE entity_id = ? AND bin_id = ? AND sku_id = ? AND batch_id = ?",
+                (rs, row) -> new BalanceState(rs.getBigDecimal("on_hand"), rs.getBigDecimal("reserved"),
+                        rs.getBigDecimal("quality_held")), entityId, layer.binId(), layer.skuId(), layer.batchId())
+                .stream().findFirst().orElseThrow(() ->
+                        new IllegalStateException("Original supplier-return layer has no stock balance."));
+        if (balance.reserved().signum() > 0 || balance.held().signum() > 0
+                || balance.onHand().compareTo(quantity) < 0
+                || balance.onHand().subtract(balance.reserved()).subtract(balance.held()).compareTo(quantity) < 0) {
+            throw new IllegalArgumentException("Original supplier-return layer is reserved, held, or unavailable.");
+        }
+    }
+
+    private CostResult consumeSupplierReturnLayer(long entityId, SupplierReturnSourceLayer layer,
+                                                   BigDecimal quantity) {
+        validateSupplierReturnLayerAvailability(entityId, layer, quantity);
+        if (layer.quantityRemaining().compareTo(quantity) < 0) {
+            throw new IllegalArgumentException("Supplier return exceeds the remaining original FIFO layer.");
+        }
+        BigDecimal value = quantity.compareTo(layer.quantityRemaining()) == 0 ? layer.valueRemaining()
+                : money(layer.valueRemaining().multiply(quantity)
+                .divide(layer.quantityRemaining(), 12, RoundingMode.HALF_UP));
+        int changed = jdbc.update("UPDATE inventory_fifo_layer SET quantity_remaining = quantity_remaining - ?, "
+                        + "value_remaining = value_remaining - ? WHERE entity_id = ? AND id = ? "
+                        + "AND quantity_remaining >= ? AND value_remaining >= ?",
+                quantity, value, entityId, layer.id(), quantity, value);
+        if (changed != 1) {
+            throw new IllegalStateException("Original supplier-return FIFO layer changed during posting.");
+        }
+        changed = jdbc.update("UPDATE inventory_balance SET on_hand = on_hand - ? WHERE entity_id = ? "
+                        + "AND bin_id = ? AND sku_id = ? AND batch_id = ? AND on_hand >= ? "
+                        + "AND on_hand - reserved - quality_held >= ?",
+                quantity, entityId, layer.binId(), layer.skuId(), layer.batchId(), quantity, quantity);
+        if (changed != 1) {
+            throw new IllegalStateException("Inventory balance changed during supplier-return posting.");
+        }
+        BigDecimal unitCost = value.divide(quantity, 6, RoundingMode.HALF_UP);
+        return new CostResult(quantity, value, unitCost);
+    }
+
     private CostResult consumeBatch(long entityId, long binId, long skuId, long batchId,
                                     BigDecimal quantity, boolean reserved) {
         BigDecimal qty = positiveQuantity(quantity, "consumption quantity");
@@ -2690,6 +2949,13 @@ public class JdbcInventoryService implements InventoryService {
 
     private record BalanceState(BigDecimal onHand, BigDecimal reserved, BigDecimal held) {}
     private record LayerState(long id, BigDecimal quantity, BigDecimal value, BigDecimal unitCost) {}
+    private record SupplierReturnHeader(long supplierReturnId, long receiptId, int receiptLineNumber,
+                                        long movementId, BigDecimal quantity, LocalDate returnedOn, String reason) {}
+    private record SupplierReturnSourceLayer(long id, long binId, long skuId, long batchId, String batchCode,
+                                             String serialCode, long sourceMovementId,
+                                             int sourceMovementLineNumber, BigDecimal quantityReceived,
+                                             BigDecimal quantityRemaining, BigDecimal valueRemaining,
+                                             BigDecimal unitCost) {}
 
     private void documentHistory(long entityId, String type, long id, String from, String to,
                                  Actor actor, String reason) {
@@ -2706,6 +2972,75 @@ public class JdbcInventoryService implements InventoryService {
                         + "AND source_reference = ?",
                 (rs, row) -> rs.getLong(1), entityId, sourceType, sourceReference).stream().findFirst().orElse(null);
         return id == null ? null : loadMovement(entityId, id);
+    }
+
+    private SupplierReturnHeader supplierReturnHeader(long entityId, long supplierReturnId) {
+        return jdbc.query("SELECT supplier_return_id, inventory_receipt_id, receipt_line_number, movement_id, "
+                        + "quantity, returned_on, reason FROM inventory_supplier_return "
+                        + "WHERE entity_id = ? AND supplier_return_id = ?",
+                (rs, row) -> new SupplierReturnHeader(rs.getLong("supplier_return_id"),
+                        rs.getLong("inventory_receipt_id"), rs.getInt("receipt_line_number"),
+                        rs.getLong("movement_id"), rs.getBigDecimal("quantity"),
+                        rs.getDate("returned_on").toLocalDate(), rs.getString("reason")),
+                entityId, supplierReturnId).stream().findFirst().orElse(null);
+    }
+
+    private InventorySupplierReturnResult supplierReturnResult(long entityId, SupplierReturnHeader header) {
+        InventoryMovement movement = findMovement(entityId, "SUPPLIER_RETURN",
+                Long.toString(header.supplierReturnId()));
+        if (movement == null || movement.id() != header.movementId()
+                || !movement.movementDate().equals(header.returnedOn())
+                || !movement.description().equals(header.reason())) {
+            throw new IllegalStateException("Supplier-return record has no matching physical movement.");
+        }
+        List<InventorySupplierReturnAllocation> allocations = jdbc.query(
+                "SELECT a.source_layer_id, a.movement_line_number, b.batch_code, b.serial_code, a.quantity, "
+                        + "a.unit_cost, a.extended_cost FROM inventory_supplier_return_allocation a "
+                        + "JOIN inventory_fifo_layer l ON l.entity_id = a.entity_id "
+                        + "AND l.id = a.source_layer_id AND l.source_receipt_id = ? "
+                        + "AND l.source_receipt_line_number = ? JOIN inventory_batch b ON b.entity_id = l.entity_id "
+                        + "AND b.sku_id = l.sku_id AND b.id = l.batch_id WHERE a.entity_id = ? "
+                        + "AND a.supplier_return_id = ? AND a.movement_id = ? ORDER BY a.movement_line_number",
+                (rs, row) -> new InventorySupplierReturnAllocation(rs.getLong("source_layer_id"),
+                        rs.getInt("movement_line_number"), rs.getString("batch_code"),
+                        rs.getString("serial_code"), rs.getBigDecimal("quantity"),
+                        rs.getBigDecimal("unit_cost"), rs.getBigDecimal("extended_cost")),
+                header.receiptId(), header.receiptLineNumber(), entityId,
+                header.supplierReturnId(), header.movementId());
+        BigDecimal quantity = BigDecimal.ZERO;
+        BigDecimal extendedCost = BigDecimal.ZERO.setScale(2);
+        for (InventorySupplierReturnAllocation allocation : allocations) {
+            InventoryMovementLine line = movement.lines().stream()
+                    .filter(item -> item.lineNumber() == allocation.movementLineNumber()).findFirst().orElse(null);
+            if (line == null || line.quantity().compareTo(allocation.quantity()) != 0
+                    || line.unitCost().compareTo(allocation.unitCost()) != 0
+                    || line.extendedCost().compareTo(allocation.extendedCost()) != 0
+                    || !line.batchCode().equals(allocation.batchCode())
+                    || !Objects.equals(line.serialCode(), allocation.serialCode())) {
+                throw new IllegalStateException("Supplier-return source allocation does not match its movement line.");
+            }
+            quantity = quantity.add(allocation.quantity());
+            extendedCost = extendedCost.add(allocation.extendedCost());
+        }
+        if (allocations.isEmpty() || allocations.size() != movement.lines().size()
+                || quantity.compareTo(header.quantity()) != 0) {
+            throw new IllegalStateException("Supplier-return source allocations do not reconcile.");
+        }
+        return new InventorySupplierReturnResult(entityId, header.supplierReturnId(), header.receiptId(),
+                header.receiptLineNumber(), header.movementId(), quantity, extendedCost,
+                header.returnedOn(), allocations);
+    }
+
+    private void verifySupplierReturnRetry(SupplierReturnHeader prior, InventorySupplierReturnResult result,
+                                           long receiptId, int receiptLineNumber, BigDecimal quantity,
+                                           LocalDate returnedOn, String reason, List<String> serials) {
+        Set<String> priorSerials = result.allocations().stream().map(InventorySupplierReturnAllocation::serialCode)
+                .filter(Objects::nonNull).collect(java.util.stream.Collectors.toSet());
+        if (prior.receiptId() != receiptId || prior.receiptLineNumber() != receiptLineNumber
+                || prior.quantity().compareTo(quantity) != 0 || !prior.returnedOn().equals(returnedOn)
+                || !prior.reason().equals(reason) || !priorSerials.equals(new HashSet<>(serials))) {
+            throw new IllegalArgumentException("Supplier-return ID already belongs to a different request.");
+        }
     }
 
     /** Identifies an issued physical selection independently of FIFO layer splitting. */

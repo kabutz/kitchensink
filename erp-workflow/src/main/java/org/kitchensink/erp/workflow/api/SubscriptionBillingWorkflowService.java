@@ -2,7 +2,11 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.workflow.api;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.foundation.api.Page;
+import org.kitchensink.erp.foundation.api.PageRequest;
 
 /** Atomically converts one persisted Subscription renewal preview into one posted invoice or a no-charge result. */
 public interface SubscriptionBillingWorkflowService {
@@ -35,4 +39,24 @@ public interface SubscriptionBillingWorkflowService {
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     SubscriptionBillingResult subscriptionBillingResult(Actor actor, long entityId, long previewId);
+
+    /** Searches persisted Subscription billing outcomes using an inclusive invoice-date range and recorded-time
+     * cutoff. The search is scoped to one entity, includes posted invoice snapshots for {@code INVOICED} outcomes
+     * and no invoice for {@code NO_CHARGE}, and never runs a billing job. Pages are ordered by invoice date and
+     * preview identifier.
+     *
+     * @param actor administrator requesting the outcomes
+     * @param entityId selected legal entity
+     * @param fromInvoiceDate inclusive first invoice date (the preview due date for no-charge outcomes)
+     * @param throughInvoiceDate inclusive last invoice date
+     * @param recordedAtOrBefore inclusive cutoff for the immutable Workflow result-recorded instant
+     * @param pageRequest bounded zero-based page request
+     * @return one immutable page of matching outcomes
+     * @throws IllegalArgumentException if the entity or date range is invalid
+     * @throws NullPointerException if pageRequest is null
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    Page<SubscriptionBillingResult> searchSubscriptionBillingResults(Actor actor, long entityId,
+            LocalDate fromInvoiceDate, LocalDate throughInvoiceDate, Instant recordedAtOrBefore,
+            PageRequest pageRequest);
 }

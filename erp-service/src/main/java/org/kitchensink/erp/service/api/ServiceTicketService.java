@@ -86,4 +86,23 @@ public interface ServiceTicketService {
      * @return exact business-time SLA result
      */
     ServiceTicketSlaStatus slaStatus(Actor actor, long entityId, long ticketId, Instant measuredAt);
+
+    /** Reads the active-ticket SLA population and evidence in one consistent Service source snapshot.
+     *
+     * <p>The opening interval is half-open. Current active states are evaluated at the same explicit measurement
+     * instant using each ticket's stored policy and business-hours calendar. Only aggregate counts and source
+     * timestamps are returned; this operation does not reconstruct historical ticket states.</p>
+     *
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param openedAtFromInclusive inclusive lower bound for ticket opening instants
+     * @param openedAtBeforeExclusive exclusive upper bound for ticket opening instants
+     * @param measuredAt common instant used to evaluate every eligible ticket
+     * @return aggregate counts, interval, measurement instant, and source snapshot time
+     * @throws IllegalArgumentException if the entity, interval, or persisted SLA/calendar evidence is invalid
+     * @throws SecurityException when the actor cannot access the entity
+     * @throws NullPointerException if the actor or a required instant is null
+     */
+    ServiceSlaBacklogSnapshot slaBacklog(Actor actor, long entityId, Instant openedAtFromInclusive,
+                                         Instant openedAtBeforeExclusive, Instant measuredAt);
 }

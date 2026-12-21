@@ -9,8 +9,10 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Function;
@@ -27,6 +29,9 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementPage;
 import org.kitchensink.erp.procurement.api.ProcurementHistory;
 import org.kitchensink.erp.procurement.api.PurchaseOrderAmendment;
+import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptSummary;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptSummaryGroup;
 import org.kitchensink.erp.procurement.api.ProcurementRequestLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrder;
@@ -82,6 +87,11 @@ public class JdbcProcurementService implements ProcurementService {
                     rs.getBigDecimal("received_quantity"), rs.getBigDecimal("returned_quantity"),
                     rs.getBigDecimal("cancelled_quantity"), rs.getString("unit_code"),
                     rs.getBigDecimal("unit_price"), rs.getBigDecimal("landed_cost_estimate"));
+    private static final RowMapper<SupplierReturn> SUPPLIER_RETURN_ROW = (rs, row) ->
+            new SupplierReturn(rs.getLong("id"), rs.getString("reference"), rs.getLong("receipt_id"),
+                    rs.getInt("line_number"), rs.getBigDecimal("quantity"),
+                    rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status"),
+                    rs.getBoolean("financially_posted"));
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final CrmService crm;
@@ -875,6 +885,22 @@ public class JdbcProcurementService implements ProcurementService {
     }
 
     @Override
+    public List<PurchasePipelineLine> purchasePipeline(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return List.copyOf(jdbc.query("SELECT o.currency, COUNT(DISTINCT o.id) AS order_count, "
+                        + "SUM(ROUND(l.unit_price * (l.ordered_quantity - l.received_quantity "
+                        + "- l.cancelled_quantity), 2)) "
+                        + "AS remaining_net FROM procurement_purchase_order o "
+                        + "JOIN procurement_purchase_order_line l ON l.entity_id = o.entity_id "
+                        + "AND l.purchase_order_id = o.id WHERE o.entity_id = ? "
+                        + "AND o.status IN ('APPROVED', 'ACKNOWLEDGED', 'PARTIALLY_RECEIVED') "
+                        + "AND l.ordered_quantity > l.received_quantity + l.cancelled_quantity "
+                        + "GROUP BY o.currency ORDER BY o.currency",
+                (rs, row) -> new PurchasePipelineLine(rs.getString("currency"),
+                        rs.getLong("order_count"), rs.getBigDecimal("remaining_net")), entityId));
+    }
+
+    @Override
     @Transactional
     public void submitPurchaseOrder(Actor actor, long entityId, long purchaseOrderId) {
         authorizeWrite(actor, entityId);
@@ -1078,11 +1104,12 @@ public class JdbcProcurementService implements ProcurementService {
             }
             jdbc.update("INSERT INTO procurement_receipt_line "
                             + "(entity_id, receipt_id, purchase_order_id, line_number, order_line_number, sku_id, "
-                            + "sku_code, quantity, unit_code, lot_code, supplier_serial, source_currency, "
+                            + "sku_code, quantity, unit_code, base_quantity, lot_code, supplier_serial, source_currency, "
                             + "source_unit_price, source_extension, valuation_status) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     entityId, receiptId, purchaseOrderId, lineNo++, orderLine.lineNumber(), orderLine.skuId(),
-                    orderLine.skuCode(), line.quantity(), line.unitCode(), line.lotCode(), line.serial(),
+                    orderLine.skuCode(), line.quantity(), line.unitCode(), line.baseQuantity(),
+                    line.lotCode(), line.serial(),
                     line.sourceCurrency(), line.sourceUnitPrice(), line.sourceExtension(), line.valuationStatus().name());
             jdbc.update("UPDATE procurement_purchase_order_line SET received_quantity = received_quantity + ? "
                             + "WHERE entity_id = ? AND purchase_order_id = ? AND line_number = ?",
@@ -1135,12 +1162,13 @@ public class JdbcProcurementService implements ProcurementService {
                         rs.getDate("received_on").toLocalDate()), entityId, receiptId).stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Purchase receipt not found."));
         List<PurchaseReceiptMatchingSnapshotLine> lines = jdbc.query("SELECT line_number, order_line_number, "
-                        + "sku_id, sku_code, quantity, unit_code, source_unit_price, source_extension, "
+                        + "sku_id, sku_code, quantity, unit_code, base_quantity, source_unit_price, source_extension, "
                         + "source_currency, valuation_status, lot_code, supplier_serial "
                         + "FROM procurement_receipt_line WHERE entity_id = ? AND receipt_id = ? ORDER BY line_number",
                 (rs, row) -> new PurchaseReceiptMatchingSnapshotLine(rs.getInt("line_number"),
                         rs.getInt("order_line_number"), rs.getLong("sku_id"), rs.getString("sku_code"),
                         rs.getBigDecimal("quantity"), rs.getString("unit_code"),
+                        rs.getBigDecimal("base_quantity"),
                         rs.getBigDecimal("source_unit_price"), rs.getBigDecimal("source_extension"),
                         rs.getString("source_currency"),
                         PurchaseReceiptValuationStatus.valueOf(rs.getString("valuation_status")),
@@ -1150,6 +1178,76 @@ public class JdbcProcurementService implements ProcurementService {
         return new PurchaseReceiptMatchingSnapshot(entityId, header.id(), header.purchaseOrderId(),
                 header.purchaseOrderReference(), header.supplierId(), header.supplierName(), header.sourceKey(),
                 header.reference(), header.receivedOn(), sourceCurrency, lines);
+    }
+
+    @Override
+    public PurchaseReceiptSummary purchaseReceiptSummary(Actor actor, long entityId,
+                                                          LocalDate fromDate, LocalDate toDate) {
+        authorizeReceiptMatchingRead(actor, entityId);
+        if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
+            throw new IllegalArgumentException("A valid inclusive receipt-date interval is required.");
+        }
+        String from = " FROM procurement_receipt r JOIN procurement_purchase_order p "
+                + "ON p.entity_id = r.entity_id AND p.id = r.purchase_order_id "
+                + "JOIN procurement_receipt_line l ON l.entity_id = r.entity_id AND l.receipt_id = r.id "
+                + "WHERE r.entity_id = ? AND r.received_on BETWEEN ? AND ?";
+        List<PurchaseReceiptSummaryGroup> groups = jdbc.query("SELECT p.supplier_id, p.supplier_name, p.id "
+                        + "AS purchase_order_id, p.reference AS purchase_order_reference, l.source_currency, "
+                        + "l.valuation_status, COUNT(DISTINCT r.id) AS receipt_count, COUNT(*) AS line_count, "
+                        + "SUM(l.source_extension) AS source_extension" + from
+                        + " GROUP BY p.supplier_id, p.supplier_name, p.id, p.reference, l.source_currency, "
+                        + "l.valuation_status ORDER BY p.supplier_name, p.supplier_id, p.reference, "
+                        + "l.source_currency NULLS FIRST, l.valuation_status",
+                (rs, row) -> new PurchaseReceiptSummaryGroup(rs.getLong("supplier_id"),
+                        rs.getString("supplier_name"), rs.getLong("purchase_order_id"),
+                        rs.getString("purchase_order_reference"), rs.getString("source_currency"),
+                        PurchaseReceiptValuationStatus.valueOf(rs.getString("valuation_status")),
+                        rs.getLong("receipt_count"), rs.getLong("line_count"),
+                        rs.getBigDecimal("source_extension"), List.of()), entityId, fromDate, toDate);
+        Map<ReceiptSummaryGroupKey, List<PurchaseReceiptSummaryGroup.SupplierReturnEvidence>> returnsByGroup =
+                new HashMap<>();
+        Set<ReceiptSummaryGroupKey> groupKeys = groups.stream().map(ReceiptSummaryGroupKey::from)
+                .collect(java.util.stream.Collectors.toSet());
+        jdbc.query("SELECT p.supplier_id, p.id AS purchase_order_id, l.source_currency, l.valuation_status, "
+                        + "sr.id AS supplier_return_id, sr.reference AS return_reference, r.id AS receipt_id, "
+                        + "r.reference AS receipt_reference, sr.line_number, sr.quantity, sr.returned_on, "
+                        + "CASE WHEN x.id IS NOT NULL THEN 'REVERSED' ELSE sr.status END AS status, "
+                        + "sr.financially_posted, x.id AS reversal_id, x.reference AS reversal_reference, "
+                        + "x.reversed_on FROM procurement_receipt r JOIN procurement_purchase_order p "
+                        + "ON p.entity_id = r.entity_id AND p.id = r.purchase_order_id "
+                        + "JOIN procurement_receipt_line l ON l.entity_id = r.entity_id AND l.receipt_id = r.id "
+                        + "JOIN procurement_supplier_return sr ON sr.entity_id = l.entity_id "
+                        + "AND sr.receipt_id = l.receipt_id AND sr.line_number = l.line_number "
+                        + "LEFT JOIN procurement_supplier_return_reversal x ON x.entity_id = sr.entity_id "
+                        + "AND x.supplier_return_id = sr.id WHERE r.entity_id = ? AND r.received_on BETWEEN ? AND ? "
+                        + "ORDER BY r.received_on, r.id, sr.id",
+                (rs, row) -> {
+                    ReceiptSummaryGroupKey key = new ReceiptSummaryGroupKey(rs.getLong("supplier_id"),
+                            rs.getLong("purchase_order_id"), rs.getString("source_currency"),
+                            PurchaseReceiptValuationStatus.valueOf(rs.getString("valuation_status")));
+                    java.sql.Date reversedOn = rs.getDate("reversed_on");
+                    var evidence = new PurchaseReceiptSummaryGroup.SupplierReturnEvidence(
+                            rs.getLong("supplier_return_id"), rs.getString("return_reference"),
+                            rs.getLong("receipt_id"), rs.getString("receipt_reference"),
+                            rs.getInt("line_number"), rs.getBigDecimal("quantity"),
+                            rs.getDate("returned_on").toLocalDate(), rs.getString("status"),
+                            rs.getBoolean("financially_posted"), rs.getObject("reversal_id", Long.class),
+                            rs.getString("reversal_reference"), reversedOn == null ? null : reversedOn.toLocalDate());
+                    if (!groupKeys.contains(key)) {
+                        throw new IllegalStateException("Supplier return is not linked to a receipt summary group.");
+                    }
+                    returnsByGroup.computeIfAbsent(key, ignored -> new ArrayList<>()).add(evidence);
+                    return key;
+                }, entityId, fromDate, toDate);
+        List<PurchaseReceiptSummaryGroup> groupsWithReturns = groups.stream().map(group -> {
+            ReceiptSummaryGroupKey key = ReceiptSummaryGroupKey.from(group);
+            return new PurchaseReceiptSummaryGroup(group.supplierId(), group.supplierName(), group.purchaseOrderId(),
+                    group.purchaseOrderReference(), group.sourceCurrency(), group.valuationStatus(),
+                    group.receiptCount(), group.lineCount(), group.sourceExtension(),
+                    returnsByGroup.getOrDefault(key, List.of()));
+        }).toList();
+        long receiptCount = count("SELECT COUNT(DISTINCT r.id)" + from, entityId, fromDate, toDate);
+        return new PurchaseReceiptSummary(entityId, fromDate, toDate, receiptCount, groupsWithReturns);
     }
 
     @Override
@@ -1187,11 +1285,8 @@ public class JdbcProcurementService implements ProcurementService {
         LocalDate date = date(returnedOn, "Return date");
         String note = required(reason, 240, "Return reason");
         List<SupplierReturn> previous = jdbc.query("SELECT id, reference, receipt_id, line_number, quantity, "
-                        + "returned_on, reason, status FROM procurement_supplier_return "
-                        + "WHERE entity_id = ? AND reference = ?",
-                (rs, row) -> new SupplierReturn(rs.getLong("id"), rs.getString("reference"),
-                        rs.getLong("receipt_id"), rs.getInt("line_number"), rs.getBigDecimal("quantity"),
-                        rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status")),
+                        + "returned_on, reason, status, financially_posted FROM procurement_supplier_return "
+                        + "WHERE entity_id = ? AND reference = ?", SUPPLIER_RETURN_ROW,
                 entityId, ref);
         if (!previous.isEmpty()) {
             SupplierReturn prior = previous.getFirst();
@@ -1227,6 +1322,41 @@ public class JdbcProcurementService implements ProcurementService {
     }
 
     @Override
+    public SupplierReturn supplierReturn(Actor actor, long entityId, long supplierReturnId) {
+        authorizeRead(actor, entityId);
+        return jdbc.query("SELECT r.id, r.reference, r.receipt_id, r.line_number, r.quantity, r.returned_on, "
+                        + "r.reason, CASE WHEN EXISTS (SELECT 1 FROM procurement_supplier_return_reversal x "
+                        + "WHERE x.entity_id = r.entity_id AND x.supplier_return_id = r.id) "
+                        + "THEN 'REVERSED' ELSE r.status END AS status, r.financially_posted "
+                        + "FROM procurement_supplier_return r WHERE r.entity_id = ? AND r.id = ?",
+                SUPPLIER_RETURN_ROW, entityId, supplierReturnId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Vendor return not found."));
+    }
+
+    @Override
+    @Transactional
+    public void markSupplierReturnFinanciallyPosted(Actor actor, long entityId, long supplierReturnId) {
+        authorizeWrite(actor, entityId);
+        lockEntity(entityId);
+        SupplierReturn supplierReturn = supplierReturn(actor, entityId, supplierReturnId);
+        if (supplierReturn.status().equals("REVERSED")) {
+            throw new IllegalArgumentException("A reversed vendor return cannot be financially posted.");
+        }
+        if (supplierReturn.financiallyPosted()) {
+            return;
+        }
+        int updated = jdbc.update("UPDATE procurement_supplier_return SET financially_posted = TRUE "
+                        + "WHERE entity_id = ? AND id = ? AND financially_posted = FALSE",
+                entityId, supplierReturnId);
+        if (updated != 1) {
+            throw new IllegalStateException("Vendor return changed while marking it financially posted.");
+        }
+        history(actor, entityId, "RETURN", supplierReturnId, "FINANCIALLY_POSTED",
+                "Workflow financial posting recorded");
+        audit(actor, "Vendor return financially posted by Workflow: " + supplierReturn.reference());
+    }
+
+    @Override
     @Transactional
     public long reverseSupplierReturn(Actor actor, long entityId, long supplierReturnId, String reference,
                                       LocalDate reversedOn, String reason) {
@@ -1248,12 +1378,17 @@ public class JdbcProcurementService implements ProcurementService {
             }
             return prior.id();
         }
-        ReturnForReversal original = jdbc.query("SELECT receipt_id, line_number, quantity, returned_on "
+        ReturnForReversal original = jdbc.query("SELECT receipt_id, line_number, quantity, returned_on, "
+                        + "financially_posted "
                         + "FROM procurement_supplier_return WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new ReturnForReversal(rs.getLong("receipt_id"), rs.getInt("line_number"),
-                        rs.getBigDecimal("quantity"), rs.getDate("returned_on").toLocalDate()),
+                        rs.getBigDecimal("quantity"), rs.getDate("returned_on").toLocalDate(),
+                        rs.getBoolean("financially_posted")),
                 entityId, supplierReturnId).stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Vendor return not found."));
+        if (original.financiallyPosted()) {
+            throw new IllegalArgumentException("A financially posted vendor return cannot be reversed.");
+        }
         if (date.isBefore(original.returnedOn())) {
             throw new IllegalArgumentException("Return reversal date cannot precede the vendor return.");
         }
@@ -1303,11 +1438,10 @@ public class JdbcProcurementService implements ProcurementService {
         List<SupplierReturn> records = jdbc.query("SELECT r.id, r.reference, r.receipt_id, r.line_number, "
                         + "r.quantity, r.returned_on, r.reason, CASE WHEN EXISTS (SELECT 1 "
                         + "FROM procurement_supplier_return_reversal x WHERE x.entity_id = r.entity_id "
-                        + "AND x.supplier_return_id = r.id) THEN 'REVERSED' ELSE r.status END AS status" + from
+                        + "AND x.supplier_return_id = r.id) THEN 'REVERSED' ELSE r.status END AS status, "
+                        + "r.financially_posted" + from
                         + " ORDER BY r.returned_on DESC, r.id DESC LIMIT ? OFFSET ?",
-                (rs, row) -> new SupplierReturn(rs.getLong("id"), rs.getString("reference"),
-                        rs.getLong("receipt_id"), rs.getInt("line_number"), rs.getBigDecimal("quantity"),
-                        rs.getDate("returned_on").toLocalDate(), rs.getString("reason"), rs.getString("status")),
+                SUPPLIER_RETURN_ROW,
                 entityId, filter, filter, filter, filter, filter, filter, size, (long) page * size);
         long total = count("SELECT COUNT(*)" + from, entityId, filter, filter, filter, filter, filter, filter);
         return new ProcurementPage<>(records, total, page, size, (long) (page + 1) * size < total);
@@ -1337,17 +1471,21 @@ public class JdbcProcurementService implements ProcurementService {
         List<ReceiptInput> lines = new ArrayList<>();
         for (ReceiptRequestLine request : requested) {
             PurchaseOrderLine line = orderLine(order, request.orderLineNumber());
-            requireSkuUnit(actor, entityId, activeSku(actor, entityId, line.skuId()), request.unitCode());
+            CatalogSku sku = activeSku(actor, entityId, line.skuId());
+            requireSkuUnit(actor, entityId, sku, request.unitCode());
             if (!request.unitCode().equals(line.unitCode())) {
                 throw new IllegalArgumentException("Receipt unit must match the purchase-order line unit.");
             }
+            BigDecimal baseQuantity = positiveBaseQuantity(catalog.convertQuantity(actor, entityId,
+                    request.quantity(), request.unitCode(), sku.unitCode()));
             BigDecimal sourceUnitPrice = line.unitPrice();
             BigDecimal sourceExtension = money(request.quantity().multiply(sourceUnitPrice));
             String sourceCurrency = currency(order.currency());
             PurchaseReceiptValuationStatus valuationStatus = sourceCurrency.equals(functionalCurrency)
                     ? PurchaseReceiptValuationStatus.AVAILABLE : PurchaseReceiptValuationStatus.HELD;
-            lines.add(new ReceiptInput(line, request.quantity(), request.unitCode(), request.lotCode(),
-                    request.serial(), sourceCurrency, sourceUnitPrice, sourceExtension, valuationStatus));
+            lines.add(new ReceiptInput(line, request.quantity(), request.unitCode(), baseQuantity,
+                    request.lotCode(), request.serial(), sourceCurrency, sourceUnitPrice, sourceExtension,
+                    valuationStatus));
         }
         return List.copyOf(lines);
     }
@@ -1666,6 +1804,15 @@ public class JdbcProcurementService implements ProcurementService {
         return value.setScale(6, RoundingMode.UNNECESSARY);
     }
 
+    /** Validates that a captured Catalog conversion fits the persisted base-quantity column. */
+    private static BigDecimal positiveBaseQuantity(BigDecimal value) {
+        BigDecimal quantity = positiveQuantity(value);
+        if (quantity.precision() > 19) {
+            throw new IllegalArgumentException("Catalog base quantity exceeds supported precision.");
+        }
+        return quantity;
+    }
+
     private static BigDecimal nonnegativePrice(BigDecimal value, String field) {
         if (value == null || value.signum() < 0 || value.scale() > 4) {
             throw new IllegalArgumentException(field + " must be nonnegative with at most four decimal places.");
@@ -1808,9 +1955,19 @@ public class JdbcProcurementService implements ProcurementService {
     private record ReceiptMatchingHeader(long id, long purchaseOrderId, String purchaseOrderReference,
                                          long supplierId, String supplierName, String sourceKey,
                                          String reference, LocalDate receivedOn) {}
+    /** Identifies one source-currency and valuation-status group for a supplier and purchase order. */
+    private record ReceiptSummaryGroupKey(long supplierId, long purchaseOrderId, String sourceCurrency,
+                                          PurchaseReceiptValuationStatus valuationStatus) {
+        private static ReceiptSummaryGroupKey from(PurchaseReceiptSummaryGroup group) {
+            return new ReceiptSummaryGroupKey(group.supplierId(), group.purchaseOrderId(),
+                    group.sourceCurrency(), group.valuationStatus());
+        }
+    }
     private record ReturnReversalSnapshot(long id, long supplierReturnId, LocalDate reversedOn, String reason) {}
-    private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn) {}
+    private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn,
+                                    boolean financiallyPosted) {}
     private record ReceiptInput(PurchaseOrderLine orderLine, BigDecimal quantity, String unitCode,
+                                BigDecimal baseQuantity,
                                 String lotCode, String serial, String sourceCurrency,
                                 BigDecimal sourceUnitPrice, BigDecimal sourceExtension,
                                 PurchaseReceiptValuationStatus valuationStatus) {}

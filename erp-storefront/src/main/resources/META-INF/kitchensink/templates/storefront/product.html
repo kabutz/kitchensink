@@ -15,7 +15,7 @@
     <dt class="col-sm-3">Available snapshot</dt><dd class="col-sm-9" th:text="${item.available() + ' ' + item.unitCode()}"></dd>
   </dl>
   <p class="alert alert-info">Price and tax are available after selecting an active price book. Stock is informational and is not reserved.</p>
-  <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart}" class="d-flex gap-2">
+  <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart}" class="d-flex gap-2">
     <input type="hidden" name="skuId" th:value="${item.skuId()}">
     <label class="visually-hidden" for="quantity">Quantity</label>
     <input class="form-control" style="max-width: 12rem" id="quantity" name="quantity" type="number"

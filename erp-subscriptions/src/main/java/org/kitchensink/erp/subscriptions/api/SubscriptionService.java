@@ -72,6 +72,22 @@ public interface SubscriptionService {
                                                            int page, int size);
 
     /**
+     * Reads all contracts active at the close of one inclusive entity-local business date with their effective terms.
+     * This is a read-only, repeatable-read snapshot; it does not use current lifecycle status or create billing effects.
+     * A contract is included when it has started by the date and its cancellation date is absent or later than the date.
+     * The rate effective on the date is included, and entries are ordered by contract identifier.
+     *
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param asOfDate inclusive snapshot date, no later than the entity-local current date
+     * @return all active contracts and their latest effective rates, with entity, date and functional-currency metadata
+     * @throws IllegalArgumentException if the date is missing or in the future
+     * @throws IllegalStateException if an active contract has no effective rate or its currency is inconsistent
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    SubscriptionContractSnapshot contractsAsOf(Actor actor, long entityId, LocalDate asOfDate);
+
+    /**
      * Records a non-retroactive plan change for an active contract.
      * A change before the next billing boundary must fall in the current unpreviewed period.
      *

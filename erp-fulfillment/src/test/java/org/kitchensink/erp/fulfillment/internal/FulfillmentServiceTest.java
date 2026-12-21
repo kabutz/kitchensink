@@ -39,6 +39,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.DeliveredEvidenceCompleteness;
 import org.kitchensink.erp.fulfillment.api.ExceptionResolution;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentStockEffect;
 import org.kitchensink.erp.fulfillment.api.PickWaveStatus;
 import org.kitchensink.erp.fulfillment.api.ReturnCondition;
 import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
@@ -806,6 +807,118 @@ class FulfillmentServiceTest {
         platform.setViewerEntityAccess(ADMIN, other, false);
         assertThrows(SecurityException.class, () -> fulfillment.shipmentStockEffects(VIEWER, other, shipment));
         assertThrows(SecurityException.class, () -> fulfillment.returnStockEffects(VIEWER, other, restock));
+    }
+
+    /** FF-STOCK-03: mixed return lines preserve cumulative cents independently per original issue line. */
+    @Test
+    void mixedScrapAndRestockEffectsConserveCentsPerOriginalIssueLine() {
+        long firstSku = createTraceSku("FF-RET-A-" + suffix, "Cent return A " + suffix,
+                TrackingPolicy.BULK, "RETA");
+        long secondSku = createTraceSku("FF-RET-B-" + suffix, "Cent return B " + suffix,
+                TrackingPolicy.BULK, "RETB");
+        for (long sourceSku : List.of(firstSku, secondSku)) {
+            inventory.adjust(ADMIN, 1, "FF-RET-ADJ-" + suffix + "-" + sourceSku, binId, sourceSku,
+                    new BigDecimal("3"), "EA", new BigDecimal("0.006667"), DATE,
+                    null, null, List.of(), "Three units with two cents source value");
+        }
+        long returnOrder = sales.createOrder(ADMIN, 1, "FF-RET-ORDER-" + suffix, accountId, priceBookId, DATE,
+                "DE", List.of(new SalesOrderLineRequest(firstSku, new BigDecimal("3"), null, null),
+                        new SalesOrderLineRequest(secondSku, new BigDecimal("3"), null, null)));
+        sales.submitOrder(ADMIN, 1, returnOrder);
+        long firstReservation = sales.reserveLine(ADMIN, 1, returnOrder, 1, "FF-RET-RSV-A-" + suffix,
+                new BigDecimal("3"), DATE, null, null);
+        long secondReservation = sales.reserveLine(ADMIN, 1, returnOrder, 2, "FF-RET-RSV-B-" + suffix,
+                new BigDecimal("3"), DATE, null, null);
+        long wave = fulfillment.createPickWave(ADMIN, 1, "FF-RET-WAVE-" + suffix, returnOrder,
+                List.of(firstReservation, secondReservation));
+        fulfillment.releasePickWave(ADMIN, 1, wave);
+        fulfillment.recordPick(ADMIN, 1, wave, 1, new BigDecimal("3"));
+        fulfillment.recordPick(ADMIN, 1, wave, 2, new BigDecimal("3"));
+        long shipment = fulfillment.createShipment(ADMIN, 1, "FF-RET-SHIP-" + suffix, wave,
+                "Receiving desk", "10 Example Street", "Bonn", "53111", "DE");
+        long parcel = fulfillment.createParcel(ADMIN, 1, shipment, "FF-RET-PARCEL-" + suffix, "Carton",
+                BigDecimal.ONE, new BigDecimal("30"), new BigDecimal("20"), new BigDecimal("15"));
+        fulfillment.addParcelLine(ADMIN, 1, shipment, parcel, 1, new BigDecimal("3"));
+        fulfillment.addParcelLine(ADMIN, 1, shipment, parcel, 2, new BigDecimal("3"));
+        var rates = fulfillment.simulateRates(ADMIN, 1, shipment, "FF-RET-RATE-" + suffix);
+        fulfillment.selectRate(ADMIN, 1, shipment, rates.getLast().id());
+        fulfillment.markPacked(ADMIN, 1, shipment);
+        fulfillment.confirmShipment(ADMIN, 1, shipment);
+
+        List<FulfillmentStockEffect> issueEffects = fulfillment.shipmentStockEffects(VIEWER, 1, shipment);
+        assertEquals(2, issueEffects.size());
+        assertEquals(new BigDecimal("3.000000"), issueEffects.get(0).quantity());
+        assertEquals(new BigDecimal("-0.02"), issueEffects.get(0).stockValueChange());
+        assertEquals(new BigDecimal("3.000000"), issueEffects.get(1).quantity());
+        assertEquals(new BigDecimal("-0.02"), issueEffects.get(1).stockValueChange());
+
+        long authorization = sales.requestReturn(ADMIN, 1, returnOrder, "FF-RET-AUTH-" + suffix,
+                "FF-RET-SOURCE-" + suffix, "Mixed scrap and resalable return",
+                List.of(new SalesReturnLineRequest(1, new BigDecimal("3")),
+                        new SalesReturnLineRequest(2, new BigDecimal("3"))));
+        sales.decideReturn(ADMIN, 1, authorization, true, "Approved mixed return");
+        List<ReturnLineRequest> receivedLines = List.of(new ReturnLineRequest(1, BigDecimal.ONE),
+                new ReturnLineRequest(2, BigDecimal.ONE));
+        List<List<ReturnCondition>> dispositions = List.of(
+                List.of(ReturnCondition.DAMAGED, ReturnCondition.RESTOCKABLE),
+                List.of(ReturnCondition.RESTOCKABLE, ReturnCondition.DAMAGED),
+                List.of(ReturnCondition.RESTOCKABLE, ReturnCondition.RESTOCKABLE));
+        var returnIds = new java.util.ArrayList<Long>();
+        var returnReferences = new java.util.ArrayList<String>();
+        var returnEffects = new java.util.ArrayList<List<FulfillmentStockEffect>>();
+        for (int index = 0; index < dispositions.size(); index++) {
+            String reference = "FF-RET-RECEIPT-" + index + "-" + suffix;
+            long returnId = fulfillment.receiveReturn(ADMIN, 1, reference, authorization, receivedLines);
+            returnIds.add(returnId);
+            returnReferences.add(reference);
+            for (int line = 0; line < 2; line++) {
+                fulfillment.inspectReturnLine(ADMIN, 1, returnId, line + 1, dispositions.get(index).get(line),
+                        "Mixed return line " + (line + 1));
+            }
+            fulfillment.postReturnDisposition(ADMIN, 1, returnId, binId, DATE);
+            returnEffects.add(fulfillment.returnStockEffects(VIEWER, 1, returnId));
+        }
+
+        assertEquals(2, returnEffects.get(0).size());
+        assertReturnEffect(returnEffects.get(0).get(0), issueEffects.get(0), returnIds.get(0), 1,
+                StockEffectType.RETURN_SCRAP, "0.000000", "0.00");
+        assertReturnEffect(returnEffects.get(0).get(1), issueEffects.get(1), returnIds.get(0), 2,
+                StockEffectType.RETURN_RESTOCK, "1.000000", "0.01");
+        assertReturnEffect(returnEffects.get(1).get(0), issueEffects.get(0), returnIds.get(1), 1,
+                StockEffectType.RETURN_RESTOCK, "1.000000", "0.00");
+        assertReturnEffect(returnEffects.get(1).get(1), issueEffects.get(1), returnIds.get(1), 2,
+                StockEffectType.RETURN_SCRAP, "0.000000", "0.00");
+        assertReturnEffect(returnEffects.get(2).get(0), issueEffects.get(0), returnIds.get(2), 1,
+                StockEffectType.RETURN_RESTOCK, "1.000000", "0.01");
+        assertReturnEffect(returnEffects.get(2).get(1), issueEffects.get(1), returnIds.get(2), 2,
+                StockEffectType.RETURN_RESTOCK, "1.000000", "0.01");
+
+        var valueAfterReturns = inventory.valuation(VIEWER, 1, null);
+        int movementCountAfterReturns = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
+                + "WHERE entity_id = 1", Integer.class);
+        for (int index = 0; index < returnIds.size(); index++) {
+            assertEquals(returnIds.get(index), fulfillment.receiveReturn(ADMIN, 1, returnReferences.get(index),
+                    authorization, receivedLines));
+            fulfillment.postReturnDisposition(ADMIN, 1, returnIds.get(index), binId, DATE);
+            assertEquals(returnEffects.get(index), fulfillment.returnStockEffects(VIEWER, 1, returnIds.get(index)));
+        }
+        assertEquals(valueAfterReturns, inventory.valuation(VIEWER, 1, null));
+        assertEquals(movementCountAfterReturns, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement "
+                + "WHERE entity_id = 1", Integer.class));
+    }
+
+    /** Asserts a returned effect's value, physical disposition and original issue-line identity. */
+    private static void assertReturnEffect(FulfillmentStockEffect returned, FulfillmentStockEffect source,
+                                           long returnId, int salesLineNumber, StockEffectType type,
+                                           String stockQuantityChange, String stockValueChange) {
+        assertEquals(type, returned.type());
+        assertEquals(returnId, returned.returnId().longValue());
+        assertEquals(salesLineNumber, returned.salesLineNumber());
+        assertEquals(BigDecimal.ONE.setScale(6), returned.quantity());
+        assertEquals(new BigDecimal(stockQuantityChange), returned.stockQuantityChange());
+        assertEquals(new BigDecimal(stockValueChange), returned.stockValueChange());
+        assertEquals(source.inventoryMovementId(), returned.sourceIssueMovementId());
+        assertEquals(source.inventoryMovementLineNumber(), returned.sourceIssueMovementLineNumber());
     }
 
     /** A later reservation failure rolls back earlier Inventory issue and Sales reconciliation. */

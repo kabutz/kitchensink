@@ -108,3 +108,26 @@ Do not add `expireRevisionAsOf` to `QuotationLoaderService`. The loader uses the
 - `created_at`, `changed_at` and Platform audit `occurred_at` use database `CURRENT_TIMESTAMP`, not the injected business-date `Clock`. Tests capture real start/end `Instant`s around the operation and assert those persisted instants fall within that window; with deliberately historical inputs, also verify the timestamps are not backdated to the business dates. Do not assert equality with the injected `Clock`.
 - Tests cover past-dated create and revise with the inclusive `validThrough` bounds, effective historical pricing (including a tax-rule change after the quote date), and the persisted selected alternative and line snapshots. Exercise submit, approve, reject, accept and expire with explicit business dates; verify each history date, ordered-date validation including a pre-`V08003` `NULL`, the `LocalDate.now(clock)` service bound, and the loader's separate `referenceDate` bound.
 - Loader tests prove actor-role, entity and customer checks plus reference normalization/uniqueness match `createQuote`; compare `selectedAlternative` and line-request behavior with the ordinary create/revise path. Keep the existing no-side-effect authorization, repeat-load/rollback, ordinary API and controller regression checks.
+
+## Correction after Integration REVISE (KS-REQ0002-16 / issue #1159)
+
+This append-only correction resolves the two compatibility findings in Integration's REVISE decision for issue #882 (recorded in [the #832 comment](https://github.com/kabutz/kitchensink/issues/832#issuecomment-7881276041)) on the exact proposal blob `eaad23158860c270c1d3c06c41a9eda98f896cda`, verified at `origin/master` `1f7874464a46c273180236684e2effcb5e74ed08`. It supersedes conflicting Pricing and expiry-compatibility wording above. The loader remains proposed; no loader API or application behavior is declared available.
+
+### Historical Pricing scope
+
+- The loader selects the explicit current `priceBookId` supplied by its caller. `PricingPriceBook` has no effective-date fields, and `businessDate` does not select historical price-book contents, item prices, markup or volume tiers. It selects only the date-ranged Pricing inputs used for the quote: account contract prices, promotions/coupons and tax rules.
+- The current quotation path sets `PricingQuoteRequest.targetCurrency` to the selected book's currency, so Pricing applies no FX conversion for that path. Do not claim that `businessDate` selects historical FX or that the loader performs cross-currency pricing; any future explicit cross-currency request requires its own contract.
+- The historical-pricing regression fixture must include a date-effective contract price or promotion, in addition to a tax rule that changed after the quote business date. Verify the business date selects those effective inputs and that the resulting quotation snapshots preserve the selected result.
+
+### Shared expiry bound and compatibility
+
+- The shared `QuotationService.expireRevision` operation must reject `businessDate > LocalDate.now(clock)` while still requiring an approved current revision and a date after `validThrough`. Persist the supplied business date as the expiry history date. This is an intentional shared behavior change: ordinary `QuotationService` and `QuotationController` signatures and normal current-date use remain unchanged, but their explicit future-dated expiry requests, which the current service accepts, will be rejected.
+- `QuotationServiceTest.discountMarginApprovalExpiryAndRevisionBoundaries` currently succeeds by expiring at `TODAY.plusDays(1)` while its clock is fixed at `TODAY`. Revise the successful case so the expiry date is after `validThrough` and no later than the service clock's current date; add a separate assertion that `TODAY.plusDays(1)` is rejected while the clock remains at `TODAY`. Ordinary API/controller regression coverage should distinguish this intended stricter date bound from unchanged signatures and current-date behavior; do not claim every existing test remains unchanged.
+
+## Correction after Integration REVISE (KS-REQ0002-22 / issue #1200)
+
+This append-only correction resolves the remaining compatibility finding in Integration's REVISE decision on issue #1174, reviewed against proposal blob `1cde0752af5a4cb540274c3338790d1012d826e0`. The loader remains proposed; no loader API or application behavior is implemented.
+
+### Future-expiry cancellation fixture
+
+- The shared expiry upper bound also affects `QuotationServiceTest.cancellationWithdrawsEveryEligibleCurrentStateAndExactRetryIsAtomic`. Its `EXPIRED` fixture creates a revision valid through `TODAY`, then expires it at `TODAY.plusDays(1)` while `TEST_CLOCK` remains fixed at `TODAY`. Advance `TEST_CLOCK` to the expiry date before expiring this fixture, so the date remains after `validThrough` and no later than `LocalDate.now(clock)`; expect cancellation to use the advanced clock date for this iteration. Retain the separate assertion that a future expiry date is rejected when the clock remains at `TODAY`.

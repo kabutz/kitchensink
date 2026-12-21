@@ -117,6 +117,21 @@ class ServiceTicketContractTest {
         assertTrue(new TicketValues().build().history().getFirst().eventType().equals("OPENED"));
     }
 
+    /** SRV-TICKET-SLA-POPULATION-CONTRACT-01: constrains aggregate counts and opening interval metadata. */
+    @Test
+    void validatesSlaBacklogSnapshotCountsAndOpeningInterval() {
+        ServiceSlaBacklogSnapshot snapshot = new ServiceSlaBacklogSnapshot(1, OPENED_AT,
+                OPENED_AT.plusSeconds(1), OPENED_AT, OPENED_AT, 2, 1);
+        assertEquals(2, snapshot.eligibleTicketCount());
+        assertEquals(1, snapshot.breachedTicketCount());
+        assertThrows(IllegalArgumentException.class, () -> new ServiceSlaBacklogSnapshot(0, OPENED_AT,
+                OPENED_AT.plusSeconds(1), OPENED_AT, OPENED_AT, 2, 1));
+        assertThrows(IllegalArgumentException.class, () -> new ServiceSlaBacklogSnapshot(1,
+                OPENED_AT.plusSeconds(1), OPENED_AT, OPENED_AT, OPENED_AT, 0, 0));
+        assertThrows(IllegalArgumentException.class, () -> new ServiceSlaBacklogSnapshot(1, OPENED_AT,
+                OPENED_AT.plusSeconds(1), OPENED_AT, OPENED_AT, 1, 2));
+    }
+
     private static ServiceTicketOpenRequest openRequest(String key, long assetId, BusinessHoursCalendar calendar) {
         return new ServiceTicketOpenRequest(key, assetId, "leak", "Reported issue", policy(), calendar, "SLA-DOC");
     }

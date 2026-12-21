@@ -5,7 +5,9 @@ import org.springframework.boot.SpringBootConfiguration;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.context.annotation.Import;
 import org.kitchensink.erp.accounting.config.AccountingConfiguration;
+import org.kitchensink.erp.assets.config.AssetsConfiguration;
 import org.kitchensink.erp.fulfillment.config.FulfillmentConfiguration;
+import org.kitchensink.erp.manufacturing.config.ManufacturingConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.crm.config.CrmConfiguration;
@@ -20,6 +22,9 @@ import org.kitchensink.erp.workforce.config.WorkforceConfiguration;
 import org.kitchensink.erp.storefront.config.StorefrontConfiguration;
 import org.kitchensink.erp.payables.config.PayablesConfiguration;
 import org.kitchensink.erp.risk.config.RiskConfiguration;
+import org.kitchensink.erp.service.config.ServiceConfiguration;
+import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
+import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
 import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
 /** Real public-service wiring with disposable migrated H2. */
 @SpringBootConfiguration
@@ -29,7 +34,9 @@ import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
         FulfillmentConfiguration.class, ReceivablesConfiguration.class, ProcurementConfiguration.class,
         QuotationConfiguration.class, SalesConfiguration.class, ProjectsConfiguration.class,
         WorkforceConfiguration.class, StorefrontConfiguration.class, PayablesConfiguration.class,
-        RiskConfiguration.class, DemoDataConfiguration.class})
+        RiskConfiguration.class, AssetsConfiguration.class, ManufacturingConfiguration.class,
+        ServiceConfiguration.class, SubscriptionConfiguration.class, TreasuryConfiguration.class,
+        DemoDataConfiguration.class, DemoDataTestShellContextAdvice.class})
 public class DemoDataTestApplication {
     /** Creates the test configuration. */
     public DemoDataTestApplication() {}

@@ -114,11 +114,15 @@ public class CrmWorkflowController {
     @GetMapping("/crm/leads/{id}/convert")
     public String leadConversionPreview(@PathVariable long id, HttpSession session, Model model) {
         Actor actor = actor(session);
+        long entityId = entityId(session);
         try {
-            var lead = workflows.lead(actor, entityId(session), id);
+            var lead = workflows.lead(actor, entityId, id);
             model.addAttribute("actor", actor);
             model.addAttribute("lead", lead);
             model.addAttribute("existingAccountId", lead.convertedAccountId());
+            model.addAttribute("customerIdentifier", lead.convertedAccountId() == null
+                    ? "LEAD-" + lead.id()
+                    : crm.account(actor, entityId, lead.convertedAccountId()).customerIdentifier());
             return "crm/lead-convert";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, ex.getMessage(), ex);

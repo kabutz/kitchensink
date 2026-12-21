@@ -234,6 +234,19 @@ public class JdbcCatalogService implements CatalogService {
     }
 
     @Override
+    public CatalogUnit productBaseUnit(Actor actor, long entityId, long productId) {
+        authorizeRead(actor, entityId);
+        if (productId < 1) {
+            throw new IllegalArgumentException("Invalid product.");
+        }
+        return jdbc.query("SELECT u.* FROM catalog_product p JOIN catalog_unit u "
+                                + "ON u.entity_id = p.entity_id AND u.id = p.base_unit_id "
+                                + "WHERE p.entity_id = ? AND p.id = ?",
+                        UNIT_ROW, entityId, productId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Product not found in this entity."));
+    }
+
+    @Override
     public CatalogPage<CatalogUnit> searchUnits(Actor actor, long entityId, String text, int page, int size) {
         authorizeRead(actor, entityId);
         validateSearchPage(text, page, size);

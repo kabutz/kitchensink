@@ -4,6 +4,7 @@ package org.kitchensink.erp.procurement.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -31,10 +32,13 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementRequestLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
+import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptSummary;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
 import org.kitchensink.erp.procurement.api.SupplierOfferLine;
+import org.kitchensink.erp.procurement.api.SupplierReturn;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.test.annotation.DirtiesContext;
@@ -47,8 +51,10 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Database-backed procurement rule and workflow tests with isolated transaction rollback. */
 @SpringBootTest(classes = ProcurementTestApplication.class, properties = {
@@ -78,6 +84,7 @@ class ProcurementServiceTest {
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private MockMvc mvc;
     private long supplierOne;
     private long supplierTwo;
@@ -330,6 +337,142 @@ class ProcurementServiceTest {
                 + "WHERE entity_id = 1 AND document_type = 'RETURN'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = 1",
                 Integer.class));
+    }
+
+    /** PROC-RETURN-POSTED-01: reads are entity-scoped and Workflow posting state joins the caller transaction. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void supplierReturnReadAndFinancialPostedGuardAreEntityScopedAndTransactional() {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-POSTED", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("4"), "EA",
+                        new BigDecimal("40.00"), "Financial posting guard fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-POSTED", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-POSTED-DELIVERY",
+                "RCV-RETURN-POSTED", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", "", "")));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-POSTED-ORIGINAL",
+                new BigDecimal("2"), TODAY, "Supplier return awaiting Workflow posting");
+        SupplierReturn initial = procurement.supplierReturn(admin, 1, returned);
+
+        assertEquals(returned, initial.id());
+        assertEquals("RECORDED", initial.status());
+        assertFalse(initial.financiallyPosted());
+        assertEquals(initial, procurement.supplierReturn(platform.localActor("viewer"), 1, returned));
+        assertEquals(initial, procurement.searchSupplierReturns(admin, 1, "RETURN-POSTED-ORIGINAL", 0, 10)
+                .entries().getFirst());
+        assertThrows(IllegalArgumentException.class, () -> procurement.supplierReturn(admin, 1, 999999));
+        assertThrows(SecurityException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(platform.localActor("viewer"), 1, returned));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(admin, 1, 999999));
+
+        platform.createLegalEntity(admin, "RETURN-POSTED-OTHER", "Other return posting books", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("RETURN-POSTED-OTHER")).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> procurement.supplierReturn(admin, otherEntity, returned));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(admin, otherEntity, returned));
+
+        int historyBeforeRollback = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned);
+        int auditBeforeRollback = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+            assertTrue(procurement.supplierReturn(admin, 1, returned).financiallyPosted());
+            status.setRollbackOnly();
+        });
+        assertFalse(procurement.supplierReturn(admin, 1, returned).financiallyPosted());
+        assertEquals(historyBeforeRollback, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned));
+        assertEquals(auditBeforeRollback, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+        SupplierReturn posted = procurement.supplierReturn(admin, 1, returned);
+        assertTrue(posted.financiallyPosted());
+        assertEquals(posted, procurement.searchSupplierReturns(admin, 1, "RETURN-POSTED-ORIGINAL", 0, 10)
+                .entries().getFirst());
+        assertThrows(IllegalArgumentException.class, () -> procurement.reverseSupplierReturn(admin, 1, returned,
+                "RETURN-POSTED-REVERSAL", TODAY.plusDays(1), "Posted supplier return cannot be reversed"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_supplier_return_reversal "
+                + "WHERE entity_id = 1 AND supplier_return_id = ?", Integer.class, returned));
+        assertEquals(new BigDecimal("2.000000"), procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().returnedQuantity());
+
+        int historyAfterPosting = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned);
+        int auditAfterPosting = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+        assertEquals(historyAfterPosting, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_history "
+                + "WHERE entity_id = 1 AND document_type = 'RETURN' AND document_id = ?", Integer.class, returned));
+        assertEquals(auditAfterPosting, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+
+        long anotherReturn = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-POSTED-REVERSIBLE",
+                BigDecimal.ONE, TODAY, "Unposted return");
+        procurement.reverseSupplierReturn(admin, 1, anotherReturn, "RETURN-POSTED-REVERSIBLE-REV",
+                TODAY.plusDays(1), "Still record-only");
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.markSupplierReturnFinanciallyPosted(admin, 1, anotherReturn));
+    }
+
+    /** PROC-RETURN-POSTED-02: posting and record-only reversal cannot both win a concurrent race. */
+    @Test
+    @Transactional(propagation = Propagation.NOT_SUPPORTED)
+    @DirtiesContext
+    void concurrentSupplierReturnPostingAndReversalAllowOnlyOneTransition() throws Exception {
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-RETURN-POSTED-RACE", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                        new BigDecimal("40.00"), "Concurrent posting fixture")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-RETURN-POSTED-RACE", TODAY);
+        long receipt = procurement.recordReceipt(admin, 1, order, "RETURN-POSTED-RACE-DELIVERY",
+                "RCV-RETURN-POSTED-RACE", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", "", "")));
+        long returned = procurement.returnToSupplier(admin, 1, receipt, 1, "RETURN-POSTED-RACE-ORIGINAL",
+                BigDecimal.ONE, TODAY, "Concurrent posting and reversal fixture");
+        var ready = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            java.util.concurrent.Callable<Boolean> post = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                try {
+                    procurement.markSupplierReturnFinanciallyPosted(admin, 1, returned);
+                    return true;
+                } catch (IllegalArgumentException rejected) {
+                    return false;
+                }
+            };
+            java.util.concurrent.Callable<Boolean> reverse = () -> {
+                ready.countDown();
+                assertTrue(start.await(5, java.util.concurrent.TimeUnit.SECONDS));
+                try {
+                    procurement.reverseSupplierReturn(admin, 1, returned, "RETURN-POSTED-RACE-REV",
+                            TODAY.plusDays(1), "Concurrent posting and reversal fixture");
+                    return true;
+                } catch (IllegalArgumentException rejected) {
+                    return false;
+                }
+            };
+            var posting = executor.submit(post);
+            var reversal = executor.submit(reverse);
+            assertTrue(ready.await(5, java.util.concurrent.TimeUnit.SECONDS));
+            start.countDown();
+            boolean posted = posting.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            boolean reversed = reversal.get(10, java.util.concurrent.TimeUnit.SECONDS);
+            assertTrue(posted ^ reversed);
+        }
+        SupplierReturn result = procurement.supplierReturn(admin, 1, returned);
+        boolean reversed = result.status().equals("REVERSED");
+        assertTrue(result.financiallyPosted() ^ reversed);
+        assertEquals(reversed ? 1 : 0, jdbc.queryForObject(
+                "SELECT COUNT(*) FROM procurement_supplier_return_reversal WHERE entity_id = 1 "
+                        + "AND supplier_return_id = ?", Integer.class, returned));
+        assertEquals(reversed ? BigDecimal.ZERO.setScale(6) : BigDecimal.ONE.setScale(6),
+                procurement.purchaseOrder(admin, 1, order).lines().getFirst().returnedQuantity());
     }
 
     /** PROC-RETURN-REV-01: return reversals are immutable, netted once, and safe to replay. */
@@ -856,6 +999,7 @@ class ProcurementServiceTest {
                 TODAY, firstLines);
         PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
         var firstLine = firstSnapshot.lines().getFirst();
+        assertEquals(new BigDecimal("4.000000"), firstLine.baseQuantity());
         assertEquals("EUR", firstSnapshot.currency());
         assertEquals(supplierOne, firstSnapshot.supplierId());
         assertEquals("PO-MATCH-SNAPSHOT", firstSnapshot.purchaseOrderReference());
@@ -881,6 +1025,7 @@ class ProcurementServiceTest {
                 TODAY, List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "EA", null, null)));
         PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
         var secondLine = secondSnapshot.lines().getFirst();
+        assertEquals(new BigDecimal("6.000000"), secondLine.baseQuantity());
         assertEquals(PurchaseReceiptValuationStatus.AVAILABLE, secondLine.valuationStatus());
         assertEquals(new BigDecimal("12.0000"), secondLine.sourceUnitPrice());
         assertEquals(new BigDecimal("72.00"), secondLine.sourceExtension());
@@ -892,6 +1037,49 @@ class ProcurementServiceTest {
         catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
         assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
         assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+    }
+
+    /** KS-REC-327: partial PACK receipts retain their receipt-time conversion and reads do not mutate them. */
+    @Test
+    void receiptMatchingSnapshotCapturesBaseQuantityForPartialPackReceipts() {
+        catalog.createUnit(admin, 1, "PACK", "Pack of six", "COUNT", new BigDecimal("6"));
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-MATCH-PACK", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "PACK",
+                        new BigDecimal("10.00"), "Pack receipt snapshot test")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved pack receipt snapshot");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-PO-MATCH-PACK", TODAY);
+
+        var firstRequest = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "PACK", null, null));
+        var secondRequest = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "PACK", null, null));
+        long first = procurement.recordReceipt(admin, 1, order, "MATCH-PACK-1", "MATCH-PACK-RCV-1",
+                TODAY, firstRequest);
+        long second = procurement.recordReceipt(admin, 1, order, "MATCH-PACK-2", "MATCH-PACK-RCV-2",
+                TODAY, secondRequest);
+        int auditCountBeforeReads = auditCount();
+        int receiptLineCountBeforeReads = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order);
+        BigDecimal receivedQuantityBeforeReads = procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().receivedQuantity();
+
+        PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
+        PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
+
+        assertEquals(new BigDecimal("24.000000"), firstSnapshot.lines().getFirst().baseQuantity());
+        assertEquals(new BigDecimal("36.000000"), secondSnapshot.lines().getFirst().baseQuantity());
+        assertEquals(auditCountBeforeReads, auditCount());
+        assertEquals(receiptLineCountBeforeReads, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order));
+        assertEquals(receivedQuantityBeforeReads, procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().receivedQuantity());
+
+        assertEquals(1, jdbc.update("UPDATE catalog_unit SET factor_to_base = ? WHERE entity_id = ? AND code = ?",
+                new BigDecimal("8.00000000"), 1, "PACK"));
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
+        assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+        assertEquals(first, procurement.recordReceipt(admin, 1, order, "MATCH-PACK-1", "MATCH-PACK-RCV-1",
+                TODAY, firstRequest));
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
     }
 
     /** PC-018: foreign-currency source evidence is HELD and never posts stock or a journal. */
@@ -1132,6 +1320,209 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> procurement.approvePurchaseOrder(admin, 1, order, "Cannot approve rejected order"));
         assertEquals(3, procurement.history(admin, 1, "ORDER", order).size());
+    }
+
+    /** PROC-PIPELINE-01: committed remaining net includes only positive lines and stays per currency. */
+    @Test
+    void purchasePipelineAggregatesAmendedPartialReceiptsAndExcludesUncommittedOrZeroLines() {
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.90000000"));
+        long approved = procurement.createPurchaseOrder(admin, 1, "PIPE-APPROVED", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("10.00"), "Approved pipeline order")));
+        procurement.submitPurchaseOrder(admin, 1, approved);
+        procurement.approvePurchaseOrder(procurementApprover, 1, approved, "Approved pipeline order");
+        long acknowledged = acknowledgedOrder("PIPE-ACK-EUR", new BigDecimal("4"), "EUR",
+                new BigDecimal("8.00"));
+
+        long partial = procurement.createPurchaseOrder(admin, 1, "PIPE-PARTIAL", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
+                                new BigDecimal("5.00"), "Amended line"),
+                        new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                                new BigDecimal("100.00"), "Fully received line")));
+        procurement.submitPurchaseOrder(admin, 1, partial);
+        procurement.approvePurchaseOrder(procurementApprover, 1, partial, "Approved pipeline order");
+        procurement.acknowledgePurchaseOrder(admin, 1, partial, "ACK-PIPE-PARTIAL", TODAY);
+        procurement.amendPurchaseOrderLine(admin, 1, partial, 1, new BigDecimal("12"),
+                new BigDecimal("3.75"), "Supplier repriced the open commitment");
+        procurement.setLandedCostEstimate(admin, 1, partial, 1, new BigDecimal("25.00"), "Freight estimate");
+        procurement.recordReceipt(admin, 1, partial, "PIPE-PARTIAL-RECEIPT", "PIPE-PARTIAL-RCV", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null),
+                        new PurchaseReceiptLineRequest(2, BigDecimal.ONE, "EA", null, null)));
+
+        long submitted = procurement.createPurchaseOrder(admin, 1, "PIPE-SUBMITTED", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
+                        new BigDecimal("100.00"), "Not yet approved")));
+        procurement.submitPurchaseOrder(admin, 1, submitted);
+        long usd = acknowledgedOrder("PIPE-USD", new BigDecimal("3"), "USD", new BigDecimal("5.50"));
+
+        var partialBeforeRead = procurement.purchaseOrder(admin, 1, partial);
+        int historyBeforeRead = procurement.history(admin, 1, "ORDER", partial).size();
+        int auditBeforeRead = auditCount();
+        List<PurchasePipelineLine> pipeline = procurement.purchasePipeline(admin, 1);
+
+        assertEquals(2, pipeline.size());
+        assertEquals("EUR", pipeline.get(0).currency());
+        assertEquals(3, pipeline.get(0).orderCount());
+        assertEquals(0, new BigDecimal("82.00").compareTo(pipeline.get(0).remainingNet()));
+        assertEquals("USD", pipeline.get(1).currency());
+        assertEquals(1, pipeline.get(1).orderCount());
+        assertEquals(0, new BigDecimal("16.50").compareTo(pipeline.get(1).remainingNet()));
+        assertEquals(partialBeforeRead, procurement.purchaseOrder(admin, 1, partial));
+        assertEquals(historyBeforeRead, procurement.history(admin, 1, "ORDER", partial).size());
+        assertEquals(auditBeforeRead, auditCount());
+        assertEquals(pipeline, procurement.purchasePipeline(platform.localActor("viewer"), 1));
+        assertThrows(UnsupportedOperationException.class, pipeline::clear);
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, submitted).status());
+        assertEquals("PARTIALLY_RECEIVED", procurement.purchaseOrder(admin, 1, partial).status());
+        assertEquals("ACKNOWLEDGED", procurement.purchaseOrder(admin, 1, acknowledged).status());
+        assertEquals("ACKNOWLEDGED", procurement.purchaseOrder(admin, 1, usd).status());
+    }
+
+    /** PROC-PIPELINE-02: the aggregate reads only the authorized entity's committed orders. */
+    @Test
+    void purchasePipelineIsEntityScopedAndRequiresEntityReadAccess() {
+        platform.createLegalEntity(admin, "PIPELINE-OTHER", "Other pipeline entity", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("PIPELINE-OTHER")).findFirst().orElseThrow().id();
+        long otherSupplier = crm.createAccount(admin, otherEntity, "PIPELINE-SUPPLIER", "Pipeline Supplier",
+                AccountType.ORGANIZATION, null, null, "PIPELINE-VENDOR");
+        catalog.createFamily(admin, otherEntity, "PIPELINE-FAMILY", "Pipeline parts");
+        catalog.createCategory(admin, otherEntity, "PIPELINE-CATEGORY", "Pipeline category", null);
+        catalog.createUnit(admin, otherEntity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        long otherSku = catalog.createProduct(admin, otherEntity, "PIPELINE-SKU", "Pipeline item",
+                "PIPELINE-FAMILY", "PIPELINE-CATEGORY", "EA", TrackingPolicy.BULK,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, java.util.Map.of());
+        catalog.changeLifecycle(admin, otherEntity, otherSku, CatalogLifecycle.ACTIVE);
+        long otherOrder = procurement.createPurchaseOrder(admin, otherEntity, "PIPELINE-OTHER-PO", otherSupplier,
+                "GBP", TODAY, List.of(new PurchaseOrderLineRequest(otherSku, new BigDecimal("2"), "EA",
+                        new BigDecimal("7.00"), "Other entity commitment")));
+        procurement.submitPurchaseOrder(admin, otherEntity, otherOrder);
+        procurement.approvePurchaseOrder(procurementApprover, otherEntity, otherOrder, "Approved other entity order");
+
+        assertTrue(procurement.purchasePipeline(admin, 1).isEmpty());
+        List<PurchasePipelineLine> otherPipeline = procurement.purchasePipeline(admin, otherEntity);
+        assertEquals(1, otherPipeline.size());
+        assertEquals("GBP", otherPipeline.getFirst().currency());
+        assertEquals(1, otherPipeline.getFirst().orderCount());
+        assertEquals(0, new BigDecimal("14.00").compareTo(otherPipeline.getFirst().remainingNet()));
+
+        Actor viewer = platform.localActor("viewer");
+        assertTrue(procurement.purchasePipeline(viewer, 1).isEmpty());
+        platform.setViewerEntityAccess(admin, otherEntity, false);
+        assertThrows(SecurityException.class, () -> procurement.purchasePipeline(viewer, otherEntity));
+    }
+
+    /** PROC-RECEIPT-SUMMARY-01: receipt dates, currencies and source valuation states remain distinct. */
+    @Test
+    @Transactional
+    void purchaseReceiptSummaryGroupsInclusiveDatesAndPreservesReturnIdentity() {
+        long eurOrder = procurement.createPurchaseOrder(admin, 1, "RECEIPT-SUMMARY-EUR", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("0.3350"), "Rounded source price")));
+        procurement.submitPurchaseOrder(admin, 1, eurOrder);
+        procurement.approvePurchaseOrder(procurementApprover, 1, eurOrder, "Approved summary order");
+        procurement.acknowledgePurchaseOrder(admin, 1, eurOrder, "ACK-RECEIPT-SUMMARY-EUR", TODAY);
+        long firstReceipt = procurement.recordReceipt(admin, 1, eurOrder, "SUMMARY-EUR-A", "SUMMARY-RECEIPT-A",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        long unavailableReceipt = procurement.recordReceipt(admin, 1, eurOrder, "SUMMARY-EUR-B",
+                "SUMMARY-RECEIPT-B", TODAY.plusDays(1),
+                List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        jdbc.update("UPDATE procurement_receipt_line SET source_currency = NULL, source_unit_price = NULL, "
+                        + "source_extension = NULL, valuation_status = 'UNAVAILABLE' "
+                        + "WHERE entity_id = 1 AND receipt_id = ? AND line_number = 1",
+                unavailableReceipt);
+        long returned = procurement.returnToSupplier(admin, 1, firstReceipt, 1,
+                "SUMMARY-RETURN", BigDecimal.ONE, TODAY.plusDays(2), "Return after report period");
+        long reversal = procurement.reverseSupplierReturn(admin, 1, returned,
+                "SUMMARY-REVERSAL", TODAY.plusDays(3), "Reverse return after report period");
+
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.90000000"));
+        long usdOrder = procurement.createPurchaseOrder(admin, 1, "RECEIPT-SUMMARY-USD", supplierTwo, "USD", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("5.00"), "Held source amount")));
+        procurement.submitPurchaseOrder(admin, 1, usdOrder);
+        procurement.approvePurchaseOrder(procurementApprover, 1, usdOrder, "Approved foreign-currency order");
+        procurement.acknowledgePurchaseOrder(admin, 1, usdOrder, "ACK-RECEIPT-SUMMARY-USD", TODAY);
+        procurement.recordReceipt(admin, 1, usdOrder, "SUMMARY-USD-A", "SUMMARY-RECEIPT-USD-A",
+                TODAY.plusDays(1), List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        procurement.recordReceipt(admin, 1, usdOrder, "SUMMARY-USD-OUTSIDE", "SUMMARY-RECEIPT-USD-OUTSIDE",
+                TODAY.plusDays(2), List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        long openPipelineOrder = acknowledgedOrder("RECEIPT-SUMMARY-PIPELINE", new BigDecimal("2"), "EUR",
+                new BigDecimal("6.00"));
+
+        int historyBeforeRead = procurement.history(admin, 1, "ORDER", eurOrder).size();
+        int auditBeforeRead = auditCount();
+        PurchaseReceiptSummary summary = procurement.purchaseReceiptSummary(admin, 1, TODAY, TODAY.plusDays(1));
+        assertEquals(1, summary.entityId());
+        assertEquals(TODAY, summary.fromDate());
+        assertEquals(TODAY.plusDays(1), summary.toDate());
+        assertEquals(3, summary.receiptCount());
+        assertEquals(3, summary.lineCount());
+        assertEquals(1, summary.availableLineCount());
+        assertEquals(1, summary.heldLineCount());
+        assertEquals(1, summary.unavailableLineCount());
+        assertEquals(3, summary.groups().size());
+
+        var available = summary.groups().stream().filter(group -> group.purchaseOrderId() == eurOrder
+                && group.valuationStatus() == PurchaseReceiptValuationStatus.AVAILABLE).findFirst().orElseThrow();
+        assertEquals("EUR", available.sourceCurrency());
+        assertEquals(1, available.receiptCount());
+        assertEquals(1, available.lineCount());
+        assertEquals(new BigDecimal("0.34"), available.sourceExtension());
+        assertEquals(1, available.supplierReturns().size());
+        var returnEvidence = available.supplierReturns().getFirst();
+        assertEquals(returned, returnEvidence.supplierReturnId());
+        assertEquals(firstReceipt, returnEvidence.receiptId());
+        assertEquals("SUMMARY-RETURN", returnEvidence.returnReference());
+        assertEquals("REVERSED", returnEvidence.status());
+        assertFalse(returnEvidence.financiallyPosted());
+        assertEquals(reversal, returnEvidence.reversalId());
+        assertEquals("SUMMARY-REVERSAL", returnEvidence.reversalReference());
+        assertEquals(TODAY.plusDays(3), returnEvidence.reversedOn());
+
+        var unavailable = summary.groups().stream().filter(group -> group.purchaseOrderId() == eurOrder
+                && group.valuationStatus() == PurchaseReceiptValuationStatus.UNAVAILABLE)
+                .findFirst().orElseThrow();
+        assertNull(unavailable.sourceCurrency());
+        assertNull(unavailable.sourceExtension());
+        var held = summary.groups().stream().filter(group -> group.purchaseOrderId() == usdOrder).findFirst().orElseThrow();
+        assertEquals(PurchaseReceiptValuationStatus.HELD, held.valuationStatus());
+        assertEquals("USD", held.sourceCurrency());
+        assertEquals(new BigDecimal("5.00"), held.sourceExtension());
+        assertTrue(summary.groups().stream().noneMatch(group -> group.purchaseOrderId() == openPipelineOrder));
+        assertEquals(1, procurement.purchasePipeline(admin, 1).size());
+        assertEquals(new BigDecimal("12.00"), procurement.purchasePipeline(admin, 1).getFirst().remainingNet());
+        assertEquals(summary, procurement.purchaseReceiptSummary(admin, 1, TODAY, TODAY.plusDays(1)));
+        assertThrows(UnsupportedOperationException.class, summary.groups()::clear);
+        assertEquals(historyBeforeRead, procurement.history(admin, 1, "ORDER", eurOrder).size());
+        assertEquals(auditBeforeRead, auditCount());
+        assertThrows(SecurityException.class, () -> procurement.purchaseReceiptSummary(
+                platform.localActor("viewer"), 1, TODAY, TODAY.plusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.purchaseReceiptSummary(admin, 1, TODAY.plusDays(1), TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.purchaseReceiptSummary(admin, 1, null, TODAY));
+        var empty = procurement.purchaseReceiptSummary(admin, 1, TODAY.plusDays(4), TODAY.plusDays(5));
+        assertEquals(0, empty.receiptCount());
+        assertTrue(empty.groups().isEmpty());
+        platform.createLegalEntity(admin, "SUM-OTHER", "Other receipt summary", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("SUM-OTHER")).findFirst().orElseThrow().id();
+        assertEquals(0, procurement.purchaseReceiptSummary(admin, otherEntity, TODAY, TODAY.plusDays(1))
+                .receiptCount());
+    }
+
+    /** PROC-PIPELINE-03: each outstanding source line rounds HALF_UP before currency aggregation. */
+    @Test
+    @Transactional
+    void purchasePipelineRoundsEachLineBeforeSumming() {
+        acknowledgedOrder("PIPE-ROUND-A", BigDecimal.ONE, "EUR", new BigDecimal("0.3350"));
+        acknowledgedOrder("PIPE-ROUND-B", BigDecimal.ONE, "EUR", new BigDecimal("0.3350"));
+
+        List<PurchasePipelineLine> pipeline = procurement.purchasePipeline(admin, 1);
+        assertEquals(1, pipeline.size());
+        assertEquals(2, pipeline.getFirst().orderCount());
+        assertEquals(0, new BigDecimal("0.68").compareTo(pipeline.getFirst().remainingNet()));
     }
 
     /** PC-APPROVAL-DETAIL-01: off-page approvals remain reachable and keep current authorization/amount limits. */

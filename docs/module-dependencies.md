@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects |
+| reporting | foundation, platform, accounting, risk, projects, workforce, quotations, sales |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, projects, workforce, storefront |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -56,7 +56,9 @@ feature modules use public APIs and keep their own persistence. Procurement's
 Inventory dependency remains unused by Procurement receipt persistence.
 Workflow now coordinates purchase-receipt posting through public Procurement,
 Catalog, Inventory and Accounting APIs; recording a Procurement receipt by
-itself still does not create a stock movement. Workflow's current slices also
+itself still does not create a stock movement. The app registers
+`PurchaseReceiptPostingWorkflowService`; the Workflow-to-Procurement edge is
+one-way, and Procurement does not read Workflow. Workflow's current slices also
 coordinate shipment stock-cost posting, Service billing, approved Workforce
 payroll and reimbursement posting, fixed-asset capitalization of verified
 Payables expense lines, and the Storefront checkout source to Sales
@@ -81,9 +83,20 @@ not consume or promote Storefront checkout simulations. Workflow coordinates
 shipment confirmation and stock-cost posting with Fulfillment and Accounting,
 purchase-receipt posting through Procurement, Catalog, Inventory and Accounting,
 Service billing through Service, Pricing and Receivables, and approved payroll
-and reimbursement posting through Workforce and Accounting.
+and reimbursement posting through Workforce and Accounting. Demo Data consumes
+Workflow's public purchase-receipt posting contract for purchase-history receipts;
+Inventory and Accounting retain ownership of the resulting movement and journals.
+Supplier settlement consumes Payables' invoice and proposal contracts, Workflow's
+executable payment batch, Treasury's statement matching, and Accounting's mapped
+balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
-Accounting, Risk and Projects APIs. Projects owns its project/task and
+Accounting, Risk, Projects, Workforce, Quotations and Sales APIs. Workforce owns
+its utilization source aggregate and bounded employee pages; Reporting derives
+and renders administrator-facing summaries and detail without querying Workforce
+tables. Quote conversion reads the complete accepted cohort in bounded owner pages,
+combines it with Sales-owned batch summaries in an independent REPEATABLE_READ
+snapshot, and preserves each quote's original currency without aggregating amounts.
+Projects owns its project/task and
 cost-snapshot records. Workforce owns workforce operations and immutable
 payroll and reimbursement snapshots; payroll calculations are illustrative,
 and Workflow posts only approved snapshots to Accounting. Assets owns its asset
@@ -120,9 +133,10 @@ own plan/results.
 
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
-from the named module; the read-only dashboard composes Platform, Accounting,
-Risk and Projects public queries without owning migrations or depending on
-Workflow.
+from the named module; the financial dashboard, inventory aging, overdue balance,
+project margin, and workforce utilization reports compose Platform, Accounting,
+Risk, Projects, and Workforce public queries without owning migrations or querying
+owner-module tables.
 
 ## Registered Workflow module
 
@@ -248,8 +262,8 @@ The shared APIs available in this checkout include:
   date identify a versioned repeatable recipe. Exact retries return the
   immutable manifest; a changed profile/date is rejected. Seeding is opt-in,
   uses public module commands in per-part transactions, and writes only Demo Data's
-  V25001 control/manifest/scenario, V25002 progress table and V25003 Sales/Receivables
-  count fields.
+  V25001 control/manifest/scenario, V25002 progress table, V25003 Sales/Receivables
+  counts and V25004 Payables counts.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors export only each module's `api` package. Contract
@@ -269,12 +283,12 @@ registered module is not thereby considered complete.
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
 are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
-V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
+V05003, Inventory V06001, Procurement V07001–V07004, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
 Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
-Subscriptions V20001, Risk V22001, Workflow V23001, V23005–V23006 and
-V23008–V23011, and Demo Data V25001. Applied migrations are immutable; add a new version for
+Subscriptions V20001, Risk V22001, Workflow V23001–V23011, and Demo Data
+V25001–V25004. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum
@@ -290,7 +304,7 @@ strictly increasing, and a new version must be greater than every migration
 already published for that module on `master`. A migration may reference only
 objects owned by its module or by lower-range modules in its declared
 dependencies; it must not rely on tables owned by a later-range module. Seed
-and data migrations, including Demo Data V25001, must work whether a late
+and data migrations, including Demo Data V25001–V25004, must work whether a late
 lower-range migration runs before them on a fresh install or after them on an
 upgrade.
 

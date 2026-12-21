@@ -3,6 +3,7 @@
 package org.kitchensink.erp.workflow.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.util.Objects;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
@@ -18,9 +19,11 @@ import org.kitchensink.erp.subscriptions.api.SubscriptionBillingSource;
  * @param taxCategoryCode explicit Pricing tax category, or {@code null} for no charge
  * @param taxRuleId exclusive Pricing rule preserved on the invoice line, or {@code null} for no charge
  * @param invoice posted Receivables invoice, or {@code null} for no charge
+ * @param recordedAt immutable instant when Workflow recorded this outcome
  */
 public record SubscriptionBillingResult(SubscriptionBillingSource source, Outcome outcome, String countryCode,
-                                        String taxCategoryCode, Long taxRuleId, ReceivableInvoice invoice) {
+                                        String taxCategoryCode, Long taxRuleId, ReceivableInvoice invoice,
+                                        Instant recordedAt) {
     /** Stored consumption outcome of a Subscription preview. */
     public enum Outcome {
         /** A posted SUBSCRIPTION invoice exists for the source. */
@@ -35,6 +38,7 @@ public record SubscriptionBillingResult(SubscriptionBillingSource source, Outcom
     public SubscriptionBillingResult {
         Objects.requireNonNull(source, "source");
         Objects.requireNonNull(outcome, "outcome");
+        Objects.requireNonNull(recordedAt, "recordedAt");
         BigDecimal amount = source.preview().amount();
         if (outcome == Outcome.NO_CHARGE) {
             if (invoice != null || taxRuleId != null || countryCode != null || taxCategoryCode != null

@@ -16,7 +16,7 @@
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
 
   <form method="get" th:action="@{/fulfillment}" class="row g-2 mb-4">
-    <div class="col-md-5"><label class="form-label" for="text">Search reference, order, SKU, recipient or tracking</label>
+    <div class="col-md-4"><label class="form-label" for="text">Search reference, order, SKU, recipient or tracking</label>
       <input class="form-control" id="text" name="text" th:value="${text}"></div>
     <div class="col-md-2"><label class="form-label" for="waveStatus">Wave</label>
       <select class="form-select" id="waveStatus" name="waveStatus"><option value="">All</option>
@@ -31,7 +31,7 @@
         <option value="">All</option><option value="QUARANTINED">QUARANTINED</option>
         <option value="INSPECTED">INSPECTED</option><option value="POSTED">POSTED</option>
       </select></div>
-    <div class="col-md-1 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
+    <div class="col-md-2 align-self-end"><button class="btn btn-primary" type="submit">Search</button></div>
   </form>
 
   <section class="mb-5">

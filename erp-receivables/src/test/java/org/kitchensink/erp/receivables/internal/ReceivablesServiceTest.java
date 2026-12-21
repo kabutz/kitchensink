@@ -4,6 +4,7 @@ package org.kitchensink.erp.receivables.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -45,6 +47,9 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
+import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
@@ -190,6 +195,199 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("0.00"), cash.creditTotal());
         assertEquals(new BigDecimal("252.00"), cash.debitBalance());
         assertEquals(BigDecimal.ZERO, cash.creditBalance());
+    }
+
+    /** Captured shipping tax joins the Sales invoice without changing billed item quantity. */
+    @Test
+    void salesInvoiceIncludesCapturedShippingAndSettlesCombinedGross() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("5.00"),
+                new BigDecimal("1.00"), new BigDecimal("6.00"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        String reference = "AR-SHIPPING-" + suffix;
+        String sourceKey = "AR-SHIPPING-KEY-" + suffix;
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null));
+
+        long invoiceId = receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping);
+        assertEquals(invoiceId, receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping));
+
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceSourceType.SALES, draft.sourceType());
+        assertEquals("EUR", draft.currency());
+        assertEquals(new BigDecimal("75.00"), draft.netAmount());
+        assertEquals(new BigDecimal("15.00"), draft.taxAmount());
+        assertEquals(new BigDecimal("90.00"), draft.grossAmount());
+        assertEquals(2, draft.lines().size());
+        var shippingLine = draft.lines().getLast();
+        assertNull(shippingLine.salesOrderLineNumber());
+        assertNull(shippingLine.skuId());
+        assertEquals("Captured shipping", shippingLine.description());
+        assertEquals(taxRuleId, shippingLine.taxRuleId());
+        assertEquals(new BigDecimal("5.000000"), shippingLine.unitPrice());
+        assertEquals(new BigDecimal("1.00"), shippingLine.taxAmount());
+
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId).lines().getFirst()
+                .invoicedQuantity());
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-SHIPPING-PAY-" + suffix,
+                "AR-SHIPPING-PAY-KEY-" + suffix, accountId, new BigDecimal("90.00"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("90.00"));
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    /** Captured checkout line amounts must not be rebuilt from the undiscounted Sales order price. */
+    @Test
+    void salesInvoiceUsesCapturedCheckoutLineAmountsWithShipping() {
+        ShippedOrder shipped = shippedOrder(BigDecimal.ONE, new BigDecimal("44.00"));
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("2.80"),
+                new BigDecimal("0.56"), new BigDecimal("3.36"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        String reference = "AR-CHECKOUT-" + suffix;
+        String sourceKey = "AR-CHECKOUT-KEY-" + suffix;
+        var lines = List.of(new ReceivableSalesInvoiceLine(1, BigDecimal.ONE, shipped.shipmentId(),
+                new BigDecimal("35.00"), new BigDecimal("7.00"), new BigDecimal("42.00")));
+        long invoiceId = receivables.createSalesInvoiceWithCapturedLineAmounts(ADMIN, 1,
+                reference, sourceKey, shipped.orderId(), DATE, lines, shipping);
+        assertEquals(invoiceId, receivables.createSalesInvoiceWithCapturedLineAmounts(ADMIN, 1,
+                reference, sourceKey, shipped.orderId(), DATE, lines, shipping));
+
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(new BigDecimal("37.80"), draft.netAmount());
+        assertEquals(new BigDecimal("7.56"), draft.taxAmount());
+        assertEquals(new BigDecimal("45.36"), draft.grossAmount());
+        assertEquals(new BigDecimal("35.00"), draft.lines().getFirst().netAmount());
+        assertEquals(new BigDecimal("7.00"), draft.lines().getFirst().taxAmount());
+        assertEquals(new BigDecimal("42.00"), draft.lines().getFirst().grossAmount());
+
+        var changedLine = new ReceivableSalesInvoiceLine(1, BigDecimal.ONE, shipped.shipmentId(),
+                new BigDecimal("36.00"), new BigDecimal("7.20"), new BigDecimal("43.20"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference, sourceKey, shipped.orderId(), DATE, List.of(changedLine), shipping));
+        var changedShipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("3.00"),
+                new BigDecimal("0.60"), new BigDecimal("3.60"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference, sourceKey, shipped.orderId(), DATE, lines, changedShipping));
+        var unbalancedLine = new ReceivableSalesInvoiceLine(1, BigDecimal.ONE, shipped.shipmentId(),
+                new BigDecimal("35.00"), new BigDecimal("7.00"), new BigDecimal("42.01"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference + "-UNBALANCED", sourceKey + "-UNBALANCED", shipped.orderId(),
+                DATE, List.of(unbalancedLine), shipping));
+        var overbilledLine = new ReceivableSalesInvoiceLine(1, new BigDecimal("2"), shipped.shipmentId(),
+                new BigDecimal("35.00"), new BigDecimal("7.00"), new BigDecimal("42.00"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference + "-OVERBILL", sourceKey + "-OVERBILL", shipped.orderId(),
+                DATE, List.of(overbilledLine), shipping));
+
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        var trialBalance = accounting.trialBalance(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("45.36"), trialBalance.stream()
+                .filter(row -> row.accountCode().equals("1100")).findFirst().orElseThrow().debitBalance());
+        assertEquals(new BigDecimal("37.80"), trialBalance.stream()
+                .filter(row -> row.accountId() == accounting.requireMappedAccount(VIEWER, 1,
+                        AccountRole.REVENUE).id()).findFirst().orElseThrow().creditBalance());
+        assertEquals(new BigDecimal("7.56"), trialBalance.stream()
+                .filter(row -> row.accountId() == accounting.requireMappedAccount(VIEWER, 1,
+                        AccountRole.OUTPUT_VAT).id()).findFirst().orElseThrow().creditBalance());
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-CHECKOUT-PAY-" + suffix,
+                "AR-CHECKOUT-PAY-KEY-" + suffix, accountId, new BigDecimal("45.36"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("45.36"));
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, receivables.payment(VIEWER, 1, paymentId).status());
+    }
+
+    /** Captured inclusive tax is retained; every shipping field participates in the source retry identity. */
+    @Test
+    void salesShippingInclusiveAmountsAndRetryConflictsUseCapturedEvidence() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT-IN-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("10.00"),
+                new BigDecimal("2.00"), new BigDecimal("12.00"), "VAT-IN-" + suffix,
+                taxRuleId, new BigDecimal("20"), true);
+        String reference = "AR-SHIPPING-INCLUSIVE-" + suffix;
+        String sourceKey = "AR-SHIPPING-INCLUSIVE-KEY-" + suffix;
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null));
+        long invoiceId = receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping);
+
+        assertEquals(invoiceId, receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping));
+        assertEquals(new BigDecimal("80.00"), receivables.invoice(VIEWER, 1, invoiceId).netAmount());
+        assertEquals(new BigDecimal("16.00"), receivables.invoice(VIEWER, 1, invoiceId).taxAmount());
+        assertEquals(new BigDecimal("96.00"), receivables.invoice(VIEWER, 1, invoiceId).grossAmount());
+
+        var changedAmount = new ReceivableSalesShippingCharge("EUR", new BigDecimal("11.00"),
+                new BigDecimal("2.20"), new BigDecimal("13.20"), "VAT-IN-" + suffix,
+                taxRuleId, new BigDecimal("20"), true);
+        var changedCurrency = new ReceivableSalesShippingCharge("USD", shipping.netAmount(),
+                shipping.taxAmount(), shipping.grossAmount(), shipping.taxCategory(), taxRuleId,
+                shipping.taxRatePercent(), shipping.taxInclusive());
+        var changedRule = new ReceivableSalesShippingCharge("EUR", shipping.netAmount(),
+                shipping.taxAmount(), shipping.grossAmount(), shipping.taxCategory(), taxRuleId + 1,
+                shipping.taxRatePercent(), shipping.taxInclusive());
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines, changedAmount));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines, changedCurrency));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines, changedRule));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines));
+    }
+
+    /** Target-currency tax remains the captured amount when source tax was rounded before FX conversion. */
+    @Test
+    void salesShippingPreservesRoundedTargetCurrencyTaxSnapshot() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("0.05"),
+                new BigDecimal("0.02"), new BigDecimal("0.07"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20"), false);
+
+        long invoiceId = receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-FX-" + suffix, "AR-SHIPPING-FX-KEY-" + suffix,
+                orderId, DATE, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)), shipping);
+
+        assertEquals(new BigDecimal("70.05"), receivables.invoice(VIEWER, 1, invoiceId).netAmount());
+        assertEquals(new BigDecimal("14.02"), receivables.invoice(VIEWER, 1, invoiceId).taxAmount());
+        assertEquals(new BigDecimal("84.07"), receivables.invoice(VIEWER, 1, invoiceId).grossAmount());
+    }
+
+    /** Shipping currency and incomplete or contradictory captured tax evidence fail before invoice creation. */
+    @Test
+    void salesShippingRejectsCurrencyMismatchAndInvalidTaxSnapshots() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null));
+        var wrongCurrency = new ReceivableSalesShippingCharge("USD", new BigDecimal("5.00"),
+                new BigDecimal("1.00"), new BigDecimal("6.00"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-WRONG-CURRENCY-" + suffix, "AR-SHIPPING-WRONG-CURRENCY-KEY-" + suffix,
+                orderId, DATE, lines, wrongCurrency));
+
+        var inconsistentTax = new ReceivableSalesShippingCharge("EUR", new BigDecimal("5.00"),
+                BigDecimal.ZERO, new BigDecimal("5.01"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-BAD-TAX-" + suffix, "AR-SHIPPING-BAD-TAX-KEY-" + suffix,
+                orderId, DATE, lines, inconsistentTax));
+
+        var missingRule = new ReceivableSalesShippingCharge("EUR", new BigDecimal("5.00"),
+                new BigDecimal("1.00"), new BigDecimal("6.00"), "VAT20-" + suffix,
+                0, new BigDecimal("20"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-NO-RULE-" + suffix, "AR-SHIPPING-NO-RULE-KEY-" + suffix,
+                orderId, DATE, lines, missingRule));
+        assertThrows(SecurityException.class, () -> receivables.createSalesInvoiceWithShipping(VIEWER, 1,
+                "AR-SHIPPING-VIEWER-" + suffix, "AR-SHIPPING-VIEWER-KEY-" + suffix,
+                orderId, DATE, lines, wrongCurrency));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice WHERE entity_id = 1 "
+                        + "AND source_key LIKE 'AR-SHIPPING-%-' || ?", Integer.class, suffix));
     }
 
     /** A Workflow-owned Service source creates one typed, idempotent invoice with a tax-rule snapshot. */
@@ -939,6 +1137,108 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("336.00"), ar.debitBalance());
     }
 
+    /** Source, document-date, status and posting evidence are preserved in a bounded adjustment read. */
+    @Test
+    void subscriptionAdjustmentReadFiltersPostedSourceAndDateWithPostingEvidence() {
+        LocalDate fromDate = LocalDate.of(2030, 7, 1);
+        LocalDate toDate = LocalDate.of(2030, 7, 31);
+        String taxCategory = "VAT20-" + suffix;
+        long creditInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-CREDIT-INV-" + suffix);
+        long creditId = createPostedCreditNote(1, creditInvoice, fromDate, "AR-SUB-ADJ-CREDIT-IN-" + suffix);
+        LocalDate reversedCreditDate = fromDate.plusDays(14);
+        long reversedCreditInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-REVERSED-INV-" + suffix);
+        long reversedCreditId = createPostedCreditNote(1, reversedCreditInvoice, reversedCreditDate,
+                "AR-SUB-ADJ-CREDIT-REVERSED-" + suffix);
+        long reversedCreditJournalId = receivables.creditNote(VIEWER, 1, reversedCreditId).journalId();
+        accounting.reverseJournal(ADMIN, 1, reversedCreditJournalId, "AR-SUB-ADJ-REV-" + suffix,
+                reversedCreditDate.plusDays(1), "Reverse Subscription credit adjustment journal");
+        long debitInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-DEBIT-INV-" + suffix);
+        long debitId = createPostedDebitNote(1, debitInvoice, toDate, "AR-SUB-ADJ-DEBIT-IN-" + suffix);
+
+        long beforeInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-BEFORE-INV-" + suffix);
+        createPostedCreditNote(1, beforeInvoice, fromDate.minusDays(1), "AR-SUB-ADJ-CREDIT-BEFORE-" + suffix);
+        long afterInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-AFTER-INV-" + suffix);
+        createPostedDebitNote(1, afterInvoice, toDate.plusDays(1), "AR-SUB-ADJ-DEBIT-AFTER-" + suffix);
+        long manualInvoice = receivables.createManualInvoice(ADMIN, 1, "AR-SUB-ADJ-MANUAL-" + suffix,
+                "AR-SUB-ADJ-MANUAL-KEY-" + suffix, accountId, "EUR", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Manual service", BigDecimal.ONE,
+                        new BigDecimal("10.00"), "VAT20-" + suffix)));
+        receivables.postInvoice(ADMIN, 1, manualInvoice);
+        createPostedCreditNote(1, manualInvoice, fromDate.plusDays(10), "AR-SUB-ADJ-CREDIT-MANUAL-" + suffix);
+        long draftInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-DRAFT-INV-" + suffix);
+        receivables.createCreditNote(ADMIN, 1, "AR-SUB-ADJ-CREDIT-DRAFT-" + suffix,
+                "AR-SUB-ADJ-CREDIT-DRAFT-KEY-" + suffix, draftInvoice, fromDate.plusDays(5),
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.createDebitNote(ADMIN, 1, "AR-SUB-ADJ-DEBIT-DRAFT-" + suffix,
+                "AR-SUB-ADJ-DEBIT-DRAFT-KEY-" + suffix, draftInvoice, fromDate.plusDays(5),
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        long cancelledInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-CANCELLED-INV-" + suffix);
+        long cancelledCredit = receivables.createCreditNote(ADMIN, 1, "AR-SUB-ADJ-CREDIT-CANCELLED-" + suffix,
+                "AR-SUB-ADJ-CREDIT-CANCELLED-KEY-" + suffix, cancelledInvoice, fromDate.plusDays(6),
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.cancelCreditDraft(ADMIN, 1, cancelledCredit, "Cancelled before posting");
+
+        EntityCustomer otherEntity = createSubscriptionAdjustmentEntity();
+        String otherTaxCategory = "VAT20-ISO-" + suffix;
+        long otherInvoice = postedSubscriptionInvoice(otherEntity.entityId(), otherEntity.customerId(), "USD",
+                otherTaxCategory, "AR-SUB-ADJ-OTHER-INV-" + suffix);
+        createPostedCreditNote(otherEntity.entityId(), otherInvoice, fromDate.plusDays(2),
+                "AR-SUB-ADJ-OTHER-CREDIT-" + suffix);
+
+        var firstPage = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                fromDate, toDate, 0, 2);
+        assertEquals(3, firstPage.total());
+        assertEquals(2, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertAdjustmentEvidence(firstPage.entries().get(0), debitId, debitInvoice,
+                ReceivableSubscriptionInvoiceAdjustment.DocumentType.DEBIT_NOTE,
+                "AR-SUB-ADJ-DEBIT-IN-" + suffix, toDate, false);
+        assertAdjustmentEvidence(firstPage.entries().get(1), reversedCreditId, reversedCreditInvoice,
+                ReceivableSubscriptionInvoiceAdjustment.DocumentType.CREDIT_NOTE,
+                "AR-SUB-ADJ-CREDIT-REVERSED-" + suffix, reversedCreditDate, true);
+
+        var lastPage = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                fromDate, toDate, 1, 2);
+        assertEquals(3, lastPage.total());
+        assertEquals(1, lastPage.entries().size());
+        assertFalse(lastPage.hasNext());
+        assertAdjustmentEvidence(lastPage.entries().getFirst(), creditId, creditInvoice,
+                ReceivableSubscriptionInvoiceAdjustment.DocumentType.CREDIT_NOTE,
+                "AR-SUB-ADJ-CREDIT-IN-" + suffix, fromDate, false);
+
+        var singleDate = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                fromDate, fromDate, 0, 10);
+        assertEquals(1, singleDate.total());
+        assertEquals(creditId, singleDate.entries().getFirst().id());
+        var otherEntityPage = receivables.searchPostedSubscriptionInvoiceAdjustments(ADMIN, otherEntity.entityId(),
+                fromDate, toDate, 0, 10);
+        assertEquals(1, otherEntityPage.total());
+        assertEquals(otherEntity.entityId(), otherEntityPage.entries().getFirst().entityId());
+        assertEquals("USD", otherEntityPage.entries().getFirst().currency());
+        var empty = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                toDate.plusDays(2), toDate.plusDays(3), 0, 10);
+        assertEquals(0, empty.total());
+        assertTrue(empty.entries().isEmpty());
+        assertFalse(empty.hasNext());
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, toDate, fromDate, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, null, toDate, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, fromDate, toDate, -1, 10));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, fromDate, toDate, 0, 101));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                ADMIN, Long.MAX_VALUE, fromDate, toDate, 0, 10));
+    }
+
     /** Draft credits reserve remaining capacity; credit and debit drafts cancel with history. */
     @Test
     void creditAndDebitDraftsCanBeCancelledAndRead() {
@@ -1612,6 +1912,93 @@ class ReceivablesServiceTest {
     }
 
     private record EntityCustomer(long entityId, long customerId) {}
+
+    /** Creates a separate USD entity and only the public data required to post a Subscription adjustment. */
+    private EntityCustomer createSubscriptionAdjustmentEntity() {
+        String entityCode = "AR-SUB-ISO-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Subscription adjustment entity " + suffix, "USD");
+        long entityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(entityCode)).findFirst().orElseThrow().id();
+        platform.createFiscalPeriod(ADMIN, entityId, "FY30-SUB-ISO-" + suffix,
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long cash = accounting.createAccount(ADMIN, entityId, "1000", "Cash",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long ar = accounting.createAccount(ADMIN, entityId, "1100", "Accounts receivable",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long revenue = accounting.createAccount(ADMIN, entityId, "4000", "Revenue",
+                org.kitchensink.erp.accounting.api.AccountType.REVENUE, null);
+        long outputVat = accounting.createAccount(ADMIN, entityId, "2100", "Output VAT",
+                org.kitchensink.erp.accounting.api.AccountType.LIABILITY, null);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.CASH, cash);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ACCOUNTS_RECEIVABLE, ar);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.REVENUE, revenue);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.OUTPUT_VAT, outputVat);
+        long customerId = crm.createAccount(ADMIN, entityId, "AR-SUB-ISO-CUST-" + suffix,
+                "Subscription adjustment customer " + suffix, AccountType.ORGANIZATION, null,
+                "AR-SUB-ISO-CUSTOMER-" + suffix, null);
+        crm.setCreditStatus(ADMIN, entityId, customerId, CreditStatus.APPROVED);
+        String taxCategory = "VAT20-ISO-" + suffix;
+        pricing.createTaxCategory(ADMIN, entityId, taxCategory, "Exclusive 20 percent Subscription tax");
+        pricing.createTaxRule(ADMIN, entityId, taxCategory, new BigDecimal("20"), false,
+                LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        return new EntityCustomer(entityId, customerId);
+    }
+
+    /** Checks the mixed adjustment row against its source invoice and Accounting posting evidence. */
+    private void assertAdjustmentEvidence(ReceivableSubscriptionInvoiceAdjustment adjustment, long expectedId,
+                                          long invoiceId,
+                                          ReceivableSubscriptionInvoiceAdjustment.DocumentType documentType,
+                                          String reference, LocalDate documentDate, boolean reversed) {
+        assertEquals(expectedId, adjustment.id());
+        assertEquals(1, adjustment.entityId());
+        assertEquals(documentType, adjustment.documentType());
+        assertEquals(reference, adjustment.reference());
+        assertEquals(invoiceId, adjustment.invoiceId());
+        assertEquals(documentDate, adjustment.documentDate());
+        assertEquals("EUR", adjustment.currency());
+        assertEquals(new BigDecimal("10.00"), adjustment.netAmount());
+        assertEquals(new BigDecimal("2.00"), adjustment.taxAmount());
+        assertEquals(new BigDecimal("12.00"), adjustment.grossAmount());
+        var invoice = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceSourceType.SUBSCRIPTION, invoice.sourceType());
+        assertEquals(ReceivableInvoiceStatus.POSTED, invoice.status());
+        assertEquals(invoice.reference(), adjustment.invoiceReference());
+        var journal = accounting.journal(VIEWER, 1, adjustment.journalId());
+        assertEquals(journal.id(), adjustment.journalId());
+        assertEquals(journal.reference(), adjustment.journalReference());
+        assertEquals(journal.journalDate(), adjustment.journalDate());
+        assertEquals(documentDate, adjustment.journalDate());
+        assertEquals(reversed, journal.status() == JournalStatus.REVERSED);
+        assertEquals(reversed, adjustment.journalReversed());
+        assertTrue(adjustment.journalPostedAt() != null);
+        assertEquals(journal.postedAt(), adjustment.journalPostedAt());
+    }
+
+    /** Creates and posts a Subscription-sourced invoice through the Receivables public contract. */
+    private long postedSubscriptionInvoice(long entityId, long customerId, String currency,
+                                           String taxCategory, String reference) {
+        long invoiceId = receivables.createSubscriptionInvoice(ADMIN, entityId, reference, reference + "-KEY",
+                customerId, currency, DATE, "DE", List.of(new ManualInvoiceLineRequest(null,
+                        "Subscription service", BigDecimal.ONE, new BigDecimal("10.00"), taxCategory)));
+        receivables.postInvoice(ADMIN, entityId, invoiceId);
+        return invoiceId;
+    }
+
+    /** Creates and posts one credit note against the supplied invoice. */
+    private long createPostedCreditNote(long entityId, long invoiceId, LocalDate documentDate, String reference) {
+        long creditId = receivables.createCreditNote(ADMIN, entityId, reference, reference + "-KEY", invoiceId,
+                documentDate, List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.postCreditNote(ADMIN, entityId, creditId);
+        return creditId;
+    }
+
+    /** Creates and posts one debit note against the supplied invoice. */
+    private long createPostedDebitNote(long entityId, long invoiceId, LocalDate documentDate, String reference) {
+        long debitId = receivables.createDebitNote(ADMIN, entityId, reference, reference + "-KEY", invoiceId,
+                documentDate, List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        receivables.postDebitNote(ADMIN, entityId, debitId);
+        return debitId;
+    }
 
     private long stockBin(String token) {
         long warehouse = inventory.createWarehouse(ADMIN, 1, "AR-WH-" + token,

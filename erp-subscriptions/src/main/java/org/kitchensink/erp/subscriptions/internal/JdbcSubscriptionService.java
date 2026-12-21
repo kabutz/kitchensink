@@ -10,6 +10,8 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionBillingPreview;
 import org.kitchensink.erp.subscriptions.api.SubscriptionBillingSource;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContract;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContractSnapshot;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContractSnapshotEntry;
 import org.kitchensink.erp.subscriptions.api.SubscriptionContractStatus;
 import org.kitchensink.erp.subscriptions.api.SubscriptionDueContract;
 import org.kitchensink.erp.subscriptions.api.SubscriptionHistoryEvent;
@@ -23,12 +25,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.YearMonth;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -281,6 +285,58 @@ public class JdbcSubscriptionService implements SubscriptionService {
                         + " ORDER BY reference, id LIMIT ? OFFSET ?", CONTRACT_ROW,
                 entityId, query, query, query, state, state, size, (long) page * size);
         return new SubscriptionPage<>(entries, total, (long) (page + 1) * size < total);
+    }
+
+    /**
+     * {@inheritDoc}
+     */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SubscriptionContractSnapshot contractsAsOf(Actor actor, long entityId, LocalDate asOfDate) {
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        ZoneId entityZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        if (asOfDate == null || asOfDate.isAfter(clock.instant().atZone(entityZone).toLocalDate())) {
+            throw new IllegalArgumentException("Subscription snapshot date is required and cannot be in the future");
+        }
+        List<SubscriptionContractSnapshotEntry> contracts = jdbc.query("""
+                SELECT c.id AS contract_id, c.starts_on, c.cancelled_on, c.currency AS contract_currency,
+                       r.plan_id, r.plan_code_snapshot, r.plan_name_snapshot, r.effective_on,
+                       r.currency AS rate_currency, r.monthly_fee, r.included_units, r.fee_per_unit,
+                       r.minimum_commitment
+                FROM subscription_contract c
+                LEFT JOIN subscription_contract_rate r
+                  ON r.entity_id = c.entity_id AND r.contract_id = c.id
+                 AND r.effective_on = (
+                     SELECT MAX(r2.effective_on)
+                     FROM subscription_contract_rate r2
+                     WHERE r2.entity_id = c.entity_id AND r2.contract_id = c.id
+                       AND r2.effective_on <= ?
+                 )
+                WHERE c.entity_id = ? AND c.starts_on <= ?
+                  AND (c.cancelled_on IS NULL OR c.cancelled_on > ?)
+                ORDER BY c.id
+                """, (rs, row) -> {
+            var effectiveOn = rs.getDate("effective_on");
+            if (effectiveOn == null) {
+                throw new IllegalStateException("Active subscription contract has no effective rate snapshot");
+            }
+            String rateCurrency = rs.getString("rate_currency");
+            if (!entity.currency().equals(rs.getString("contract_currency"))
+                    || !entity.currency().equals(rateCurrency)) {
+                throw new IllegalStateException("Subscription contract rate currency does not match entity currency");
+            }
+            SubscriptionRateSnapshot rate = new SubscriptionRateSnapshot(rs.getLong("plan_id"),
+                    rs.getString("plan_code_snapshot"), rs.getString("plan_name_snapshot"),
+                    effectiveOn.toLocalDate(), rateCurrency,
+                    moneyAmount(rs.getBigDecimal("monthly_fee"), rateCurrency),
+                    rs.getBigDecimal("included_units"), moneyAmount(rs.getBigDecimal("fee_per_unit"), rateCurrency),
+                    moneyAmount(rs.getBigDecimal("minimum_commitment"), rateCurrency));
+            var cancelledOn = rs.getDate("cancelled_on");
+            return new SubscriptionContractSnapshotEntry(rs.getLong("contract_id"),
+                    rs.getDate("starts_on").toLocalDate(),
+                    cancelledOn == null ? null : cancelledOn.toLocalDate(), rate);
+        }, asOfDate, entityId, asOfDate, asOfDate);
+        return new SubscriptionContractSnapshot(entityId, asOfDate, entity.currency(), contracts);
     }
 
     /**

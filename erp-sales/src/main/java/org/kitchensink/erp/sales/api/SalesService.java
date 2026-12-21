@@ -3,9 +3,11 @@
 package org.kitchensink.erp.sales.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 
 /** Public sales commands and queries; stock movements remain owned by Inventory. */
 public interface SalesService {
@@ -88,6 +90,56 @@ public interface SalesService {
      */
     List<SalesOrderDayCount> orderCountByDay(Actor actor, long entityId, LocalDate from, LocalDate to);
 
+    /**
+     * Answers each unique accepted quote input once, in input order, using only linked quote-based Sales orders.
+     * An order qualifies when its creation instant is at or after acceptance, before acceptance plus 30 elapsed
+     * days, and no later than {@code asOf}; later cancellation does not remove that creation evidence. The batch
+     * is bounded to 100 quotes and does not read Quotations tables.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param acceptedQuotes unique accepted-quote rows returned by Quotations
+     * @param asOf inclusive observation cutoff instant
+     * @return one conversion result for each input, preserving input order
+     * @throws IllegalArgumentException if any input is invalid, duplicated or the batch exceeds 100 quotes
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    List<SalesQuoteConversionSummary> quoteConversionSummary(Actor actor, long entityId,
+                                                              List<AcceptedQuotation> acceptedQuotes, Instant asOf);
+
+    /**
+     * Reads a bounded page of quote-linked orders for the accepted revision within its 30-day observation window.
+     * Orders are ordered by creation instant and then order ID; current status is retained, including cancellation.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param acceptedQuote accepted quote row returned by Quotations
+     * @param asOf inclusive observation cutoff instant
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return a bounded page of matching Sales orders and the full matching count
+     * @throws IllegalArgumentException if the accepted quote, cutoff or paging input is invalid
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    SalesPage<SalesOrder> quoteConversionOrders(Actor actor, long entityId, AcceptedQuotation acceptedQuote,
+                                                Instant asOf, int page, int size);
+
+    /**
+     * Reads immutable promise, amendment and customer-cancellation evidence as of an inclusive cutoff.
+     * Orders without a visible commitment event return one {@code NO_PROMISE} row; results are ordered by
+     * order ID, event ID and line number. A null token starts a page-zero snapshot, and subsequent pages reuse
+     * its opaque token so committed changes cannot shift the traversal.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param asOf inclusive UTC cutoff for order creation, customer acceptance and Sales recording
+     * @param snapshotToken null to start a snapshot, otherwise the token returned by its first page
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return bounded deterministic evidence page with its stable watermark, token and total row count
+     * @throws IllegalArgumentException if the cutoff, token or paging input is invalid, mismatched or expired
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    SalesOrderPromiseEvidencePage searchOrderPromiseEvidence(Actor actor, long entityId, Instant asOf,
+                                                              String snapshotToken, int page, int size);
+
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);
 
@@ -106,6 +158,56 @@ public interface SalesService {
      */
     void amendLine(Actor actor, long entityId, long orderId, int lineNumber,
                    BigDecimal newOrderedQuantity, BigDecimal newUnitPrice, String reason);
+
+    /**
+     * Records an explicit simulated in-app customer commitment for an order whose current CRM credit decision is
+     * APPROVED. Sales snapshots every current order line, the promised date and the entity zone; it does not change
+     * order status or quantities. Sales captures accepted and recorded instants from its trusted Clock; callers
+     * cannot supply backdated times or an external document reference.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param orderId order with approved CRM credit
+     * @param requestKey stable entity-scoped idempotency key
+     * @param promisedDate customer-promised order date
+     * @return stable commitment event identifier, including on an exact retry
+     * @throws IllegalArgumentException if the order, request key or date is invalid or a commitment already exists
+     * @throws SecurityException if the actor cannot change Sales in this entity
+     */
+    long recordCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                  LocalDate promisedDate);
+
+    /**
+     * Appends a complete customer-accepted promise amendment without changing Sales order quantities or status.
+     * The revision is effective for reporting only when both acceptance and database recording occur before the
+     * prior promised date begins in that revision's captured zone; later events remain recorded but ineffective.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param orderId order with an accepted customer commitment
+     * @param requestKey stable entity-scoped idempotency key
+     * @param promisedDate amended customer-promised order date
+     * @param lines new committed quantity for every current order line; zero retains a line with no promised units
+     * @return stable amendment event identifier, including on an exact retry
+     * @throws IllegalArgumentException if the request, line snapshot or timing is invalid
+     * @throws SecurityException if the actor cannot change Sales in this entity
+     */
+    long amendCustomerCommitment(Actor actor, long entityId, long orderId, String requestKey,
+                                 LocalDate promisedDate, List<SalesOrderPromiseLineRequest> lines);
+
+    /**
+     * Appends customer-accepted quantities for selected order lines without changing Sales order state or quantities.
+     * A cancellation reduces the effective commitment only when acceptance and database recording both precede the
+     * prior promised date in its captured zone; later cancellations remain recorded but ineffective.
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param orderId order with an accepted customer commitment
+     * @param requestKey stable entity-scoped idempotency key
+     * @param lines positive customer-cancelled quantities on distinct committed lines
+     * @return stable customer-cancellation event identifier, including on an exact retry
+     * @throws IllegalArgumentException if the request, line quantity or remaining committed quantity is invalid
+     * @throws SecurityException if the actor cannot change Sales in this entity
+     */
+    long recordCustomerCancellation(Actor actor, long entityId, long orderId, String requestKey,
+                                    List<SalesOrderCustomerCancellationLineRequest> lines);
 
     /** Reserves an exact order-line quantity in Inventory using a stable retry key. */
     long reserveLine(Actor actor, long entityId, long orderId, int lineNumber, String requestKey,

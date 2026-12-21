@@ -3,6 +3,7 @@
 package org.kitchensink.erp.reporting.api;
 
 import java.time.LocalDate;
+import java.time.Instant;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 
@@ -68,4 +69,73 @@ public interface ReportingService {
      * @throws SecurityException if the actor cannot access the entity
      */
     OverdueBalancesReport overdueBalances(Actor actor, long entityId, LocalDate asOf);
+
+    /**
+     * Builds entity-wide utilization from Workforce's exact, current-state source totals.
+     * This aggregate is administrator-only because totals may identify employees in small entities.
+     *
+     * @param actor administrator requesting the report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date
+     * @return the full-period summary and Workforce's source generation instant
+     * @throws IllegalArgumentException if dates or entity are invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    WorkforceUtilizationReport workforceUtilization(Actor actor, long entityId,
+                                                      LocalDate startsOn, LocalDate endsOn);
+
+    /**
+     * Builds a bounded administrator-only detail page independently of the full-period summary.
+     *
+     * @param actor administrator requesting employee details
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date
+     * @param page zero-based page index, from 0 to 1000
+     * @param size requested page size, from 1 to 100
+     * @return the selected Workforce employee rows and source generation instant
+     * @throws IllegalArgumentException if dates, entity, page, or size are invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    WorkforceUtilizationDetailPage workforceUtilizationEmployeePage(Actor actor, long entityId,
+            LocalDate startsOn, LocalDate endsOn, int page, int size);
+
+    /**
+     * Reports whole-cohort accepted-quote conversion, with one bounded page of quote details. Date bounds are
+     * inclusive UTC calendar dates. The denominator includes only quotes whose 30 elapsed-day observation window
+     * ends on or before {@code asOf}; immature quotes are reported separately. A matured quote counts once if any
+     * linked order was created at or after acceptance, before the 30-day cutoff, and no later than {@code asOf}.
+     * The whole cohort is aggregated regardless of the displayed page. Quote amounts remain in their source
+     * currencies and are never summed or converted. The report uses its own read-only REPEATABLE_READ snapshot.
+     * @param actor authorized reader
+     * @param entityId accessible legal entity
+     * @param acceptedFrom inclusive UTC acceptance date
+     * @param acceptedThrough inclusive UTC acceptance date
+     * @param asOf inclusive observation cutoff instant
+     * @param page zero-based displayed page, from 0 through 1000
+     * @param size displayed page size, from 1 through 100
+     * @return whole-cohort numerator, matured denominator, immature count, rate state and one quote page
+     * @throws IllegalArgumentException if the range, entity, cutoff, page or size is invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    QuoteConversionReport quoteConversionReport(Actor actor, long entityId, LocalDate acceptedFrom,
+                                                 LocalDate acceptedThrough, Instant asOf, int page, int size);
+
+    /**
+     * Reads one bounded page of linked Sales orders for an accepted revision. Each request uses its own current
+     * read-only REPEATABLE_READ snapshot and returns event and business dates, current status, conversion identity,
+     * and original order currency and amount without aggregation.
+     * @param actor authorized reader
+     * @param entityId accessible legal entity
+     * @param quoteId accepted quotation identifier
+     * @param asOf inclusive observation cutoff instant
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return the accepted revision and one bounded order page with its own generation instant
+     * @throws IllegalArgumentException if the entity, quote, cutoff, page or size is invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    QuoteConversionOrderPage quoteConversionOrders(Actor actor, long entityId, long quoteId, Instant asOf,
+                                                    int page, int size);
 }

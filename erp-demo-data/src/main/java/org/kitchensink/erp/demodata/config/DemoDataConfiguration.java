@@ -10,8 +10,14 @@ import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
+import org.kitchensink.erp.demodata.internal.SupplierPayablesHistoryPart;
 import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
+import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -25,8 +31,12 @@ import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -36,12 +46,23 @@ import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import java.time.Clock;
+import java.util.List;
 /** Explicit composition; importing this configuration never loads demo records. */
 @Configuration(proxyBeanMethods = false)
 @Import(DemoDataController.class)
 public class DemoDataConfiguration {
     /** Creates the demo configuration. */
     public DemoDataConfiguration() {}
+
+    /** Registers the administrator-only demo-data page in the Management group.
+     * @return the demo-data navigation contributor
+     */
+    @Bean
+    public ModuleNavigationContributor demoDataNavigationContributor() {
+        return () -> List.of(new NavigationEntry("demo-data", "demo-data", NavigationGroup.MANAGEMENT,
+                3, "Demo data", "/demo-data", "reports", List.of("/demo-data"),
+                Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
+    }
     /**
      * Registers the part for one company; later content packages add their own ordered {@code DemoPart} beans.
      * Order values below 1000 are reserved for the packages of REQ-0002; the three companies come first.
@@ -101,9 +122,10 @@ public class DemoDataConfiguration {
     @Order(300)
     public DemoPart manufacturingB2BSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
-            ReceivablesService receivables, AccountingService accounting) {
+            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables,
+            AccountingService accounting) {
         return new B2BSalesHistoryPart(0, "DEMO-MFG", "MFG", platform, crm, catalog, pricing, inventory, sales,
-                fulfillment, receivables, accounting);
+                fulfillment, shipmentPosting, receivables, accounting);
     }
 
     /** Registers Wholesale's date-bounded B2B Sales and Receivables history after its opening balances. */
@@ -111,9 +133,10 @@ public class DemoDataConfiguration {
     @Order(301)
     public DemoPart wholesaleB2BSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
-            ReceivablesService receivables, AccountingService accounting) {
+            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables,
+            AccountingService accounting) {
         return new B2BSalesHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory, sales,
-                fulfillment, receivables, accounting);
+                fulfillment, shipmentPosting, receivables, accounting);
     }
 
     /** Registers Retail's Storefront-backed B2C Sales and Receivables history. */
@@ -121,9 +144,10 @@ public class DemoDataConfiguration {
     @Order(302)
     public DemoPart retailSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, StorefrontService storefront, SalesService sales,
-            FulfillmentService fulfillment, ReceivablesService receivables, AccountingService accounting) {
+            FulfillmentService fulfillment, ShipmentPostingWorkflowService shipmentPosting,
+            ReceivablesService receivables, AccountingService accounting) {
         return new RetailSalesHistoryPart(platform, crm, catalog, pricing, inventory, storefront, sales, fulfillment,
-                receivables, accounting);
+                shipmentPosting, receivables, accounting);
     }
 
     /** Registers Manufacturing's purchase orders and physical supplier receipts after Sales history. */
@@ -131,9 +155,9 @@ public class DemoDataConfiguration {
     @Order(400)
     public DemoPart manufacturingPurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            ReceivablesService receivables) {
+            PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(0, "DEMO-MFG", "MFG", platform, crm, catalog, pricing, inventory,
-                procurement, receivables);
+                procurement, receiptPosting, receivables);
     }
 
     /** Registers Wholesale's purchase orders and physical supplier receipts after Sales history. */
@@ -141,9 +165,9 @@ public class DemoDataConfiguration {
     @Order(401)
     public DemoPart wholesalePurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            ReceivablesService receivables) {
+            PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory,
-                procurement, receivables);
+                procurement, receiptPosting, receivables);
     }
 
     /** Registers Retail's purchase orders and physical supplier receipts after Sales history. */
@@ -151,9 +175,39 @@ public class DemoDataConfiguration {
     @Order(402)
     public DemoPart retailPurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            ReceivablesService receivables) {
+            PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(2, "DEMO-RETAIL", "RTL", platform, crm, catalog, pricing, inventory,
-                procurement, receivables);
+                procurement, receiptPosting, receivables);
+    }
+
+    /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */
+    @Bean
+    @Order(450)
+    public DemoPart manufacturingSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
+            PayablesService payables, AccountingService accounting, TreasuryService treasury,
+            WorkflowService workflow) {
+        return new SupplierPayablesHistoryPart("DEMO-MFG", "MFG", platform, procurement, payables,
+                accounting, treasury, workflow);
+    }
+
+    /** Registers Wholesale's receipt-matched supplier invoices and Treasury-settled payments. */
+    @Bean
+    @Order(451)
+    public DemoPart wholesaleSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
+            PayablesService payables, AccountingService accounting, TreasuryService treasury,
+            WorkflowService workflow) {
+        return new SupplierPayablesHistoryPart("DEMO-WHOLESALE", "WHL", platform, procurement, payables,
+                accounting, treasury, workflow);
+    }
+
+    /** Registers Retail's receipt-matched supplier invoices and Treasury-settled payments. */
+    @Bean
+    @Order(452)
+    public DemoPart retailSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
+            PayablesService payables, AccountingService accounting, TreasuryService treasury,
+            WorkflowService workflow) {
+        return new SupplierPayablesHistoryPart("DEMO-RETAIL", "RTL", platform, procurement, payables,
+                accounting, treasury, workflow);
     }
 
     /** Registers Manufacturing's risks, incidents and items awaiting approval. */

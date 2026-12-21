@@ -50,6 +50,7 @@ import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontItem;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 
 /** Adds date-bounded Retail B2C sales, shipment, receivable and payment history. */
 public final class RetailSalesHistoryPart implements DemoPart {
@@ -83,6 +84,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
     private final StorefrontService storefront;
     private final SalesService sales;
     private final FulfillmentService fulfillment;
+    private final ShipmentPostingWorkflowService shipmentPosting;
     private final ReceivablesService receivables;
     private final AccountingService accounting;
 
@@ -90,7 +92,8 @@ public final class RetailSalesHistoryPart implements DemoPart {
     public RetailSalesHistoryPart(PlatformService platform, CrmService crm, CatalogService catalog,
                                   PricingService pricing, InventoryService inventory, StorefrontService storefront,
                                   SalesService sales, FulfillmentService fulfillment,
-                                  ReceivablesService receivables, AccountingService accounting) {
+                                  ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables,
+                                  AccountingService accounting) {
         this.platform = platform;
         this.crm = crm;
         this.catalog = catalog;
@@ -99,6 +102,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
         this.storefront = storefront;
         this.sales = sales;
         this.fulfillment = fulfillment;
+        this.shipmentPosting = shipmentPosting;
         this.receivables = receivables;
         this.accounting = accounting;
     }
@@ -412,8 +416,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
         if (rates.isEmpty()) throw new IllegalStateException("Local Fulfillment rate simulator returned no rates.");
         fulfillment.selectRate(actor, entityId, shipment, rates.getFirst().id());
         fulfillment.markPacked(actor, entityId, shipment);
-        var confirmation = fulfillment.confirmShipment(actor, entityId, shipment, order.orderDate());
-        if (!confirmation.newlyConfirmed()) throw new IllegalStateException("New Retail shipment was already confirmed.");
+        shipmentPosting.confirmShipmentAndPostCogs(actor, entityId, shipment, order.orderDate());
         fulfillment.dispatchShipment(actor, entityId, shipment);
         return shipment;
     }
@@ -427,10 +430,13 @@ public final class RetailSalesHistoryPart implements DemoPart {
                 AccountType.LIABILITY, null);
         long revenue = accounting.createAccount(actor, entityId, "4000", "Sales revenue",
                 AccountType.REVENUE, null);
+        long cogs = accounting.createAccount(actor, entityId, "5000", "Cost of goods sold",
+                AccountType.EXPENSE, null);
         accounting.mapAccount(actor, entityId, AccountRole.CASH, cash);
         accounting.mapAccount(actor, entityId, AccountRole.ACCOUNTS_RECEIVABLE, receivablesAccount);
         accounting.mapAccount(actor, entityId, AccountRole.OUTPUT_VAT, outputVat);
         accounting.mapAccount(actor, entityId, AccountRole.REVENUE, revenue);
+        accounting.mapAccount(actor, entityId, AccountRole.COGS, cogs);
     }
 
     private long accountId(List<AccountingAccount> accounts, String code, AccountType type) {

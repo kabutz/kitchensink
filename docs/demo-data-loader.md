@@ -3,8 +3,10 @@
 
 AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
-#826, B2B Sales/Receivables parts from #828, Retail history from #829, and purchase
-history from #830. Risk and pending-approval content comes from #831.
+#826, B2B Sales/Receivables parts from #828, Retail history from #829, purchase history
+from #830, and Workflow purchase-receipt posting from #1149. Risk and pending-approval
+content comes from #831; receipt-matched supplier invoices and payments come from
+#1150 (REQ-0002-R13 stage 2).
 
 ## Sizes and end date
 
@@ -49,25 +51,31 @@ inclusive calendar-month Platform period for every month intersecting
 `DemoRun.historyStartsOn()` through `DemoRun.endDate()`. The first and last periods
 are clipped to the history bounds, and all periods remain open for later demo parts.
 
-The part creates only the `1000 Cash in hand` asset account and `3000 Opening
-equity` account. It calls `AccountingService.postOpeningBalances` once per entity
-for 100,000.00 in the entity's functional currency, dated on the first day of
-history. This balanced `OPENING` source is idempotent and contributes no revenue
+The part creates `1000 Cash in hand`, `1200 Inventory`, `2300 Receipt accrual` and
+`3000 Opening equity`. It maps the Inventory and receipt-accrual roles for later
+Workflow postings, then calls `AccountingService.postOpeningBalances` once per
+entity for 100,000.00 in the entity's functional currency, dated on the first day
+of history. This balanced `OPENING` source is idempotent and contributes no revenue
 or expense. It is a ledger-only cash-in-hand opening, not a Treasury bank account,
 transaction, stock-cost, receivable or payable posting; it asserts no bank balance.
-Stock remains unreconciled until goods receipts post to the ledger, as described
-by REQ-0002-R13.
+Purchase-history receipts later post their receipt-time Inventory value against
+receipt accrual. Opening and sales-stock receipts remain physical-only; shipment
+movement lines reduce mapped Inventory through COGS journals, but those physical
+receipts are not capitalized, so total on-hand stock does not reconcile to the
+Inventory account.
 
 `B2BSalesHistoryPart` runs at orders 300–301 for Manufacturing and Wholesale only.
 It uses existing approved B2B customers (excluding the separate master-data held
-customer), the active `DEMO-TRADE` book and
-public CRM, Inventory, Sales, Fulfillment, Receivables and Accounting operations.
+customer), the active `DEMO-TRADE` book and public CRM, Inventory, Sales,
+Fulfillment, Workflow, Receivables and Accounting operations.
 It receives planned quantities for up to twelve new active bulk trade SKUs into
 the main warehouse, creates the profile's B2B Sales-order allocation, fulfills
 completed orders and posts one Receivables invoice per completed shipment. Loadable
 Small/Medium runs leave posted balances in all five standard AR aging buckets, with
 20% of open receivables overdue. Tiny pays its invoices in full for the normal-build
-determinism fixture.
+determinism fixture. Workflow confirms each shipment and posts `SHIPMENT_COGS` for
+every nonzero inventory-movement line, using its physical stock-value change and the
+entity's mapped COGS (`5000`) and Inventory (`1200`) accounts.
 
 `RetailSalesHistoryPart` runs at order 302. It uses published, priced and stocked
 B2C products through Storefront's public catalog, cart and non-posting quote
@@ -80,8 +88,9 @@ peak. It posts one Receivables invoice per completed shipment, reconciles the
 subledger to account `1100`, and leaves loadable Small/Medium profiles with
 balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
 Stock receipts cover planned Retail demand and a three-month reserve; these physical
-movements do not create Inventory/COGS journals. No Retail B2B, PO-matched supplier
-invoices or COGS/stock-cost journals are created.
+receipts remain physical-only. Retail shipment costs are posted through the same
+Workflow movement-line COGS path as B2B. Supplier invoices are recorded later only
+for posted purchase-history receipts.
 
 `PurchaseHistoryPart` runs at orders 400–402 after all Sales history. Per entity it
 creates the profile's target count of approved, supplier-acknowledged orders from
@@ -89,10 +98,27 @@ active bulk SKUs in all six categories. The 12-month Sales-invoice history estim
 cost of sales using the seeded product-cost rates (65% for B2B, 48% for Retail); the
 outstanding order value targets six weeks of that estimate, including the original
 partially received example. One fifth of newly created orders are partly received
-through Procurement and posted as physical-only Inventory receipts. The Small and
+through Procurement and posted through `PurchaseReceiptPostingWorkflowService`,
+which creates matching Inventory movements and receipt-accrual journals from
+immutable receipt valuations. The Small and
 Medium integration tests report each company's stock-month and open-purchase-week
 ratios and verify two-to-four months of stock and four-to-eight weeks outstanding.
-The purchase receipts do not create PO-matched supplier invoices, payments or ledger journals.
+These receipts are invoiced in the following supplier-payables part; Inventory
+debits and receipt-accrual credits are relieved by the matched invoices.
+
+`SupplierPayablesHistoryPart` runs at orders 450–452, after all purchase-history
+receipts have posted. It invoices only `DEMO-PO-HIST-*` receipts, using each
+Procurement matching snapshot's immutable receipt-line and base-quantity
+allocations through `PayablesService`. Matched invoices are approved and posted
+through Payables; the oldest half by invoice date is grouped into payment
+proposals, executed through Workflow's Treasury-owned batch lifecycle, and
+matched to signed supplier-payment lines in one simulated bank statement per
+entity. The statement opening balance is the Cash ledger balance before the
+payments; its closing balance reconciles to the resulting Cash ledger, and AP
+aging reconciles to the mapped AP control account. TINY has one purchase
+receipt per entity and settles that one invoice; Small and Medium leave half
+their purchase invoices open. The part adds actual invoice and payment counts
+to the manifest and progress summary.
 
 `RiskContentPart` runs at orders 500–502 after transaction history. Per company it
 creates two open risk items, two OPEN incidents with severity values 2 and 4, two
@@ -107,13 +133,19 @@ are additional to the profile's purchase-history target and are included in tota
 | Sales orders across all three entities | 48 | 1,503 | 7,503 |
 | Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
 | Allocated customer payments | 37 | date-dependent | date-dependent |
+| Posted PO-matched supplier invoices | 3 | 60 | 300 |
+| Executed supplier payments | 3 | 3 | 3 |
+| Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
 | Purchase orders (all statuses) | 15 | 306 | 1,506 |
 | Physical inventory movement rows | 109 | 1,602 | 7,746 |
 
-Small/Medium payment totals vary with the chosen end date because current and
-overdue balances are intentionally retained; the recipe is deterministic for each
-end date. Recipe `loader-engine-v15` adds risk and approval content; earlier recipe
-rows are not upgraded in place. Use a fresh database for the current recipe.
+Small/Medium customer-payment totals vary with the chosen end date because current
+and overdue balances are intentionally retained; the recipe is deterministic for
+each end date. Supplier invoices are deterministic per receipt, with half paid
+through one or more batch payments per company. Recipe `loader-engine-v18` adds
+Workflow-posted shipment COGS to the receipt-matched supplier invoices and
+Treasury-reconciled payments; earlier recipe rows are not upgraded in place. Use a
+fresh database for the current recipe.
 
 ## Determinism
 
@@ -128,9 +160,9 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 99.750 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 100.023 s |
 | Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 182.600 s total |
-| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 336.100 s |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 356.789 s |
 
 Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
 container; they include the stated assertions and are not isolated seed-only timings.

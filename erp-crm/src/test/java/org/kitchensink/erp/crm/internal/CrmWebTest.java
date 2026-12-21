@@ -147,12 +147,19 @@ class CrmWebTest {
                         .param("qualified", "true"))
                 .andExpect(status().is3xxRedirection());
         mvc.perform(get("/crm/leads/" + leadId + "/convert").session(admin))
-                .andExpect(status().isOk()).andExpect(view().name("crm/lead-convert"));
-        mvc.perform(post("/crm/leads/convert").session(admin).param("id", Long.toString(leadId))
-                        .param("confirm", "true"))
+                .andExpect(status().isOk()).andExpect(view().name("crm/lead-convert"))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Customer identifier")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("LEAD-" + leadId)));
+        MvcResult conversion = mvc.perform(post("/crm/leads/convert").session(admin)
+                        .param("id", Long.toString(leadId)).param("confirm", "true"))
                 .andExpect(status().is3xxRedirection())
-                .andExpect(redirectedUrl("/crm/accounts/" + jdbc.queryForObject(
-                        "SELECT converted_account_id FROM crm_lead WHERE id = ?", Long.class, leadId)));
+                .andReturn();
+        long convertedAccountId = jdbc.queryForObject(
+                "SELECT converted_account_id FROM crm_lead WHERE id = ?", Long.class, leadId);
+        assertEquals("/crm/accounts/" + convertedAccountId, conversion.getResponse().getRedirectedUrl());
+        assertEquals("LEAD-" + leadId, jdbc.queryForObject(
+                "SELECT customer_identifier FROM crm_account WHERE entity_id = 1 AND id = ?",
+                String.class, convertedAccountId));
 
         long accountId = createAccount(admin, "WEB-WORKFLOW", "Workflow Account", "");
         mvc.perform(post("/crm/accounts/consent").session(admin).param("id", Long.toString(accountId))
@@ -233,6 +240,26 @@ class CrmWebTest {
         mvc.perform(post("/crm/activities/create").session(session("viewer", 1L))
                         .param("accountId", Long.toString(accountId)).param("type", "NOTE").param("subject", "Denied"))
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
+    }
+
+    /** Keeps the populated accounts table named and its horizontal scroll region keyboard-focusable. */
+    @Test
+    @Transactional
+    void populatedAccountsTableIsNamedAndItsScrollRegionIsKeyboardFocusable() throws Exception {
+        MockHttpSession admin = session("admin", 1L);
+        createAccount(admin, "WEB-ACCESSIBLE", "Accessible Account", "");
+
+        String html = mvc.perform(get("/crm/accounts").session(admin))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertTrue(html.contains("<caption class=\"visually-hidden\">CRM accounts</caption>"),
+                "the accounts table should have an accessible name");
+        assertTrue(html.contains("class=\"table-responsive\" tabindex=\"0\" role=\"region\" "
+                        + "aria-label=\"Scrollable CRM accounts\""),
+                "the accounts table scroll region should be named and keyboard-focusable");
     }
 
     /** Maps invalid requests and prevents unauthorized writes and cross-entity reads. */

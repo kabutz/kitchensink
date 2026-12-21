@@ -29,8 +29,13 @@ records a platform audit event in the same transaction.
 All data is local to the selected legal entity and H2 database. Images are
 stored as bounded database blobs; no file path is derived from a submitted
 filename. No catalog operation changes inventory, pricing, sales, accounting,
-or an external channel. Stock, price and sales integrations remain unimplemented
-until their owning modules and workflow orchestration exist.
+or an external channel; downstream effects remain with their owning modules and
+the workflow boundary.
+
+`CatalogService.productBaseUnit` returns the configured base unit for an
+entity-owned product. Consumers resolve the SKU's product through the public
+Catalog contract and use `convertQuantity` for unit conversion; Catalog does not
+read or modify Sales records.
 
 ## Deterministic rules
 

@@ -105,6 +105,18 @@ public interface ProcurementService {
     ProcurementPage<PurchaseOrder> searchPurchaseOrders(Actor actor, long entityId, String text,
                                                         String status, int page, int size);
     /**
+     * Reads outstanding net value for approved, acknowledged and partially received orders,
+     * grouped by currency. Only positive outstanding line quantities contribute; tax and
+     * landed-cost estimates are excluded, and currencies are never converted or combined.
+     * Each outstanding line extension is rounded HALF_UP to currency cents before summing.
+     *
+     * @param actor actor with read access to the entity
+     * @param entityId owning legal entity
+     * @return immutable currency rows with distinct order counts and remaining net values
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    List<PurchasePipelineLine> purchasePipeline(Actor actor, long entityId);
+    /**
      * Submits an order and captures the approval amount using the latest explicit FX
      * observation on or before its order date across Pricing's supported pages.
      * Missing dated FX rejects without changing the draft. Approval uses the captured
@@ -136,20 +148,39 @@ public interface ProcurementService {
     /** Reads a recorded receipt and its SKU snapshots. */
     PurchaseReceipt receipt(Actor actor, long entityId, long receiptId);
     /**
-     * Reads immutable receipt-time source-price evidence for matching; this does not return an Inventory
-     * cost or authorize inventory/accounting posting. Only administrators may read the evidence. Legacy
-     * receipt lines remain UNAVAILABLE with null price/currency/extension fields; they are never inferred
-     * from the current purchase order.
+     * Reads immutable receipt-time source-price and Catalog base-quantity evidence for matching; this does
+     * not return an Inventory cost or authorize inventory/accounting posting. Only administrators may read it.
+     * Legacy receipt lines remain UNAVAILABLE with null price/currency/extension and base quantity; values
+     * are never inferred from the current purchase order or Catalog.
      *
      * @param actor administrator with access to the entity
      * @param entityId owning legal entity
      * @param receiptId recorded receipt
-     * @return receipt, supplier/order identity and immutable line snapshots; currency is null only when
-     *         every line is UNAVAILABLE
+     * @return receipt, supplier/order identity and immutable line snapshots; base quantity is null when it
+     *         was not captured at receipt time, and currency is null only when every line is UNAVAILABLE
      * @throws IllegalArgumentException if the receipt is not owned by the entity
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     PurchaseReceiptMatchingSnapshot receiptMatchingSnapshot(Actor actor, long entityId, long receiptId);
+    /**
+     * Summarizes recorded receipts by supplier, purchase order, snapshotted source currency and valuation status
+     * for the inclusive receipt-date interval. Source extensions remain separate by currency and status;
+     * unavailable lines have no currency or amount, while held lines remain source-currency evidence only.
+     * Return and reversal IDs are included for lines on receipts in the interval, regardless of return date;
+     * they are evidence only and are not netted from received quantities or source extensions. This is a
+     * historical receipt read, separate from the current open purchase pipeline.
+     * Only administrators may read the source-price evidence.
+     *
+     * @param actor administrator with read access to the entity
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first receipt date
+     * @param toDate inclusive last receipt date
+     * @return immutable currency- and valuation-status-separated receipt groups
+     * @throws IllegalArgumentException if a date is missing or the interval is reversed
+     * @throws SecurityException if the actor is not an administrator or cannot read the entity
+     */
+    PurchaseReceiptSummary purchaseReceiptSummary(Actor actor, long entityId,
+                                                   LocalDate fromDate, LocalDate toDate);
     /** Searches supplier receipts by reference, source key, order or status. */
     ProcurementPage<PurchaseReceipt> searchReceipts(Actor actor, long entityId, String text,
                                                      int page, int size);
@@ -161,11 +192,31 @@ public interface ProcurementService {
      */
     long returnToSupplier(Actor actor, long entityId, long receiptId, int lineNumber,
                           String reference, BigDecimal quantity, LocalDate returnedOn, String reason);
+    /** Reads one entity-owned supplier return, including its durable Workflow financial-posted marker.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param supplierReturnId persisted supplier-return identifier
+     * @return immutable return snapshot, including its reversal and financial-posted state
+     * @throws IllegalArgumentException when the return does not exist for the entity
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    SupplierReturn supplierReturn(Actor actor, long entityId, long supplierReturnId);
+    /** Marks a recorded return as financially posted by Workflow after its map and financial effects are written
+     * in the same REQUIRED transaction. This one-way operation is safe to repeat and rejects an already reversed
+     * return.
+     * @param actor administrator posting the return
+     * @param entityId owning legal entity
+     * @param supplierReturnId persisted supplier-return identifier
+     * @throws IllegalArgumentException when the return does not exist for the entity or has been reversed
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    void markSupplierReturnFinanciallyPosted(Actor actor, long entityId, long supplierReturnId);
     /**
      * Reverses one recorded vendor return without changing Inventory or journals. The entity/reference
      * retry key compares the original return, reversal date and reason; exact retries return the same
-     * reversal ID, changed payloads and a second reversal are rejected. The original return stays in
-     * history and its net purchase-order returned quantity is restored transactionally.
+     * reversal ID, changed payloads and a second reversal are rejected. Financially posted returns cannot
+     * be reversed through this record-only operation. The original return stays in history and its net
+     * purchase-order returned quantity is restored transactionally.
      */
     long reverseSupplierReturn(Actor actor, long entityId, long supplierReturnId, String reference,
                                LocalDate reversedOn, String reason);

@@ -27,6 +27,7 @@ the focused module test suite; the packaged application route is
 | SUB-012 | A matching saved usage source key is replayed unchanged before cancellation or preview-state checks; changed payloads fail and create no audit or quantity change. New usage keys must belong to a period from contract start through the entry date, remain in the current unbilled period, and are not accepted after cancellation or preview. Historical late entry remains allowed for an open past period. |
 | SUB-013 | The workbench keeps contract, plan and preview paging independent; the contract pager is outside row actions and preserves filters. Contract timelines expose the actual current unbilled period, contextual usage entry and historical period selection. Plan entry defaults to the selected entity currency and viewer renders have no write form. |
 | SUB-014 | The due-contract queue is a read-only, entity-scoped estimate through an inclusive as-of date. It uses renewal eligibility rules, excludes persisted previews, supports literal search and stable paging, and is readable by viewers. Generating previews recalculates current eligibility. |
+| SUB-015 | The read-only contract snapshot is one repeatable-read entity view, ordered by contract ID and labeled with its inclusive as-of date and functional currency. It includes contracts with `startsOn <= asOfDate` and no cancellation or `cancelledOn > asOfDate`, selects the latest rate effective on or before that date, and validates the cutoff against the entity-local current date. Current lifecycle status does not replace effective dates. |
 
 Contract states: `ACTIVE` → `CANCELLATION_SCHEDULED` → `CANCELLED`, or
 `ACTIVE` → `CANCELLED` for an effective-today cancellation. Scheduled
@@ -77,6 +78,13 @@ contract without inventing a second invoice path. The acceptance test creates
 fictional customer/plan/contract records through public screens rather than
 seeding business data into production migrations.
 
+Reporting producers can use `SubscriptionService.contractsAsOf` to read all
+contracts active at the close of one inclusive entity-local business date with
+their latest effective rate terms. The returned snapshot identifies the entity,
+date and functional currency and is ordered by contract ID; a future-dated rate
+or cancellation is not applied early, and a contract's current lifecycle status
+does not change its historical inclusion.
+
 ## Feature-to-rule-to-test traceability
 
 | Feature | Rules | Test evidence |
@@ -87,6 +95,7 @@ seeding business data into production migrations.
 | Meter reading, stable-key retry and exact overage amount | SUB-004, SUB-007 | `SubscriptionServiceTest.usageAndRenewalPreviewsAreExactAndIdempotent` checks 12 units, 10 included, EUR 2.50 overage and EUR 36.00 preview. `SubscriptionsQaChargeFloorTest.floorsUsageChargesBeforeRoundingAndAllowsViewerReadOnly` checks minimum/usage charge selection and EUR 0.005 rounding to EUR 0.01; `SubscriptionsQaChargeFloorTest.proratesTheMinimumBeforeCurrencyRounding` checks EUR 30.00 × 10/31 = EUR 9.677419354839 (12 dp) → EUR 9.68 with the cancellation day included. |
 | Catch-up retry, preview-only behavior and restart persistence | SUB-008 | Same scenario checks zero new previews on rerun and reloads the file database in a new JVM. |
 | Mid-cycle and boundary rate changes, metered proration, cancellation and replay | SUB-005, SUB-006, SUB-007 | `SubscriptionServiceTest.midCycleUpgradeProratesTheCurrentUnpreviewedPeriod`, `midCycleDowngradeProratesTheCurrentUnpreviewedPeriod`, `midCycleMeteredProrationUsesWholePeriodUsageAndRoundsOnce`, `midCycleChangeUsesActualLeapYearCycleDays` and `lateMidCycleReplayPreservesCancellationPreview` check exact amounts, date boundaries and immutable retries. `SubscriptionConcurrencyTest.concurrentMidCycleRateChangesSerializeRetriesAndConflicts` verifies concurrent exact and conflicting changes. `DistributionIT.subscriptionRenewalsCatchUpAndPersistWithoutPostingInvoices` exercises the HTTP workflow and saved history. |
+| Point-in-time contract snapshot for reporting | SUB-015 | `SubscriptionContractSnapshotTest` checks inclusive start/rate dates, future rates, end-of-day cancellation, historical inclusion after cancellation, entity-local cutoff, functional-currency metadata, access control, empty data and immutable results. |
 | Timeline, entity-accessible reads and mutation permission | SUB-006, SUB-009 | Same scenario renders usage/rate/history detail and verifies Viewer mutation denial. |
 | Customer eligibility and merge replay | SUB-010 | `SubscriptionCustomerEligibilityTest` verifies customer-only and dual accounts, rejects supplier-only/merged/missing/foreign accounts without side effects, and preserves exact retry after merge. |
 | Read-only due-contract queue, cutoff and cancellation eligibility, literal search, paging, viewer access and rechecked generation | SUB-003, SUB-006, SUB-008, SUB-009, SUB-014 | `SubscriptionDueQueueTest` compares the queue to actual preview generation, verifies leap-year and one-day cancellation cycles, confirms reads have no persisted side effects, and checks the rendered workbench and Viewer POST denial. |

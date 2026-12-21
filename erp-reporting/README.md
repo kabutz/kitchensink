@@ -80,9 +80,10 @@ never accepted from the request.
 
 Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
 internal service and route configuration through the module's auto-configuration
-metadata. Its business dependencies are Foundation, Platform, Accounting and
-Risk; Inventory remains private behind Risk's public API. No migration is
-required.
+metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
+Projects, and Workforce; Inventory remains private behind Risk's public API.
+Workforce owns utilization source totals and employee pages; Reporting derives
+and renders API DTOs without querying Workforce tables. No migration is required.
 
 ## Overdue receivables and payables
 
@@ -111,3 +112,59 @@ tables or migrations and reads no Receivables or Payables internals.
 `GET /reporting/overdue-balances/print` renders a print-friendly view. All use
 the optional `asOf` date; no entity ID is accepted from a request.
 No DSO/DPO cash-conversion metrics or collections actions are included.
+
+## Workforce utilization
+
+`ReportingService.workforceUtilization` consumes the Workforce aggregate for one
+session-selected entity and inclusive local-date range. Its bounded
+`workforceUtilizationEmployeePage` is a separate current-state snapshot, ordered
+by stable employee ID and limited to 100 rows per page (the UI requests 50).
+Reporting does not read Workforce tables, keep employee snapshots, or infer
+attendance from planned shifts. Display hours round exact source seconds to
+four decimals; utilization is approved-worked seconds divided by scheduled
+seconds after approved leave, rounded to two decimals. Values above 100% remain
+visible, with excess hours reported separately. A zero denominator produces a
+null percentage and `NO_SCHEDULED_AVAILABILITY` status.
+
+The DTOs preserve Workforce's source generation instant and current entity time
+zone. The limitation note identifies the report as a current-state period proxy,
+not attendance or payroll; later reversals and shift cancellations can change a
+rerun. Summary and employee detail require an administrator in the service,
+HTML, print and CSV routes.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-WORKFORCE-01` | Consume only Workforce totals and bounded employee pages for the authorized session entity. | `summarizesApprovedLeaveReversalsAndOverPlanAndProtectsEveryOutput` |
+| `REPORT-WORKFORCE-02` | Preserve exact source seconds, local zone, and generation instant; derive availability and over-plan without clamping. | `summarizesApprovedLeaveReversalsAndOverPlanAndProtectsEveryOutput`; `reportsUnclampedUtilizationForAClippedCrossMidnightShift` |
+| `REPORT-WORKFORCE-03` | Keep a zero-availability percentage null and label it `NO_SCHEDULED_AVAILABILITY`. | `emptyEntityReportsNoScheduledAvailabilityAndNoEmployeeRows`; `summarizesApprovedLeaveReversalsAndOverPlanAndProtectsEveryOutput` |
+| `REPORT-WORKFORCE-04` | Require an administrator for aggregate and employee detail in every format. | `summarizesApprovedLeaveReversalsAndOverPlanAndProtectsEveryOutput` |
+| `REPORT-WORKFORCE-05` | Keep HTML, print, and CSV entity/date scopes aligned, paginate stable employee rows, and formula-protect CSV text. | `summarizesApprovedLeaveReversalsAndOverPlanAndProtectsEveryOutput`; `clipsCrossMidnightShiftsAndExcludesCanceledShiftsAndUnapprovedLeave` |
+
+`GET /reporting/workforce-utilization` renders the summary and one employee page,
+`GET /reporting/workforce-utilization/print` renders a print-friendly copy, and
+`GET /reporting/workforce-utilization.csv` exports the same summary and detail
+page. Optional `startsOn`, `endsOn`, and `page` filters apply consistently; no
+entity ID is accepted from the request.
+
+## Accepted-quote conversion
+
+`ReportingService.quoteConversionReport` reads the accepted-quote cohort from
+Quotations in inclusive UTC date bounds and combines bounded owner pages with
+Sales conversion summaries. The full cohort—not only the displayed page—drives
+the counts. A quote enters the denominator once its acceptance time plus 30 days
+is at or before `asOf`; it converts once if Sales reports any linked order created
+at or after acceptance, before that 30-day endpoint, and no later than `asOf`.
+Later cancellation does not erase the conversion event. Immature quotes are
+reported separately, and a zero matured denominator returns `NO_DATA` with a
+null rate. Accepted amounts remain attached to their original currency; no
+cross-currency amount or total is calculated.
+
+`ReportingService.quoteConversionOrders` returns a separately paged detail for
+one accepted revision, including order creation instant, business date, current
+Sales status, conversion identity, currency, and original amount. Report pages
+are limited to 100 rows; whole-cohort traversal is bounded at 100,100 accepted
+quotes, and per-quote order details are limited to 100 rows per page. Both calls
+use independent read-only `REPEATABLE_READ` transactions and read only through
+the public Quotations and Sales APIs. Reporting stores no conversion data and
+does not query owner tables directly; this feature currently exposes service APIs
+without adding web, print, or CSV routes.

@@ -18,7 +18,17 @@ public interface CrmWorkflowService {
                     AccountType accountType, String email, String phone, String source);
     /** Move a NEW lead to QUALIFIED or DISQUALIFIED. */
     void qualifyLead(Actor actor, long entityId, long leadId, boolean qualified);
-    /** Convert a qualified lead to one account and contact; retries return the same account ID. */
+    /**
+     * Converts a qualified lead to one account and contact, assigning a stable entity-unique customer identifier.
+     * The default is {@code LEAD-<leadId>}; a numeric suffix is added when that identifier is already in use.
+     * Exact retries return the converted account without creating additional records or audit events.
+     * @param actor administrator performing the conversion
+     * @param entityId owning legal entity
+     * @param leadId qualified lead to convert
+     * @return the existing or newly created entity-owned account ID
+     * @throws IllegalArgumentException if the lead is not qualified or account/contact creation is invalid
+     * @throws SecurityException if the actor cannot mutate CRM in this entity
+     */
     long convertLead(Actor actor, long entityId, long leadId);
     /** Read immutable lead status transitions, oldest first. */
     List<CrmLifecycleEvent> leadHistory(Actor actor, long entityId, long leadId);
