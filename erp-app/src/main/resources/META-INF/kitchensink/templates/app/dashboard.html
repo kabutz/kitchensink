@@ -41,8 +41,25 @@
         <svg class="ks-icon ks-panel-icon" aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg>
         <div><h2 id="sales-trend-title">Sales Trend</h2><p>Revenue and order count over time</p></div>
       </div>
-      <div class="ks-unavailable-chart" role="status">
-        <div><strong>Not yet reported</strong><p>Revenue is available by period, but order counts by date require a Sales aggregate.</p></div>
+      <form method="get" th:action="@{/dashboard}" class="row g-2 align-items-end mb-3">
+        <input type="hidden" name="startsOn" th:value="${reportStartsOn}">
+        <input type="hidden" name="endsOn" th:value="${reportEndsOn}">
+        <input type="hidden" name="asOf" th:value="${reportAsOf}">
+        <div class="col-sm-8">
+          <label class="form-label" for="salesTrendPeriod">Trend period</label>
+          <select class="form-select" id="salesTrendPeriod" name="salesTrendPeriod">
+            <option value="30d" th:selected="${selectedSalesTrendPeriod == '30d'}">Last 30 days</option>
+            <option value="quarter" th:selected="${selectedSalesTrendPeriod == 'quarter'}">Quarter (13 weeks)</option>
+            <option value="12m" th:selected="${selectedSalesTrendPeriod == '12m'}">Last 12 months</option>
+          </select>
+        </div>
+        <div class="col-sm-4"><button class="btn btn-primary" type="submit">Update chart</button></div>
+      </form>
+      <th:block th:if="${salesTrend != null}">
+        <div th:replace="~{platform/fragments/charts :: ksTrendChart(${salesTrend})}"></div>
+      </th:block>
+      <div class="ks-unavailable-chart" role="status" th:if="${salesTrend == null}">
+        <div><strong>Not available to this persona</strong><p>The Accounting or Sales source did not authorize this entity.</p></div>
       </div>
     </section>
     <section class="ks-panel ks-card ks-span-4" aria-labelledby="inventory-status-title">

@@ -191,7 +191,8 @@ public final class ChartPresentation {
                 BigDecimal value = input.values().get(pointIndex);
                 double y = plotTop + TREND_PLOT_HEIGHT
                         - (value.doubleValue() - low) / range * TREND_PLOT_HEIGHT;
-                points.add(new TrendPoint(x, y, labels.get(pointIndex), formatValue(value, input.unit())));
+                points.add(new TrendPoint(x, y, trendAxisLabel(labels.get(pointIndex), pointIndex, labels.size()),
+                        formatValue(value, input.unit())));
             }
             List<GridLine> gridLines = new ArrayList<>();
             for (int tick = 0; tick <= 2; tick++) {
@@ -397,6 +398,11 @@ public final class ChartPresentation {
         format.setRoundingMode(RoundingMode.HALF_UP);
         String formatted = format.format(value);
         return "EUR".equals(unit) ? "EUR " + formatted : unit == null || unit.isBlank() ? formatted : formatted + " " + unit;
+    }
+
+    private static String trendAxisLabel(String label, int index, int count) {
+        int interval = Math.max(1, (count + 5) / 6);
+        return index % interval == 0 || index == count - 1 ? label : "";
     }
 
     private static String formatTick(BigDecimal value) {
