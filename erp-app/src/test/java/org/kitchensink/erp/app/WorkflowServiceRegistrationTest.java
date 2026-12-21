@@ -58,11 +58,18 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class WorkflowServiceRegistrationTest {
     private static final String PROCUREMENT_LOCATION = "classpath:META-INF/kitchensink/procurement/db/migration";
     private static final String WORKFLOW_LOCATION = "classpath:META-INF/kitchensink/workflow/db/migration";
+    private static final Set<String> INVENTORY_SCRIPTS = Set.of(
+            "V06001__inventory_stock_control.sql",
+            "V06002__inventory_quality_hold.sql",
+            "V06003__inventory_wip_disposition_state.sql",
+            "V06004__inventory_wip_disposition_events.sql",
+            "V06005__supplier_return_source_layers.sql");
     private static final Set<String> PROCUREMENT_SCRIPTS = Set.of(
             "V07001__procurement_sourcing_and_orders.sql",
             "V07002__supplier_return_reversals.sql",
             "V07003__receipt_matching_price_snapshots.sql",
-            "V07004__receipt_matching_base_quantities.sql");
+            "V07004__receipt_matching_base_quantities.sql",
+            "V07005__supplier_return_financial_posted.sql");
     private static final String WORKFLOW_SCRIPT = "V23001__shipment_cost_posting.sql";
     private static final String FIXED_ASSET_SCRIPT = "V23005__fixed_asset_capitalization.sql";
     private static final String FIXED_ASSET_CHARGE_SCRIPT = "V23006__fixed_asset_charge.sql";
@@ -79,7 +86,8 @@ class WorkflowServiceRegistrationTest {
             "V23008__fixed_asset_depreciation_batch_jobs.sql",
             "V23009__checkout_consumption.sql",
             WORKFLOW_WIP_SOURCE_SCRIPT,
-            WORKFLOW_PURCHASE_RECEIPT_SCRIPT);
+            WORKFLOW_PURCHASE_RECEIPT_SCRIPT,
+            "V23013__subscription_billing_result_recorded_at.sql");
 
     @TempDir
     Path temporary;
@@ -124,6 +132,7 @@ class WorkflowServiceRegistrationTest {
         assertFalse(ProcurementService.class.getModule().canRead(workflowModule));
         assertTrue(workflowModule.canRead(Actor.class.getModule()));
         assertFalse(workflowModule.canRead(KitchenSinkApplication.class.getModule()));
+        assertModuleMigrations(appFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(appFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(appFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.SUCCESS);
         assertEquals(MigrationState.SUCCESS, workflowMigration(appFlyway).getState());
@@ -145,6 +154,7 @@ class WorkflowServiceRegistrationTest {
         Files.createDirectories(freshDatabase.getParent());
         Flyway freshFlyway = flyway(freshDatabase, settings.locations(), settings);
         freshFlyway.migrate();
+        assertModuleMigrations(freshFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(freshFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(freshFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.SUCCESS);
         assertEquals(MigrationState.SUCCESS, workflowMigration(freshFlyway).getState());
@@ -164,6 +174,7 @@ class WorkflowServiceRegistrationTest {
                 .anyMatch(migration -> migration.getVersion() != null
                         && migration.getVersion().getVersion().equals("25001")),
                 "The populated upgrade baseline must include Demo Data V25001");
+        assertModuleMigrations(baselineFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(baselineFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
         assertTrue(moduleMigrations(baselineFlyway, "23").isEmpty(),
                 "The Workflow-free upgrade baseline must not contain Workflow migrations");
@@ -172,6 +183,7 @@ class WorkflowServiceRegistrationTest {
         Flyway upgradedFlyway = flyway(baselineDatabase, settings.locations(), settings);
         upgradedFlyway.migrate();
         upgradedFlyway.validate();
+        assertModuleMigrations(upgradedFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(upgradedFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(upgradedFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.OUT_OF_ORDER);
         assertEquals(MigrationState.OUT_OF_ORDER, workflowMigration(upgradedFlyway).getState());
