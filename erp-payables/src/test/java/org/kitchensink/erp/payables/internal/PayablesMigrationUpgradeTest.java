@@ -19,7 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Verifies legacy proposal rows and constraints survive the additive V12004 upgrade. */
+/** Verifies legacy proposal rows and constraints survive the additive V12005 upgrade. */
 class PayablesMigrationUpgradeTest {
     private static final String[] MIGRATION_LOCATIONS = {
             "classpath:META-INF/kitchensink/db/migration",
@@ -36,12 +36,12 @@ class PayablesMigrationUpgradeTest {
     Path directory;
 
     @Test
-    void v12004PreservesLegacyProposalDataAndStatusConstraints() {
+    void v12005PreservesLegacyProposalDataAndStatusConstraints() {
         String databasePath = directory.resolve("payables-upgrade").toAbsolutePath().toString();
         String databaseUrl = "jdbc:h2:file:" + databasePath;
         DriverManagerDataSource dataSource = new DriverManagerDataSource(databaseUrl, "sa", "");
         Flyway source = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
-                .target(MigrationVersion.fromVersion("12003")).load();
+                .target(MigrationVersion.fromVersion("12004")).load();
         source.migrate();
         source.validate();
         JdbcTemplate jdbc = new JdbcTemplate(dataSource);
@@ -66,6 +66,8 @@ class PayablesMigrationUpgradeTest {
                 + "WHERE table_name = 'PAYABLES_PAYMENT_PROPOSAL_RESERVATION'", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
                 + "WHERE table_name = 'PAYABLES_PAYMENT_PROPOSAL_REVERSAL'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
+                + "WHERE table_name = 'PAYABLES_INVOICE_RECEIPT_ALLOCATION'", Integer.class));
 
         assertThrows(DataIntegrityViolationException.class,
                 () -> jdbc.update("UPDATE payables_payment_proposal SET status = 'REVERSED' "
