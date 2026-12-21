@@ -4,6 +4,7 @@ package org.kitchensink.erp.app;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -31,6 +32,21 @@ class ChartPresentationTest {
         assertEquals("EUR 14,800.00", charts.aging().totalText());
         assertEquals("14.8k", charts.aging().centerValue());
         assertEquals(5, charts.aging().segments().size());
+    }
+
+    @Test
+    void denseTrendKeepsEveryTablePeriodAndUsesSparseAxisLabels() {
+        List<String> periods = IntStream.range(0, 30).mapToObj(index -> "Day " + index).toList();
+        List<BigDecimal> values = IntStream.range(0, 30).mapToObj(BigDecimal::valueOf).toList();
+        ChartPresentation.TrendChart chart = ChartPresentation.trend("dense-trend", "Dense trend",
+                "Daily example values.", periods, List.of(
+                        new ChartPresentation.TrendSeriesInput("Revenue", "EUR", "blue", values),
+                        new ChartPresentation.TrendSeriesInput("Orders", "orders", "teal", values)));
+
+        assertEquals(periods, chart.rows().stream().map(ChartPresentation.TrendRow::period).toList());
+        assertEquals(30, chart.series().getFirst().points().size());
+        assertEquals(7, chart.series().getFirst().points().stream()
+                .filter(point -> !point.period().isEmpty()).count());
     }
 
     @Test

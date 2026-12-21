@@ -18,6 +18,8 @@ import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.FinancialStatement;
+import org.kitchensink.erp.accounting.api.Granularity;
+import org.kitchensink.erp.accounting.api.PeriodAmount;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.LegalEntity;
@@ -27,6 +29,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Value;
@@ -47,6 +50,12 @@ import org.springframework.web.server.ResponseStatusException;
 public class UiController {
     private static final DateTimeFormatter AS_OF_FORMAT =
             DateTimeFormatter.ofPattern("MMM d, yyyy 'at' HH:mm z", Locale.ENGLISH);
+    private static final DateTimeFormatter TREND_DAY_FORMAT =
+            DateTimeFormatter.ofPattern("MMM d, yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter TREND_MONTH_FORMAT =
+            DateTimeFormatter.ofPattern("MMM yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter TREND_WEEK_FORMAT =
+            DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH);
     private static final List<SalesOrderStatus> OPEN_ORDER_STATUSES = List.of(
             SalesOrderStatus.ON_HOLD,
             SalesOrderStatus.OPEN,
@@ -96,6 +105,7 @@ public class UiController {
      * @param startsOn inclusive P&amp;L posting-date start, defaulting to January 1 of {@code asOf}'s year
      * @param endsOn inclusive P&amp;L posting-date end, defaulting to {@code asOf}
      * @param asOf inclusive balance-sheet posting-date cutoff, defaulting to the entity's local date
+     * @param salesTrendPeriod selected period for aligned Sales and Accounting buckets
      * @param session the local persona and entity selection
      * @param model server-rendered page model
      * @return the dashboard view
@@ -104,6 +114,7 @@ public class UiController {
     public String dashboard(@RequestParam(required = false) LocalDate startsOn,
                             @RequestParam(required = false) LocalDate endsOn,
                             @RequestParam(required = false) LocalDate asOf,
+                            @RequestParam(required = false, defaultValue = "30d") String salesTrendPeriod,
                             HttpSession session, Model model) {
         ShellContext context = shellContext(session);
         addShellModel(context, model);
@@ -130,15 +141,18 @@ public class UiController {
         model.addAttribute("balanceCheckAmount", financialDashboard.balanceSheet().currency() + " "
                 + financialDashboard.balanceSheet().total().toPlainString());
         model.addAttribute("balanceCheckTone", balanceCheckBalanced ? "teal" : "red");
-        DashboardMetrics dashboardMetrics = dashboardMetrics(context, reportAsOf);
+        SalesTrendPeriod selectedTrendPeriod = SalesTrendPeriod.from(salesTrendPeriod);
+        DashboardMetrics dashboardMetrics = dashboardMetrics(context, reportAsOf, selectedTrendPeriod);
         model.addAttribute("dashboardKpis", dashboardMetrics.kpis());
         model.addAttribute("notReportedMetrics", dashboardMetrics.notReported());
         model.addAttribute("notAuthorizedMetrics", dashboardMetrics.notAuthorized());
         model.addAttribute("receivablesAging", dashboardMetrics.receivablesAging());
+        model.addAttribute("salesTrend", dashboardMetrics.salesTrend());
+        model.addAttribute("selectedSalesTrendPeriod", selectedTrendPeriod.code());
         return "app/dashboard";
     }
 
-    private DashboardMetrics dashboardMetrics(ShellContext context, LocalDate asOf) {
+    private DashboardMetrics dashboardMetrics(ShellContext context, LocalDate asOf, SalesTrendPeriod trendPeriod) {
         List<DashboardKpi> kpis = new ArrayList<>();
         List<String> notReported = new ArrayList<>();
         List<String> notAuthorized = new ArrayList<>();
@@ -146,9 +160,10 @@ public class UiController {
         addOpenOrders(context, kpis, notAuthorized);
         addInventoryValue(context, kpis, notAuthorized);
         ChartPresentation.AgingDonut agingChart = addAgingReceivables(context, asOf, kpis, notAuthorized);
+        ChartPresentation.TrendChart salesTrend = addSalesTrend(context, asOf, trendPeriod, notAuthorized);
         notReported.addAll(List.of("Purchase Pipeline", "Service Tickets", "Risk Alerts"));
         return new DashboardMetrics(List.copyOf(kpis), String.join(", ", notReported),
-                String.join(", ", notAuthorized), agingChart);
+                String.join(", ", notAuthorized), agingChart, salesTrend);
     }
 
     private void addRevenueYtd(ShellContext context, LocalDate asOf, List<DashboardKpi> kpis,
@@ -242,6 +257,59 @@ public class UiController {
             notAuthorized.add("Aging Receivables");
             return null;
         }
+    }
+
+    private ChartPresentation.TrendChart addSalesTrend(ShellContext context, LocalDate asOf,
+            SalesTrendPeriod trendPeriod, List<String> notAuthorized) {
+        try {
+            LocalDate from = trendPeriod.from(asOf);
+            long entityId = context.selectedEntity().id();
+            List<PeriodAmount> revenuePeriods = accounting.revenueByPeriod(context.actor(), entityId, from, asOf,
+                    trendPeriod.granularity());
+            List<SalesOrderDayCount> dailyOrders = sales.orderCountByDay(context.actor(), entityId, from, asOf);
+            List<TrendBucket> buckets = salesTrendBuckets(revenuePeriods, dailyOrders, trendPeriod, from);
+            List<String> periods = buckets.stream().map(TrendBucket::label).toList();
+            List<BigDecimal> revenueValues = buckets.stream().map(TrendBucket::revenue).toList();
+            List<BigDecimal> orderValues = buckets.stream().map(TrendBucket::orders).toList();
+            String description = "Revenue and eligible order count by " + trendPeriod.description() + " in "
+                    + context.selectedEntity().currency() + ".";
+            return ChartPresentation.trend("dashboard-sales-trend", "Revenue and order count", description, periods,
+                    List.of(new ChartPresentation.TrendSeriesInput("Revenue", context.selectedEntity().currency(),
+                                    "blue", revenueValues),
+                            new ChartPresentation.TrendSeriesInput("Orders", "orders", "teal", orderValues)));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Sales Trend");
+            return null;
+        }
+    }
+
+    private static List<TrendBucket> salesTrendBuckets(List<PeriodAmount> revenuePeriods,
+            List<SalesOrderDayCount> dailyOrders, SalesTrendPeriod trendPeriod, LocalDate from) {
+        if (trendPeriod == SalesTrendPeriod.QUARTER) {
+            List<TrendBucket> buckets = new ArrayList<>(13);
+            for (int index = 0; index < 13; index++) {
+                LocalDate bucketFrom = from.plusDays(index * 7L);
+                LocalDate bucketTo = bucketFrom.plusDays(6);
+                BigDecimal revenue = revenuePeriods.stream()
+                        .filter(period -> !period.from().isBefore(bucketFrom) && !period.from().isAfter(bucketTo))
+                        .map(PeriodAmount::amount)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                buckets.add(new TrendBucket(trendPeriod.label(bucketFrom, bucketTo), revenue,
+                        orderCountBetween(dailyOrders, bucketFrom, bucketTo)));
+            }
+            return List.copyOf(buckets);
+        }
+        return revenuePeriods.stream()
+                .map(period -> new TrendBucket(trendPeriod.label(period), period.amount(),
+                        orderCountBetween(dailyOrders, period.from(), period.to())))
+                .toList();
+    }
+
+    private static BigDecimal orderCountBetween(List<SalesOrderDayCount> dailyOrders, LocalDate from, LocalDate to) {
+        return dailyOrders.stream()
+                .filter(order -> !order.day().isBefore(from) && !order.day().isAfter(to))
+                .map(order -> BigDecimal.valueOf(order.orderCount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
     }
 
 
@@ -393,6 +461,70 @@ public class UiController {
     }
 
     private record DashboardMetrics(List<DashboardKpi> kpis, String notReported, String notAuthorized,
-                                    ChartPresentation.AgingDonut receivablesAging) {
+                                    ChartPresentation.AgingDonut receivablesAging,
+                                    ChartPresentation.TrendChart salesTrend) {
+    }
+
+    private record TrendBucket(String label, BigDecimal revenue, BigDecimal orders) {
+    }
+
+    private enum SalesTrendPeriod {
+        THIRTY_DAYS("30d", Granularity.DAY),
+        QUARTER("quarter", Granularity.DAY),
+        LAST_TWELVE_MONTHS("12m", Granularity.MONTH);
+
+        private final String code;
+        private final Granularity granularity;
+
+        SalesTrendPeriod(String code, Granularity granularity) {
+            this.code = code;
+            this.granularity = granularity;
+        }
+
+        private static SalesTrendPeriod from(String value) {
+            return switch (value) {
+                case "quarter" -> QUARTER;
+                case "12m" -> LAST_TWELVE_MONTHS;
+                default -> THIRTY_DAYS;
+            };
+        }
+
+        private LocalDate from(LocalDate asOf) {
+            return switch (this) {
+                case THIRTY_DAYS -> asOf.minusDays(29);
+                case QUARTER -> asOf.minusDays(90);
+                case LAST_TWELVE_MONTHS -> asOf.withDayOfMonth(1).minusMonths(11);
+            };
+        }
+
+        private String code() {
+            return code;
+        }
+
+        private Granularity granularity() {
+            return granularity;
+        }
+
+        private String description() {
+            return switch (this) {
+                case THIRTY_DAYS -> "daily buckets for the last 30 days";
+                case QUARTER -> "weekly buckets for the last 13 weeks";
+                case LAST_TWELVE_MONTHS -> "monthly buckets for the last 12 calendar months";
+            };
+        }
+
+        private String label(PeriodAmount period) {
+            return label(period.from(), period.to());
+        }
+
+        private String label(LocalDate from, LocalDate to) {
+            return switch (this) {
+                case THIRTY_DAYS -> TREND_DAY_FORMAT.format(from);
+                case QUARTER -> from.getYear() == to.getYear()
+                        ? TREND_WEEK_FORMAT.format(from) + "–" + TREND_WEEK_FORMAT.format(to) + ", " + to.getYear()
+                        : TREND_DAY_FORMAT.format(from) + "–" + TREND_DAY_FORMAT.format(to);
+                case LAST_TWELVE_MONTHS -> TREND_MONTH_FORMAT.format(from);
+            };
+        }
     }
 }

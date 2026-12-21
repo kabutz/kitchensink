@@ -138,6 +138,97 @@ class DashboardMetricsWebTest {
         assertTrue(detailHtml.contains("119.00"));
     }
 
+    @Test
+    void rendersAlignedSalesTrendForEachPeriodAndKeepsEntityAndLedgerFilters() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity otherEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        Ledger ledger = createLedger(entity);
+        post(entity, ledger, "DASH-TREND-JAN-" + entity.id(), AS_OF.minusMonths(1), "50.00");
+        post(entity, ledger, "DASH-TREND-FEB-" + entity.id(), AS_OF, "100.00");
+        createSalesOrders(entity);
+
+        platform.createFiscalYear(ADMIN, otherEntity.id(), "DASHBOARD-FY-" + otherEntity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, otherEntity.id(), "DASHBOARD-PERIOD-" + otherEntity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        Ledger otherLedger = createLedger(otherEntity);
+        post(otherEntity, otherLedger, "DASH-TREND-OTHER-" + otherEntity.id(), AS_OF, "900.00");
+        createSalesOrders(otherEntity);
+
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+        int auditEventsBeforeDashboard = platform.audit(ADMIN).size();
+
+        String dailyHtml = dashboardHtml(session, null);
+        String dailyTrend = trendFigure(dailyHtml);
+        assertEquals(31, dailyTrend.split("</tr>", -1).length - 1);
+        assertTrue(dailyTrend.contains("Revenue (EUR)"));
+        assertTrue(dailyTrend.contains("Orders (orders)"));
+        assertTrue(dailyTrend.contains("Feb 3, 2031"));
+        assertTrue(dailyTrend.contains("EUR 100.00"));
+        assertTrue(dailyTrend.contains("2 orders"));
+        assertFalse(dailyTrend.contains("EUR 900.00"));
+        assertTrue(dailyHtml.contains("name=\"startsOn\" value=\"" + FISCAL_YEAR_START + "\""));
+        assertTrue(dailyHtml.contains("name=\"endsOn\" value=\"" + AS_OF + "\""));
+        assertTrue(dailyHtml.contains("name=\"asOf\" value=\"" + AS_OF + "\""));
+        assertTrue(kpiCard(dailyHtml, "Revenue YTD").contains("EUR 150.00"));
+
+        String quarterTrend = trendFigure(dashboardHtml(session, "quarter"));
+        assertTrue(quarterTrend.contains("Dec 31, 2030–Jan 6, 2031"));
+        assertTrue(quarterTrend.contains("Jan 28–Feb 3, 2031"));
+        assertTrue(quarterTrend.contains("EUR 50.00"));
+        assertTrue(quarterTrend.contains("EUR 100.00"));
+        assertTrue(quarterTrend.contains("2 orders"));
+        assertEquals(14, quarterTrend.split("</tr>", -1).length - 1);
+
+        String yearTrend = trendFigure(dashboardHtml(session, "12m"));
+        assertTrue(yearTrend.contains("Mar 2030"));
+        assertTrue(yearTrend.contains("Feb 2031"));
+        assertTrue(yearTrend.contains("EUR 50.00"));
+        assertTrue(yearTrend.contains("EUR 100.00"));
+        assertEquals(13, yearTrend.split("</tr>", -1).length - 1);
+        assertEquals(auditEventsBeforeDashboard, platform.audit(ADMIN).size());
+    }
+
+    @Test
+    void rendersAuthorizedZeroSalesTrendAsRealData() throws Exception {
+        LegalEntity entity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+
+        String trend = trendFigure(dashboardHtml(session, "30d"));
+
+        assertTrue(trend.contains("Revenue (EUR)"));
+        assertTrue(trend.contains("Orders (orders)"));
+        assertTrue(trend.contains("EUR 0.00"));
+        assertTrue(trend.contains("0 orders"));
+        assertFalse(trend.contains("No trend data is available."));
+    }
+
+    private String dashboardHtml(MockHttpSession session, String period) throws Exception {
+        var request = get("/dashboard").session(session)
+                .param("startsOn", FISCAL_YEAR_START.toString())
+                .param("endsOn", AS_OF.toString())
+                .param("asOf", AS_OF.toString());
+        if (period != null) {
+            request.param("salesTrendPeriod", period);
+        }
+        return mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
     private LegalEntity createEntity() {
         String code = "DASHBOARD-METRICS-" + ENTITY_SEQUENCE.incrementAndGet();
         platform.createLegalEntity(ADMIN, code, "Dashboard metrics " + code, "EUR");
@@ -230,6 +321,15 @@ class DashboardMetricsWebTest {
         int end = html.indexOf("</article>", titleIndex);
         assertTrue(start >= 0 && end > titleIndex, title + " KPI article is complete");
         return html.substring(start, end);
+    }
+
+    private static String trendFigure(String html) {
+        int heading = html.indexOf("id=\"dashboard-sales-trend-heading\"");
+        assertTrue(heading >= 0, "sales trend chart heading is rendered");
+        int start = html.lastIndexOf("<figure", heading);
+        int end = html.indexOf("</figure>", heading);
+        assertTrue(start >= 0 && end > heading, "sales trend chart figure is complete");
+        return html.substring(start, end + "</figure>".length());
     }
 
     private record Ledger(long cash, long revenue) {
