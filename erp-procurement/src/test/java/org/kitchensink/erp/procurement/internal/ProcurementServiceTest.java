@@ -857,6 +857,7 @@ class ProcurementServiceTest {
                 TODAY, firstLines);
         PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
         var firstLine = firstSnapshot.lines().getFirst();
+        assertEquals(new BigDecimal("4.000000"), firstLine.baseQuantity());
         assertEquals("EUR", firstSnapshot.currency());
         assertEquals(supplierOne, firstSnapshot.supplierId());
         assertEquals("PO-MATCH-SNAPSHOT", firstSnapshot.purchaseOrderReference());
@@ -882,6 +883,7 @@ class ProcurementServiceTest {
                 TODAY, List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "EA", null, null)));
         PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
         var secondLine = secondSnapshot.lines().getFirst();
+        assertEquals(new BigDecimal("6.000000"), secondLine.baseQuantity());
         assertEquals(PurchaseReceiptValuationStatus.AVAILABLE, secondLine.valuationStatus());
         assertEquals(new BigDecimal("12.0000"), secondLine.sourceUnitPrice());
         assertEquals(new BigDecimal("72.00"), secondLine.sourceExtension());
@@ -893,6 +895,49 @@ class ProcurementServiceTest {
         catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
         assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
         assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+    }
+
+    /** KS-REC-327: partial PACK receipts retain their receipt-time conversion and reads do not mutate them. */
+    @Test
+    void receiptMatchingSnapshotCapturesBaseQuantityForPartialPackReceipts() {
+        catalog.createUnit(admin, 1, "PACK", "Pack of six", "COUNT", new BigDecimal("6"));
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-MATCH-PACK", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "PACK",
+                        new BigDecimal("10.00"), "Pack receipt snapshot test")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved pack receipt snapshot");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-PO-MATCH-PACK", TODAY);
+
+        var firstRequest = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "PACK", null, null));
+        var secondRequest = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "PACK", null, null));
+        long first = procurement.recordReceipt(admin, 1, order, "MATCH-PACK-1", "MATCH-PACK-RCV-1",
+                TODAY, firstRequest);
+        long second = procurement.recordReceipt(admin, 1, order, "MATCH-PACK-2", "MATCH-PACK-RCV-2",
+                TODAY, secondRequest);
+        int auditCountBeforeReads = auditCount();
+        int receiptLineCountBeforeReads = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order);
+        BigDecimal receivedQuantityBeforeReads = procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().receivedQuantity();
+
+        PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
+        PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
+
+        assertEquals(new BigDecimal("24.000000"), firstSnapshot.lines().getFirst().baseQuantity());
+        assertEquals(new BigDecimal("36.000000"), secondSnapshot.lines().getFirst().baseQuantity());
+        assertEquals(auditCountBeforeReads, auditCount());
+        assertEquals(receiptLineCountBeforeReads, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order));
+        assertEquals(receivedQuantityBeforeReads, procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().receivedQuantity());
+
+        assertEquals(1, jdbc.update("UPDATE catalog_unit SET factor_to_base = ? WHERE entity_id = ? AND code = ?",
+                new BigDecimal("8.00000000"), 1, "PACK"));
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
+        assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+        assertEquals(first, procurement.recordReceipt(admin, 1, order, "MATCH-PACK-1", "MATCH-PACK-RCV-1",
+                TODAY, firstRequest));
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
     }
 
     /** PC-018: foreign-currency source evidence is HELD and never posts stock or a journal. */
