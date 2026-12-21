@@ -39,7 +39,7 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-            + "classpath:META-INF/kitchensink/risk/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
@@ -70,7 +70,7 @@ class DemoDataDeterminismTest {
             PurchaseHistoryAssertions.Evidence purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
-                    context.getBean(ReceivablesService.class));
+                    context.getBean(ReceivablesService.class), context.getBean(AccountingService.class));
             List<String> riskApprovalSummary = RiskContentAssertions.assertContent(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(RiskService.class),
                     context.getBean(PayablesService.class), context.getBean(ProcurementService.class),

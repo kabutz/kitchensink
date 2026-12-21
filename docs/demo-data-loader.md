@@ -3,8 +3,9 @@
 
 AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
-#826, B2B Sales/Receivables parts from #828, Retail history from #829, and purchase
-history from #830. Risk and pending-approval content comes from #831.
+#826, B2B Sales/Receivables parts from #828, Retail history from #829, purchase history
+from #830, and Workflow purchase-receipt posting from #1149. Risk and pending-approval
+content comes from #831.
 
 ## Sizes and end date
 
@@ -49,14 +50,16 @@ inclusive calendar-month Platform period for every month intersecting
 `DemoRun.historyStartsOn()` through `DemoRun.endDate()`. The first and last periods
 are clipped to the history bounds, and all periods remain open for later demo parts.
 
-The part creates only the `1000 Cash in hand` asset account and `3000 Opening
-equity` account. It calls `AccountingService.postOpeningBalances` once per entity
-for 100,000.00 in the entity's functional currency, dated on the first day of
-history. This balanced `OPENING` source is idempotent and contributes no revenue
+The part creates `1000 Cash in hand`, `1200 Inventory`, `2300 Receipt accrual` and
+`3000 Opening equity`. It maps the Inventory and receipt-accrual roles for later
+Workflow postings, then calls `AccountingService.postOpeningBalances` once per
+entity for 100,000.00 in the entity's functional currency, dated on the first day
+of history. This balanced `OPENING` source is idempotent and contributes no revenue
 or expense. It is a ledger-only cash-in-hand opening, not a Treasury bank account,
 transaction, stock-cost, receivable or payable posting; it asserts no bank balance.
-Stock remains unreconciled until goods receipts post to the ledger, as described
-by REQ-0002-R13.
+Purchase-history receipts later post their receipt-time Inventory value against
+receipt accrual. Opening and sales-stock receipts remain physical-only, so only
+purchase-receipt stock is reconciled to its ledger account at this stage.
 
 `B2BSalesHistoryPart` runs at orders 300–301 for Manufacturing and Wholesale only.
 It uses existing approved B2B customers (excluding the separate master-data held
@@ -89,10 +92,13 @@ active bulk SKUs in all six categories. The 12-month Sales-invoice history estim
 cost of sales using the seeded product-cost rates (65% for B2B, 48% for Retail); the
 outstanding order value targets six weeks of that estimate, including the original
 partially received example. One fifth of newly created orders are partly received
-through Procurement and posted as physical-only Inventory receipts. The Small and
+through Procurement and posted through `PurchaseReceiptPostingWorkflowService`,
+which creates matching Inventory movements and receipt-accrual journals from
+immutable receipt valuations. The Small and
 Medium integration tests report each company's stock-month and open-purchase-week
 ratios and verify two-to-four months of stock and four-to-eight weeks outstanding.
-The purchase receipts do not create PO-matched supplier invoices, payments or ledger journals.
+These receipts do not create PO-matched supplier invoices or payments; their
+Inventory debits and receipt-accrual credits remain outstanding until an invoice posts.
 
 `RiskContentPart` runs at orders 500–502 after transaction history. Per company it
 creates two open risk items, two OPEN incidents with severity values 2 and 4, two
@@ -112,7 +118,7 @@ are additional to the profile's purchase-history target and are included in tota
 
 Small/Medium payment totals vary with the chosen end date because current and
 overdue balances are intentionally retained; the recipe is deterministic for each
-end date. Recipe `loader-engine-v15` adds risk and approval content; earlier recipe
+end date. Recipe `loader-engine-v16` adds Workflow-posted purchase receipts; earlier recipe
 rows are not upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism
@@ -128,9 +134,9 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 99.750 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 100.023 s |
 | Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 182.600 s total |
-| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 336.100 s |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 356.789 s |
 
 Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
 container; they include the stated assertions and are not isolated seed-only timings.

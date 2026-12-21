@@ -40,7 +40,7 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-            + "classpath:META-INF/kitchensink/risk/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
@@ -127,7 +127,7 @@ class DemoDataTinyTest {
         assertEquals(first.retailHistory(), second.retailHistory());
         assertEquals(first.retailCatalog(), second.retailCatalog());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
-        assertEquals("loader-engine-v15", first.run().version());
+        assertEquals("loader-engine-v16", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));

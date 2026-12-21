@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.YearMonth;
 import java.util.List;
+import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
@@ -13,7 +14,7 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 
-/** Creates open monthly periods and a balanced cash/equity opening journal through public APIs (REQ-0002-R12/R13). */
+/** Creates open periods, mapped receipt accounts and a balanced opening journal through public APIs (REQ-0002-R12/R13). */
 public final class FiscalOpeningPart implements DemoPart {
     /** Fictional opening cash in hand in each entity's functional currency; opening equity offsets it. */
     private static final BigDecimal OPENING_CASH_IN_HAND = new BigDecimal("100000.00");
@@ -26,7 +27,7 @@ public final class FiscalOpeningPart implements DemoPart {
     /**
      * Captures the public Platform and Accounting operations for one demo company.
      * @param platform creates entity-owned fiscal periods
-     * @param accounting creates accounts and posts the idempotent opening balance
+     * @param accounting creates accounts, maps receipt roles and posts the opening balance
      * @param companyCode stable demo-entity code
      */
     public FiscalOpeningPart(PlatformService platform, AccountingService accounting, String companyCode) {
@@ -56,13 +57,18 @@ public final class FiscalOpeningPart implements DemoPart {
         LocalDate startsOn = context.historyStartsOn();
         int periods = createMonthlyPeriods(actor, entity.id(), startsOn, context.endDate());
         long cash = accounting.createAccount(actor, entity.id(), "1000", "Cash in hand", AccountType.ASSET, null);
+        long inventory = accounting.createAccount(actor, entity.id(), "1200", "Inventory", AccountType.ASSET, null);
+        long receiptAccrual = accounting.createAccount(actor, entity.id(), "2300", "Receipt accrual",
+                AccountType.LIABILITY, null);
         long equity = accounting.createAccount(actor, entity.id(), "3000", "Opening equity", AccountType.EQUITY, null);
+        accounting.mapAccount(actor, entity.id(), AccountRole.INVENTORY, inventory);
+        accounting.mapAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL, receiptAccrual);
         String reference = "OPEN-" + companyCode.substring("DEMO-".length());
         accounting.postOpeningBalances(actor, entity.id(), reference, "DEMO-OPENING-" + companyCode,
                 startsOn, "Opening cash in hand and equity", List.of(
                         new JournalLineRequest(cash, OPENING_CASH_IN_HAND, ZERO, null, "Opening cash in hand"),
                         new JournalLineRequest(equity, ZERO, OPENING_CASH_IN_HAND, null, "Opening equity")));
-        return new DemoCounts(0, 0, 0, 0, 0, 0, 0, 0, periods + 3);
+        return new DemoCounts(0, 0, 0, 0, 0, 0, 0, 0, periods + 7);
     }
 
     /**

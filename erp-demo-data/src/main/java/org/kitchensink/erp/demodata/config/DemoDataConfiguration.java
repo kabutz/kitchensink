@@ -32,6 +32,7 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -147,9 +148,9 @@ public class DemoDataConfiguration {
     @Order(400)
     public DemoPart manufacturingPurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            ReceivablesService receivables) {
+            PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(0, "DEMO-MFG", "MFG", platform, crm, catalog, pricing, inventory,
-                procurement, receivables);
+                procurement, receiptPosting, receivables);
     }
 
     /** Registers Wholesale's purchase orders and physical supplier receipts after Sales history. */
@@ -157,9 +158,9 @@ public class DemoDataConfiguration {
     @Order(401)
     public DemoPart wholesalePurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            ReceivablesService receivables) {
+            PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory,
-                procurement, receivables);
+                procurement, receiptPosting, receivables);
     }
 
     /** Registers Retail's purchase orders and physical supplier receipts after Sales history. */
@@ -167,9 +168,9 @@ public class DemoDataConfiguration {
     @Order(402)
     public DemoPart retailPurchaseHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, ProcurementService procurement,
-            ReceivablesService receivables) {
+            PurchaseReceiptPostingWorkflowService receiptPosting, ReceivablesService receivables) {
         return new PurchaseHistoryPart(2, "DEMO-RETAIL", "RTL", platform, crm, catalog, pricing, inventory,
-                procurement, receivables);
+                procurement, receiptPosting, receivables);
     }
 
     /** Registers Manufacturing's risks, incidents and items awaiting approval. */
