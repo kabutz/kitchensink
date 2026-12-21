@@ -13,6 +13,9 @@ import org.jacoco.core.analysis.Analyzer;
 import org.jacoco.core.analysis.CoverageBuilder;
 import org.jacoco.core.analysis.ICounter;
 import org.jacoco.core.tools.ExecFileLoader;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
+import org.springframework.context.ConfigurableApplicationContext;
 
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -2754,6 +2757,146 @@ class DistributionIT {
         } finally {
             stop(server);
         }
+    }
+
+    /**
+     * Covers the fixed-asset half of E2E-07 through packaged HTTP, public Workflow producers and a file restart.
+     * Payroll remains outside this issue's scope.
+     * @throws Exception if a module-path process or HTTP exchange fails
+     */
+    @Test
+    void fixedAssetHalfOfE2E07ReconcilesAndPersistsAcrossPackagedRestart() throws Exception {
+        int setupPort = reservePort();
+        URI setupBase = URI.create("http://127.0.0.1:" + setupPort);
+        HttpClient setupClient = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Process setupServer = start(setupPort, temporary.resolve("e2e07-asset-setup.log"));
+        long assetId;
+        try {
+            HttpResponse<String> home = awaitServer(setupClient, setupBase, setupServer);
+            assertEquals(302, post(setupClient, setupBase.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(home.body())).statusCode());
+
+            HttpResponse<String> catalogPage = get(setupClient, setupBase.resolve("/catalog"));
+            assertEquals(302, post(setupClient, setupBase.resolve("/catalog/families"),
+                    "code=E2E07&name=Fixed+Asset+Acceptance&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(setupClient, setupBase.resolve("/catalog"));
+            assertEquals(302, post(setupClient, setupBase.resolve("/catalog/categories"),
+                    "code=E2E07&name=Fictional+Asset+Category&_csrf=" + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(setupClient, setupBase.resolve("/catalog"));
+            assertEquals(302, post(setupClient, setupBase.resolve("/catalog/units"),
+                    "code=EA&name=Each&dimension=COUNT&factorToBase=1&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(setupClient, setupBase.resolve("/catalog"));
+            assertEquals(302, post(setupClient, setupBase.resolve("/catalog/products"),
+                    "sku=E2E07-PRESS-1&name=Fictional+Workshop+Press&familyCode=E2E07"
+                            + "&categoryCode=E2E07&unitCode=EA&trackingPolicy=BULK&_csrf="
+                            + csrf(catalogPage.body())).statusCode());
+            catalogPage = get(setupClient, setupBase.resolve("/catalog?text=E2E07-PRESS-1"));
+            Matcher skuMatcher = Pattern.compile("href=\"/catalog/sku/(\\d+)\"").matcher(catalogPage.body());
+            assertTrue(skuMatcher.find(), catalogPage.body());
+            String skuId = skuMatcher.group(1);
+            HttpResponse<String> skuPage = get(setupClient, setupBase.resolve("/catalog/sku/" + skuId));
+            assertEquals(302, post(setupClient, setupBase.resolve("/catalog/sku/lifecycle"),
+                    "id=" + skuId + "&status=ACTIVE&_csrf=" + csrf(skuPage.body())).statusCode());
+
+            HttpResponse<String> assetPage = get(setupClient, setupBase.resolve("/assets"));
+            String acquisition = "reference=E2E07-ASSET-1&catalogSkuId=" + skuId
+                    + "&serialReference=&acquisitionReference=E2E07-AP-1&acquiredOn=2026-01-01"
+                    + "&costAmount=1200&residualValue=0&usefulLifeMonths=5&method=STRAIGHT_LINE"
+                    + "&decliningAnnualRate=&costCenterId=&idempotencyKey=E2E07-ACQ-1&_csrf="
+                    + csrf(assetPage.body());
+            assertEquals(302, post(setupClient, setupBase.resolve("/assets"), acquisition).statusCode());
+            assetPage = get(setupClient, setupBase.resolve("/assets?q=E2E07-ASSET-1"));
+            Matcher assetMatcher = Pattern.compile("action=\"/assets/(\\d+)/activate\"")
+                    .matcher(assetPage.body());
+            assertTrue(assetMatcher.find(), assetPage.body());
+            assetId = Long.parseLong(assetMatcher.group(1));
+            assertEquals(302, post(setupClient, setupBase.resolve("/assets/" + assetId + "/activate"),
+                    "inServiceOn=2026-01-01&activationNote=Fictional+E2E-07+asset&_csrf="
+                            + csrf(assetPage.body())).statusCode());
+            assetPage = get(setupClient, setupBase.resolve("/assets?q=E2E07-ASSET-1"));
+            assertTrue(assetPage.body().contains("E2E07-ASSET-1"), assetPage.body());
+            assertTrue(assetPage.body().contains("IN_SERVICE"), assetPage.body());
+            assertTrue(assetPage.body().contains("NOT_POSTED"), assetPage.body());
+        } finally {
+            stop(setupServer);
+        }
+
+        Path database = temporary.resolve("data/kitchensink").toAbsolutePath().normalize();
+        Files.createDirectories(database.getParent());
+        String databaseUrl = "jdbc:h2:file:" + database;
+        FixedAssetLifecycleFixture.Evidence evidence;
+        try (ConfigurableApplicationContext application = startAssetLifecycleContext(databaseUrl)) {
+            evidence = FixedAssetLifecycleFixture.execute(application, assetId);
+        }
+
+        int restartPort = reservePort();
+        URI restartBase = URI.create("http://127.0.0.1:" + restartPort);
+        HttpClient restartClient = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Process restartedServer = start(restartPort, temporary.resolve("e2e07-asset-restart.log"));
+        try {
+            HttpResponse<String> home = awaitServer(restartClient, restartBase, restartedServer);
+            assertEquals(302, post(restartClient, restartBase.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(home.body())).statusCode());
+            HttpResponse<String> assetPage = get(restartClient, restartBase.resolve("/assets?q=E2E07-ASSET-1"));
+            assertEquals(200, assetPage.statusCode());
+            assertTrue(assetPage.body().contains("E2E07-ASSET-1"), assetPage.body());
+            assertTrue(assetPage.body().contains("DISPOSED"), assetPage.body());
+            assertTrue(assetPage.body().contains("DISPOSAL_POSTED"), assetPage.body());
+            assertTrue(assetPage.body().contains("E2E07-CENTER"), assetPage.body());
+
+            assertJournalPage(restartClient, restartBase, evidence.capitalization().reclassJournalId(),
+                    "FA-CAPITALIZATION", evidence.capitalization().sourceReference(), "1200.00");
+            assertJournalPage(restartClient, restartBase, evidence.capitalization().apJournalId(),
+                    "SUPPLIER-EXPENSE", "E2E07-AP-1", "1200.00", "240.00", "1440.00");
+            assertJournalPage(restartClient, restartBase, evidence.januaryCharge().journalId(),
+                    "FA-DEPRECIATION", evidence.januaryCharge().sourceReference(), "240.00");
+            assertJournalPage(restartClient, restartBase, evidence.impairmentCharge().journalId(),
+                    "FA-IMPAIRMENT", evidence.impairmentCharge().sourceReference(), "100.00");
+            assertJournalPage(restartClient, restartBase, evidence.disposalPosting().reclassJournalId(),
+                    "FA-DISPOSAL", evidence.disposalPosting().sourceReference(),
+                    "910.00", "100.00", "140.00", "50.00", "1200.00");
+            assertJournalPage(restartClient, restartBase, evidence.receivable().journalId(),
+                    "ASSET-DISPOSAL-AR", evidence.receivable().reference(), "168.00", "140.00", "28.00");
+
+            home = get(restartClient, restartBase);
+            assertEquals(302, post(restartClient, restartBase.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(home.body())).statusCode());
+            HttpResponse<String> viewerAssets = get(restartClient, restartBase.resolve("/assets"));
+            assertFalse(viewerAssets.body().contains("E2E07-ASSET-1"), viewerAssets.body());
+            assertFalse(viewerAssets.body().contains("1200.00"), viewerAssets.body());
+        } finally {
+            stop(restartedServer);
+        }
+
+        try (ConfigurableApplicationContext reloaded = startAssetLifecycleContext(databaseUrl)) {
+            FixedAssetLifecycleFixture.replay(reloaded, evidence);
+        }
+    }
+
+    private void assertJournalPage(HttpClient client, URI base, long journalId, String sourceType,
+                                   String sourceReference, String... amounts) throws Exception {
+        HttpResponse<String> page = get(client, base.resolve("/accounting/journal/" + journalId));
+        assertEquals(200, page.statusCode(), page.body());
+        assertTrue(page.body().contains(sourceType), page.body());
+        assertTrue(page.body().contains(sourceReference), page.body());
+        for (String amount : amounts) {
+            assertTrue(page.body().contains(amount), page.body());
+        }
+    }
+
+    private ConfigurableApplicationContext startAssetLifecycleContext(String databaseUrl) {
+        Class<?> applicationClass;
+        try {
+            applicationClass = Class.forName("org.kitchensink.erp.app.KitchenSinkApplication");
+        } catch (ClassNotFoundException exception) {
+            throw new IllegalStateException("KitchenSink application composition root is unavailable.", exception);
+        }
+        return new SpringApplicationBuilder(applicationClass).web(WebApplicationType.NONE)
+                .run("--spring.datasource.url=" + databaseUrl, "--spring.datasource.username=sa",
+                        "--spring.datasource.password=", "--spring.main.banner-mode=off");
     }
 
     /**
