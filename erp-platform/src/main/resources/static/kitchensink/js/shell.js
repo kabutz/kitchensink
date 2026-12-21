@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: AGPL-3.0-or-later */
 // AI-generated educational example. Not production software.
 (() => {
+  document.documentElement.classList.remove("no-js");
+
   const responsiveTableViewport = window.matchMedia("(max-width: 991.98px)");
   const tables = document.querySelectorAll(
     ".ks-main table:not(.table-responsive table), body > main table:not(.table-responsive table)"
