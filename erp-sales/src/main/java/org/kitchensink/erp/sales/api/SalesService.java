@@ -3,9 +3,11 @@
 package org.kitchensink.erp.sales.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 
 /** Public sales commands and queries; stock movements remain owned by Inventory. */
 public interface SalesService {
@@ -87,6 +89,38 @@ public interface SalesService {
      * @throws SecurityException if the actor cannot read Sales in this entity
      */
     List<SalesOrderDayCount> orderCountByDay(Actor actor, long entityId, LocalDate from, LocalDate to);
+
+    /**
+     * Answers each unique accepted quote input once, in input order, using only linked quote-based Sales orders.
+     * An order qualifies when its creation instant is at or after acceptance, before acceptance plus 30 elapsed
+     * days, and no later than {@code asOf}; later cancellation does not remove that creation evidence. The batch
+     * is bounded to 100 quotes and does not read Quotations tables.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param acceptedQuotes unique accepted-quote rows returned by Quotations
+     * @param asOf inclusive observation cutoff instant
+     * @return one conversion result for each input, preserving input order
+     * @throws IllegalArgumentException if any input is invalid, duplicated or the batch exceeds 100 quotes
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    List<SalesQuoteConversionSummary> quoteConversionSummary(Actor actor, long entityId,
+                                                              List<AcceptedQuotation> acceptedQuotes, Instant asOf);
+
+    /**
+     * Reads a bounded page of quote-linked orders for the accepted revision within its 30-day observation window.
+     * Orders are ordered by creation instant and then order ID; current status is retained, including cancellation.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param acceptedQuote accepted quote row returned by Quotations
+     * @param asOf inclusive observation cutoff instant
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return a bounded page of matching Sales orders and the full matching count
+     * @throws IllegalArgumentException if the accepted quote, cutoff or paging input is invalid
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    SalesPage<SalesOrder> quoteConversionOrders(Actor actor, long entityId, AcceptedQuotation acceptedQuote,
+                                                Instant asOf, int page, int size);
 
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);

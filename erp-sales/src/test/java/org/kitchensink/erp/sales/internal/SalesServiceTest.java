@@ -3,12 +3,16 @@
 package org.kitchensink.erp.sales.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -29,6 +33,8 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
+import org.kitchensink.erp.quotations.api.QuotationConversionLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
@@ -39,6 +45,7 @@ import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesOrderSummary;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
+import org.kitchensink.erp.sales.api.SalesQuoteConversionSummary;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
@@ -404,6 +411,141 @@ class SalesServiceTest {
                 List.of(new SalesQuoteLineRequest(1, new BigDecimal("2")))));
         assertEquals(2, sales.searchOrders(VIEWER, 1, "SA-QUOTE-ORDER", null, 0, 10).total());
         assertTrue(sales.searchOrders(VIEWER, 1, "SA-QUOTE-ORDER", null, 0, 1).hasNext());
+    }
+
+    /** Verifies Sales conversion summaries and pages use creation instants, revision links and the exact cutoff. */
+    @Test
+    void quoteConversionSummaryAndOrderPagesUseCreationWindowAndCutoff() {
+        Instant acceptedAt = Instant.parse("2030-06-15T00:00:00Z");
+        Instant asOf = acceptedAt.plus(Duration.ofDays(20));
+        Instant boundaryAcceptedAt = acceptedAt.minus(Duration.ofDays(14));
+        long partialQuoteId = acceptedQuote("SA-COHORT-PARTIAL-" + suffix);
+        long boundaryQuoteId = acceptedQuote("SA-COHORT-BOUNDARY-" + suffix);
+        long afterCutoffQuoteId = acceptedQuote("SA-COHORT-AFTER-CUTOFF-" + suffix);
+        long eligibilityOnlyQuoteId = acceptedQuote("SA-COHORT-ELIGIBILITY-" + suffix);
+        long cutoffQuoteId = acceptedQuote("SA-COHORT-CUTOFF-" + suffix);
+        long differentRevisionQuoteId = acceptedQuote("SA-COHORT-REVISION-" + suffix);
+        for (long quoteId : List.of(partialQuoteId, afterCutoffQuoteId, eligibilityOnlyQuoteId,
+                cutoffQuoteId, differentRevisionQuoteId)) {
+            setAcceptedAt(quoteId, acceptedAt);
+        }
+        setAcceptedAt(boundaryQuoteId, boundaryAcceptedAt);
+
+        long cancelledOrderId = quotedOrder(partialQuoteId, "SA-COHORT-START-" + suffix);
+        setOrderCreatedAt(cancelledOrderId, acceptedAt);
+        sales.submitOrder(ADMIN, 1, cancelledOrderId);
+        sales.cancelRemaining(ADMIN, 1, cancelledOrderId, "Cancelled after quote conversion.");
+        long secondPartialOrderId = quotedOrder(partialQuoteId, "SA-COHORT-SECOND-" + suffix);
+        setOrderCreatedAt(secondPartialOrderId, acceptedAt.plusSeconds(60));
+
+        long boundaryOrderId = quotedOrder(boundaryQuoteId, "SA-COHORT-END-" + suffix);
+        setOrderCreatedAt(boundaryOrderId, boundaryAcceptedAt.plus(Duration.ofDays(30)));
+        long afterCutoffOrderId = quotedOrder(afterCutoffQuoteId, "SA-COHORT-LATE-" + suffix);
+        setOrderCreatedAt(afterCutoffOrderId, asOf.plusSeconds(1));
+        quotations.recordConversion(ADMIN, 1, eligibilityOnlyQuoteId, "SA-COHORT-ELIG-" + suffix,
+                List.of(new QuotationConversionLineRequest(1, BigDecimal.ONE)));
+        long cutoffOrderId = quotedOrder(cutoffQuoteId, "SA-COHORT-CUTOFF-ORDER-" + suffix);
+        setOrderCreatedAt(cutoffOrderId, asOf);
+        long differentRevisionOrderId = quotedOrder(differentRevisionQuoteId, "SA-COHORT-REVISION-ORDER-" + suffix);
+        setOrderCreatedAt(differentRevisionOrderId, asOf.minusSeconds(1));
+
+        AcceptedQuotation partialQuote = acceptedQuotation(partialQuoteId);
+        AcceptedQuotation boundaryQuote = acceptedQuotation(boundaryQuoteId);
+        AcceptedQuotation afterCutoffQuote = acceptedQuotation(afterCutoffQuoteId);
+        AcceptedQuotation eligibilityOnlyQuote = acceptedQuotation(eligibilityOnlyQuoteId);
+        AcceptedQuotation cutoffQuote = acceptedQuotation(cutoffQuoteId);
+        AcceptedQuotation differentRevisionQuote = acceptedQuotation(differentRevisionQuoteId);
+        AcceptedQuotation wrongRevision = new AcceptedQuotation(differentRevisionQuote.quoteId(),
+                differentRevisionQuote.reference(), differentRevisionQuote.revisionNumber() + 1,
+                differentRevisionQuote.acceptedAt(), differentRevisionQuote.currency(),
+                differentRevisionQuote.acceptedTotal());
+        List<AcceptedQuotation> inputs = List.of(eligibilityOnlyQuote, partialQuote, afterCutoffQuote,
+                boundaryQuote, cutoffQuote, wrongRevision);
+
+        List<SalesQuoteConversionSummary> summaries = sales.quoteConversionSummary(ADMIN, 1, inputs, asOf);
+
+        assertEquals(inputs.size(), summaries.size());
+        assertEquals(inputs.stream().map(AcceptedQuotation::quoteId).toList(),
+                summaries.stream().map(SalesQuoteConversionSummary::quoteId).toList());
+        assertEquals(List.of(false, true, false, false, true, false),
+                summaries.stream().map(SalesQuoteConversionSummary::hasOrderWithin30Days).toList());
+        assertEquals(acceptedAt, summaries.get(1).acceptedAt());
+        assertEquals(SalesOrderStatus.CANCELLED, sales.order(VIEWER, 1, cancelledOrderId).status());
+
+        var firstPage = sales.quoteConversionOrders(VIEWER, 1, partialQuote, asOf, 0, 1);
+        var secondPage = sales.quoteConversionOrders(VIEWER, 1, partialQuote, asOf, 1, 1);
+        var emptyPage = sales.quoteConversionOrders(VIEWER, 1, partialQuote, asOf, 2, 1);
+        assertEquals(2, firstPage.total());
+        assertEquals(cancelledOrderId, firstPage.entries().getFirst().id());
+        assertEquals(SalesOrderStatus.CANCELLED, firstPage.entries().getFirst().status());
+        assertTrue(firstPage.hasNext());
+        assertEquals(secondPartialOrderId, secondPage.entries().getFirst().id());
+        assertFalse(secondPage.hasNext());
+        assertTrue(emptyPage.entries().isEmpty());
+        assertEquals(2, emptyPage.total());
+        assertFalse(emptyPage.hasNext());
+        assertTrue(sales.quoteConversionOrders(ADMIN, 1, boundaryQuote, asOf, 0, 10).entries().isEmpty());
+        assertTrue(sales.quoteConversionOrders(ADMIN, 1, wrongRevision, asOf, 0, 10).entries().isEmpty());
+
+        String otherEntityCode = "SA-CQ-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Other quote cohort", "EUR");
+        long otherEntity = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        platform.setViewerEntityAccess(ADMIN, otherEntity, false);
+        assertThrows(SecurityException.class,
+                () -> sales.quoteConversionSummary(VIEWER, otherEntity, List.of(partialQuote), asOf));
+        assertThrows(SecurityException.class,
+                () -> sales.quoteConversionOrders(VIEWER, otherEntity, partialQuote, asOf, 0, 10));
+        assertFalse(sales.quoteConversionSummary(ADMIN, otherEntity, List.of(partialQuote), asOf)
+                .getFirst().hasOrderWithin30Days());
+        assertEquals(0, sales.quoteConversionOrders(ADMIN, otherEntity, partialQuote, asOf, 0, 10).total());
+    }
+
+    /** Invalid, duplicate and oversized conversion-read inputs are rejected before querying Sales data. */
+    @Test
+    void quoteConversionReadsValidateBoundedInputs() {
+        long quoteId = acceptedQuote("SA-COHORT-VALIDATION-" + suffix);
+        AcceptedQuotation acceptedQuote = acceptedQuotation(quoteId);
+        Instant asOf = acceptedQuote.acceptedAt().plus(Duration.ofDays(30));
+
+        assertTrue(sales.quoteConversionSummary(ADMIN, 1, List.of(), asOf).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionSummary(ADMIN, 1, null, asOf));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionSummary(ADMIN, 1, List.of(acceptedQuote, acceptedQuote), asOf));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionSummary(ADMIN, 1, List.of(acceptedQuote), null));
+        List<AcceptedQuotation> maximumBatch = java.util.stream.LongStream.rangeClosed(1, 100)
+                .mapToObj(id -> new AcceptedQuotation(Long.MAX_VALUE - id, "MAX-BATCH-" + id, 1,
+                        acceptedQuote.acceptedAt(), "EUR", BigDecimal.ZERO))
+                .toList();
+        List<SalesQuoteConversionSummary> maximumResults =
+                sales.quoteConversionSummary(ADMIN, 1, maximumBatch, asOf);
+        assertEquals(100, maximumResults.size());
+        assertTrue(maximumResults.stream().noneMatch(SalesQuoteConversionSummary::hasOrderWithin30Days));
+        List<AcceptedQuotation> oversized = java.util.stream.LongStream.rangeClosed(1, 101)
+                .mapToObj(id -> new AcceptedQuotation(id, "UNKNOWN-" + id, 1, acceptedQuote.acceptedAt(),
+                        "EUR", BigDecimal.ZERO))
+                .toList();
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionSummary(ADMIN, 1, oversized, asOf));
+        AcceptedQuotation overflowingWindow = new AcceptedQuotation(1, "UNKNOWN", 1, Instant.MAX,
+                "EUR", BigDecimal.ZERO);
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionSummary(ADMIN, 1, List.of(overflowingWindow), Instant.MAX));
+        AcceptedQuotation missingAcceptedAt = new AcceptedQuotation(quoteId, acceptedQuote.reference(), 1,
+                null, "EUR", BigDecimal.ZERO);
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionSummary(ADMIN, 1, List.of(missingAcceptedAt), asOf));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionOrders(ADMIN, 1, acceptedQuote, asOf, -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionOrders(ADMIN, 1, acceptedQuote, asOf, 0, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.quoteConversionOrders(ADMIN, 1, acceptedQuote, null, 0, 10));
     }
 
     /** SA-012: the checkout source is preserved without re-pricing and exact retries create no duplicate effects. */
@@ -958,6 +1100,61 @@ class SalesServiceTest {
         assertThrows(IllegalArgumentException.class, () -> sales.createOrder(ADMIN, 1, "SA-NEG-INVALID",
                 accountId, priceBookId, DATE, "DE",
                 List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, BigDecimal.TEN, ""))));
+    }
+
+    /** Creates and accepts a quote for a Sales conversion-read fixture.
+     * @param reference unique quote reference
+     * @return accepted quote identifier
+     */
+    private long acceptedQuote(String reference) {
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long quoteId = quotations.createQuote(ADMIN, 1, reference, accountId, DATE, priceBookId, "DE", "BASE",
+                List.of(new QuotationLineRequest("BASE", "Cohort quote", skuId, new BigDecimal("3"),
+                        "EA", false, 1, new BigDecimal("30"))));
+        quotations.submitRevision(ADMIN, 1, quoteId, 1);
+        quotations.approveRevision(ADMIN, 1, quoteId, 1, "");
+        quotations.acceptRevision(ADMIN, 1, quoteId, 1, "BASE", List.of());
+        return quoteId;
+    }
+
+    /** Reads one accepted quote from the public cohort query.
+     * @param quoteId accepted quotation identifier
+     * @return matching accepted quotation
+     */
+    private AcceptedQuotation acceptedQuotation(long quoteId) {
+        return quotations.acceptedQuotes(ADMIN, 1, Instant.parse("2000-01-01T00:00:00Z"),
+                        Instant.parse("2100-01-01T00:00:00Z"), 0, 100).entries().stream()
+                .filter(acceptedQuote -> acceptedQuote.quoteId() == quoteId)
+                .findFirst()
+                .orElseThrow();
+    }
+
+    /** Creates a one-line Sales order from an accepted quotation.
+     * @param quoteId accepted quotation identifier
+     * @param reference unique Sales order reference
+     * @return created Sales order identifier
+     */
+    private long quotedOrder(long quoteId, String reference) {
+        return sales.createOrderFromQuote(ADMIN, 1, reference, quoteId, DATE,
+                List.of(new SalesQuoteLineRequest(1, BigDecimal.ONE)));
+    }
+
+    /** Sets the persisted acceptance event instant for deterministic Sales cohort tests.
+     * @param quoteId accepted quotation identifier
+     * @param acceptedAt event instant
+     */
+    private void setAcceptedAt(long quoteId, Instant acceptedAt) {
+        jdbc.update("UPDATE quotation_history SET changed_at = ? WHERE entity_id = 1 AND quote_id = ? "
+                        + "AND status = 'ACCEPTED'", acceptedAt.atOffset(ZoneOffset.UTC), quoteId);
+    }
+
+    /** Sets the persisted order creation event instant for window-boundary assertions.
+     * @param orderId Sales order identifier
+     * @param createdAt event instant
+     */
+    private void setOrderCreatedAt(long orderId, Instant createdAt) {
+        jdbc.update("UPDATE sales_order SET created_at = ? WHERE entity_id = 1 AND id = ?",
+                createdAt.atOffset(ZoneOffset.UTC), orderId);
     }
 
     /** Creates and submits an order using the selected price book. */

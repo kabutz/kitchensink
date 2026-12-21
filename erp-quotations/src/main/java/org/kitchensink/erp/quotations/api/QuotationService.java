@@ -3,6 +3,7 @@
 package org.kitchensink.erp.quotations.api;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -43,6 +44,24 @@ public interface QuotationService {
     /** Searches quotes by reference or customer with optional lifecycle status. */
     QuotationPage<Quotation> searchQuotes(Actor actor, long entityId, String text,
                                           QuotationStatus status, int page, int size);
+
+    /**
+     * Reads accepted quotations whose ACCEPTED history event falls in the half-open UTC instant range.
+     * Pages are ordered by acceptance time and then quote ID; the accepted revision, currency and accepted total
+     * are returned without reading another module's tables.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param acceptedFromInclusive first included acceptance event instant
+     * @param acceptedBeforeExclusive first excluded acceptance event instant
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return one bounded, deterministically ordered page and the full matching count
+     * @throws IllegalArgumentException if the actor, entity, range, page or size is invalid
+     * @throws SecurityException if the actor cannot read quotations in this entity
+     */
+    QuotationPage<AcceptedQuotation> acceptedQuotes(Actor actor, long entityId,
+                                                     Instant acceptedFromInclusive, Instant acceptedBeforeExclusive,
+                                                     int page, int size);
 
     /** Reads append-only revision lifecycle events. */
     List<QuotationHistory> history(Actor actor, long entityId, long quoteId);
