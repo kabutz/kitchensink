@@ -303,8 +303,9 @@ The workflow module in prompt 23 is the planned orchestration boundary.
 
 Inventory owns the `inventory_*` warehouse, bin, SKU snapshot, batch, serial
 state, balance, FIFO layer, movement, receipt, reservation, transfer, count,
-reorder-point, return and document-history tables introduced by V06001, plus
-the WIP source-line provenance table introduced by V06003. Every business row
+reorder-point, return and document-history tables introduced by V06001, the
+WIP source-line provenance table introduced by V06003, and the append-only WIP
+disposition event table introduced by V06004. Every business row
 is constrained by legal entity and composite foreign keys keep document, bin,
 SKU and batch references in the same entity. Catalog is read through its
 public SKU and unit-conversion APIs; optional location references are validated
@@ -322,12 +323,16 @@ reservation lines record `VERIFIED_UNLINKED` provenance; a legacy line with no
 state row is `UNKNOWN`. Ordinary returns classify and lock the source line
 before retry lookup and proceed only for verified-unlinked lines. The optional
 Workflow verifier establishes exact WIP links in Inventory state; a prior
-ordinary return prevents linking, and linked/unknown lines fail closed. No
-WIP disposition events or linked-return command are included here. A
-restockable ordinary return enforces the remaining returnable quantity and
-restores captured cost in the same local transaction. No receipt-accrual or
-shipment journal is created yet; Workflow prompt 23 coordinates future
-cross-module physical and financial effects.
+ordinary return prevents linking, and linked/unknown lines fail closed for
+ordinary return commands. Linked production allocations and WIP returns require
+separate exact-event authorization and append event evidence while advancing the
+same source-line quantity/cents totals. Restockable WIP returns create a FIFO
+layer at their allocated source value; non-restockable returns create a
+zero-value movement while preserving source cost in the event. These effects
+and the Platform audit commit in one local transaction. The canonical app has
+no Workflow disposition adapter yet, so missing verification fails closed. No
+receipt-accrual or shipment journal is created; Workflow prompt 23 coordinates
+future cross-module physical and financial effects.
 
 Procurement owns its `procurement_*` supplier controls, contracts, catalogs,
 requisitions, RFQs, bids, sourcing decisions, purchase orders, amendments,

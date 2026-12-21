@@ -52,6 +52,10 @@ import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
 import org.kitchensink.erp.inventory.api.InventoryValuationRow;
 import org.kitchensink.erp.inventory.api.InventoryWarehouse;
+import org.kitchensink.erp.inventory.api.InventoryWipDispositionAuthorization;
+import org.kitchensink.erp.inventory.api.InventoryWipDispositionEvent;
+import org.kitchensink.erp.inventory.api.InventoryWipDispositionKind;
+import org.kitchensink.erp.inventory.api.InventoryWipDispositionOutcome;
 import org.kitchensink.erp.inventory.api.InventoryWipSourceClassification;
 import org.kitchensink.erp.inventory.api.InventoryWipSourceResolution;
 import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
@@ -91,6 +95,15 @@ public class JdbcInventoryService implements InventoryService {
             new InventoryBin(rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("warehouse_id"),
                     rs.getString("warehouse_code"), rs.getString("code"), rs.getString("name"),
                     rs.getBoolean("active"));
+    private static final RowMapper<InventoryWipDispositionEvent> WIP_DISPOSITION_EVENT_ROW = (rs, row) ->
+            new InventoryWipDispositionEvent(rs.getLong("entity_id"), rs.getLong("issue_movement_id"),
+                    rs.getInt("issue_line_number"), rs.getLong("workflow_event_id"),
+                    rs.getInt("sequence_number"), InventoryWipDispositionKind.valueOf(rs.getString("kind")),
+                    rs.getBigDecimal("quantity"), rs.getBigDecimal("allocated_source_cost"),
+                    rs.getBigDecimal("cumulative_quantity"), rs.getBigDecimal("cumulative_source_cost"),
+                    InventoryWipDispositionOutcome.valueOf(rs.getString("outcome")),
+                    rs.getObject("movement_id", Long.class), rs.getString("request_hash"),
+                    rs.getString("actor_id"), rs.getTimestamp("recorded_at").toInstant());
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -1281,7 +1294,7 @@ public class JdbcInventoryService implements InventoryService {
             throw new IllegalArgumentException("Return date cannot precede the original issue.");
         }
         BigDecimal returnedBefore = jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) FROM inventory_return "
-                + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ?",
+                + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ? AND wip_linked = FALSE",
                 BigDecimal.class, entityId, issueMovementId, issueLineNumber);
         if (qty.add(returnedBefore).compareTo(source.quantity()) > 0) {
             throw new IllegalArgumentException("Return quantity exceeds the unreturned issue quantity.");
@@ -1344,7 +1357,7 @@ public class JdbcInventoryService implements InventoryService {
         InventoryWipSourceResolution current = wipSourceResolution(entityId, issueMovementId,
                 issueLineNumber, true);
         int existingReturns = jdbc.queryForObject("SELECT COUNT(*) FROM inventory_return WHERE entity_id = ? "
-                        + "AND issue_movement_id = ? AND issue_line_number = ?",
+                        + "AND issue_movement_id = ? AND issue_line_number = ? AND wip_linked = FALSE",
                 Integer.class, entityId, issueMovementId, issueLineNumber);
         if (existingReturns > 0) {
             throw new IllegalArgumentException("An issue line with a committed ordinary return cannot be linked to WIP.");
@@ -1389,6 +1402,119 @@ public class JdbcInventoryService implements InventoryService {
         audit(actor, "Inventory WIP source link established: " + issueMovementId + ":" + issueLineNumber);
     }
 
+    @Override
+    @Transactional
+    public InventoryWipDispositionEvent recordWipProductionDisposition(Actor actor, long entityId,
+                                                                        long workflowEventId,
+                                                                        long issueMovementId,
+                                                                        int issueLineNumber,
+                                                                        BigDecimal baseQuantity,
+                                                                        String requestHash) {
+        authorizeWrite(actor, entityId);
+        requirePositiveWipIdentity(workflowEventId, issueMovementId, issueLineNumber);
+        BigDecimal quantity = positiveQuantity(baseQuantity, "production disposition quantity");
+        String hash = required(requestHash, 128, "Workflow request hash");
+        lockEntity(entityId);
+        lockIssueMovementLine(entityId, issueMovementId, issueLineNumber);
+        ReturnSource source = returnSource(entityId, issueMovementId, issueLineNumber);
+        requireReturnableSource(source);
+        if ("SERIAL".equals(source.trackingPolicy()) && quantity.compareTo(BigDecimal.ONE) != 0) {
+            throw new IllegalArgumentException("A serialized production disposition must allocate exactly one unit.");
+        }
+        WipDispositionState state = wipDispositionState(entityId, issueMovementId, issueLineNumber, true);
+        requireLinkedWipSource(state);
+        verifyWipDisposition(actor, entityId, workflowEventId, issueMovementId, issueLineNumber,
+                InventoryWipDispositionKind.PRODUCTION, hash);
+        InventoryWipDispositionEvent previous = findWipDispositionEvent(entityId, issueMovementId,
+                issueLineNumber, workflowEventId);
+        if (previous != null) {
+            return exactWipDispositionReplay(previous, InventoryWipDispositionKind.PRODUCTION,
+                    quantity, hash, InventoryWipDispositionOutcome.ALLOCATED);
+        }
+
+        WipAllocation allocation = allocateWipSourceCost(source, state, quantity);
+        return saveWipDisposition(actor, entityId, issueMovementId, issueLineNumber, workflowEventId,
+                InventoryWipDispositionKind.PRODUCTION, quantity, hash, allocation,
+                InventoryWipDispositionOutcome.ALLOCATED, null);
+    }
+
+    @Override
+    @Transactional
+    public InventoryWipDispositionEvent receiveWipLinkedReturn(Actor actor, long entityId, String reference,
+                                                                long workflowEventId, long issueMovementId,
+                                                                int issueLineNumber, long destinationBinId,
+                                                                BigDecimal baseQuantity, LocalDate date,
+                                                                boolean restockable, String reason,
+                                                                String requestHash) {
+        authorizeWrite(actor, entityId);
+        requirePositiveWipIdentity(workflowEventId, issueMovementId, issueLineNumber);
+        if (destinationBinId < 1) {
+            throw new IllegalArgumentException("A positive destination bin is required.");
+        }
+        String ref = code(reference, "return reference");
+        LocalDate returnDate = requiredDate(date, "return date");
+        String note = required(reason, 240, "return reason");
+        BigDecimal quantity = positiveQuantity(baseQuantity, "return quantity");
+        String hash = required(requestHash, 128, "Workflow request hash");
+        lockEntity(entityId);
+        lockIssueMovementLine(entityId, issueMovementId, issueLineNumber);
+        ReturnSource source = returnSource(entityId, issueMovementId, issueLineNumber);
+        requireReturnableSource(source);
+        WipDispositionState state = wipDispositionState(entityId, issueMovementId, issueLineNumber, true);
+        requireLinkedWipSource(state);
+        verifyWipDisposition(actor, entityId, workflowEventId, issueMovementId, issueLineNumber,
+                InventoryWipDispositionKind.RETURN, hash);
+        InventoryWipDispositionOutcome outcome = restockable
+                ? InventoryWipDispositionOutcome.RESTOCKED : InventoryWipDispositionOutcome.SCRAPPED;
+        InventoryWipDispositionEvent previous = findWipDispositionEvent(entityId, issueMovementId,
+                issueLineNumber, workflowEventId);
+        if (previous != null) {
+            return exactWipDispositionReplay(previous, InventoryWipDispositionKind.RETURN,
+                    quantity, hash, outcome);
+        }
+        if (returnDate.isBefore(source.issueDate())) {
+            throw new IllegalArgumentException("Return date cannot precede the original issue.");
+        }
+        bin(actor, entityId, destinationBinId, true);
+        if (source.serialCode() != null && quantity.compareTo(BigDecimal.ONE) != 0) {
+            throw new IllegalArgumentException("A serialized return must contain exactly one unit.");
+        }
+        WipAllocation allocation = allocateWipSourceCost(source, state, quantity);
+        long returnId;
+        try {
+            returnId = insertId("INSERT INTO inventory_return (entity_id, reference, issue_movement_id, "
+                            + "issue_line_number, quantity, restockable, wip_linked, created_by) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, TRUE, ?)",
+                    entityId, ref, issueMovementId, issueLineNumber, quantity, restockable, actor.id());
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Return reference already exists.", ex);
+        }
+        long movementId;
+        try {
+            movementId = createMovement(actor, entityId, ref, "RETURN", Long.toString(returnId), returnDate, note);
+        } catch (DuplicateKeyException ex) {
+            throw new IllegalArgumentException("Return movement reference already exists.", ex);
+        }
+        CatalogSku sku = catalog.sku(actor, entityId, source.skuId());
+        BigDecimal physicalValue = restockable ? allocation.eventCost() : BigDecimal.ZERO.setScale(2);
+        if (restockable) {
+            addBalance(entityId, destinationBinId, sku.id(), source.batchId(), quantity, BigDecimal.ZERO);
+            createLayerWithValue(entityId, destinationBinId, sku.id(), source.batchId(),
+                    movementId, 1, quantity, source.unitCost(), physicalValue);
+        }
+        insertMovementLine(entityId, movementId, 1, sku, source.unitCode(), null, destinationBinId,
+                source.batchId(), source.batchCode(), source.serialCode(), quantity,
+                restockable ? source.unitCost() : BigDecimal.ZERO, physicalValue, note,
+                issueMovementId, issueLineNumber);
+        if (source.serialCode() != null) {
+            setSerialState(entityId, sku.id(), source.batchId(), source.serialCode(),
+                    restockable ? "AVAILABLE" : "SCRAPPED",
+                    restockable ? destinationBinId : null, returnDate, ref);
+        }
+        return saveWipDisposition(actor, entityId, issueMovementId, issueLineNumber, workflowEventId,
+                InventoryWipDispositionKind.RETURN, quantity, hash, allocation, outcome, movementId);
+    }
+
     /** Historical physical return key; date/bin/reason are immutable movement snapshots. */
     private record ReturnRetry(long id, long issueMovementId, int issueLineNumber, BigDecimal quantity,
                                boolean restockable) {}
@@ -1400,6 +1526,14 @@ public class JdbcInventoryService implements InventoryService {
                                 String batchCode, String serialCode, BigDecimal quantity, BigDecimal unitCost,
                                 BigDecimal value, String sourceType, LocalDate issueDate, String trackingPolicy,
                                 LocalDate expiresOn) {}
+
+    /** Locked shared source-line totals used to serialize production and WIP-return allocations. */
+    private record WipDispositionState(InventoryWipSourceResolution source, BigDecimal cumulativeQuantity,
+                                       BigDecimal cumulativeSourceCost) {}
+
+    /** Cumulative source values calculated for the next immutable WIP disposition event. */
+    private record WipAllocation(BigDecimal cumulativeQuantity, BigDecimal cumulativeSourceCost,
+                                 BigDecimal eventCost) {}
 
     private void lockIssueMovementLine(long entityId, long issueMovementId, int issueLineNumber) {
         if (issueMovementId < 1 || issueLineNumber < 1) {
@@ -1457,6 +1591,155 @@ public class JdbcInventoryService implements InventoryService {
                 entityId, issueMovementId, issueLineNumber).stream().findFirst()
                 .orElseGet(() -> new InventoryWipSourceResolution(
                         InventoryWipSourceClassification.UNKNOWN, null, null, null, null));
+    }
+
+    private WipDispositionState wipDispositionState(long entityId, long issueMovementId,
+                                                     int issueLineNumber, boolean lock) {
+        String lockClause = lock ? " FOR UPDATE" : "";
+        return jdbc.query("SELECT source_classification, work_order_id, production_run_id, material_line_number, "
+                        + "workflow_event_id, cumulative_quantity, cumulative_source_cost "
+                        + "FROM inventory_wip_disposition_state WHERE entity_id = ? AND issue_movement_id = ? "
+                        + "AND issue_line_number = ?" + lockClause,
+                (rs, row) -> new WipDispositionState(new InventoryWipSourceResolution(
+                        InventoryWipSourceClassification.valueOf(rs.getString("source_classification")),
+                        rs.getObject("work_order_id", Long.class), rs.getObject("production_run_id", Long.class),
+                        rs.getObject("material_line_number", Integer.class),
+                        rs.getObject("workflow_event_id", Long.class)), rs.getBigDecimal("cumulative_quantity"),
+                        rs.getBigDecimal("cumulative_source_cost")),
+                entityId, issueMovementId, issueLineNumber).stream().findFirst()
+                .orElseGet(() -> new WipDispositionState(
+                        new InventoryWipSourceResolution(InventoryWipSourceClassification.UNKNOWN,
+                                null, null, null, null), BigDecimal.ZERO.setScale(6), BigDecimal.ZERO.setScale(2)));
+    }
+
+    private static void requireLinkedWipSource(WipDispositionState state) {
+        if (state.source().classification() != InventoryWipSourceClassification.LINKED) {
+            throw new IllegalArgumentException("WIP disposition requires a verified linked issue line.");
+        }
+    }
+
+    private void verifyWipDisposition(Actor actor, long entityId, long workflowEventId,
+                                      long issueMovementId, int issueLineNumber,
+                                      InventoryWipDispositionKind kind, String requestHash) {
+        if (wipSourceVerifier == null) {
+            throw new IllegalStateException("Inventory WIP disposition verifier is not configured.");
+        }
+        InventoryWipDispositionAuthorization authorization;
+        try {
+            authorization = wipSourceVerifier.authorizeWipDisposition(actor, entityId, workflowEventId,
+                    issueMovementId, issueLineNumber, kind.name(), requestHash);
+        } catch (RuntimeException ex) {
+            throw new IllegalStateException("Inventory WIP disposition verification failed.", ex);
+        }
+        if (authorization == null) {
+            throw new IllegalStateException("Inventory WIP disposition verifier returned no evidence.");
+        }
+        if (authorization.classification() != InventoryWipSourceClassification.LINKED
+                || authorization.workflowEventId() != workflowEventId
+                || authorization.issueMovementId() != issueMovementId
+                || authorization.issueLineNumber() != issueLineNumber
+                || !authorization.kind().equals(kind.name())
+                || !authorization.requestHash().equals(requestHash)) {
+            throw new IllegalArgumentException("Workflow did not authorize this WIP disposition event.");
+        }
+    }
+
+    private InventoryWipDispositionEvent findWipDispositionEvent(long entityId, long issueMovementId,
+                                                                   int issueLineNumber, long workflowEventId) {
+        return jdbc.query("SELECT * FROM inventory_wip_disposition_event WHERE entity_id = ? "
+                        + "AND issue_movement_id = ? AND issue_line_number = ? AND workflow_event_id = ?",
+                WIP_DISPOSITION_EVENT_ROW, entityId, issueMovementId, issueLineNumber, workflowEventId)
+                .stream().findFirst().orElse(null);
+    }
+
+    private static InventoryWipDispositionEvent exactWipDispositionReplay(
+            InventoryWipDispositionEvent previous, InventoryWipDispositionKind kind,
+            BigDecimal quantity, String requestHash, InventoryWipDispositionOutcome outcome) {
+        if (previous.kind() == kind && previous.quantity().compareTo(quantity) == 0
+                && previous.requestHash().equals(requestHash) && previous.outcome() == outcome) {
+            return previous;
+        }
+        throw new IllegalArgumentException("Workflow event already belongs to a different WIP disposition request.");
+    }
+
+    private static WipAllocation allocateWipSourceCost(ReturnSource source, WipDispositionState state,
+                                                        BigDecimal quantity) {
+        if (source.quantity() == null || source.quantity().signum() <= 0) {
+            throw new IllegalStateException("WIP source line has no captured base quantity.");
+        }
+        if (source.value() == null || source.value().signum() < 0) {
+            throw new IllegalStateException("WIP source line has no valid captured source cost.");
+        }
+        BigDecimal quantityBefore = state.cumulativeQuantity();
+        BigDecimal sourceCostBefore = state.cumulativeSourceCost();
+        if (quantityBefore == null || sourceCostBefore == null || quantityBefore.signum() < 0
+                || quantityBefore.compareTo(source.quantity()) > 0) {
+            throw new IllegalStateException("WIP disposition state has invalid cumulative totals.");
+        }
+        BigDecimal expectedCostBefore = money(source.value().multiply(quantityBefore)
+                .divide(source.quantity(), 2, RoundingMode.HALF_UP));
+        if (expectedCostBefore.compareTo(sourceCostBefore) != 0) {
+            throw new IllegalStateException("WIP disposition quantity and source-cost totals are inconsistent.");
+        }
+        BigDecimal quantityAfter = nonnegativeQuantity(quantityBefore.add(quantity), "cumulative WIP quantity");
+        if (quantityAfter.compareTo(source.quantity()) > 0) {
+            throw new IllegalArgumentException("Disposition quantity exceeds the remaining WIP source quantity.");
+        }
+        BigDecimal sourceCostAfter = money(source.value().multiply(quantityAfter)
+                .divide(source.quantity(), 2, RoundingMode.HALF_UP));
+        BigDecimal eventCost = money(sourceCostAfter.subtract(expectedCostBefore));
+        if (eventCost.signum() < 0) {
+            throw new IllegalStateException("WIP disposition source-cost increment cannot be negative.");
+        }
+        return new WipAllocation(quantityAfter, sourceCostAfter, eventCost);
+    }
+
+    private InventoryWipDispositionEvent saveWipDisposition(Actor actor, long entityId,
+                                                              long issueMovementId, int issueLineNumber,
+                                                              long workflowEventId,
+                                                              InventoryWipDispositionKind kind,
+                                                              BigDecimal quantity, String requestHash,
+                                                              WipAllocation allocation,
+                                                              InventoryWipDispositionOutcome outcome,
+                                                              Long movementId) {
+        Integer sequence = jdbc.queryForObject("SELECT COALESCE(MAX(sequence_number), 0) + 1 "
+                        + "FROM inventory_wip_disposition_event WHERE entity_id = ? AND issue_movement_id = ? "
+                        + "AND issue_line_number = ?",
+                Integer.class, entityId, issueMovementId, issueLineNumber);
+        if (sequence == null || sequence < 1) {
+            throw new IllegalStateException("Inventory could not assign a WIP disposition sequence.");
+        }
+        jdbc.update("INSERT INTO inventory_wip_disposition_event (entity_id, issue_movement_id, issue_line_number, "
+                        + "sequence_number, workflow_event_id, kind, request_hash, quantity, allocated_source_cost, "
+                        + "cumulative_quantity, cumulative_source_cost, outcome, movement_id, actor_id) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, issueMovementId, issueLineNumber, sequence, workflowEventId, kind.name(), requestHash,
+                quantity, allocation.eventCost(), allocation.cumulativeQuantity(),
+                allocation.cumulativeSourceCost(), outcome.name(), movementId, actor.id());
+        int changed = jdbc.update("UPDATE inventory_wip_disposition_state SET cumulative_quantity = ?, "
+                        + "cumulative_source_cost = ?, updated_by = ?, updated_at = CURRENT_TIMESTAMP "
+                        + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ? "
+                        + "AND source_classification = 'LINKED'",
+                allocation.cumulativeQuantity(), allocation.cumulativeSourceCost(), actor.id(), entityId,
+                issueMovementId, issueLineNumber);
+        if (changed != 1) {
+            throw new IllegalStateException("Inventory WIP disposition state changed unexpectedly.");
+        }
+        audit(actor, "Inventory WIP " + kind.name().toLowerCase(Locale.ROOT)
+                + " disposition recorded: " + workflowEventId);
+        InventoryWipDispositionEvent saved = findWipDispositionEvent(entityId, issueMovementId,
+                issueLineNumber, workflowEventId);
+        if (saved == null) {
+            throw new IllegalStateException("Inventory could not reload its saved WIP disposition event.");
+        }
+        return saved;
+    }
+
+    private static void requirePositiveWipIdentity(long workflowEventId, long issueMovementId,
+                                                   int issueLineNumber) {
+        if (workflowEventId < 1 || issueMovementId < 1 || issueLineNumber < 1) {
+            throw new IllegalArgumentException("Positive Workflow event, issue movement and line identifiers are required.");
+        }
     }
 
     private void recordVerifiedUnlinkedWipSource(long entityId, long issueMovementId, int issueLineNumber,
