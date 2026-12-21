@@ -16,6 +16,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogChannel;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -26,6 +28,7 @@ import org.kitchensink.erp.crm.api.AddressType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -33,6 +36,10 @@ import org.kitchensink.erp.pricing.api.DiscountKind;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
+import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
@@ -43,7 +50,10 @@ import org.kitchensink.erp.storefront.api.StorefrontCheckoutStatus;
 import org.kitchensink.erp.storefront.api.StorefrontPaymentOutcome;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.CheckoutConsumptionResult;
+import org.kitchensink.erp.workflow.api.CheckoutSettlementResult;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
+import org.kitchensink.erp.workflow.api.MovementCostPostingStatus;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -101,7 +111,11 @@ class CheckoutWorkflowServiceTest {
     @Autowired private InventoryService inventory;
     @Autowired private StorefrontService storefront;
     @Autowired private SalesService sales;
+    @Autowired private AccountingService accounting;
+    @Autowired private FulfillmentService fulfillment;
+    @Autowired private ReceivablesService receivables;
     @Autowired private CheckoutWorkflowService workflow;
+    @Autowired private ShipmentPostingWorkflowService shipmentPosting;
     @Autowired private JdbcTemplate jdbc;
 
     private Fixture fixture;
@@ -109,6 +123,15 @@ class CheckoutWorkflowServiceTest {
     private record Fixture(String suffix, long entityId, long accountId, long priceBookId, long skuId,
                            String skuCode, String unitCode, String taxCategory, String couponCode,
                            StorefrontCheckoutRequest request) {}
+
+    private record SettlementReferences(String salesOrderReference, String shipmentReference,
+                                        String invoiceReference, String paymentReference,
+                                        String allocationReference) {
+        private SettlementReferences withInvoiceReference(String reference) {
+            return new SettlementReferences(salesOrderReference, shipmentReference, reference,
+                    paymentReference, allocationReference);
+        }
+    }
 
     /** Registers an isolated file-H2 database and every owner-module migration location. */
     @DynamicPropertySource
@@ -189,6 +212,180 @@ class CheckoutWorkflowServiceTest {
                 + "WHERE entity_id = ? AND checkout_id = ?", fixture.entityId(), source.checkoutId());
         assertThrows(IllegalArgumentException.class, () -> workflow.consumeApprovedCheckout(
                 ADMIN, fixture.entityId(), source.checkoutId(), reference));
+    }
+
+    /** WF-CHECKOUT-SETTLE-01/02: one approval settles one shipment, invoice and fully allocated payment. */
+    @Test
+    void settlesApprovedCheckoutThroughShipmentInvoiceAndPaymentExactlyOnce() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "SETTLE");
+        prepareSettlement();
+        SettlementReferences references = settlementReferences("SUCCESS-" + fixture.suffix());
+        int auditBefore = platform.audit(ADMIN).size();
+
+        CheckoutSettlementResult result = settle(source, references, PRICED_ON);
+
+        assertEquals(fixture.entityId(), result.entityId());
+        assertEquals(source.checkoutId(), result.checkoutId());
+        assertEquals("admin", result.sourceActorId());
+        assertEquals("admin", result.processedByActorId());
+        assertEquals(1, result.sourceSnapshotVersion());
+        assertEquals(references.salesOrderReference(), result.salesOrderReference());
+        assertEquals(references.shipmentReference(), result.shipmentReference());
+        assertEquals(references.invoiceReference(), result.invoiceReference());
+        assertEquals(references.paymentReference(), result.paymentReference());
+        assertEquals(references.allocationReference(), result.allocationReference());
+        assertEquals(PRICED_ON, result.settlementDate());
+        assertEquals(source.currency(), result.currency());
+        assertEquals(0, source.total().compareTo(result.grossAmount()));
+        assertNotNull(result.settledAt());
+
+        SalesOrder order = sales.order(ADMIN, fixture.entityId(), result.salesOrderId());
+        assertEquals(references.salesOrderReference(), order.reference());
+        assertEquals(0, order.lines().getFirst().orderedQuantity()
+                .compareTo(order.lines().getFirst().shippedQuantity()));
+        var shipment = fulfillment.shipment(ADMIN, fixture.entityId(), result.shipmentId());
+        assertEquals(references.shipmentReference(), shipment.reference());
+        assertEquals("CONFIRMED", shipment.status());
+        assertEquals(order.id(), shipment.salesOrderId());
+        var postingRun = shipmentPosting.shipmentCostPostingRun(
+                ADMIN, fixture.entityId(), result.shipmentPostingRunId());
+        assertEquals(shipment.id(), postingRun.shipmentId());
+        assertEquals(PRICED_ON, postingRun.shippedOn());
+        assertEquals(1, postingRun.postings().size());
+        assertEquals(MovementCostPostingStatus.POSTED, postingRun.postings().getFirst().status());
+        var stockEffect = fulfillment.shipmentStockEffects(ADMIN, fixture.entityId(), shipment.id()).getFirst();
+        assertEquals(0, stockEffect.stockValueChange().negate()
+                .compareTo(postingRun.postings().getFirst().cogsAmount()));
+
+        var invoice = receivables.invoice(ADMIN, fixture.entityId(), result.invoiceId());
+        assertEquals(references.invoiceReference(), invoice.reference());
+        assertEquals(ReceivableInvoiceStatus.POSTED, invoice.status());
+        assertEquals(order.id(), invoice.salesOrderId());
+        assertEquals(0, source.total().compareTo(invoice.grossAmount()));
+        assertEquals(0, invoice.openBalance().signum());
+        assertEquals(2, invoice.lines().size());
+        var payment = receivables.payment(ADMIN, fixture.entityId(), result.paymentId());
+        assertEquals(references.paymentReference(), payment.reference());
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, payment.status());
+        assertEquals(invoice.id(), payment.allocations().getFirst().invoiceId());
+        assertEquals(0, source.total().compareTo(payment.amount()));
+        assertEquals(0, source.total().compareTo(payment.allocatedAmount()));
+        assertEquals(0, payment.remainingAmount().signum());
+        var trialBalance = accounting.trialBalance(ADMIN, fixture.entityId(), PRICED_ON);
+        BigDecimal debits = trialBalance.stream().map(row -> row.debitTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal credits = trialBalance.stream().map(row -> row.creditTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(0, debits.compareTo(credits));
+
+        int auditAfter = platform.audit(ADMIN).size();
+        assertTrue(auditAfter > auditBefore);
+        assertEquals(result, settle(source, references, PRICED_ON));
+        assertEquals(auditAfter, platform.audit(ADMIN).size());
+        assertThrows(IllegalArgumentException.class,
+                () -> settle(source, references.withInvoiceReference(references.invoiceReference() + "-OTHER"), PRICED_ON));
+        assertThrows(IllegalArgumentException.class,
+                () -> settle(source, references, PRICED_ON.plusDays(1)));
+        assertSettlementCounts(1);
+    }
+
+    /** WF-CHECKOUT-SETTLE-03/04: decline and non-owner callers create no downstream business effects. */
+    @Test
+    void declinedOrUnauthorizedCheckoutSettlementHasNoEffects() {
+        StorefrontCheckoutSource declined = storefront.simulateCheckout(ADMIN, fixture.entityId(),
+                "WF-SETTLE-DECLINED-" + fixture.suffix(), fixture.request(), StorefrontPaymentOutcome.DECLINED);
+        SettlementReferences declinedReferences = settlementReferences("DECLINED-" + fixture.suffix());
+        assertThrows(IllegalArgumentException.class, () -> settle(declined, declinedReferences, PRICED_ON));
+        assertNoSettlementEffects(fixture.entityId());
+
+        StorefrontCheckoutSource approved = approvedCheckout(fixture, "SETTLE-AUTH");
+        SettlementReferences references = settlementReferences("AUTH-" + fixture.suffix());
+        assertThrows(SecurityException.class,
+                () -> workflow.settleApprovedCheckout(VIEWER, fixture.entityId(), approved.checkoutId(),
+                        references.salesOrderReference(), references.shipmentReference(),
+                        references.invoiceReference(), references.paymentReference(),
+                        references.allocationReference(), PRICED_ON));
+        assertNoSettlementEffects(fixture.entityId());
+    }
+
+    /** WF-CHECKOUT-SETTLE-05: closed-period rejection rolls back the complete simulated sale. */
+    @Test
+    void closedPeriodRejectsSettlementWithoutPartialEffects() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "SETTLE-CLOSED");
+        prepareSettlement();
+        long periodId = platform.fiscalPeriods(ADMIN, fixture.entityId()).getFirst().id();
+        platform.closeFiscalPeriod(ADMIN, fixture.entityId(), periodId);
+        SettlementReferences references = settlementReferences("CLOSED-" + fixture.suffix());
+        int auditBefore = platform.audit(ADMIN).size();
+
+        assertThrows(IllegalArgumentException.class, () -> settle(source, references, PRICED_ON));
+
+        assertNoSettlementEffects(fixture.entityId());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+    }
+
+    /** WF-CHECKOUT-SETTLE-06: failure after the final audit rolls every owner back and allows an exact retry. */
+    @Test
+    void settlementAuditFailureRollsBackAllParticipantsThenRetries() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "SETTLE-ROLLBACK");
+        prepareSettlement();
+        SettlementReferences references = settlementReferences("ROLLBACK-" + fixture.suffix());
+        int auditBefore = platform.audit(ADMIN).size();
+        CheckoutWorkflowTestApplication.failAfterAudit(settlementAuditDescription(source, references));
+
+        try {
+            assertThrows(IllegalStateException.class, () -> settle(source, references, PRICED_ON));
+        } finally {
+            CheckoutWorkflowTestApplication.clearFault();
+        }
+
+        assertNoSettlementEffects(fixture.entityId());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        CheckoutSettlementResult recovered = settle(source, references, PRICED_ON);
+        assertEquals(source.checkoutId(), recovered.checkoutId());
+        assertSettlementCounts(1);
+    }
+
+    /** WF-CHECKOUT-SETTLE-07: the durable source-to-payment result replays after a file-H2 reload. */
+    @Test
+    void settlementSurvivesFileDatabaseReload() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "SETTLE-RELOAD");
+        prepareSettlement();
+        SettlementReferences references = settlementReferences("RELOAD-" + fixture.suffix());
+        CheckoutSettlementResult original = settle(source, references, PRICED_ON);
+
+        try (ConfigurableApplicationContext reloaded = application(databaseUrl(), false)) {
+            CheckoutWorkflowService reloadedWorkflow = reloaded.getBean(CheckoutWorkflowService.class);
+            assertEquals(original, reloadedWorkflow.settleApprovedCheckout(ADMIN, fixture.entityId(),
+                    source.checkoutId(), references.salesOrderReference(), references.shipmentReference(),
+                    references.invoiceReference(), references.paymentReference(),
+                    references.allocationReference(), PRICED_ON));
+            assertEquals(1, reloaded.getBean(JdbcTemplate.class).queryForObject(
+                    "SELECT COUNT(*) FROM workflow_checkout_settlement WHERE entity_id = ? AND checkout_id = ?",
+                    Integer.class, fixture.entityId(), source.checkoutId()));
+        }
+    }
+
+    /** WF-CHECKOUT-SETTLE-08: concurrent exact settlement callers converge on one result and one payment. */
+    @Test
+    void concurrentExactSettlementCallersConverge() throws Exception {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "SETTLE-RACE");
+        prepareSettlement();
+        SettlementReferences references = settlementReferences("RACE-" + fixture.suffix());
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        CheckoutSettlementResult first;
+        CheckoutSettlementResult second;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstResult = executor.submit(() -> settleAfterRelease(ready, start, source, references));
+            var secondResult = executor.submit(() -> settleAfterRelease(ready, start, source, references));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            first = firstResult.get(30, TimeUnit.SECONDS);
+            second = secondResult.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(first, second);
+        assertSettlementCounts(1);
     }
 
     /** Declined, legacy-incomplete, foreign-persona, foreign-entity and currency-mismatched sources fail closed. */
@@ -327,6 +524,7 @@ class CheckoutWorkflowServiceTest {
         try (ConfigurableApplicationContext beforeMigration = application(upgradeUrl, true)) {
             JdbcTemplate upgradeJdbc = beforeMigration.getBean(JdbcTemplate.class);
             assertFalse(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_CONSUMPTION"));
+            assertFalse(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_SETTLEMENT"));
             upgradeFixture = createFixture(beforeMigration.getBean(PlatformService.class),
                     beforeMigration.getBean(CrmService.class), beforeMigration.getBean(CatalogService.class),
                     beforeMigration.getBean(PricingService.class), beforeMigration.getBean(InventoryService.class),
@@ -339,6 +537,7 @@ class CheckoutWorkflowServiceTest {
         try (ConfigurableApplicationContext afterMigration = application(upgradeUrl, false)) {
             JdbcTemplate upgradeJdbc = afterMigration.getBean(JdbcTemplate.class);
             assertTrue(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_CONSUMPTION"));
+            assertTrue(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_SETTLEMENT"));
             assertEquals(1, upgradeJdbc.queryForObject("SELECT COUNT(*) FROM legal_entity WHERE id = ?",
                     Integer.class, upgradeFixture.entityId()));
             StorefrontService upgradeStorefront = afterMigration.getBean(StorefrontService.class);
@@ -421,6 +620,80 @@ class CheckoutWorkflowServiceTest {
         return storefront.simulateCheckout(ADMIN, checkoutFixture.entityId(),
                 "WF-" + key + "-" + checkoutFixture.suffix(), checkoutFixture.request(),
                 StorefrontPaymentOutcome.APPROVED);
+    }
+
+    private void prepareSettlement() {
+        int year = PRICED_ON.getYear();
+        platform.createFiscalPeriod(ADMIN, fixture.entityId(), "WFSET-FY-" + fixture.suffix(),
+                LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
+        long cash = accounting.createAccount(ADMIN, fixture.entityId(), "1000", "Cash",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long receivablesAccount = accounting.createAccount(ADMIN, fixture.entityId(), "1100", "Trade receivables",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long inventoryAccount = accounting.createAccount(ADMIN, fixture.entityId(), "1200", "Inventory",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long outputVat = accounting.createAccount(ADMIN, fixture.entityId(), "2200", "Output VAT payable",
+                org.kitchensink.erp.accounting.api.AccountType.LIABILITY, null);
+        long revenue = accounting.createAccount(ADMIN, fixture.entityId(), "4000", "Sales revenue",
+                org.kitchensink.erp.accounting.api.AccountType.REVENUE, null);
+        long cogs = accounting.createAccount(ADMIN, fixture.entityId(), "5000", "Cost of goods sold",
+                org.kitchensink.erp.accounting.api.AccountType.EXPENSE, null);
+        accounting.mapAccount(ADMIN, fixture.entityId(), AccountRole.CASH, cash);
+        accounting.mapAccount(ADMIN, fixture.entityId(), AccountRole.ACCOUNTS_RECEIVABLE, receivablesAccount);
+        accounting.mapAccount(ADMIN, fixture.entityId(), AccountRole.INVENTORY, inventoryAccount);
+        accounting.mapAccount(ADMIN, fixture.entityId(), AccountRole.OUTPUT_VAT, outputVat);
+        accounting.mapAccount(ADMIN, fixture.entityId(), AccountRole.REVENUE, revenue);
+        accounting.mapAccount(ADMIN, fixture.entityId(), AccountRole.COGS, cogs);
+    }
+
+    private SettlementReferences settlementReferences(String suffix) {
+        return new SettlementReferences("WFSET-ORDER-" + suffix, "WFSET-SHIP-" + suffix,
+                "WFSET-INVOICE-" + suffix, "WFSET-PAYMENT-" + suffix, "WFSET-ALLOC-" + suffix);
+    }
+
+    private CheckoutSettlementResult settle(StorefrontCheckoutSource source, SettlementReferences references,
+                                              LocalDate settlementDate) {
+        return workflow.settleApprovedCheckout(ADMIN, source.entityId(), source.checkoutId(),
+                references.salesOrderReference(), references.shipmentReference(), references.invoiceReference(),
+                references.paymentReference(), references.allocationReference(), settlementDate);
+    }
+
+    private CheckoutSettlementResult settleAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                                         StorefrontCheckoutSource source,
+                                                         SettlementReferences references) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrent settlement timed out.");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted waiting to settle checkout.", exception);
+        }
+        return settle(source, references, PRICED_ON);
+    }
+
+    private String settlementAuditDescription(StorefrontCheckoutSource source, SettlementReferences references) {
+        return "Storefront checkout " + source.checkoutId() + " settled as Sales order "
+                + references.salesOrderReference() + ", shipment " + references.shipmentReference()
+                + ", invoice " + references.invoiceReference() + " and payment " + references.paymentReference();
+    }
+
+    private void assertSettlementCounts(int expected) {
+        assertEquals(expected, rows("workflow_checkout_settlement", fixture.entityId()));
+        assertEquals(expected, rows("workflow_checkout_consumption", fixture.entityId()));
+        assertEquals(expected, rows("sales_order", fixture.entityId()));
+        assertEquals(expected, rows("fulfillment_pick_wave", fixture.entityId()));
+        assertEquals(expected, rows("fulfillment_shipment", fixture.entityId()));
+        assertEquals(expected, rows("workflow_shipment_cost_posting_run", fixture.entityId()));
+        assertEquals(expected, rows("receivables_invoice", fixture.entityId()));
+        assertEquals(expected, rows("receivables_payment", fixture.entityId()));
+    }
+
+    private void assertNoSettlementEffects(long entityId) {
+        assertNoSalesEffects(entityId);
+        assertEquals(0, rows("workflow_checkout_settlement", entityId));
+        assertEquals(0, rows("fulfillment_pick_wave", entityId));
+        assertEquals(0, rows("fulfillment_shipment", entityId));
+        assertEquals(0, rows("workflow_shipment_cost_posting_run", entityId));
     }
 
     private void assertCompleteSalesSnapshot(StorefrontCheckoutSource source, long salesOrderId) {
