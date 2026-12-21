@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -50,6 +51,25 @@ class ReportingTestSupportConfiguration {
                 });
     }
 
+    @Bean
+    @Primary
+    QuotationService reportingTestQuotationService(@Qualifier("quotationService") QuotationService delegate,
+                                                    SnapshotGate gate) {
+        return (QuotationService) Proxy.newProxyInstance(QuotationService.class.getClassLoader(),
+                new Class<?>[]{QuotationService.class}, (proxy, method, arguments) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(delegate, arguments);
+                    } catch (InvocationTargetException exception) {
+                        throw exception.getCause();
+                    }
+                    if (method.getName().equals("acceptedQuotes")) {
+                        gate.afterAcceptedQuotePage();
+                    }
+                    return result;
+                });
+    }
+
     static final class SnapshotGate {
         private final AtomicBoolean armed = new AtomicBoolean();
         private final CountDownLatch reportRead = new CountDownLatch(1);
@@ -62,6 +82,14 @@ class ReportingTestSupportConfiguration {
         }
 
         void afterProfitAndLoss() {
+            afterSnapshotRead();
+        }
+
+        void afterAcceptedQuotePage() {
+            afterSnapshotRead();
+        }
+
+        private void afterSnapshotRead() {
             if (!armed.compareAndSet(true, false)) {
                 return;
             }
