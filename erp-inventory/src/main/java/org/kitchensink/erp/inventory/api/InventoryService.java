@@ -222,7 +222,12 @@ public interface InventoryService {
                 BigDecimal signedQuantity, String unitCode, BigDecimal unitCost, LocalDate date,
                 String lotCode, LocalDate expiresOn, List<String> serialNumbers, String reason);
     /** Receives a bounded return; exact entity/reference retries return the original movement ID.
-     * Changed source/quantity/bin/date/disposition/reason is rejected. New dates cannot precede issue. */
+     * Restock value is the difference between original issue-line extended-cost fractions before and after the
+     * return, each rounded HALF_UP to cents; scrapped quantity advances the same cumulative returned quantity
+     * but restores zero physical value. For an issue line of 3 EA / EUR 0.02, one-unit scrap/restock/restock
+     * returns restore EUR 0.00 / EUR 0.00 / EUR 0.01. The rounded issue unit cost is not authoritative.
+     * Changed source/quantity/bin/date/disposition/reason is rejected. New dates cannot precede issue; no journal
+     * is written by this physical operation. */
     long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId, int issueLineNumber,
                        long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
                        String reason);
