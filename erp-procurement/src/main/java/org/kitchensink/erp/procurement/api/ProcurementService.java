@@ -172,11 +172,31 @@ public interface ProcurementService {
      */
     long returnToSupplier(Actor actor, long entityId, long receiptId, int lineNumber,
                           String reference, BigDecimal quantity, LocalDate returnedOn, String reason);
+    /** Reads one entity-owned supplier return, including its durable Workflow financial-posted marker.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param supplierReturnId persisted supplier-return identifier
+     * @return immutable return snapshot, including its reversal and financial-posted state
+     * @throws IllegalArgumentException when the return does not exist for the entity
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    SupplierReturn supplierReturn(Actor actor, long entityId, long supplierReturnId);
+    /** Marks a recorded return as financially posted by Workflow after its map and financial effects are written
+     * in the same REQUIRED transaction. This one-way operation is safe to repeat and rejects an already reversed
+     * return.
+     * @param actor administrator posting the return
+     * @param entityId owning legal entity
+     * @param supplierReturnId persisted supplier-return identifier
+     * @throws IllegalArgumentException when the return does not exist for the entity or has been reversed
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    void markSupplierReturnFinanciallyPosted(Actor actor, long entityId, long supplierReturnId);
     /**
      * Reverses one recorded vendor return without changing Inventory or journals. The entity/reference
      * retry key compares the original return, reversal date and reason; exact retries return the same
-     * reversal ID, changed payloads and a second reversal are rejected. The original return stays in
-     * history and its net purchase-order returned quantity is restored transactionally.
+     * reversal ID, changed payloads and a second reversal are rejected. Financially posted returns cannot
+     * be reversed through this record-only operation. The original return stays in history and its net
+     * purchase-order returned quantity is restored transactionally.
      */
     long reverseSupplierReturn(Actor actor, long entityId, long supplierReturnId, String reference,
                                LocalDate reversedOn, String reason);
