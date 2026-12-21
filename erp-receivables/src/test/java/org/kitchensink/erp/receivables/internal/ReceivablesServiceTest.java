@@ -4,6 +4,7 @@ package org.kitchensink.erp.receivables.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -45,6 +46,7 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
@@ -190,6 +192,137 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("0.00"), cash.creditTotal());
         assertEquals(new BigDecimal("252.00"), cash.debitBalance());
         assertEquals(BigDecimal.ZERO, cash.creditBalance());
+    }
+
+    /** Captured shipping tax joins the Sales invoice without changing billed item quantity. */
+    @Test
+    void salesInvoiceIncludesCapturedShippingAndSettlesCombinedGross() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("5.00"),
+                new BigDecimal("1.00"), new BigDecimal("6.00"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        String reference = "AR-SHIPPING-" + suffix;
+        String sourceKey = "AR-SHIPPING-KEY-" + suffix;
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null));
+
+        long invoiceId = receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping);
+        assertEquals(invoiceId, receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping));
+
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceSourceType.SALES, draft.sourceType());
+        assertEquals("EUR", draft.currency());
+        assertEquals(new BigDecimal("75.00"), draft.netAmount());
+        assertEquals(new BigDecimal("15.00"), draft.taxAmount());
+        assertEquals(new BigDecimal("90.00"), draft.grossAmount());
+        assertEquals(2, draft.lines().size());
+        var shippingLine = draft.lines().getLast();
+        assertNull(shippingLine.salesOrderLineNumber());
+        assertNull(shippingLine.skuId());
+        assertEquals("Captured shipping", shippingLine.description());
+        assertEquals(taxRuleId, shippingLine.taxRuleId());
+        assertEquals(new BigDecimal("5.000000"), shippingLine.unitPrice());
+        assertEquals(new BigDecimal("1.00"), shippingLine.taxAmount());
+
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        assertEquals(new BigDecimal("1.000000"), sales.order(VIEWER, 1, orderId).lines().getFirst()
+                .invoicedQuantity());
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-SHIPPING-PAY-" + suffix,
+                "AR-SHIPPING-PAY-KEY-" + suffix, accountId, new BigDecimal("90.00"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("90.00"));
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    /** Captured inclusive tax is retained; every shipping field participates in the source retry identity. */
+    @Test
+    void salesShippingInclusiveAmountsAndRetryConflictsUseCapturedEvidence() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT-IN-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("10.00"),
+                new BigDecimal("2.00"), new BigDecimal("12.00"), "VAT-IN-" + suffix,
+                taxRuleId, new BigDecimal("20"), true);
+        String reference = "AR-SHIPPING-INCLUSIVE-" + suffix;
+        String sourceKey = "AR-SHIPPING-INCLUSIVE-KEY-" + suffix;
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null));
+        long invoiceId = receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping);
+
+        assertEquals(invoiceId, receivables.createSalesInvoiceWithShipping(ADMIN, 1, reference, sourceKey,
+                orderId, DATE, lines, shipping));
+        assertEquals(new BigDecimal("80.00"), receivables.invoice(VIEWER, 1, invoiceId).netAmount());
+        assertEquals(new BigDecimal("16.00"), receivables.invoice(VIEWER, 1, invoiceId).taxAmount());
+        assertEquals(new BigDecimal("96.00"), receivables.invoice(VIEWER, 1, invoiceId).grossAmount());
+
+        var changedAmount = new ReceivableSalesShippingCharge("EUR", new BigDecimal("11.00"),
+                new BigDecimal("2.20"), new BigDecimal("13.20"), "VAT-IN-" + suffix,
+                taxRuleId, new BigDecimal("20"), true);
+        var changedCurrency = new ReceivableSalesShippingCharge("USD", shipping.netAmount(),
+                shipping.taxAmount(), shipping.grossAmount(), shipping.taxCategory(), taxRuleId,
+                shipping.taxRatePercent(), shipping.taxInclusive());
+        var changedRule = new ReceivableSalesShippingCharge("EUR", shipping.netAmount(),
+                shipping.taxAmount(), shipping.grossAmount(), shipping.taxCategory(), taxRuleId + 1,
+                shipping.taxRatePercent(), shipping.taxInclusive());
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines, changedAmount));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines, changedCurrency));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines, changedRule));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoice(ADMIN, 1,
+                reference, sourceKey, orderId, DATE, lines));
+    }
+
+    /** Target-currency tax remains the captured amount when source tax was rounded before FX conversion. */
+    @Test
+    void salesShippingPreservesRoundedTargetCurrencyTaxSnapshot() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("0.05"),
+                new BigDecimal("0.02"), new BigDecimal("0.07"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20"), false);
+
+        long invoiceId = receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-FX-" + suffix, "AR-SHIPPING-FX-KEY-" + suffix,
+                orderId, DATE, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)), shipping);
+
+        assertEquals(new BigDecimal("70.05"), receivables.invoice(VIEWER, 1, invoiceId).netAmount());
+        assertEquals(new BigDecimal("14.02"), receivables.invoice(VIEWER, 1, invoiceId).taxAmount());
+        assertEquals(new BigDecimal("84.07"), receivables.invoice(VIEWER, 1, invoiceId).grossAmount());
+    }
+
+    /** Shipping currency and incomplete or contradictory captured tax evidence fail before invoice creation. */
+    @Test
+    void salesShippingRejectsCurrencyMismatchAndInvalidTaxSnapshots() {
+        long orderId = shipOrder(BigDecimal.ONE);
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var lines = List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null));
+        var wrongCurrency = new ReceivableSalesShippingCharge("USD", new BigDecimal("5.00"),
+                new BigDecimal("1.00"), new BigDecimal("6.00"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-WRONG-CURRENCY-" + suffix, "AR-SHIPPING-WRONG-CURRENCY-KEY-" + suffix,
+                orderId, DATE, lines, wrongCurrency));
+
+        var inconsistentTax = new ReceivableSalesShippingCharge("EUR", new BigDecimal("5.00"),
+                BigDecimal.ZERO, new BigDecimal("5.01"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-BAD-TAX-" + suffix, "AR-SHIPPING-BAD-TAX-KEY-" + suffix,
+                orderId, DATE, lines, inconsistentTax));
+
+        var missingRule = new ReceivableSalesShippingCharge("EUR", new BigDecimal("5.00"),
+                new BigDecimal("1.00"), new BigDecimal("6.00"), "VAT20-" + suffix,
+                0, new BigDecimal("20"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithShipping(ADMIN, 1,
+                "AR-SHIPPING-NO-RULE-" + suffix, "AR-SHIPPING-NO-RULE-KEY-" + suffix,
+                orderId, DATE, lines, missingRule));
+        assertThrows(SecurityException.class, () -> receivables.createSalesInvoiceWithShipping(VIEWER, 1,
+                "AR-SHIPPING-VIEWER-" + suffix, "AR-SHIPPING-VIEWER-KEY-" + suffix,
+                orderId, DATE, lines, wrongCurrency));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice WHERE entity_id = 1 "
+                        + "AND source_key LIKE 'AR-SHIPPING-%-' || ?", Integer.class, suffix));
     }
 
     /** A Workflow-owned Service source creates one typed, idempotent invoice with a tax-rule snapshot. */
