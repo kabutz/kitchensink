@@ -19,6 +19,8 @@ GitHub reports zero check-runs and zero commit statuses for `4216931d`. The focu
 
 **Issue #265 verification (source `c4b2beddec100ccc2baa5b783f6a10c6b3172c92`, based on `origin/master` `b0458ca5f5619173cec0723b42f201ec20542143`, 2026-12-21):** `./mvnw -B -pl erp-acceptance-tests -am -Pdistribution-fast -Dfailsafe.failIfNoSpecifiedTests=false -Dit.test=DistributionIT#fixedAssetHalfOfE2E07ReconcilesAndPersistsAcrossPackagedRestart verify` passed; the target packaged test passed 1/1 and all 29 reactor projects succeeded. This is a focused dependency-reactor verification, not a root full-reactor run.
 
+**Issue #265 verification rerun (source `b94a12f3dc1d2c4b91c864da61739fe81cd975b8`, 2026-12-21):** On Java 25.0.5.1, the same focused command passed; the target packaged test passed 1/1 with 0 failures/errors, and all 29 reactor projects succeeded. This is not a root full-reactor run.
+
 ## Scenario traceability
 
 | ID / spec-26 scenario | Current packaged evidence | Status and remaining executable acceptance |
