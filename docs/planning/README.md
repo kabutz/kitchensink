@@ -143,3 +143,7 @@ and [final queue snapshot](reconciliation/2026-12-15-final.json) preserve the
 Application re-reads each issue under the local dispatcher lock, preserves active/review/closed issues and concurrently revised bodies, applies native edges before readiness, retains original publication text as historical context, and writes a read-back journal. The lock is not distributed; re-read GitHub state before each mutation and coordinate potentially conflicting changes across containers/worktrees. New-manifest packages are graph context only unless the reviewed plan explicitly lists their permanent IDs in `apply_new_packages`. It does not merge code, claim work or infer readiness. Each issue mutation releases the local lock before the next, allowing dispatch in this checkout between changes. If a lock or API update fails, reconcile the recorded outcome before resuming; never delete another session's lock.
 
 Publisher regression tests use the frozen historical Subscriptions/Assets inputs in `fixtures/` so updating live queues does not change the publisher safety tests or their expected outcomes. The combined-graph test still validates all current manifests.
+
+## Progress notes
+
+Write each new pass to its own file, `progress/<date>-<short-name>.md`, and do not edit it after it merges. [progress.md](progress.md) is frozen history; read it, then the files in `progress/`. Planning PRs are squash-merged while `feature/planning` keeps its history, so appending to one shared file conflicts on every PR. Other files edited repeatedly on the branch can still conflict.
