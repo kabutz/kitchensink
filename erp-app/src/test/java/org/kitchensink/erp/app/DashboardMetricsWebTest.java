@@ -240,6 +240,17 @@ class DashboardMetricsWebTest {
         return mockMvc.perform(request)
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void rendersTopInventoryCategoriesAndReconcilesOtherWithSelectedEntity() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity foreignEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
         createInventoryStock(entity, "Category", List.of(new BigDecimal("40.00"), new BigDecimal("60.00"),
                 new BigDecimal("100.00"), new BigDecimal("90.00"), new BigDecimal("50.00"),
                 new BigDecimal("80.00"), new BigDecimal("70.00")));
@@ -399,8 +410,9 @@ class DashboardMetricsWebTest {
         int start = html.lastIndexOf("<figure", heading);
         int end = html.indexOf("</figure>", heading);
         assertTrue(start >= 0 && end > heading, "sales trend chart figure is complete");    
+        return html.substring(start, end + "</figure>".length());
     }
-  
+
     private static String chartFigure(String html, String chartId) {
         int heading = html.indexOf("id=\"" + chartId + "-heading\"");
         assertTrue(heading >= 0, chartId + " chart heading is rendered");
