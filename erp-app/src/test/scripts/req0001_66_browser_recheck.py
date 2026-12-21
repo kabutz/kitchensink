@@ -14,12 +14,14 @@ from playwright.sync_api import sync_playwright
 BROWSER_ENDPOINT = os.environ.get("KITCHENSINK_BROWSER_WS", "ws://kitchensink-browser:3000/")
 APP_URL = os.environ.get("KITCHENSINK_UI_URL", "http://ui:8081").rstrip("/")
 TESTED_SHA = os.environ.get("KITCHENSINK_TESTED_SHA", "unrecorded")[:8]
+SEED_DRILLDOWN_FIXTURE = os.environ.get("KITCHENSINK_QA_SEED_DRILLDOWN", "false").lower() == "true"
 ROOT_DIR = Path(__file__).resolve().parents[4]
 SCREENSHOT_DIR = Path(
     os.environ.get("KITCHENSINK_SCREENSHOT_DIR", ROOT_DIR / "erp-app" / "target" / "issue1277-screenshots")
 )
 VIEWPORT_WIDTHS = (360, 768, 1024, 1440, 1920)
 ZOOM_VIEWPORT = {"width": 720, "height": 900}
+DRILLDOWN_SENTINEL = "ZZ-QA-1277-DRILLDOWN"
 
 
 def page_measurements(page):
@@ -93,6 +95,45 @@ def select_demo_admin(page):
     switch_context(page, "#ks-persona-choice", ".ks-persona-menu summary", "(ADMIN)", "Switch persona")
 
 
+def ensure_drilldown_fixture(page):
+    response = page.goto(f"{APP_URL}/workforce", wait_until="networkidle")
+    if not response or response.status != 200:
+        raise AssertionError(f"Workforce page returned {response.status if response else 'no response'}")
+
+    employee_rows = page.locator("section[aria-labelledby='directory-title'] tbody tr")
+    references = {reference.strip() for reference in employee_rows.locator("td:first-child").all_text_contents()}
+    if (len(references) < 51 or DRILLDOWN_SENTINEL not in references) and not SEED_DRILLDOWN_FIXTURE:
+        raise AssertionError(
+            "The selected entity needs at least 51 employees including the drilldown sentinel; use an isolated database and "
+            "KITCHENSINK_QA_SEED_DRILLDOWN=true to add fictional browser-test records"
+        )
+    if SEED_DRILLDOWN_FIXTURE:
+        team_id = page.locator("#employee-team option").first.get_attribute("value")
+        if team_id is None:
+            raise AssertionError("Create a workforce team before preparing the drilldown fixture")
+        form = page.locator("form[action='/workforce/employees']")
+
+        def add_employee(reference):
+            form.locator("[name='teamId']").select_option(value=team_id)
+            form.locator("[name='reference']").fill(reference)
+            form.locator("[name='displayName']").fill(f"Fictional QA employee {reference}")
+            form.locator("[name='hourlyRate']").fill("25.0000")
+            form.locator("[name='annualLeaveDays']").fill("20")
+            with page.expect_navigation(wait_until="networkidle"):
+                form.get_by_role("button", name="Add employee").click()
+            references.add(reference)
+
+        index = 1
+        while len(references) < 50:
+            reference = f"ZZ-QA-1277-FILLER-{index:02d}"
+            index += 1
+            if reference not in references:
+                add_employee(reference)
+        if DRILLDOWN_SENTINEL not in references:
+            add_employee(DRILLDOWN_SENTINEL)
+    return len(references)
+
+
 class Req000166BrowserRecheckTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -111,27 +152,44 @@ class Req000166BrowserRecheckTest(unittest.TestCase):
         page.add_init_script("window.print = () => { window.__ksPrintCalled = true; };")
         errors = []
         keyboard_results = {}
-        detail_rows = 0
         try:
             select_demo_admin(page)
+            fixture_employee_count = ensure_drilldown_fixture(page)
+            print(f"DRILLDOWN_FIXTURE employees={fixture_employee_count} seeded={SEED_DRILLDOWN_FIXTURE}")
 
             response = page.goto(f"{APP_URL}/reporting/workforce-utilization", wait_until="networkidle")
             self.assertEqual(response.status if response else None, 200)
             self.assertEqual(page.locator("h1").inner_text().strip(), "Workforce utilization")
             detail_rows = page.locator("section[aria-labelledby='utilization-detail-title'] tbody tr").count()
-            self.assertGreater(detail_rows, 0, "The employee detail table should contain demo records")
+            self.assertEqual(detail_rows, 50, "Load MEDIUM demo data to expose the first 50-employee detail page")
+            self.assertNotIn(DRILLDOWN_SENTINEL, page.locator("section[aria-labelledby='utilization-detail-title']").inner_text())
             report_path = urlparse(page.url).path + ("?" + urlparse(page.url).query if urlparse(page.url).query else "")
             next_page = page.get_by_role("link", name="Next page")
             has_next_page = next_page.count() > 0
-            detail_path = next_page.get_attribute("href") if has_next_page else report_path
-            print_link = page.get_by_role("link", name="Printable view")
-            print_path = print_link.get_attribute("href")
-            self.assertIsNotNone(print_path, "The workforce report should link to its print view")
+            self.assertTrue(has_next_page, "Load MEDIUM demo data to expose the employee detail drilldown")
+            first_page_print = page.get_by_role("link", name="Printable view").get_attribute("href")
+            self.assertIsNotNone(first_page_print, "The workforce report should link to its print view")
 
-            routes = [("fulfillment", "/fulfillment"), ("workforce-report", report_path)]
-            if detail_path != report_path:
-                routes.append(("workforce-detail-page", detail_path))
-            routes.append(("workforce-print", print_path))
+            with page.expect_navigation(wait_until="networkidle"):
+                next_page.click()
+            detail_path = urlparse(page.url).path + ("?" + urlparse(page.url).query if urlparse(page.url).query else "")
+            detail_page_rows = page.locator("section[aria-labelledby='utilization-detail-title'] tbody tr").count()
+            self.assertGreater(detail_page_rows, 0, "The second employee detail page should contain a row")
+            self.assertLessEqual(detail_page_rows, 50, "A detail page should not exceed the 50-row page size")
+            self.assertIn(DRILLDOWN_SENTINEL, page.locator("section[aria-labelledby='utilization-detail-title']").inner_text())
+            self.assertTrue(page.get_by_role("link", name="Previous page").is_visible())
+            detail_page_print = page.get_by_role("link", name="Printable view").get_attribute("href")
+            self.assertIsNotNone(detail_page_print, "The drilldown should link to its matching print view")
+            print_routes = (
+                ("workforce-print-page-1", first_page_print, detail_rows),
+                ("workforce-print-page-2", detail_page_print, detail_page_rows),
+            )
+            routes = [
+                ("fulfillment", "/fulfillment"),
+                ("workforce-report-page-1", report_path),
+                ("workforce-report-page-2", detail_path),
+                *[(name, route) for name, route, _ in print_routes],
+            ]
 
             for name, route in routes:
                 for width in VIEWPORT_WIDTHS:
@@ -204,31 +262,31 @@ class Req000166BrowserRecheckTest(unittest.TestCase):
             finally:
                 zoom_context.close()
 
-            page.set_viewport_size({"width": 1024, "height": 900})
-            page.goto(f"{APP_URL}{print_path}", wait_until="networkidle")
-            print_rows = page.locator("section[aria-labelledby='utilization-detail-title'] tbody tr").count()
-            self.assertEqual(print_rows, detail_rows, "Print view should include the report's employee details")
-            page.get_by_role("button", name="Print").click()
-            self.assertTrue(page.evaluate("() => window.__ksPrintCalled"), "Print button should invoke window.print()")
-            page.emulate_media(media="print")
-            self.assertFalse(page.locator("nav.no-print").is_visible(), "Print controls should be hidden in print media")
-            print_measurements = page_measurements(page)
-            if print_measurements["document"] > print_measurements["viewport"] or print_measurements["body"] > print_measurements["viewport"]:
-                errors.append(
-                    "Print media at 1024px: document/body/client widths "
-                    f"{print_measurements['document']}/{print_measurements['body']}/{print_measurements['viewport']}"
-                )
-            print(
-                f"DETAIL rows={detail_rows}; next_page={has_next_page}; print rows={print_rows}; "
-                "print media no-print hidden"
-            )
+            for name, route, expected_rows in print_routes:
+                page.set_viewport_size({"width": 1024, "height": 900})
+                page.goto(f"{APP_URL}{route}", wait_until="networkidle")
+                print_rows = page.locator("section[aria-labelledby='utilization-detail-title'] tbody tr").count()
+                self.assertEqual(print_rows, expected_rows, f"{name} should include the matching employee detail page")
+                page.get_by_role("button", name="Print").click()
+                self.assertTrue(page.evaluate("() => window.__ksPrintCalled"), "Print button should invoke window.print()")
+                page.emulate_media(media="print")
+                self.assertFalse(page.locator("nav.no-print").is_visible(), "Print controls should be hidden in print media")
+                print_measurements = page_measurements(page)
+                if print_measurements["document"] > print_measurements["viewport"] or print_measurements["body"] > print_measurements["viewport"]:
+                    errors.append(
+                        f"Print media {name} at 1024px: document/body/client widths "
+                        f"{print_measurements['document']}/{print_measurements['body']}/{print_measurements['viewport']}"
+                    )
+                print(f"DETAIL {name}: {print_rows} rows; print media no-print hidden")
+                page.emulate_media(media="screen")
         finally:
             context.close()
 
         self.assertFalse(errors, "Browser re-check findings:\n" + "\n".join(errors))
         print(
             f"SUMMARY routes={len(routes)} widths={len(VIEWPORT_WIDTHS)} keyboard_checks={len(keyboard_results)} "
-            f"detail_rows={detail_rows} tested_sha={TESTED_SHA}"
+            f"detail_rows={detail_rows}+{detail_page_rows} fixture_employees={fixture_employee_count} "
+            f"tested_sha={TESTED_SHA}"
         )
 
 
