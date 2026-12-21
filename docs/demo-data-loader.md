@@ -59,19 +59,23 @@ of history. This balanced `OPENING` source is idempotent and contributes no reve
 or expense. It is a ledger-only cash-in-hand opening, not a Treasury bank account,
 transaction, stock-cost, receivable or payable posting; it asserts no bank balance.
 Purchase-history receipts later post their receipt-time Inventory value against
-receipt accrual. Opening and sales-stock receipts remain physical-only, so only
-purchase-receipt stock is reconciled to its ledger account at this stage.
+receipt accrual. Opening and sales-stock receipts remain physical-only; shipment
+movement lines reduce mapped Inventory through COGS journals, but those physical
+receipts are not capitalized, so total on-hand stock does not reconcile to the
+Inventory account.
 
 `B2BSalesHistoryPart` runs at orders 300–301 for Manufacturing and Wholesale only.
 It uses existing approved B2B customers (excluding the separate master-data held
-customer), the active `DEMO-TRADE` book and
-public CRM, Inventory, Sales, Fulfillment, Receivables and Accounting operations.
+customer), the active `DEMO-TRADE` book and public CRM, Inventory, Sales,
+Fulfillment, Workflow, Receivables and Accounting operations.
 It receives planned quantities for up to twelve new active bulk trade SKUs into
 the main warehouse, creates the profile's B2B Sales-order allocation, fulfills
 completed orders and posts one Receivables invoice per completed shipment. Loadable
 Small/Medium runs leave posted balances in all five standard AR aging buckets, with
 20% of open receivables overdue. Tiny pays its invoices in full for the normal-build
-determinism fixture.
+determinism fixture. Workflow confirms each shipment and posts `SHIPMENT_COGS` for
+every nonzero inventory-movement line, using its physical stock-value change and the
+entity's mapped COGS (`5000`) and Inventory (`1200`) accounts.
 
 `RetailSalesHistoryPart` runs at order 302. It uses published, priced and stocked
 B2C products through Storefront's public catalog, cart and non-posting quote
@@ -84,9 +88,9 @@ peak. It posts one Receivables invoice per completed shipment, reconciles the
 subledger to account `1100`, and leaves loadable Small/Medium profiles with
 balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
 Stock receipts cover planned Retail demand and a three-month reserve; these physical
-movements do not create Inventory/COGS journals. No Retail B2B or shipment COGS
-journals are created. Supplier invoices are recorded later only for posted
-purchase-history receipts.
+receipts remain physical-only. Retail shipment costs are posted through the same
+Workflow movement-line COGS path as B2B. Supplier invoices are recorded later only
+for posted purchase-history receipts.
 
 `PurchaseHistoryPart` runs at orders 400–402 after all Sales history. Per entity it
 creates the profile's target count of approved, supplier-acknowledged orders from
@@ -138,9 +142,10 @@ are additional to the profile's purchase-history target and are included in tota
 Small/Medium customer-payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; the recipe is deterministic for
 each end date. Supplier invoices are deterministic per receipt, with half paid
-through one or more batch payments per company. Recipe `loader-engine-v17` adds
-receipt-matched supplier invoices and Treasury-reconciled payments; earlier recipe
-rows are not upgraded in place. Use a fresh database for the current recipe.
+through one or more batch payments per company. Recipe `loader-engine-v18` adds
+Workflow-posted shipment COGS to the receipt-matched supplier invoices and
+Treasury-reconciled payments; earlier recipe rows are not upgraded in place. Use a
+fresh database for the current recipe.
 
 ## Determinism
 

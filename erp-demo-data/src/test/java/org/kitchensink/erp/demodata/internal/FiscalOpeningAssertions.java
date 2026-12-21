@@ -26,7 +26,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Verifies the demo fiscal/opening part only through Platform and Accounting public APIs. */
+/** Verifies demo fiscal periods, opening balances and account reporting through public APIs. */
 final class FiscalOpeningAssertions {
     private static final BigDecimal OPENING_CASH_IN_HAND = new BigDecimal("100000.00");
     private static final BigDecimal ZERO = new BigDecimal("0.00");
@@ -34,7 +34,7 @@ final class FiscalOpeningAssertions {
 
     private FiscalOpeningAssertions() {}
 
-    /** Checks open periods, opening balances, receipt mappings, ledger balance and no cost-of-sales posting. */
+    /** Checks open periods, opening balances, account mappings, ledger balance and statement coverage. */
     static List<String> assertOpeningData(Actor actor, DemoRun run,
                                           PlatformService platform, AccountingService accounting) {
         List<LegalEntity> entities = platform.legalEntities(actor).stream()
@@ -65,21 +65,22 @@ final class FiscalOpeningAssertions {
 
             List<AccountingAccount> accounts = accounting.accounts(actor, entity.id(), true);
             List<String> expectedCodes = List.of("1000", "1100", "1200", "1400", "2100", "2200", "2300",
-                    "3000", "4000", "5900");
+                    "3000", "4000", "5000", "5900");
             assertEquals(expectedCodes, accounts.stream().map(AccountingAccount::code).toList(),
                     entity.code() + " chart accounts");
             assertTrue(accounts.stream().noneMatch(account -> account.name().toLowerCase(java.util.Locale.ROOT)
                     .contains("bank")), entity.code() + " opening chart has no Treasury bank account");
             List<String> expectedNames = List.of("Cash in hand", "Trade receivables", "Inventory",
                     "Recoverable input VAT", "Trade payables", "Output VAT payable", "Receipt accrual",
-                    "Opening equity", "Sales revenue", "Purchase price variance expense");
+                    "Opening equity", "Sales revenue", "Cost of goods sold", "Purchase price variance expense");
             assertEquals(expectedNames, accounts.stream().map(AccountingAccount::name).toList());
             List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
                     AccountType.ASSET, AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
-                    AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE);
+                    AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE, AccountType.EXPENSE);
             assertEquals(expectedTypes, accounts.stream().map(AccountingAccount::type).toList());
             assertEquals("1200", accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).code());
             assertEquals("2300", accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).code());
+            assertEquals("5000", accounting.requireMappedAccount(actor, entity.id(), AccountRole.COGS).code());
             var journalPage = accounting.searchJournals(actor, entity.id(), "DEMO-OPEN", JournalStatus.POSTED, 0, 10);
             assertEquals(1, journalPage.entries().size(), entity.code() + " opening-journal count");
             assertFalse(journalPage.hasNext());
@@ -110,13 +111,13 @@ final class FiscalOpeningAssertions {
             var profitAndLoss = accounting.profitAndLoss(actor, entity.id(), run.historyStartsOn(), run.endDate());
             assertTrue(profitAndLoss.rows().stream().anyMatch(row -> row.accountCode().equals("4000")),
                     entity.code() + " reports generated Sales revenue");
-            assertTrue(profitAndLoss.rows().stream().noneMatch(row -> row.accountCode().equals("5000")),
-                    entity.code() + " does not post inventory cost of sales");
+            assertTrue(profitAndLoss.rows().stream().anyMatch(row -> row.accountCode().equals("5000")),
+                    entity.code() + " reports posted inventory cost of sales");
             assertTrue(profitAndLoss.total().signum() > 0, entity.code() + " positive posted revenue");
 
             summary.add(entity.code() + ": " + periods.size() + " open monthly periods; cash-in-hand/equity "
                     + OPENING_CASH_IN_HAND + " " + entity.currency() + "; trial balance difference "
-                    + debits.subtract(credits) + "; posted net revenue " + profitAndLoss.total());
+                    + debits.subtract(credits) + "; posted profit " + profitAndLoss.total());
         }
         return List.copyOf(summary);
     }

@@ -149,7 +149,7 @@ class DemoDataTinyTest {
         assertEquals(first.retailCatalog(), second.retailCatalog());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
-        assertEquals("loader-engine-v17", first.run().version());
+        assertEquals("loader-engine-v18", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
