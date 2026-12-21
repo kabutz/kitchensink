@@ -25,6 +25,7 @@ import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.projects.config.ProjectsConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
 import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
@@ -41,7 +42,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.util.ClassUtils;
 
-/** Real Payables, Accounting, Assets, Platform and Workflow owners with post-write fault injection. */
+/** Real Payables, Receivables, Accounting, Assets, Platform and Workflow owners with post-write fault injection. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
@@ -77,7 +78,8 @@ public class FixedAssetPostingTestApplication {
             @Override
             public Object postProcessAfterInitialization(Object bean, String beanName) {
                 if (bean instanceof PayablesService || bean instanceof AccountingService
-                        || bean instanceof AssetService || bean instanceof PlatformService) {
+                        || bean instanceof AssetService || bean instanceof ReceivablesService
+                        || bean instanceof PlatformService) {
                     return Proxy.newProxyInstance(bean.getClass().getClassLoader(),
                             ClassUtils.getAllInterfaces(bean), (proxy, method, args) -> {
                                 Object result;

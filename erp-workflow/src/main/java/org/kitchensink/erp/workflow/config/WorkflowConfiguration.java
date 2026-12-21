@@ -260,19 +260,20 @@ public class WorkflowConfiguration {
                 Clock.systemUTC());
     }
 
-    /** Creates the fixed-asset capitalization coordinator for verified Payables expense lines.
+    /** Creates the fixed-asset posting coordinator for Payables, Assets, and Receivables owner operations.
      * @param jdbc transaction-aware JDBC access for the entity lock and Workflow-owned capacity/posting rows
      * @param platform entity authorization, functional currency and audit trail
      * @param payables owner of the source invoice and its single AP/tax posting
      * @param accounting sole journal writer and owner of account-role mappings
      * @param assets owner of the asset register and its ledger-posting evidence
+     * @param receivables owner of positive disposal-proceeds evidence and its journal
      * @return public fixed-asset posting operations
      */
     @Bean
     public FixedAssetPostingWorkflowService fixedAssetPostingWorkflowService(
             JdbcTemplate jdbc, PlatformService platform, PayablesService payables, AccountingService accounting,
-            AssetService assets) {
-        return new FixedAssetPostingWorkflowServiceImpl(jdbc, platform, payables, accounting, assets,
+            AssetService assets, ReceivablesService receivables) {
+        return new FixedAssetPostingWorkflowServiceImpl(jdbc, platform, payables, accounting, assets, receivables,
                 Clock.systemUTC());
     }
 
