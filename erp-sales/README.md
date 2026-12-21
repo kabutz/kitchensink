@@ -96,6 +96,17 @@ zone. Late events are
 retained as ineffective history and do not change Sales lifecycle or quantities.
 Existing orders are not backfilled with inferred customer commitments.
 
+`SalesService.searchOrderPromiseEvidence` exposes a bounded, deterministic
+order/event/line history read. It includes orders created by the inclusive
+`asOf` cutoff, every promise event whose customer-accepted and Sales-recorded
+instants are also at or before that cutoff, and one `NO_PROMISE` row for an
+order without visible commitment evidence. A null token starts page zero;
+the returned UUID token binds the actor, entity, exact cutoff and committed
+Sales watermark for 30 minutes. New orders and commitment events receive a
+transaction-serialized watermark so an in-flight write or a later write cannot
+shift pages; legacy rows remain at watermark zero. This Sales-owned read does
+not query another module or add a Reporting screen.
+
 The public accepted-quote cohort API reads Quotations acceptance history, and
 the Sales conversion API counts linked order creation instants for the accepted
 revision in the exact 30-day observation window and through the supplied
@@ -139,7 +150,7 @@ All routes are local,
 entity-scoped and use the repository's persona model; personas are not
 production authentication.
 
-Migrations V09001 through V09004 own the Sales schema. SA-001 through SA-018 in
+Migrations V09001 through V09005 own the Sales schema. SA-001 through SA-019 in
 `docs/business-rules.md` link the rules to service/database, MVC and packaged
 distribution tests. Schema and ownership are listed in
 `docs/data-dictionary.md` and `docs/data-ownership.md`; the integration

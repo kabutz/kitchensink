@@ -122,6 +122,24 @@ public interface SalesService {
     SalesPage<SalesOrder> quoteConversionOrders(Actor actor, long entityId, AcceptedQuotation acceptedQuote,
                                                 Instant asOf, int page, int size);
 
+    /**
+     * Reads immutable promise, amendment and customer-cancellation evidence as of an inclusive cutoff.
+     * Orders without a visible commitment event return one {@code NO_PROMISE} row; results are ordered by
+     * order ID, event ID and line number. A null token starts a page-zero snapshot, and subsequent pages reuse
+     * its opaque token so committed changes cannot shift the traversal.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param asOf inclusive UTC cutoff for order creation, customer acceptance and Sales recording
+     * @param snapshotToken null to start a snapshot, otherwise the token returned by its first page
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return bounded deterministic evidence page with its stable watermark, token and total row count
+     * @throws IllegalArgumentException if the cutoff, token or paging input is invalid, mismatched or expired
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    SalesOrderPromiseEvidencePage searchOrderPromiseEvidence(Actor actor, long entityId, Instant asOf,
+                                                              String snapshotToken, int page, int size);
+
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);
 
