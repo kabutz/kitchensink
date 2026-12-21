@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Depreciation job', ~{::#page-content})}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Depreciation job | KitchenSink ERP</title></head>
+<body>
+<main id="page-content" class="container-fluid py-4">
+  <nav class="mb-3"><a th:href="@{/workflow/jobs}">Workflow jobs</a> ·
+    <a th:href="@{/workflow/jobs/fixed-asset-depreciation}">Fixed-asset depreciation batches</a></nav>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Fixed-asset depreciation job',
+       'Persisted charge evidence and append-only execution history.', 'Workflow jobs')}"></div>
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+  <dl class="row"><dt class="col-sm-3">Job ID</dt><dd class="col-sm-9" th:text="${assetJob.id()}"></dd>
+    <dt class="col-sm-3">State</dt><dd class="col-sm-9">
+      <span th:replace="~{platform/fragments/components :: statusBadge(${assetJob.state()}, ${assetJob.state().name() == 'COMPLETED' ? 'success' : assetJob.state().name() == 'PARTIAL' ? 'warning' : assetJob.state().name() == 'FAILED' ? 'danger' : 'neutral'})}"></span>
+    </dd>
+    <dt class="col-sm-3">Request key</dt><dd class="col-sm-9" th:text="${assetJob.requestKey()}"></dd>
+    <dt class="col-sm-3">Items</dt><dd class="col-sm-9" th:text="${assetJob.totalItems()}"></dd>
+    <dt class="col-sm-3">Posted / failed</dt>
+    <dd class="col-sm-9" th:text="${assetJob.postedItems() + ' / ' + assetJob.failedItems()}"></dd>
+    <dt class="col-sm-3">Created / updated</dt>
+    <dd class="col-sm-9" th:text="${assetJob.createdAt() + ' / ' + assetJob.updatedAt()}"></dd></dl>
+  <h2>Persisted item outcomes</h2>
+  <div class="table-responsive"><table class="table table-sm table-striped">
+    <thead><tr><th scope="col">Item</th><th scope="col">Asset / preview</th><th scope="col">Status</th>
+      <th scope="col">Posting date</th><th scope="col" class="text-end">Amount</th>
+      <th scope="col">Workflow charge</th><th scope="col">Accounting journal</th><th scope="col">Source</th>
+      <th scope="col">Assets evidence</th><th scope="col">Attempts</th><th scope="col">Failure</th></tr></thead>
+    <tbody><tr th:each="item : ${assetJob.items()}">
+      <td th:text="${item.itemNumber()}"></td>
+      <td th:text="${item.assetId() + ' / ' + item.previewId()}"></td>
+      <td><span th:replace="~{platform/fragments/components :: statusBadge(${item.state()}, ${item.state().name() == 'POSTED' ? 'success' : item.state().name() == 'FAILED' ? 'danger' : 'warning'})}"></span></td>
+      <td th:text="${item.postingDate() == null ? '—' : item.postingDate()}"></td>
+      <td class="text-end" th:text="${item.amount() == null ? '—' : item.currency() + ' ' + item.amount().toPlainString()}"></td>
+      <td th:text="${item.chargeId() == null ? '—' : item.chargeId()}"></td>
+      <td><a th:if="${item.journalId() != null}" th:href="@{/accounting/journal/{id}(id=${item.journalId()})}"
+             th:text="${item.journalReference() + ' (#' + item.journalId() + ')'}"></a>
+        <span th:unless="${item.journalId() != null}">—</span></td>
+      <td th:text="${item.sourceReference() == null ? '—' : item.sourceReference()}"></td>
+      <td th:text="${item.assetEvidenceId() == null ? '—' : item.assetEvidenceId()}"></td>
+      <td th:text="${item.attempts()}"></td><td th:text="${item.failureMessage()}"></td>
+    </tr></tbody>
+  </table></div>
+  <h2 class="mt-4">Append-only history</h2>
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th scope="col">Sequence</th><th scope="col">Item</th><th scope="col">Event</th>
+      <th scope="col">Transition</th><th scope="col">Detail</th><th scope="col">Administrator</th>
+      <th scope="col">Time</th></tr></thead>
+    <tbody><tr th:each="entry : ${assetJob.history()}">
+      <td th:text="${entry.sequence()}"></td><td th:text="${entry.itemNumber() == null ? 'Job' : entry.itemNumber()}"></td>
+      <td th:text="${entry.eventType()}"></td><td th:text="${entry.fromState() + ' → ' + entry.toState()}"></td>
+      <td th:text="${entry.detail()}"></td><td th:text="${entry.actorId()}"></td><td th:text="${entry.occurredAt()}"></td>
+    </tr></tbody>
+  </table></div>
+  <form th:if="${recoverable}" class="mt-3" method="post"
+        th:action="@{/workflow/jobs/fixed-asset-depreciation/{id}/recover(id=${assetJob.id()})}">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+    <label class="form-check-label"><input class="form-check-input" type="checkbox" name="confirmed" value="true" required>
+      Confirm retry of unfinished items only</label>
+    <button class="btn btn-outline-primary ms-2" type="submit">Recover job</button>
+  </form>
+  <p th:unless="${recoverable}" class="text-body-secondary">No unfinished items can be recovered.</p>
+</main>
+</body>
+</html>

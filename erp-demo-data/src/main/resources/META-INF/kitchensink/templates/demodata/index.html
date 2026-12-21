@@ -1,13 +1,14 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Fictional demo data', ~{::#page-content})}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fictional demo data | KitchenSink ERP</title>
 <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
 <link rel="stylesheet" href="/kitchensink/css/ks-theme.css"></head>
-<body><div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-<main id="page-main" class="container py-4" tabindex="-1"><h1>Everything But the Kitchen Sink Ltd</h1>
+<body>
+<div id="page-content" class="container py-4" tabindex="-1"><h1>Everything But the Kitchen Sink Ltd</h1>
 <p>Fictional educational demo data. No real people, payments or communications.</p>
 <p><strong>Recorded seed status:</strong> <span th:if="${run == null}" class="badge text-bg-secondary">NOT SEEDED</span>
 <span th:if="${run != null}" class="badge text-bg-success">COMPLETED</span></p>
@@ -60,4 +61,4 @@ For another dataset, use a separate database. Existing reset scripts require exp
 <section class="mt-4" aria-labelledby="local-reset-title"><h2 id="local-reset-title">Reset the local default database</h2>
 <p>This page has no reset action. Stop the application first, then run the guarded repository script from the repository root after packaging: <code>./scripts/reset-demo.sh --confirm</code>. On Windows, use <code>scripts\reset-demo.cmd --confirm</code>.</p>
 <p>The script removes only the default <code>kitchensink.mv.db</code> and trace file. It does not reset a separately configured datasource; back up data you need to keep.</p></section>
-<a href="/">Back to home</a></main></body></html>
+<a href="/">Back to home</a></div></body></html>

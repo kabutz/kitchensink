@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Fixed-asset depreciation batches', ~{::#page-content})}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Fixed-asset depreciation batches | KitchenSink ERP</title></head>
+<body>
+<main id="page-content" class="container-fluid py-4">
+  <nav class="mb-3"><a th:href="@{/workflow/jobs}">Workflow jobs</a></nav>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Fixed-asset depreciation batches',
+       'Choose in-service assets and approved Assets previews; amounts and dates come from Assets.', 'Workflow jobs')}"></div>
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+
+  <section aria-labelledby="fixed-asset-source-title">
+    <h2 id="fixed-asset-source-title">Select in-service assets</h2>
+    <form class="row g-2 mb-3" method="get" th:action="@{/workflow/jobs/fixed-asset-depreciation}">
+      <div class="col-md-8"><label class="form-label" for="assetSearch">Search asset reference or SKU</label>
+        <input id="assetSearch" class="form-control" name="search" maxlength="100" th:value="${search}"></div>
+      <div class="col-md-2"><label class="form-label" for="assetPage">Page</label>
+        <input id="assetPage" class="form-control" type="number" name="page" min="0" max="1000" th:value="${page}"></div>
+      <div class="col-md-2 align-self-end"><button class="btn btn-outline-primary" type="submit">Search</button></div>
+    </form>
+    <form method="get" th:action="@{/workflow/jobs/fixed-asset-depreciation}">
+      <input type="hidden" name="search" th:value="${search}"><input type="hidden" name="page" th:value="${page}">
+      <div class="table-responsive"><table class="table table-sm table-striped">
+        <thead><tr><th scope="col">Select</th><th scope="col">Asset</th><th scope="col">Catalog SKU</th>
+          <th scope="col">Status</th><th scope="col" class="text-end">Cost</th><th scope="col">Currency</th></tr></thead>
+        <tbody><tr th:each="asset : ${sourceAssets}">
+          <td><input class="form-check-input" type="checkbox" name="selectedAssetIds" th:value="${asset.id()}"
+                     th:checked="${selectedAssetIds.contains(asset.id())}"
+                     th:attr="aria-label=${'Select asset ' + asset.reference()}"></td>
+          <td th:text="${asset.reference()}"></td><td th:text="${asset.catalogSkuId()}"></td>
+          <td><span th:replace="~{platform/fragments/components :: statusBadge(${asset.status()}, 'neutral')}"></span></td>
+          <td class="text-end" th:text="${asset.costAmount().toPlainString()}"></td>
+          <td th:text="${asset.currency()}"></td>
+        </tr></tbody>
+      </table></div>
+      <div th:if="${#lists.isEmpty(sourceAssets)}"
+           th:replace="~{platform/fragments/components :: emptyState('No in-service assets', 'No assets match this search.', null, null)}"></div>
+      <nav class="d-flex gap-3 mb-3" aria-label="Asset pages">
+        <a th:if="${page > 0}" th:href="@{/workflow/jobs/fixed-asset-depreciation(search=${search},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a th:if="${sourcePage.hasNext()}" th:href="@{/workflow/jobs/fixed-asset-depreciation(search=${search},page=${page + 1})}">Next</a>
+      </nav>
+      <button class="btn btn-outline-primary" type="submit">Load depreciation previews</button>
+    </form>
+  </section>
+
+  <section class="mt-4" aria-labelledby="depreciation-preview-title" th:if="${!#lists.isEmpty(assetPreviewGroups)}">
+    <h2 id="depreciation-preview-title">Choose approved depreciation previews</h2>
+    <form method="post" th:action="@{/workflow/jobs/fixed-asset-depreciation/preview}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <div th:each="group : ${assetPreviewGroups}" class="mb-4">
+        <h3 class="h5" th:text="${group['asset'].reference()}"></h3>
+        <div class="table-responsive"><table class="table table-sm">
+          <thead><tr><th scope="col">Select</th><th scope="col">Preview</th><th scope="col">Status</th>
+            <th scope="col" class="text-end">Amount</th><th scope="col">Currency</th><th scope="col">Period</th></tr></thead>
+          <tbody><tr th:each="preview : ${group['previews']}">
+            <td><input class="form-check-input" type="checkbox" name="items"
+                       th:value="${group['asset'].id() + ':' + preview.id()}"
+                       th:attr="aria-label=${'Select depreciation preview ' + preview.id()}"></td>
+            <td th:text="${preview.id()}"></td>
+            <td><span th:replace="~{platform/fragments/components :: statusBadge(${preview.status()}, 'neutral')}"></span></td>
+            <td class="text-end" th:text="${preview.amount().toPlainString()}"></td>
+            <td th:text="${preview.currency()}"></td>
+            <td th:text="${preview.periodStartsOn() + ' – ' + preview.periodEndsOn()}"></td>
+          </tr><tr th:if="${#lists.isEmpty(group['previews'])}"><td colspan="6">No saved depreciation previews.</td></tr></tbody>
+        </table></div>
+      </div>
+      <button class="btn btn-outline-primary" type="submit">Preview selected postings</button>
+    </form>
+  </section>
+
+  <section class="mt-4" aria-labelledby="depreciation-batch-preview-title" th:if="${pendingPreview != null}">
+    <h2 id="depreciation-batch-preview-title">Read-only batch preview</h2>
+    <p>Every row must be READY. Previewing creates no journal, charge, job, or audit event.</p>
+    <div class="table-responsive"><table class="table table-sm">
+      <thead><tr><th scope="col">Item</th><th scope="col">Asset</th><th scope="col">Preview</th>
+        <th scope="col">Date</th><th scope="col" class="text-end">Amount</th>
+        <th scope="col">Currency</th><th scope="col">Readiness</th><th scope="col">Detail</th></tr></thead>
+      <tbody><tr th:each="item : ${pendingPreview.items()}">
+        <td th:text="${item.itemNumber()}"></td><td th:text="${item.assetId()}"></td>
+        <td th:text="${item.previewId()}"></td><td th:text="${item.postingDate()}"></td>
+        <td class="text-end" th:text="${item.amount() == null ? '—' : item.amount().toPlainString()}"></td>
+        <td th:text="${item.currency() == null ? '—' : item.currency()}"></td>
+        <td><span th:replace="~{platform/fragments/components :: statusBadge(${item.readiness()}, 'neutral')}"></span></td>
+        <td th:text="${item.detail()}"></td>
+      </tr></tbody>
+    </table></div>
+    <form th:if="${pendingRunnable}" class="mt-3" method="post"
+          th:action="@{/workflow/jobs/fixed-asset-depreciation/run}">
+      <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+      <input type="hidden" name="requestKey" th:value="${pendingRequestKey}">
+      <button class="btn btn-success" type="submit">Run this exact batch</button>
+    </form>
+    <p th:unless="${pendingRunnable}" class="alert alert-warning mt-3">This preview is not runnable. No job was created.</p>
+  </section>
+</main>
+</body>
+</html>

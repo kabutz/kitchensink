@@ -31,6 +31,7 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementRequestLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
+import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
@@ -856,6 +857,7 @@ class ProcurementServiceTest {
                 TODAY, firstLines);
         PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
         var firstLine = firstSnapshot.lines().getFirst();
+        assertEquals(new BigDecimal("4.000000"), firstLine.baseQuantity());
         assertEquals("EUR", firstSnapshot.currency());
         assertEquals(supplierOne, firstSnapshot.supplierId());
         assertEquals("PO-MATCH-SNAPSHOT", firstSnapshot.purchaseOrderReference());
@@ -881,6 +883,7 @@ class ProcurementServiceTest {
                 TODAY, List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "EA", null, null)));
         PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
         var secondLine = secondSnapshot.lines().getFirst();
+        assertEquals(new BigDecimal("6.000000"), secondLine.baseQuantity());
         assertEquals(PurchaseReceiptValuationStatus.AVAILABLE, secondLine.valuationStatus());
         assertEquals(new BigDecimal("12.0000"), secondLine.sourceUnitPrice());
         assertEquals(new BigDecimal("72.00"), secondLine.sourceExtension());
@@ -892,6 +895,49 @@ class ProcurementServiceTest {
         catalog.changeLifecycle(admin, 1, skuId, CatalogLifecycle.DISCONTINUED);
         assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
         assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+    }
+
+    /** KS-REC-327: partial PACK receipts retain their receipt-time conversion and reads do not mutate them. */
+    @Test
+    void receiptMatchingSnapshotCapturesBaseQuantityForPartialPackReceipts() {
+        catalog.createUnit(admin, 1, "PACK", "Pack of six", "COUNT", new BigDecimal("6"));
+        long order = procurement.createPurchaseOrder(admin, 1, "PO-MATCH-PACK", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "PACK",
+                        new BigDecimal("10.00"), "Pack receipt snapshot test")));
+        procurement.submitPurchaseOrder(admin, 1, order);
+        procurement.approvePurchaseOrder(procurementApprover, 1, order, "Approved pack receipt snapshot");
+        procurement.acknowledgePurchaseOrder(admin, 1, order, "ACK-PO-MATCH-PACK", TODAY);
+
+        var firstRequest = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "PACK", null, null));
+        var secondRequest = List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("6"), "PACK", null, null));
+        long first = procurement.recordReceipt(admin, 1, order, "MATCH-PACK-1", "MATCH-PACK-RCV-1",
+                TODAY, firstRequest);
+        long second = procurement.recordReceipt(admin, 1, order, "MATCH-PACK-2", "MATCH-PACK-RCV-2",
+                TODAY, secondRequest);
+        int auditCountBeforeReads = auditCount();
+        int receiptLineCountBeforeReads = jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order);
+        BigDecimal receivedQuantityBeforeReads = procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().receivedQuantity();
+
+        PurchaseReceiptMatchingSnapshot firstSnapshot = procurement.receiptMatchingSnapshot(admin, 1, first);
+        PurchaseReceiptMatchingSnapshot secondSnapshot = procurement.receiptMatchingSnapshot(admin, 1, second);
+
+        assertEquals(new BigDecimal("24.000000"), firstSnapshot.lines().getFirst().baseQuantity());
+        assertEquals(new BigDecimal("36.000000"), secondSnapshot.lines().getFirst().baseQuantity());
+        assertEquals(auditCountBeforeReads, auditCount());
+        assertEquals(receiptLineCountBeforeReads, jdbc.queryForObject("SELECT COUNT(*) FROM procurement_receipt_line "
+                + "WHERE entity_id = 1 AND purchase_order_id = ?", Integer.class, order));
+        assertEquals(receivedQuantityBeforeReads, procurement.purchaseOrder(admin, 1, order)
+                .lines().getFirst().receivedQuantity());
+
+        assertEquals(1, jdbc.update("UPDATE catalog_unit SET factor_to_base = ? WHERE entity_id = ? AND code = ?",
+                new BigDecimal("8.00000000"), 1, "PACK"));
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
+        assertEquals(secondSnapshot, procurement.receiptMatchingSnapshot(admin, 1, second));
+        assertEquals(first, procurement.recordReceipt(admin, 1, order, "MATCH-PACK-1", "MATCH-PACK-RCV-1",
+                TODAY, firstRequest));
+        assertEquals(firstSnapshot, procurement.receiptMatchingSnapshot(admin, 1, first));
     }
 
     /** PC-018: foreign-currency source evidence is HELD and never posts stock or a journal. */
@@ -1132,6 +1178,96 @@ class ProcurementServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> procurement.approvePurchaseOrder(admin, 1, order, "Cannot approve rejected order"));
         assertEquals(3, procurement.history(admin, 1, "ORDER", order).size());
+    }
+
+    /** PROC-PIPELINE-01: committed remaining net includes only positive lines and stays per currency. */
+    @Test
+    void purchasePipelineAggregatesAmendedPartialReceiptsAndExcludesUncommittedOrZeroLines() {
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.90000000"));
+        long approved = procurement.createPurchaseOrder(admin, 1, "PIPE-APPROVED", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("10.00"), "Approved pipeline order")));
+        procurement.submitPurchaseOrder(admin, 1, approved);
+        procurement.approvePurchaseOrder(procurementApprover, 1, approved, "Approved pipeline order");
+        long acknowledged = acknowledgedOrder("PIPE-ACK-EUR", new BigDecimal("4"), "EUR",
+                new BigDecimal("8.00"));
+
+        long partial = procurement.createPurchaseOrder(admin, 1, "PIPE-PARTIAL", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
+                                new BigDecimal("5.00"), "Amended line"),
+                        new PurchaseOrderLineRequest(skuId, BigDecimal.ONE, "EA",
+                                new BigDecimal("100.00"), "Fully received line")));
+        procurement.submitPurchaseOrder(admin, 1, partial);
+        procurement.approvePurchaseOrder(procurementApprover, 1, partial, "Approved pipeline order");
+        procurement.acknowledgePurchaseOrder(admin, 1, partial, "ACK-PIPE-PARTIAL", TODAY);
+        procurement.amendPurchaseOrderLine(admin, 1, partial, 1, new BigDecimal("12"),
+                new BigDecimal("3.75"), "Supplier repriced the open commitment");
+        procurement.setLandedCostEstimate(admin, 1, partial, 1, new BigDecimal("25.00"), "Freight estimate");
+        procurement.recordReceipt(admin, 1, partial, "PIPE-PARTIAL-RECEIPT", "PIPE-PARTIAL-RCV", TODAY,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null),
+                        new PurchaseReceiptLineRequest(2, BigDecimal.ONE, "EA", null, null)));
+
+        long submitted = procurement.createPurchaseOrder(admin, 1, "PIPE-SUBMITTED", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("10"), "EA",
+                        new BigDecimal("100.00"), "Not yet approved")));
+        procurement.submitPurchaseOrder(admin, 1, submitted);
+        long usd = acknowledgedOrder("PIPE-USD", new BigDecimal("3"), "USD", new BigDecimal("5.50"));
+
+        var partialBeforeRead = procurement.purchaseOrder(admin, 1, partial);
+        int historyBeforeRead = procurement.history(admin, 1, "ORDER", partial).size();
+        int auditBeforeRead = auditCount();
+        List<PurchasePipelineLine> pipeline = procurement.purchasePipeline(admin, 1);
+
+        assertEquals(2, pipeline.size());
+        assertEquals("EUR", pipeline.get(0).currency());
+        assertEquals(3, pipeline.get(0).orderCount());
+        assertEquals(0, new BigDecimal("82.00").compareTo(pipeline.get(0).remainingNet()));
+        assertEquals("USD", pipeline.get(1).currency());
+        assertEquals(1, pipeline.get(1).orderCount());
+        assertEquals(0, new BigDecimal("16.50").compareTo(pipeline.get(1).remainingNet()));
+        assertEquals(partialBeforeRead, procurement.purchaseOrder(admin, 1, partial));
+        assertEquals(historyBeforeRead, procurement.history(admin, 1, "ORDER", partial).size());
+        assertEquals(auditBeforeRead, auditCount());
+        assertEquals(pipeline, procurement.purchasePipeline(platform.localActor("viewer"), 1));
+        assertThrows(UnsupportedOperationException.class, pipeline::clear);
+        assertEquals("SUBMITTED", procurement.purchaseOrder(admin, 1, submitted).status());
+        assertEquals("PARTIALLY_RECEIVED", procurement.purchaseOrder(admin, 1, partial).status());
+        assertEquals("ACKNOWLEDGED", procurement.purchaseOrder(admin, 1, acknowledged).status());
+        assertEquals("ACKNOWLEDGED", procurement.purchaseOrder(admin, 1, usd).status());
+    }
+
+    /** PROC-PIPELINE-02: the aggregate reads only the authorized entity's committed orders. */
+    @Test
+    void purchasePipelineIsEntityScopedAndRequiresEntityReadAccess() {
+        platform.createLegalEntity(admin, "PIPELINE-OTHER", "Other pipeline entity", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("PIPELINE-OTHER")).findFirst().orElseThrow().id();
+        long otherSupplier = crm.createAccount(admin, otherEntity, "PIPELINE-SUPPLIER", "Pipeline Supplier",
+                AccountType.ORGANIZATION, null, null, "PIPELINE-VENDOR");
+        catalog.createFamily(admin, otherEntity, "PIPELINE-FAMILY", "Pipeline parts");
+        catalog.createCategory(admin, otherEntity, "PIPELINE-CATEGORY", "Pipeline category", null);
+        catalog.createUnit(admin, otherEntity, "EA", "Each", "COUNT", BigDecimal.ONE);
+        long otherSku = catalog.createProduct(admin, otherEntity, "PIPELINE-SKU", "Pipeline item",
+                "PIPELINE-FAMILY", "PIPELINE-CATEGORY", "EA", TrackingPolicy.BULK,
+                BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, java.util.Map.of());
+        catalog.changeLifecycle(admin, otherEntity, otherSku, CatalogLifecycle.ACTIVE);
+        long otherOrder = procurement.createPurchaseOrder(admin, otherEntity, "PIPELINE-OTHER-PO", otherSupplier,
+                "GBP", TODAY, List.of(new PurchaseOrderLineRequest(otherSku, new BigDecimal("2"), "EA",
+                        new BigDecimal("7.00"), "Other entity commitment")));
+        procurement.submitPurchaseOrder(admin, otherEntity, otherOrder);
+        procurement.approvePurchaseOrder(procurementApprover, otherEntity, otherOrder, "Approved other entity order");
+
+        assertTrue(procurement.purchasePipeline(admin, 1).isEmpty());
+        List<PurchasePipelineLine> otherPipeline = procurement.purchasePipeline(admin, otherEntity);
+        assertEquals(1, otherPipeline.size());
+        assertEquals("GBP", otherPipeline.getFirst().currency());
+        assertEquals(1, otherPipeline.getFirst().orderCount());
+        assertEquals(0, new BigDecimal("14.00").compareTo(otherPipeline.getFirst().remainingNet()));
+
+        Actor viewer = platform.localActor("viewer");
+        assertTrue(procurement.purchasePipeline(viewer, 1).isEmpty());
+        platform.setViewerEntityAccess(admin, otherEntity, false);
+        assertThrows(SecurityException.class, () -> procurement.purchasePipeline(viewer, otherEntity));
     }
 
     /** PC-APPROVAL-DETAIL-01: off-page approvals remain reachable and keep current authorization/amount limits. */

@@ -93,7 +93,7 @@
               <td class="ks-chart-number" th:text="${bar.valueText}">0</td><td class="ks-chart-number" th:text="${bar.shareText}">0%</td></tr>
           </tbody>
           <tfoot><tr><th scope="row">Total</th><td class="ks-chart-number" th:text="${chart.totalText}">0</td>
-            <td class="ks-chart-number" th:text="${chart.diverging ? 'Net total' : '100.0%'}">100.0%</td></tr></tfoot>
+            <td class="ks-chart-number" th:text="${chart.empty ? 'Not applicable' : (chart.diverging ? 'Net total' : '100.0%')}">100.0%</td></tr></tfoot>
         </table>
       </div>
     </details>

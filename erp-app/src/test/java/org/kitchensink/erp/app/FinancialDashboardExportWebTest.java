@@ -132,16 +132,34 @@ class FinancialDashboardExportWebTest {
                         .param("asOf", DATE.toString()))
                 .andExpect(status().isBadRequest());
 
+        Ledger ledger = createLedger(entity);
+        post(entity, ledger, "EXPORT-DENIED", DATE,
+                line(ledger.cash(), "876.54", "0.00", "Forbidden entity income"),
+                line(ledger.revenue(), "0.00", "876.54", "Forbidden entity income"));
         platform.setViewerEntityAccess(ADMIN, entity.id(), false);
-        MockHttpSession viewerSession = session("viewer", entity.id());
-        for (String path : List.of("/reporting/financial-dashboard",
-                "/reporting/financial-dashboard.csv", "/reporting/financial-dashboard/print")) {
-            mockMvc.perform(get(path).session(viewerSession)
+        for (String path : List.of("/reporting/financial-dashboard.csv", "/reporting/financial-dashboard/print")) {
+            MockHttpSession downloadSession = session("viewer", entity.id());
+            String body = mockMvc.perform(get(path).session(downloadSession)
                             .param("startsOn", DATE.toString())
                             .param("endsOn", DATE.toString())
                             .param("asOf", DATE.toString()))
-                    .andExpect(status().isForbidden());
+                    .andExpect(status().isForbidden())
+                    .andReturn().getResponse().getContentAsString();
+            assertFalse(body.contains("876.54"), path + " must not expose the forbidden entity's figures");
+            assertEquals(entity.id(), downloadSession.getAttribute("entityId"));
         }
+
+        MockHttpSession viewerSession = session("viewer", entity.id());
+        String page = mockMvc.perform(get("/reporting/financial-dashboard").session(viewerSession)
+                        .param("startsOn", DATE.toString())
+                        .param("endsOn", DATE.toString())
+                        .param("asOf", DATE.toString()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(page.contains("876.54"), "The dashboard must not expose the forbidden entity's figures");
+        assertTrue(page.contains("The previously selected entity is no longer available; "
+                + "the default entity is selected."));
+        assertEquals(1L, viewerSession.getAttribute("entityId"));
     }
 
     private LegalEntity createEntity() {
