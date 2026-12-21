@@ -3,11 +3,16 @@
 package org.kitchensink.erp.payables.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,6 +36,7 @@ import org.kitchensink.erp.payables.api.PayableCreditStatus;
 import org.kitchensink.erp.payables.api.PayableDisputeStatus;
 import org.kitchensink.erp.payables.api.PayableInvoiceKind;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
+import org.kitchensink.erp.payables.api.PayableInvoiceReceiptAllocationRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
@@ -46,6 +52,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Exercises AP invoice match, post, payment and tolerance rules against H2/Flyway. */
@@ -601,6 +608,317 @@ class PayablesServiceTest {
                 () -> payables.createPaymentSchedule(VIEWER, 1, invoiceId, 2, DATE, 30));
     }
 
+    /** Receipt-line invoices clear the immutable receipt-time source amount after a PO price amendment. */
+    @Test
+    void receiptLineInvoiceClearsReceiptTimeAmountAfterPoPriceAmendment() {
+        long orderId = acknowledgedOrder(new BigDecimal("10"), new BigDecimal("10.00"));
+        long receiptId = procurement.recordReceipt(ADMIN, 1, orderId,
+                "AP-SOURCE-RCV-" + suffix, "AP-SOURCE-RCV-REF-" + suffix, DATE,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null)));
+        procurement.amendPurchaseOrderLine(ADMIN, 1, orderId, 1, new BigDecimal("10"),
+                new BigDecimal("12.00"), "Reprice only the outstanding order quantity");
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-SOURCE-INV-" + suffix,
+                "AP-SOURCE-INV-KEY-" + suffix, supplierId, orderId, DATE,
+                "AP-SOURCE-SUP-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("4"),
+                        new BigDecimal("12.00"), taxCategory, receiptId, 1)));
+
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        payables.postInvoice(ADMIN, 1, invoiceId);
+
+        var journal = accounting.journal(VIEWER, 1, payables.invoice(VIEWER, 1, invoiceId).journalId());
+        var accrual = accounting.requireMappedAccount(VIEWER, 1, AccountRole.RECEIPT_ACCRUAL);
+        var inputVat = accounting.requireMappedAccount(VIEWER, 1, AccountRole.INPUT_VAT);
+        var expense = accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE);
+        var payable = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_PAYABLE);
+
+        var savedLine = payables.invoice(VIEWER, 1, invoiceId).lines().getFirst();
+        assertEquals(1, savedLine.receiptAllocations().size());
+        assertEquals(new BigDecimal("4.000000"), savedLine.receiptAllocations().getFirst().matchedBaseQuantity());
+        assertEquals(new BigDecimal("40.00"),
+                savedLine.receiptAllocations().getFirst().functionalCurrencySourceAmount());
+        assertEquals(accrual.id(), journal.lines().get(0).accountId());
+        assertEquals(new BigDecimal("40.00"), journal.lines().get(0).debit());
+        assertEquals(4, journal.lines().size());
+        assertEquals(inputVat.id(), journal.lines().get(1).accountId());
+        assertEquals(new BigDecimal("9.60"), journal.lines().get(1).debit());
+        assertEquals(expense.id(), journal.lines().get(2).accountId());
+        assertEquals(new BigDecimal("8.00"), journal.lines().get(2).debit());
+        assertEquals(payable.id(), journal.lines().get(3).accountId());
+        assertEquals(new BigDecimal("57.60"), journal.lines().get(3).credit());
+    }
+
+    @Test
+    void oneInvoiceLineCanAllocateAcrossReceiptsAndClearTheirSourceAmounts() {
+        RepricedReceipts receipts = repricedReceipts();
+        List<PayableInvoiceReceiptAllocationRequest> allocations = List.of(
+                new PayableInvoiceReceiptAllocationRequest(receipts.firstReceiptId(), 1,
+                        new BigDecimal("4")),
+                new PayableInvoiceReceiptAllocationRequest(receipts.secondReceiptId(), 1,
+                        new BigDecimal("6")));
+        List<PayableInvoiceLineRequest> lines = List.of(new PayableInvoiceLineRequest(1,
+                new BigDecimal("10"), new BigDecimal("12.00"), taxCategory, null, null, allocations));
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-MULTI-" + suffix,
+                "AP-MULTI-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-MULTI-" + suffix, lines);
+        assertEquals(invoiceId, payables.createSupplierInvoice(ADMIN, 1, "AP-MULTI-" + suffix,
+                "AP-MULTI-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-MULTI-" + suffix, lines));
+
+        List<PayableInvoiceLineRequest> changedAllocations = List.of(new PayableInvoiceLineRequest(1,
+                new BigDecimal("10"), new BigDecimal("12.00"), taxCategory, null, null,
+                List.of(new PayableInvoiceReceiptAllocationRequest(receipts.firstReceiptId(), 1,
+                                new BigDecimal("3")),
+                        new PayableInvoiceReceiptAllocationRequest(receipts.secondReceiptId(), 1,
+                                new BigDecimal("7")))));
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
+                "AP-MULTI-" + suffix, "AP-MULTI-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-MULTI-" + suffix, changedAllocations));
+
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        var matched = payables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(PayableInvoiceStatus.APPROVED, matched.status());
+        assertEquals(new BigDecimal("8.00"), matched.lines().getFirst().priceVarianceAmount());
+        assertEquals(new BigDecimal("40.00"),
+                matched.lines().getFirst().receiptAllocations().get(0).functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("72.00"),
+                matched.lines().getFirst().receiptAllocations().get(1).functionalCurrencySourceAmount());
+
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        var journal = accounting.journal(VIEWER, 1, payables.invoice(VIEWER, 1, invoiceId).journalId());
+        var accrual = accounting.requireMappedAccount(VIEWER, 1, AccountRole.RECEIPT_ACCRUAL);
+        var inputVat = accounting.requireMappedAccount(VIEWER, 1, AccountRole.INPUT_VAT);
+        var expense = accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE);
+        var payable = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_PAYABLE);
+        assertEquals(new BigDecimal("112.00"), journal.lines().get(0).debit());
+        assertEquals(accrual.id(), journal.lines().get(0).accountId());
+        assertEquals(inputVat.id(), journal.lines().get(1).accountId());
+        assertEquals(new BigDecimal("24.00"), journal.lines().get(1).debit());
+        assertEquals(expense.id(), journal.lines().get(2).accountId());
+        assertEquals(new BigDecimal("8.00"), journal.lines().get(2).debit());
+        assertEquals(payable.id(), journal.lines().get(3).accountId());
+        assertEquals(new BigDecimal("144.00"), journal.lines().get(3).credit());
+    }
+
+    @Test
+    void splitInvoicesClearTheOriginalAndAmendedReceiptValues() {
+        RepricedReceipts receipts = repricedReceipts();
+        long firstInvoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-SPLIT1-" + suffix,
+                "AP-SPLIT1-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-SPLIT1-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("4"), new BigDecimal("12.00"),
+                        taxCategory, receipts.firstReceiptId(), 1)));
+        payables.matchInvoice(ADMIN, 1, firstInvoiceId);
+        payables.postInvoice(ADMIN, 1, firstInvoiceId);
+
+        long secondInvoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-SPLIT2-" + suffix,
+                "AP-SPLIT2-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-SPLIT2-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("6"), new BigDecimal("12.00"),
+                        taxCategory, receipts.secondReceiptId(), 1)));
+        payables.matchInvoice(ADMIN, 1, secondInvoiceId);
+        payables.postInvoice(ADMIN, 1, secondInvoiceId);
+
+        var firstLine = payables.invoice(VIEWER, 1, firstInvoiceId).lines().getFirst();
+        var secondLine = payables.invoice(VIEWER, 1, secondInvoiceId).lines().getFirst();
+        assertEquals(new BigDecimal("40.00"),
+                firstLine.receiptAllocations().getFirst().functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("72.00"),
+                secondLine.receiptAllocations().getFirst().functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("40.00"), accounting.journal(VIEWER, 1,
+                payables.invoice(VIEWER, 1, firstInvoiceId).journalId()).lines().getFirst().debit());
+        assertEquals(new BigDecimal("72.00"), accounting.journal(VIEWER, 1,
+                payables.invoice(VIEWER, 1, secondInvoiceId).journalId()).lines().getFirst().debit());
+    }
+
+    @Test
+    void cumulativeReceiptAllocationRoundsToCentsWithoutLosingTheSourceTotal() {
+        long orderId = acknowledgedOrder(new BigDecimal("3"), new BigDecimal("0.3333"));
+        long receiptId = recordReceipt(orderId, new BigDecimal("3"), "ROUND");
+        BigDecimal[] expectedAmounts = {new BigDecimal("0.33"), new BigDecimal("0.34"),
+                new BigDecimal("0.33")};
+
+        for (int index = 0; index < expectedAmounts.length; index++) {
+            String token = Integer.toString(index + 1);
+            long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ROUND-" + token + "-" + suffix,
+                    "AP-ROUND-KEY-" + token + "-" + suffix, supplierId, orderId, DATE,
+                    "SUP-ROUND-" + token + "-" + suffix,
+                    List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE, new BigDecimal("0.3333"),
+                            taxCategory, receiptId, 1)));
+            payables.matchInvoice(ADMIN, 1, invoiceId);
+            var allocation = payables.invoice(VIEWER, 1, invoiceId).lines().getFirst()
+                    .receiptAllocations().getFirst();
+            assertEquals(expectedAmounts[index], allocation.functionalCurrencySourceAmount());
+        }
+        assertEquals(new BigDecimal("1.00"), jdbc.queryForObject(
+                "SELECT SUM(functional_currency_source_amount) FROM payables_invoice_receipt_allocation "
+                        + "WHERE entity_id = 1 AND procurement_receipt_id = ?",
+                BigDecimal.class, receiptId));
+    }
+
+    @Test
+    void releasedReceiptAllocationDoesNotDistortLaterCumulativeRounding() {
+        payables.configure(ADMIN, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO);
+        long orderId = acknowledgedOrder(new BigDecimal("3"), new BigDecimal("0.3333"));
+        long receiptId = recordReceipt(orderId, new BigDecimal("3"), "ROUND-RELEASE");
+        long firstInvoiceId = createSmallReceiptInvoice(orderId, receiptId, "ROUND-RELEASE-1");
+        payables.matchInvoice(ADMIN, 1, firstInvoiceId);
+        payables.submitForApproval(ADMIN, 1, firstInvoiceId, null);
+        payables.reject(ADMIN, 1, firstInvoiceId, "Release the first source allocation.");
+
+        long secondInvoiceId = createSmallReceiptInvoice(orderId, receiptId, "ROUND-RELEASE-2");
+        payables.matchInvoice(ADMIN, 1, secondInvoiceId);
+        long thirdInvoiceId = createSmallReceiptInvoice(orderId, receiptId, "ROUND-RELEASE-3");
+        payables.matchInvoice(ADMIN, 1, thirdInvoiceId);
+        payables.matchInvoice(ADMIN, 1, firstInvoiceId);
+
+        assertEquals(new BigDecimal("0.33"), payables.invoice(VIEWER, 1, firstInvoiceId).lines().getFirst()
+                .receiptAllocations().getFirst().functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("0.33"), payables.invoice(VIEWER, 1, secondInvoiceId).lines().getFirst()
+                .receiptAllocations().getFirst().functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("0.34"), payables.invoice(VIEWER, 1, thirdInvoiceId).lines().getFirst()
+                .receiptAllocations().getFirst().functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("1.00"), jdbc.queryForObject(
+                "SELECT SUM(functional_currency_source_amount) FROM payables_invoice_receipt_allocation "
+                        + "WHERE entity_id = 1 AND procurement_receipt_id = ?",
+                BigDecimal.class, receiptId));
+    }
+
+    @Test
+    void invoiceQuantityBeyondItsReceiptAllocationIsAnExceptionAndCannotClearExtraAccrual() {
+        long orderId = acknowledgedOrder(new BigDecimal("10"), new BigDecimal("10.00"));
+        long receiptId = recordReceipt(orderId, new BigDecimal("4"), "OVER-INVOICE");
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-OVER-" + suffix,
+                "AP-ALLOC-OVER-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ALLOC-OVER-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("5"), new BigDecimal("10.00"),
+                        taxCategory, receiptId, 1)));
+
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        var exception = payables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(PayableInvoiceStatus.EXCEPTION, exception.status());
+        assertEquals(new BigDecimal("4.000000"), exception.lines().getFirst().matchedQuantity());
+        assertEquals(new BigDecimal("1.000000"), exception.lines().getFirst().quantityVariance());
+        assertEquals(new BigDecimal("40.00"), exception.lines().getFirst().receiptAllocations()
+                .getFirst().functionalCurrencySourceAmount());
+
+        payables.submitForApproval(ADMIN, 1, invoiceId, "Accept only the received quantity for clearing.");
+        assertEquals(new BigDecimal("4.000000"),
+                payables.invoice(VIEWER, 1, invoiceId).lines().getFirst().matchedQuantity());
+        payables.approve(ADMIN, 1, invoiceId, "Approved with receipt quantity exception.");
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        var journal = accounting.journal(VIEWER, 1, payables.invoice(VIEWER, 1, invoiceId).journalId());
+        assertEquals(new BigDecimal("40.00"), journal.lines().getFirst().debit());
+        assertEquals(new BigDecimal("10.00"), journal.lines().get(2).debit());
+    }
+
+    @Test
+    void receiptLineCannotBeMatchedBeyondItsCumulativeBaseQuantity() {
+        long orderId = acknowledgedOrder(new BigDecimal("4"), new BigDecimal("10.00"));
+        long receiptId = recordReceipt(orderId, new BigDecimal("4"), "CUMULATIVE");
+        long firstInvoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-CUM1-" + suffix,
+                "AP-ALLOC-CUM1-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ALLOC-CUM1-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("3"), new BigDecimal("10.00"),
+                        taxCategory, receiptId, 1)));
+        payables.matchInvoice(ADMIN, 1, firstInvoiceId);
+        long secondInvoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-CUM2-" + suffix,
+                "AP-ALLOC-CUM2-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ALLOC-CUM2-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("2"), new BigDecimal("10.00"),
+                        taxCategory, receiptId, 1)));
+
+        assertThrows(IllegalArgumentException.class, () -> payables.matchInvoice(ADMIN, 1, secondInvoiceId));
+
+        var firstAllocation = payables.invoice(VIEWER, 1, firstInvoiceId).lines().getFirst()
+                .receiptAllocations().getFirst();
+        var secondInvoice = payables.invoice(VIEWER, 1, secondInvoiceId);
+        assertEquals(new BigDecimal("30.00"), firstAllocation.functionalCurrencySourceAmount());
+        assertEquals(PayableInvoiceStatus.DRAFT, secondInvoice.status());
+        assertNull(secondInvoice.lines().getFirst().receiptAllocations()
+                .getFirst().functionalCurrencySourceAmount());
+    }
+
+    @Test
+    void failedMultiReceiptMatchRollsBackEarlierAllocationUpdates() {
+        RepricedReceipts receipts = repricedReceipts();
+        long blockerInvoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-LOCK-" + suffix,
+                "AP-ALLOC-LOCK-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-ALLOC-LOCK-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("6"), new BigDecimal("12.00"),
+                        taxCategory, receipts.secondReceiptId(), 1)));
+        payables.matchInvoice(ADMIN, 1, blockerInvoiceId);
+        List<PayableInvoiceLineRequest> lines = List.of(new PayableInvoiceLineRequest(1,
+                new BigDecimal("10"), new BigDecimal("12.00"), taxCategory, null, null,
+                List.of(new PayableInvoiceReceiptAllocationRequest(receipts.firstReceiptId(), 1,
+                                new BigDecimal("4")),
+                        new PayableInvoiceReceiptAllocationRequest(receipts.secondReceiptId(), 1,
+                                new BigDecimal("6")))));
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-ROLLBACK-" + suffix,
+                "AP-ALLOC-ROLLBACK-KEY-" + suffix, supplierId, receipts.orderId(), DATE,
+                "SUP-ALLOC-ROLLBACK-" + suffix, lines);
+
+        TestTransaction.flagForCommit();
+        TestTransaction.end();
+        assertThrows(IllegalArgumentException.class, () -> payables.matchInvoice(ADMIN, 1, invoiceId));
+
+        var savedInvoice = payables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(PayableInvoiceStatus.DRAFT, savedInvoice.status());
+        assertNull(savedInvoice.lines().getFirst().receiptAllocations().get(0)
+                .functionalCurrencySourceAmount());
+        assertNull(savedInvoice.lines().getFirst().receiptAllocations().get(1)
+                .functionalCurrencySourceAmount());
+        assertEquals(new BigDecimal("72.00"), payables.invoice(VIEWER, 1, blockerInvoiceId)
+                .lines().getFirst().receiptAllocations().getFirst().functionalCurrencySourceAmount());
+    }
+
+    @Test
+    void unavailableReceiptValuationKeepsLegacyPoPriceClearing() {
+        long orderId = acknowledgedOrder(new BigDecimal("10"), new BigDecimal("10.00"));
+        long receiptId = recordReceipt(orderId, new BigDecimal("4"), "LEGACY");
+        procurement.amendPurchaseOrderLine(ADMIN, 1, orderId, 1, new BigDecimal("10"),
+                new BigDecimal("12.00"), "Reprice the open purchase order line");
+        jdbc.update("UPDATE procurement_receipt_line SET base_quantity = NULL, source_currency = NULL, "
+                        + "source_unit_price = NULL, source_extension = NULL, valuation_status = 'UNAVAILABLE' "
+                        + "WHERE entity_id = 1 AND receipt_id = ? AND line_number = 1",
+                receiptId);
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-LEGACY-" + suffix,
+                "AP-ALLOC-LEGACY-KEY-" + suffix, supplierId, orderId, DATE,
+                "SUP-ALLOC-LEGACY-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("4"), new BigDecimal("12.00"),
+                        taxCategory, receiptId, 1)));
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        payables.postInvoice(ADMIN, 1, invoiceId);
+
+        var invoice = payables.invoice(VIEWER, 1, invoiceId);
+        var journal = accounting.journal(VIEWER, 1, invoice.journalId());
+        assertTrue(invoice.lines().getFirst().receiptAllocations().isEmpty());
+        assertEquals(new BigDecimal("48.00"), journal.lines().getFirst().debit());
+        assertEquals(3, journal.lines().size());
+    }
+
+    @Test
+    void heldAndForeignPurchaseOrderReceiptAllocationsAreRejected() {
+        var source = receivedOrderWithReceipt(BigDecimal.ONE, new BigDecimal("10.00"));
+        jdbc.update("UPDATE procurement_receipt_line SET valuation_status = 'HELD' "
+                        + "WHERE entity_id = 1 AND receipt_id = ? AND line_number = 1",
+                source.receiptId());
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
+                "AP-ALLOC-HELD-" + suffix, "AP-ALLOC-HELD-KEY-" + suffix, supplierId,
+                source.orderId(), DATE, "SUP-ALLOC-HELD-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE, new BigDecimal("10.00"),
+                        taxCategory, source.receiptId(), 1))));
+
+        long otherOrderId = acknowledgedOrder(BigDecimal.ONE, new BigDecimal("10.00"));
+        assertThrows(IllegalArgumentException.class, () -> payables.createSupplierInvoice(ADMIN, 1,
+                "AP-ALLOC-FOREIGN-" + suffix, "AP-ALLOC-FOREIGN-KEY-" + suffix, supplierId,
+                otherOrderId, DATE, "SUP-ALLOC-FOREIGN-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE, new BigDecimal("10.00"),
+                        taxCategory, null, null,
+                        List.of(new PayableInvoiceReceiptAllocationRequest(source.receiptId(), 1,
+                                BigDecimal.ONE))))));
+    }
+
     /** Partial receipt supports partial invoice; remaining qty stays for a later invoice. */
     @Test
     void partialReceiptPartialInvoiceThenRemainder() {
@@ -670,6 +988,21 @@ class PayablesServiceTest {
                 List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
                         new BigDecimal("40.00"), taxCategory, null, null))));
         assertThrows(IllegalArgumentException.class, () -> payables.invoice(VIEWER, 99999, invoiceId));
+
+        ReceivedOrder receipt = receivedOrderWithReceipt(BigDecimal.ONE, new BigDecimal("40.00"));
+        long allocatedInvoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-ALLOC-ISO-" + suffix,
+                "AP-ALLOC-ISO-KEY-" + suffix, supplierId, receipt.orderId(), DATE,
+                "SUP-ALLOC-ISO-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE, new BigDecimal("40.00"),
+                        taxCategory, receipt.receiptId(), 1)));
+        String otherEntityCode = "AP-ALLOC-ENTITY-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Allocation isolation " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherEntityCode);
+        assertThrows(IllegalArgumentException.class,
+                () -> payables.invoice(VIEWER, otherEntityId, allocatedInvoiceId));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.receiptMatchingSnapshot(ADMIN, otherEntityId, receipt.receiptId()));
         assertEquals(0, payables.settings(VIEWER, 1).quantityTolerancePercent().compareTo(BigDecimal.ZERO));
     }
 
@@ -691,6 +1024,28 @@ class PayablesServiceTest {
                 "SUP-SRC-OTHER-" + suffix,
                 List.of(new PayableInvoiceLineRequest(1, new BigDecimal("1"),
                         new BigDecimal("40.00"), taxCategory, null, null))));
+    }
+
+    @Test
+    void legacyInvoiceRetryRetainsThePreAllocationPayloadHash() throws NoSuchAlgorithmException {
+        long orderId = receivedOrder(BigDecimal.ONE, new BigDecimal("40.00"));
+        String reference = "AP-LEGACY-HASH-" + suffix;
+        String sourceKey = "AP-LEGACY-HASH-KEY-" + suffix;
+        String supplierNumber = "SUP-LEGACY-HASH-" + suffix;
+        List<PayableInvoiceLineRequest> lines = List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE,
+                new BigDecimal("40.00"), taxCategory, null, null));
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, reference, sourceKey,
+                supplierId, orderId, DATE, supplierNumber, lines);
+        String legacyLinePayload = "1:1:40:" + taxCategory + "::";
+        String legacyPayload = supplierId + "|" + orderId + "|" + DATE + "|" + supplierNumber
+                + "|" + List.of(legacyLinePayload);
+        String legacyHash = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(legacyPayload.getBytes(StandardCharsets.UTF_8)));
+        jdbc.update("UPDATE payables_invoice SET payload_hash = ? WHERE entity_id = 1 AND id = ?",
+                legacyHash, invoiceId);
+
+        assertEquals(invoiceId, payables.createSupplierInvoice(ADMIN, 1, reference, sourceKey,
+                supplierId, orderId, DATE, supplierNumber, lines));
     }
 
     /** Receipt references are checked against both the purchase order and its invoice line. */
@@ -1707,7 +2062,33 @@ class PayablesServiceTest {
         return new ReceivedOrder(orderId, receiptId);
     }
 
+    private long recordReceipt(long orderId, BigDecimal quantity, String token) {
+        String unique = suffix + "-" + token + "-" + RUN.incrementAndGet();
+        return procurement.recordReceipt(ADMIN, 1, orderId, "AP-R-" + unique,
+                "AP-R-REF-" + unique, DATE,
+                List.of(new PurchaseReceiptLineRequest(1, quantity, "EA", null, null)));
+    }
+
+    private long createSmallReceiptInvoice(long orderId, long receiptId, String token) {
+        String unique = token + "-" + suffix;
+        return payables.createSupplierInvoice(ADMIN, 1, "AP-" + unique, "AP-KEY-" + unique,
+                supplierId, orderId, DATE, "SUP-" + unique,
+                List.of(new PayableInvoiceLineRequest(1, BigDecimal.ONE, new BigDecimal("0.3333"),
+                        taxCategory, receiptId, 1)));
+    }
+
+    private RepricedReceipts repricedReceipts() {
+        long orderId = acknowledgedOrder(new BigDecimal("10"), new BigDecimal("10.00"));
+        long firstReceiptId = recordReceipt(orderId, new BigDecimal("4"), "REPRICE-FIRST");
+        procurement.amendPurchaseOrderLine(ADMIN, 1, orderId, 1, new BigDecimal("10"),
+                new BigDecimal("12.00"), "Reprice the remaining purchase-order quantity");
+        long secondReceiptId = recordReceipt(orderId, new BigDecimal("6"), "REPRICE-SECOND");
+        return new RepricedReceipts(orderId, firstReceiptId, secondReceiptId);
+    }
+
     private record ReceivedOrder(long orderId, long receiptId) {}
+
+    private record RepricedReceipts(long orderId, long firstReceiptId, long secondReceiptId) {}
 
     private long acknowledgedOrder(BigDecimal quantity, BigDecimal unitPrice) {
         long orderId = procurement.createPurchaseOrder(ADMIN, 1,

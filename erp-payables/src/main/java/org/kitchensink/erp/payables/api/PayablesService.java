@@ -27,7 +27,10 @@ public interface PayablesService {
      * Supplier must have a CRM supplierIdentifier and must not be procurement-blocked.
      * Idempotent on entity + sourceKey for an identical payload, including the document reference;
      * reusing a source key with any changed payload is rejected. Duplicate supplier invoice numbers
-     * per entity+supplier are rejected. Match status starts UNMATCHED.
+     * per entity+supplier are rejected. Match status starts UNMATCHED. A line may identify one receipt
+     * line or supply explicit receipt allocations; allocations must belong to this order and PO line.
+     * Available values are captured from Procurement's immutable receipt snapshot, while legacy
+     * UNAVAILABLE valuation keeps the existing PO-price path.
      */
     long createSupplierInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                long supplierAccountId, long purchaseOrderId, LocalDate invoiceDate,
@@ -41,11 +44,11 @@ public interface PayablesService {
                                                 PayableInvoiceStatus status, int page, int size);
 
     /**
-     * Three-way match against PO ordered/received quantities and PO unit prices.
-     * Invoice quantity must be &lt;= remaining unmatched received quantity, plus overage up to
-     * quantityTolerancePercent of the PO line ordered quantity. Price variance outside
-     * priceTolerancePercent marks EXCEPTION. Clean match sets MATCHED and auto-APPROVED when
-     * gross &lt;= approvalLimit.
+     * Three-way match against PO ordered/received quantities and PO unit prices. For available
+     * receipt allocations, matched base quantity is reserved per receipt line and cannot exceed its
+     * immutable base quantity; an invoice quantity above the explicitly allocated receipt quantity
+     * is an exception. Price variance outside priceTolerancePercent marks EXCEPTION. Clean match sets
+     * MATCHED and auto-APPROVED when gross &lt;= approvalLimit.
      */
     void matchInvoice(Actor actor, long entityId, long invoiceId);
 
@@ -64,8 +67,9 @@ public interface PayablesService {
     /**
      * Posts an APPROVED invoice to the GL using {@code SUPPLIER-INVOICE} for PO invoices or
      * {@code SUPPLIER-EXPENSE} for expenses, with the invoice reference as the Accounting source
-     * reference. PO invoices debit RECEIPT_ACCRUAL (quantity × PO unit price) and INPUT_VAT,
-     * post any variance to EXPENSE, and credit AP gross; expense invoices debit EXPENSE and
+     * reference. PO invoices debit RECEIPT_ACCRUAL for persisted available receipt-source allocations
+     * (or quantity × PO unit price when no allocation is available), debit INPUT_VAT, post any
+     * invoice-net-to-accrual variance to EXPENSE, and credit AP gross; expense invoices debit EXPENSE and
      * INPUT_VAT and credit AP gross. The invoice retains the Accounting journal ID. Paired
      * receipt-accrual creation remains Workflow/Inventory's job. A generic Accounting journal
      * reversal is ledger-only and does not change this AP invoice or its open balance; use a

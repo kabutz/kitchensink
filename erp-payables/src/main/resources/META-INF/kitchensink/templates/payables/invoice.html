@@ -58,6 +58,32 @@
     </table>
   </div>
 
+  <section class="card card-body mb-4" th:if="${invoice.invoiceKind().name() == 'PO'}">
+    <h2>Receipt allocations</h2>
+    <p class="text-muted">Available receipt values clear from the saved source amount; lines without an allocation use PO-price clearing.</p>
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <thead><tr><th>Invoice line</th><th>Receipt</th><th>Receipt line</th><th>Matched base qty</th>
+          <th>Functional-currency source amount</th></tr></thead>
+        <tbody>
+          <tr th:each="line : ${invoice.lines()}" th:if="${line.receiptAllocations().isEmpty()}">
+            <td th:text="${line.lineNumber()}"></td>
+            <td colspan="4">No available receipt valuation allocation</td>
+          </tr>
+          <th:block th:each="line : ${invoice.lines()}">
+            <tr th:each="allocation : ${line.receiptAllocations()}">
+              <td th:text="${line.lineNumber()}"></td>
+              <td th:text="${allocation.procurementReceiptId()}"></td>
+              <td th:text="${allocation.receiptLineNumber()}"></td>
+              <td th:text="${allocation.matchedBaseQuantity()}"></td>
+              <td th:text="${allocation.functionalCurrencySourceAmount() == null ? '—' : allocation.functionalCurrencySourceAmount()}"></td>
+            </tr>
+          </th:block>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <div class="d-flex flex-wrap gap-2 mb-4" th:if="${actor.role().name() == 'ADMIN'}">
     <form th:if="${invoice.invoiceKind().name() == 'PO' and (invoice.status().name() == 'DRAFT' or invoice.status().name() == 'EXCEPTION' or invoice.status().name() == 'MATCHED')}"
           method="post" th:action="@{/payables/invoices/{id}/match(id=${invoice.id()})}">
