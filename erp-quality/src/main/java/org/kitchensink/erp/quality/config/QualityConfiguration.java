@@ -3,7 +3,13 @@
 package org.kitchensink.erp.quality.config;
 
 import java.time.Clock;
+import java.util.List;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
@@ -24,6 +30,15 @@ import org.springframework.transaction.annotation.EnableTransactionManagement;
 public class QualityConfiguration {
     /** Creates the Quality service configuration. */
     public QualityConfiguration() {}
+
+    /** Registers the unavailable Quality placeholder until its first authorized page exists.
+     * @return the non-link Quality navigation entry
+     */
+    @Bean
+    public ModuleNavigationContributor qualityNavigationContributor() {
+        return () -> List.of(new NavigationEntry("quality", "quality", NavigationGroup.OPERATIONS, 5,
+                "Quality", null, "quality", List.of(), Actor.Role.VIEWER, NavigationAvailability.UNAVAILABLE));
+    }
 
     /**
      * Creates the entity-scoped Quality service.

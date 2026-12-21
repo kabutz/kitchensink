@@ -19,6 +19,9 @@ import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkCenterRateService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
+import org.kitchensink.erp.manufacturing.web.BomRevisionController;
+import org.kitchensink.erp.manufacturing.web.ManufacturingController;
+import org.kitchensink.erp.manufacturing.web.SchedulingController;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
 import org.kitchensink.erp.platform.api.NavigationAvailability;
 import org.kitchensink.erp.platform.api.NavigationEntry;
@@ -28,10 +31,12 @@ import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Explicit composition for persisted BOM, MRP, routing, work-center rates and production use cases. */
 @Configuration(proxyBeanMethods = false)
+@Import({ManufacturingController.class, BomRevisionController.class, SchedulingController.class})
 public class ManufacturingConfiguration {
     /** Creates manufacturing configuration. */
     public ManufacturingConfiguration() {}
