@@ -109,6 +109,33 @@ class SalesServiceTest {
         pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
     }
 
+    @Test
+    void orderSearchUsesAllowlistedSortsAndRejectsUnknownSortParameters() {
+        String firstReference = "SA-SORT-A-" + suffix;
+        String middleReference = "SA-SORT-M-" + suffix;
+        String lastReference = "SA-SORT-Z-" + suffix;
+        sales.createOrder(ADMIN, 1, firstReference, accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.createOrder(ADMIN, 1, middleReference, accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null)));
+        sales.createOrder(ADMIN, 1, lastReference, accountId, priceBookId, DATE, "DE",
+                List.of(new SalesOrderLineRequest(skuId, new BigDecimal("3"), null, null)));
+
+        var alphabetical = sales.searchOrders(VIEWER, 1, "SA-SORT-", null,
+                "reference", "asc", 0, 10);
+        assertEquals(List.of(firstReference, middleReference, lastReference),
+                alphabetical.entries().stream().map(order -> order.reference()).toList());
+
+        var largestTotal = sales.searchOrders(VIEWER, 1, "SA-SORT-", null,
+                "total", "desc", 0, 10);
+        assertEquals(List.of(lastReference, middleReference, firstReference),
+                largestTotal.entries().stream().map(order -> order.reference()).toList());
+        assertThrows(IllegalArgumentException.class, () -> sales.searchOrders(VIEWER, 1, "", null,
+                "created_at DESC; SELECT 1", "asc", 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> sales.searchOrders(VIEWER, 1, "", null,
+                "date", "sideways", 0, 10));
+    }
+
     /** Checks pricing snapshots, idempotent reference, credit hold release, role scope and search bounds. */
     @Test
     void directOrderPricingCreditHoldAndSearch() {

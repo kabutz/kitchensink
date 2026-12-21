@@ -1,162 +1,80 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta charset="utf-8">
-  <title>Sales orders - KitchenSink ERP</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
-</head>
-<body>
-  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
-  <h1>Sales orders</h1>
-  <p>An educational local sales workflow. Credit, tax and commission values are illustrative.</p>
-  <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
-  <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
-  <nav class="mb-3">
-    <a th:href="@{/sales/holds}">Credit hold queue</a> ·
-    <a th:href="@{/sales/backlog}">Backorder backlog</a> ·
-    <a th:href="@{/sales/returns}">Return authorizations</a> ·
-    <a th:href="@{/sales/commissions}">Commission estimates</a> ·
-    <a th:href="@{/sales/billing}">Billing candidates</a> ·
-    <a th:href="@{/crm/accounts}">CRM customers</a> ·
-    <a th:href="@{/catalog}">Catalog</a> ·
-    <a th:href="@{/pricing}">Pricing</a> ·
-    <a th:href="@{/quotations}">Quotations</a> ·
-    <a th:href="@{/}">Home</a>
-  </nav>
-  <section class="card card-body mb-4">
-    <h2>Entity commission estimate policy</h2>
-    <p>Estimates apply to order net merchandise and are not payroll or financial postings.</p>
-    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/sales/settings/commission}">
-      <label for="ratePercent">Commission percent</label>
-      <input class="form-control" id="ratePercent" name="ratePercent" type="number" min="0" max="30"
-             step="0.001" required th:value="${commissionRate}">
-      <button class="btn btn-primary mt-2" type="submit">Save estimate rate</button>
-    </form>
-    <p th:if="${actor.role().name() != 'ADMIN'}" th:text="${'Current estimate rate: ' + commissionRate + '%'}"></p>
-  </section>
-  <section class="card card-body mb-4">
-    <h2>Direct order draft</h2>
-    <p>Choose an active customer and price book. Add one or more SKUs; leave unused line slots blank.
-      A negotiated price requires a reason.</p>
-    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/sales/orders}">
-      <label for="reference">Order reference</label>
-      <input class="form-control" id="reference" name="reference" maxlength="40" pattern="[A-Za-z0-9-]+"
-             required>
-      <label for="accountId">Customer</label>
-      <select class="form-select" id="accountId" name="accountId" required>
-        <option value="">Choose customer</option>
-        <option th:each="customer : ${customers}" th:value="${customer.id()}"
-                th:text="${customer.reference() + ' - ' + customer.name()}"></option>
-      </select>
-      <label for="priceBookId">Active price book</label>
-      <select class="form-select" id="priceBookId" name="priceBookId" required>
-        <option value="">Choose price book</option>
-        <option th:each="book : ${priceBooks}" th:value="${book.id()}"
-                th:text="${book.code() + ' - ' + book.currency() + ' - ' + book.name()}"></option>
-      </select>
-      <label for="orderDate">Order date</label>
-      <input class="form-control" id="orderDate" name="orderDate" type="date" required th:value="${businessDate}">
-      <label for="countryCode">Destination country code</label>
-      <input class="form-control" id="countryCode" name="countryCode" maxlength="2" value="DE" required>
-      <div class="row g-2 mt-2" th:each="slot : ${#numbers.sequence(1, 3)}">
-        <div class="col-md-4">
-          <label th:for="${'skuId' + slot}" th:text="${'Catalog SKU — line ' + slot}"></label>
-          <select class="form-select" name="skuId" th:id="${'skuId' + slot}" th:required="${slot == 1}">
-            <option value="">Choose SKU</option>
-            <option th:each="sku : ${skus}" th:value="${sku.id()}"
-                    th:text="${sku.sku() + ' - ' + sku.name() + ' (' + sku.unitCode() + ')'}"></option>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('Sales orders', ~{::#sales-content})} : ~{error-standalone :: page(~{::#sales-content})}">
+<div id="sales-content">
+  <div th:replace="~{platform/fragments/ui-components :: ksPageHeader(
+      'Sales orders', 'Customer orders from confirmation through fulfilment and billing.', 'orders',
+      ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Sales orders','href':null}} },
+      null, null, ${ {'label':'New order','href':'/sales/new','icon':'document'} },
+      ${ {{'label':'Backorders','href':'/sales/backlog'},{'label':'Credit holds','href':'/sales/holds'},
+          {'label':'Returns','href':'/sales/returns'},{'label':'Commission estimates','href':'/sales/commissions'},
+          {'label':'Billing candidates','href':'/sales/billing'}} })}"></div>
+  <p class="alert alert-danger" role="alert" th:if="${error}" th:text="${error}"></p>
+  <p class="alert alert-success" role="status" th:if="${message}" th:text="${message}"></p>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Sales order pipeline', 'Search, filter, sort and review customer orders.', 'orders', ~{::#order-panel-content}, null)}"></section>
+  <div th:remove="all">
+    <div id="order-panel-content">
+      <form th:replace="~{platform/fragments/ui-components :: ksToolbar(
+          'Sales order filters', '/sales', 'text', ${text}, ~{::#order-filters}, ${clearFiltersUrl},
+          ${orders.total() + ' orders'}, null)}"></form>
+      <div th:remove="all">
+        <div id="order-filters">
+          <label for="order-status-filter">Status</label>
+          <select id="order-status-filter" name="status" class="form-select">
+            <option value="">All statuses</option>
+            <option th:each="candidate : ${statuses}" th:value="${candidate}"
+                    th:selected="${candidate == status}"
+                    th:text="${#strings.capitalize(#strings.replace(#strings.toLowerCase(candidate.name()), '_', ' '))}"></option>
           </select>
-        </div>
-        <div class="col-md-2">
-          <label th:for="${'quantity' + slot}">Quantity</label>
-          <input class="form-control" name="quantity" th:id="${'quantity' + slot}" type="number"
-                 min="0.000001" step="0.000001" th:required="${slot == 1}">
-        </div>
-        <div class="col-md-3">
-          <label th:for="${'negotiatedUnitPrice' + slot}">Negotiated unit price</label>
-          <input class="form-control" name="negotiatedUnitPrice" th:id="${'negotiatedUnitPrice' + slot}"
-                 type="number" min="0" step="0.000001">
-        </div>
-        <div class="col-md-3">
-          <label th:for="${'negotiationReason' + slot}">Negotiation reason</label>
-          <input class="form-control" name="negotiationReason" th:id="${'negotiationReason' + slot}"
-                 maxlength="240">
+          <input type="hidden" name="sort" th:value="${sort}">
+          <input type="hidden" name="direction" th:value="${direction}">
+          <input type="hidden" name="size" th:value="${size}">
         </div>
       </div>
-      <button class="btn btn-primary mt-2" type="submit">Create order draft</button>
-    </form>
-    <p th:if="${actor.role().name() != 'ADMIN'}">Only administrators may create or change orders.</p>
-  </section>
-  <section class="card card-body mb-4">
-    <h2>Accepted quote conversion</h2>
-    <p>Enter one or more accepted line numbers shown on the quotation detail and their quantities.
-      Conversion eligibility is recorded atomically with order creation.</p>
-    <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/sales/orders/from-quote}">
-      <label for="quoteReference">Sales order reference</label>
-      <input class="form-control" id="quoteReference" name="reference" maxlength="30"
-             pattern="[A-Za-z0-9-]+" required>
-      <label for="quotationId">Accepted quotation</label>
-      <select class="form-select" id="quotationId" name="quotationId" required>
-        <option value="">Choose quotation</option>
-        <option th:each="quote : ${acceptedQuotes}" th:value="${quote.id()}"
-                th:text="${quote.reference() + ' - ' + quote.accountName()}"></option>
-      </select>
-      <div class="row g-2 mt-2" th:each="slot : ${#numbers.sequence(1, 3)}">
-        <div class="col-md-3">
-          <label th:for="${'quoteLineNumber' + slot}" th:text="${'Accepted line ' + slot}"></label>
-          <input class="form-control" name="lineNumber" th:id="${'quoteLineNumber' + slot}"
-                 type="number" min="1">
-        </div>
-        <div class="col-md-3">
-          <label th:for="${'quoteQuantity' + slot}">Order quantity</label>
-          <input class="form-control" name="quantity" th:id="${'quoteQuantity' + slot}"
-                 type="number" min="0.000001" step="0.000001">
-        </div>
+      <div th:replace="~{platform/fragments/ui-components :: ksTable(
+          'Sales orders', 'Sales orders', ${orderColumns}, ~{::#order-rows}, true,
+          ${orders.total() == 0 ? 'empty' : 'normal'}, ${emptyMessage})}"></div>
+      <div th:remove="all">
+        <tbody id="order-rows">
+          <tr th:each="order : ${orders.entries()}">
+            <th scope="row" class="ks-row-link">
+              <a th:href="@{/sales/orders/{id}(id=${order.id()})}" th:text="${order.reference()}"></a>
+            </th>
+            <td th:text="${order.orderDate()}"></td>
+            <td th:text="${order.accountName()}"></td>
+            <td th:with="label=${#strings.capitalize(#strings.replace(#strings.toLowerCase(order.status().name()), '_', ' '))},
+                         tone=${order.status().name() == 'ON_HOLD' ? 'amber' : order.status().name() == 'FULFILLED' ? 'green' :
+                               order.status().name() == 'PARTIALLY_CANCELLED' ? 'purple' :
+                               order.status().name() == 'OPEN' or order.status().name() == 'PARTIALLY_RESERVED' or
+                               order.status().name() == 'READY_TO_FULFILL' or order.status().name() == 'PARTIALLY_FULFILLED' ? 'blue' : 'neutral'}">
+              <span th:replace="~{platform/fragments/ui-components :: ksStatusPill(${label}, ${tone}, null)}"></span>
+            </td>
+            <td class="ks-num" th:text="${order.currency() + ' ' + #numbers.formatDecimal(order.netAmount(), 1, 'COMMA', 2, 'POINT')}"></td>
+          </tr>
+        </tbody>
       </div>
-      <label for="quoteOrderDate">Order date</label>
-      <input class="form-control" id="quoteOrderDate" name="orderDate" type="date" required
-             th:value="${businessDate}">
-      <button class="btn btn-primary mt-2" type="submit">Convert accepted lines</button>
-    </form>
-    <p th:if="${#lists.isEmpty(acceptedQuotes)}">No accepted quotations are available in this entity.</p>
-  </section>
-  <section>
-    <h2>Order pipeline</h2>
-    <form method="get" th:action="@{/sales}" class="row g-2">
-      <div class="col"><label for="text">Reference, customer or SKU</label>
-        <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}"></div>
-      <div class="col"><label for="status">Status</label>
-        <select class="form-select" id="status" name="status">
-          <option value="">All statuses</option>
-          <option th:each="candidate : ${statuses}" th:value="${candidate}"
-                  th:selected="${candidate == status}" th:text="${candidate}"></option>
-        </select></div>
-      <input type="hidden" name="page" value="0">
-      <div class="col-auto align-self-end"><button class="btn btn-secondary" type="submit">Search</button></div>
-    </form>
-    <p th:if="${orders.total() == 0}">No sales orders match this search.</p>
-    <table class="table" th:if="${orders.total() > 0}">
-      <thead><tr><th>Reference</th><th>Customer</th><th>Date</th><th>Status</th><th>Gross</th></tr></thead>
-      <tbody><tr th:each="order : ${orders.entries()}">
-        <td><a th:href="@{/sales/orders/{id}(id=${order.id()})}" th:text="${order.reference()}"></a></td>
-        <td th:text="${order.accountName()}"></td><td th:text="${order.orderDate()}"></td>
-        <td th:text="${order.status()}"></td>
-        <td th:text="${order.currency() + ' ' + order.grossAmount()}"></td>
-      </tr></tbody>
-    </table>
-    <nav aria-label="Sales order pages">
-      <a th:if="${page > 0}" th:href="@{/sales(text=${text},status=${status},page=${page - 1})}">Previous</a>
-      <span th:text="${'Page ' + (page + 1)}"></span>
-      <a th:if="${orders.hasNext()}" th:href="@{/sales(text=${text},status=${status},page=${page + 1})}">Next</a>
-    </nav>
-  </section>
-</main>
-</body>
+      <nav th:replace="~{platform/fragments/ui-components :: ksPagination(
+          ${page}, ${size}, ${orders.total()}, '/sales', ${pageQuery})}"></nav>
+    </div>
+  </div>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Commission estimate policy', 'Estimates apply to order net merchandise; they are not payroll or financial postings.',
+      'reports', ~{::#commission-content}, null)}"></section>
+  <div th:remove="all">
+    <div id="commission-content">
+      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/sales/settings/commission}">
+        <label for="ratePercent">Commission percent</label>
+        <input class="form-control" id="ratePercent" name="ratePercent" type="number" min="0" max="30"
+               step="0.001" required th:value="${commissionRate}">
+        <button class="btn btn-primary ks-btn mt-2" type="submit">Save estimate rate</button>
+      </form>
+      <p th:if="${actor.role().name() != 'ADMIN'}" th:text="${'Current estimate rate: ' + commissionRate + '%'}"></p>
+    </div>
+  </div>
+</div>
 </html>

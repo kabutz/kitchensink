@@ -1,33 +1,59 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Sales returns</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
-  <h1>Return authorizations</h1><p><a th:href="@{/sales}">Sales orders</a></p>
-  <form method="get" th:action="@{/sales/returns}" class="row g-2">
-    <div class="col"><label for="text">Return or order reference</label>
-      <input class="form-control" id="text" name="text" th:value="${text}"></div>
-    <div class="col"><label for="status">Status</label><select class="form-select" id="status" name="status">
-      <option value="">All</option><option th:each="candidate : ${statuses}" th:value="${candidate}"
-        th:selected="${candidate == status}" th:text="${candidate}"></option></select></div>
-    <div class="col-auto align-self-end"><button class="btn btn-secondary">Search</button></div>
-  </form>
-  <p th:if="${returns.total() == 0}">No return authorizations match.</p>
-  <table class="table"><thead><tr><th>Return</th><th>Order</th><th>Status</th><th>Reason</th><th>Lines</th></tr></thead>
-    <tbody><tr th:each="authorization : ${returns.entries()}">
-      <td><a th:href="@{/sales/returns/{id}(id=${authorization.id()})}"
-             th:text="${authorization.reference()}"></a></td><td th:text="${authorization.orderId()}"></td>
-      <td th:text="${authorization.status()}"></td><td th:text="${authorization.reason()}"></td>
-      <td th:text="${authorization.lines().size()}"></td>
-    </tr></tbody></table>
-  <nav><a th:if="${page > 0}" th:href="@{/sales/returns(text=${text},status=${status},page=${page - 1})}">Previous</a>
-    <span th:text="${'Page ' + (page + 1)}"></span>
-    <a th:if="${returns.hasNext()}" th:href="@{/sales/returns(text=${text},status=${status},page=${page + 1})}">Next</a></nav>
-</main></body></html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('Sales return authorizations', ~{::#returns-page})} : ~{error-standalone :: page(~{::#returns-page})}">
+<div id="returns-page">
+  <div th:replace="~{platform/fragments/ui-components :: ksPageHeader(
+      'Return authorizations', 'Review requests for goods already shipped; approval does not post inventory or credits.', 'document',
+      ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Return authorizations','href':null}} }, null, null,
+      ${ {'label':'New order','href':'/sales/new','icon':'document'} }, null)}"></div>
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Return requests', 'Search by return or order reference and lifecycle status.', 'document', ~{::#returns-panel}, null)}"></section>
+  <div th:remove="all">
+    <div id="returns-panel">
+      <form method="get" th:action="@{/sales/returns}" class="ks-toolbar" role="search" aria-label="Return authorization filters">
+        <div class="ks-toolbar-search">
+          <label class="visually-hidden" for="return-search">Search return authorizations</label>
+          <input class="form-control" id="return-search" name="text" type="search" th:value="${text}">
+        </div>
+        <div class="ks-toolbar-filters">
+          <label for="return-status">Status</label>
+          <select class="form-select" id="return-status" name="status">
+            <option value="">All statuses</option>
+            <option th:each="candidate : ${statuses}" th:value="${candidate}" th:selected="${candidate == status}"
+                    th:text="${#strings.capitalize(#strings.toLowerCase(candidate.name()))}"></option>
+          </select>
+        </div>
+        <button class="btn btn-secondary ks-btn" type="submit">Search</button>
+        <a class="btn btn-link ks-btn" th:if="${!#strings.isEmpty(text) or status != null}"
+           th:href="@{/sales/returns}">Clear filters</a>
+        <p class="ks-toolbar-count" role="status" th:text="${returns.total() + ' return requests'}"></p>
+      </form>
+      <p class="alert alert-info" role="status" th:if="${returns.total() == 0}">No return authorizations match.</p>
+      <div class="table-responsive" th:if="${returns.total() > 0}">
+        <table class="table ks-table">
+          <caption>Sales return authorizations</caption>
+          <thead><tr><th scope="col">Return</th><th scope="col">Sales order</th><th scope="col">Customer</th>
+            <th scope="col">Status</th><th scope="col">Reason</th><th scope="col" class="ks-num">Lines</th></tr></thead>
+          <tbody><tr th:each="entry : ${returnEntries}">
+            <th scope="row" class="ks-row-link"><a th:href="@{/sales/returns/{id}(id=${entry.authorization.id()})}"
+                th:text="${entry.authorization.reference()}"></a></th>
+            <td th:text="${entry.orderReference}"></td><td th:text="${entry.customerName}"></td>
+            <td><span th:replace="~{platform/fragments/ui-components :: ksStatusPill(
+                ${#strings.capitalize(#strings.toLowerCase(entry.authorization.status().name()))},
+                ${entry.authorization.status().name() == 'APPROVED' ? 'green' : entry.authorization.status().name() == 'REJECTED' ? 'red' : 'amber'}, null)}"></span></td>
+            <td th:text="${entry.authorization.reason()}"></td>
+            <td class="ks-num" th:text="${entry.authorization.lines().size()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Return authorization pages">
+        <a class="btn btn-link" th:if="${page > 0}" th:href="@{/sales/returns(text=${text},status=${status},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a class="btn btn-link" th:if="${returns.hasNext()}" th:href="@{/sales/returns(text=${text},status=${status},page=${page + 1})}">Next</a>
+      </nav>
+    </div>
+  </div>
+</div>
+</html>

@@ -77,6 +77,20 @@ class UiWebTest {
 
 
     @Test
+    void salesPagesRenderInTheSharedShellWithSalesOrdersHighlighted() throws Exception {
+        for (String path : new String[] {"/sales", "/sales/new", "/sales/backlog", "/sales/holds",
+                "/sales/returns", "/sales/commissions", "/sales/billing"}) {
+            Response response = get(path);
+
+            assertEquals(200, response.statusCode(), path);
+            assertTrue(response.body().contains("ks-app-shell"), path);
+            assertTrue(response.body().contains("Skip to main content"), path);
+            assertTrue(response.body().contains("aria-current=\"page\""), path);
+            assertTrue(response.body().contains("Sales Orders"), path);
+        }
+    }
+
+    @Test
     void deniedAndMissingRoutesUseTheSharedSafeErrorView() throws Exception {
         assertErrorPage("/personas/search", 403, "Access denied");
         assertErrorPage("/missing-ui-route", 404, "Page not found");

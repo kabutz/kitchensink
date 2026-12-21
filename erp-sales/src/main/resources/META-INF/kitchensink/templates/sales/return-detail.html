@@ -1,40 +1,79 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Return authorization detail</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
-  <p><a th:href="@{/sales/returns}">Return authorizations</a> ·
-    <a th:href="@{/sales/orders/{id}(id=${authorization.orderId()})}">Sales order</a></p>
-  <h1 th:text="${'Return ' + authorization.reference()}"></h1>
-  <p th:text="${authorization.status() + ' — ' + authorization.reason()}"></p>
-  <p>Approval is authorization only: no inventory receipt, refund or credit note is created.</p>
-  <table class="table"><thead><tr><th>Line</th><th>SKU</th><th>Shipped</th>
-    <th>Previously authorized</th><th>Requested</th></tr></thead>
-    <tbody><tr th:each="line : ${authorization.lines()}">
-      <td th:text="${line.lineNumber()}"></td><td th:text="${line.skuCode() + ' - ' + line.description()}"></td>
-      <td th:text="${line.shippedQuantity()}"></td><td th:text="${line.previouslyAuthorizedQuantity()}"></td>
-      <td th:text="${line.authorizedQuantity()}"></td></tr></tbody></table>
-  <h2>Lifecycle history</h2>
-  <table class="table"><thead><tr><th>When</th><th>Transition</th><th>Reason</th><th>By</th></tr></thead>
-    <tbody><tr th:each="event : ${history}">
-      <td th:text="${event.changedAt()}"></td>
-      <td th:text="${(event.fromStatus() == null ? 'NEW' : event.fromStatus()) + ' → ' + event.toStatus()}"></td>
-      <td th:text="${event.note()}"></td><td th:text="${event.changedBy()}"></td>
-    </tr><tr th:if="${history.isEmpty()}"><td colspan="4">No lifecycle events.</td></tr></tbody>
-  </table>
-  <form th:if="${actor.role().name() == 'ADMIN' and authorization.status().name() == 'REQUESTED'}"
-        method="post" th:action="@{/sales/returns/{id}/decision(id=${authorization.id()})}">
-    <input type="hidden" name="orderId" th:value="${authorization.orderId()}">
-    <label for="reason">Decision reason</label><input class="form-control" id="reason" name="reason"
-      maxlength="240" required>
-    <button class="btn btn-primary mt-2" name="approve" value="true" type="submit">Approve return</button>
-    <button class="btn btn-outline-danger mt-2" name="approve" value="false" type="submit">Reject return</button>
-  </form>
-</main></body></html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('Return authorization detail', ~{::#return-detail-page})} : ~{error-standalone :: page(~{::#return-detail-page})}">
+<div id="return-detail-page">
+  <div th:replace="~{platform/fragments/ui-components :: ksPageHeader(
+      ${'Return ' + authorization.reference()}, 'Request review and supporting order information.', 'document',
+      ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Return authorizations','href':'/sales/returns'},
+          {'label':authorization.reference(),'href':null}} }, ${returnStatusLabel},
+      ${authorization.status().name() == 'APPROVED' ? 'green' : authorization.status().name() == 'REJECTED' ? 'red' : 'amber'},
+      ${ {'label':'New order','href':'/sales/new','icon':'document'} }, null)}"></div>
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Return request', 'Approval authorizes a return only; it creates no stock receipt, refund or credit note.',
+      'document', ~{::#return-overview}, null)}"></section>
+  <div th:remove="all">
+    <dl id="return-overview" class="row">
+      <dt class="col-sm-3">Sales order</dt>
+      <dd class="col-sm-9"><a th:href="@{/sales/orders/{id}(id=${order.id()})}"
+          th:text="${order.reference()}"></a></dd>
+      <dt class="col-sm-3">Customer</dt><dd class="col-sm-9" th:text="${order.accountName()}"></dd>
+      <dt class="col-sm-3">Status</dt>
+      <dd class="col-sm-9"><span th:replace="~{platform/fragments/ui-components :: ksStatusPill(
+          ${returnStatusLabel}, ${authorization.status().name() == 'APPROVED' ? 'green' : authorization.status().name() == 'REJECTED' ? 'red' : 'amber'}, null)}"></span></dd>
+      <dt class="col-sm-3">Reason</dt><dd class="col-sm-9" th:text="${authorization.reason()}"></dd>
+      <dt class="col-sm-3">Requested</dt><dd class="col-sm-9" th:text="${authorization.createdAt()}"></dd>
+    </dl>
+  </div>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Returned quantities', 'Compare shipped quantities with previously authorized and newly requested returns.',
+      'inventory', ~{::#return-lines}, null)}"></section>
+  <div th:remove="all">
+    <div id="return-lines" class="table-responsive">
+      <table class="table ks-table">
+        <caption>Requested return quantities</caption>
+        <thead><tr><th scope="col" class="ks-num">Line</th><th scope="col">Catalog item</th>
+          <th scope="col" class="ks-num">Shipped</th><th scope="col" class="ks-num">Previously authorized</th>
+          <th scope="col" class="ks-num">Requested</th></tr></thead>
+        <tbody><tr th:each="line : ${authorization.lines()}">
+          <th scope="row" class="ks-num" th:text="${line.lineNumber()}"></th>
+          <td th:text="${line.skuCode() + ' — ' + line.description()}"></td>
+          <td class="ks-num" th:text="${line.shippedQuantity()}"></td>
+          <td class="ks-num" th:text="${line.previouslyAuthorizedQuantity()}"></td>
+          <td class="ks-num" th:text="${line.authorizedQuantity()}"></td>
+        </tr></tbody>
+      </table>
+    </div>
+  </div>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Return decision', 'Record an approval or rejection with its required reason.', 'workflow', ~{::#return-decision}, null)}"></section>
+  <div th:remove="all">
+    <div id="return-decision">
+      <p th:if="${actor.role().name() != 'ADMIN'}">Only administrators may decide a return request.</p>
+      <p th:if="${authorization.status().name() != 'REQUESTED'}">This return request already has a decision.</p>
+      <form th:if="${actor.role().name() == 'ADMIN' and authorization.status().name() == 'REQUESTED'}"
+            method="post" th:action="@{/sales/returns/{id}/decision(id=${authorization.id()})}">
+        <input type="hidden" name="orderId" th:value="${authorization.orderId()}">
+        <label for="reason">Decision reason</label>
+        <input class="form-control" id="reason" name="reason" maxlength="240" required>
+        <div class="d-flex gap-2 mt-3">
+          <button class="btn btn-primary ks-btn" name="approve" value="true" type="submit">Approve return</button>
+          <button class="btn btn-outline-danger ks-btn" name="approve" value="false" type="submit">Reject return</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Lifecycle history', 'Chronological audit history for this return request.', 'document', ~{::#return-history}, null)}"></section>
+  <div th:remove="all">
+    <div id="return-history">
+      <p th:if="${#lists.isEmpty(timeline)}">No lifecycle events are available.</p>
+      <ol th:replace="~{platform/fragments/ui-components :: ksTimeline('Return authorization history', ${timeline})}"></ol>
+    </div>
+  </div>
+</div>
+</html>

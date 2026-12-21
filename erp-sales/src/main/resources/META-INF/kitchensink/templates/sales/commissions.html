@@ -1,32 +1,43 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Sales commissions</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
-  <h1>Commission estimates</h1><p><a th:href="@{/sales}">Sales orders</a></p>
-  <p>Commission is estimated as order net amount × captured rate, rounded HALF_UP to cents.
-    No payroll or ledger posting occurs.</p>
-  <form method="get" th:action="@{/sales/commissions}">
-    <label for="text">Order, representative or customer</label>
-    <input class="form-control" id="text" name="text" th:value="${text}">
-    <button class="btn btn-secondary mt-2">Search</button>
-  </form>
-  <p th:if="${commissions.total() == 0}">No commission estimates match.</p>
-  <table class="table"><thead><tr><th>Order</th><th>Representative</th><th>Date</th>
-    <th>Net</th><th>Rate</th><th>Estimate</th></tr></thead>
-    <tbody><tr th:each="commission : ${commissions.entries()}">
-      <td><a th:href="@{/sales/orders/{id}(id=${commission.orderId()})}"
-             th:text="${commission.orderReference()}"></a></td>
-      <td th:text="${commission.salesRepId()}"></td><td th:text="${commission.orderDate()}"></td>
-      <td th:text="${commission.currency() + ' ' + commission.netAmount()}"></td>
-      <td th:text="${commission.commissionRate() + '%'}"></td>
-      <td th:text="${commission.currency() + ' ' + commission.commissionEstimate()}"></td>
-    </tr></tbody></table>
-</main></body></html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('Sales commission estimates', ~{::#commission-page})} : ~{error-standalone :: page(~{::#commission-page})}">
+<div id="commission-page">
+  <div th:replace="~{platform/fragments/ui-components :: ksPageHeader(
+      'Commission estimates', 'Illustrative estimates attached to customer orders; no payroll posting occurs.', 'reports',
+      ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Commission estimates','href':null}} }, null, null,
+      ${ {'label':'New order','href':'/sales/new','icon':'document'} }, null)}"></div>
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Commission estimates', 'Order net amount × captured rate, rounded HALF_UP to cents.', 'reports', ~{::#commission-panel}, null)}"></section>
+  <div th:remove="all">
+    <div id="commission-panel">
+      <form th:replace="~{platform/fragments/ui-components :: ksToolbar(
+          'Commission search', '/sales/commissions', 'text', ${text}, null, null,
+          ${commissions.total() + ' estimates'}, null)}"></form>
+      <p class="alert alert-info" role="status" th:if="${commissions.total() == 0}">No commission estimates match.</p>
+      <div class="table-responsive" th:if="${commissions.total() > 0}">
+        <table class="table ks-table">
+          <caption>Sales order commission estimates</caption>
+          <thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Date</th>
+            <th scope="col" class="ks-num">Net</th><th scope="col" class="ks-num">Rate</th>
+            <th scope="col" class="ks-num">Estimate</th></tr></thead>
+          <tbody><tr th:each="entry : ${commissionEntries}">
+            <th scope="row" class="ks-row-link"><a th:href="@{/sales/orders/{id}(id=${entry.commission.orderId()})}"
+                th:text="${entry.commission.orderReference()}"></a></th>
+            <td th:text="${entry.customerName}"></td><td th:text="${entry.commission.orderDate()}"></td>
+            <td class="ks-num" th:text="${entry.commission.currency() + ' ' + #numbers.formatDecimal(entry.commission.netAmount(), 1, 'COMMA', 2, 'POINT')}"></td>
+            <td class="ks-num" th:text="${entry.commission.commissionRate() + '%'}"></td>
+            <td class="ks-num" th:text="${entry.commission.currency() + ' ' + #numbers.formatDecimal(entry.commission.commissionEstimate(), 1, 'COMMA', 2, 'POINT')}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Commission estimate pages">
+        <a class="btn btn-link" th:if="${page > 0}" th:href="@{/sales/commissions(text=${text},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a class="btn btn-link" th:if="${commissions.hasNext()}" th:href="@{/sales/commissions(text=${text},page=${page + 1})}">Next</a>
+      </nav>
+    </div>
+  </div>
+</div>
+</html>

@@ -1,27 +1,43 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
-<head>
-  <meta name="viewport" content="width=device-width, initial-scale=1"><meta charset="utf-8"><title>Sales credit holds</title>
-  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
-  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css"></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
-  <main id="page-main" tabindex="-1" class="container py-4">
-  <h1>Sales credit hold queue</h1><p><a th:href="@{/sales}">Sales orders</a></p>
-  <form method="get" th:action="@{/sales/holds}">
-    <label for="text">Order or customer</label><input class="form-control" id="text" name="text" th:value="${text}">
-    <button class="btn btn-secondary mt-2">Search</button>
-  </form>
-  <p th:if="${orders.total() == 0}">No orders are awaiting credit review.</p>
-  <table class="table"><thead><tr><th>Order</th><th>Customer</th><th>CRM state</th><th>Reason</th></tr></thead>
-    <tbody><tr th:each="order : ${orders.entries()}">
-      <td><a th:href="@{/sales/orders/{id}(id=${order.id()})}" th:text="${order.reference()}"></a></td>
-      <td th:text="${order.accountName()}"></td><td th:text="${order.creditStatus()}"></td>
-      <td th:text="${order.holdReason()}"></td></tr></tbody></table>
-  <nav><a th:if="${page > 0}" th:href="@{/sales/holds(text=${text},page=${page - 1})}">Previous</a>
-    <span th:text="${'Page ' + (page + 1)}"></span>
-    <a th:if="${orders.hasNext()}" th:href="@{/sales/holds(text=${text},page=${page + 1})}">Next</a></nav>
-</main></body></html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="${shell != null} ? ~{platform/layout :: page('Sales credit holds', ~{::#holds-page})} : ~{error-standalone :: page(~{::#holds-page})}">
+<div id="holds-page">
+  <div th:replace="~{platform/fragments/ui-components :: ksPageHeader(
+      'Sales credit hold queue', 'Orders awaiting an approved CRM credit decision.', 'risk',
+      ${ {{'label':'Customers & Sales','href':'/sales'},{'label':'Credit holds','href':null}} }, null, null,
+      ${ {'label':'New order','href':'/sales/new','icon':'document'} }, null)}"></div>
+  <section th:replace="~{platform/fragments/ui-components :: ksPanel(
+      'Orders on credit hold', 'Search by order reference or customer.', 'risk', ~{::#holds-panel}, null)}"></section>
+  <div th:remove="all">
+    <div id="holds-panel">
+      <form th:replace="~{platform/fragments/ui-components :: ksToolbar(
+          'Credit hold search', '/sales/holds', 'text', ${text}, null, null,
+          ${orders.total() + ' orders'}, null)}"></form>
+      <p class="alert alert-info" role="status" th:if="${orders.total() == 0}">No orders are awaiting credit review.</p>
+      <div class="table-responsive" th:if="${orders.total() > 0}">
+        <table class="table ks-table">
+          <caption>Sales orders held for credit review</caption>
+          <thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">CRM credit status</th>
+            <th scope="col">Hold reason</th></tr></thead>
+          <tbody><tr th:each="order : ${orders.entries()}">
+            <th scope="row" class="ks-row-link"><a th:href="@{/sales/orders/{id}(id=${order.id()})}"
+                th:text="${order.reference()}"></a></th>
+            <td th:text="${order.accountName()}"></td>
+            <td><span th:replace="~{platform/fragments/ui-components :: ksStatusPill(
+                ${#strings.capitalize(#strings.toLowerCase(order.creditStatus().name()))},
+                ${order.creditStatus().name() == 'REJECTED' ? 'red' : 'amber'}, null)}"></span></td>
+            <td th:text="${order.holdReason()}"></td>
+          </tr></tbody>
+        </table>
+      </div>
+      <nav class="d-flex justify-content-between align-items-center mt-3" aria-label="Credit hold pages">
+        <a class="btn btn-link" th:if="${page > 0}" th:href="@{/sales/holds(text=${text},page=${page - 1})}">Previous</a>
+        <span th:text="${'Page ' + (page + 1)}"></span>
+        <a class="btn btn-link" th:if="${orders.hasNext()}" th:href="@{/sales/holds(text=${text},page=${page + 1})}">Next</a>
+      </nav>
+    </div>
+  </div>
+</div>
+</html>
