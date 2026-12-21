@@ -14,6 +14,7 @@ requires org.kitchensink.erp.pricing;
 requires org.kitchensink.erp.inventory;
 requires org.kitchensink.erp.procurement;
 requires org.kitchensink.erp.payables;
+requires org.kitchensink.erp.treasury;
 requires org.kitchensink.erp.quotations;
 requires org.kitchensink.erp.sales;
 requires org.kitchensink.erp.projects;

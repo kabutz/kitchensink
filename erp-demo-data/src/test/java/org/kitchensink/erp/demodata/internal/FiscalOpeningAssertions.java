@@ -64,16 +64,19 @@ final class FiscalOpeningAssertions {
             assertEquals(run.endDate(), periods.getLast().endsOn());
 
             List<AccountingAccount> accounts = accounting.accounts(actor, entity.id(), true);
-            List<String> expectedCodes = List.of("1000", "1100", "1200", "2200", "2300", "3000", "4000");
+            List<String> expectedCodes = List.of("1000", "1100", "1200", "1400", "2100", "2200", "2300",
+                    "3000", "4000", "5900");
             assertEquals(expectedCodes, accounts.stream().map(AccountingAccount::code).toList(),
                     entity.code() + " chart accounts");
             assertTrue(accounts.stream().noneMatch(account -> account.name().toLowerCase(java.util.Locale.ROOT)
                     .contains("bank")), entity.code() + " opening chart has no Treasury bank account");
             List<String> expectedNames = List.of("Cash in hand", "Trade receivables", "Inventory",
-                    "Output VAT payable", "Receipt accrual", "Opening equity", "Sales revenue");
+                    "Recoverable input VAT", "Trade payables", "Output VAT payable", "Receipt accrual",
+                    "Opening equity", "Sales revenue", "Purchase price variance expense");
             assertEquals(expectedNames, accounts.stream().map(AccountingAccount::name).toList());
             List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
-                    AccountType.LIABILITY, AccountType.LIABILITY, AccountType.EQUITY, AccountType.REVENUE);
+                    AccountType.ASSET, AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
+                    AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE);
             assertEquals(expectedTypes, accounts.stream().map(AccountingAccount::type).toList());
             assertEquals("1200", accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).code());
             assertEquals("2300", accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).code());
