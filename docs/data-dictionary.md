@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 This describes the schema after platform migrations V01001–V01026, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
 Accounting migration V05001, Inventory migrations V06001–V06003, Procurement
-migrations V07001–V07002 and Storefront migrations V21001–V21003. Each module
+migrations V07001–V07003 and Storefront migrations V21001–V21003. Each module
 owns and writes its listed tables; other modules must use published APIs
 rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
@@ -183,7 +183,7 @@ the future boundary for accounting and commercial source-document effects.
 All quantities are stored in the Catalog SKU base unit with six decimal
 places; per-layer value is rounded to cents HALF_UP.
 
-Procurement tables are created by V07001 and extended by V07002; they are owned by `erp-procurement`:
+Procurement tables are created by V07001 and extended by V07002 and V07003; they are owned by `erp-procurement`:
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
@@ -203,7 +203,7 @@ Procurement tables are created by V07001 and extended by V07002; they are owned 
 | `procurement_order_amendment` | `id`, `entity_id`, `purchase_order_id`, `line_number`, old/new quantity and unit price, `reason VARCHAR(240)`, actor and time | Composite foreign key binds to the amended order line; records each previous and replacement snapshot. |
 | `procurement_supplier_acknowledgment` | `entity_id`, `purchase_order_id`, `supplier_reference VARCHAR(60)`, `acknowledged_on`, `acknowledged_by` | One acknowledgment per order, keyed by entity/order. |
 | `procurement_receipt` | `id`, `entity_id`, `purchase_order_id`, `source_key VARCHAR(80)`, `reference VARCHAR(40)`, `received_on`, `status`, creator and time | Source key and reference are entity-unique; order FK is entity-scoped. The source key makes receipt retries idempotent when payloads match. |
-| `procurement_receipt_line` | `entity_id`, `receipt_id`, `purchase_order_id`, `line_number`, `order_line_number`, `sku_id`, `sku_code`, `quantity DECIMAL(19,6)`, `unit_code`, `lot_code`, `supplier_serial` | Composite keys bind to receipt, order and order line in the same entity. SKU and line identifiers are receipt-time snapshots. |
+| `procurement_receipt_line` | `entity_id`, `receipt_id`, `purchase_order_id`, `line_number`, `order_line_number`, `sku_id`, `sku_code`, `quantity DECIMAL(19,6)`, `unit_code`, `lot_code`, `supplier_serial`, nullable `source_currency CHAR(3)`, `source_unit_price DECIMAL(19,4)`, `source_extension DECIMAL(19,2)`, `valuation_status` | Composite keys bind to receipt, order and order line in the same entity. New lines snapshot current PO price/currency and per-line rounded source extension. `AVAILABLE` means source currency equals entity functional currency; `HELD` means foreign currency; legacy rows remain `UNAVAILABLE` with null amounts and are never backfilled. |
 | `procurement_supplier_return` | `id`, `entity_id`, `reference VARCHAR(40)`, `receipt_id`, `line_number`, `quantity DECIMAL(19,6)`, `returned_on`, `reason`, `status`, creator and time | Reference is entity-unique; composite FK binds return to a recorded receipt line. Service caps net returns per receipt line; the original row is never edited or deleted. |
 | `procurement_supplier_return_reversal` | `id`, `entity_id`, `supplier_return_id`, `reference VARCHAR(40)`, `reversed_on`, `reason VARCHAR(240)`, `created_by`, `created_at` | Unique `(entity_id, reference)` and `(entity_id, supplier_return_id)`; composite FK binds reversal to one same-entity return. Append-only reversal makes the original return read as `REVERSED` and restores net returned quantity once; no Inventory or journal write. |
 | `procurement_supplier_rating` | `id`, `entity_id`, `supplier_id`, `rated_on`, delivery/quality/service scores, `weighted_score DECIMAL(4,2)`, `note`, `rated_by`, `created_at` | Same-entity CRM supplier FK; each score and weighted value is constrained to 1–5. Ratings are append-only observations. |

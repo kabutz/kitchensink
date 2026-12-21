@@ -35,6 +35,9 @@ import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceipt;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLine;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshotLine;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
 import org.kitchensink.erp.procurement.api.PurchaseRequisition;
 import org.kitchensink.erp.procurement.api.PurchaseRequisitionLine;
 import org.kitchensink.erp.procurement.api.RequestForQuote;
@@ -1044,19 +1047,20 @@ public class JdbcProcurementService implements ProcurementService {
         String key = required(sourceKey, 80, "Receipt source key");
         String ref = code(reference, "Supplier receipt reference", 40);
         LocalDate date = date(receivedOn, "Receipt date");
-        PurchaseOrder order = purchaseOrder(actor, entityId, purchaseOrderId);
+        List<ReceiptRequestLine> normalizedLines = normalizeReceiptLines(requested);
         List<Long> priorIds = jdbc.query("SELECT id FROM procurement_receipt WHERE entity_id = ? AND source_key = ?",
                 (rs, row) -> rs.getLong(1), entityId, key);
         if (!priorIds.isEmpty()) {
             PurchaseReceipt prior = receipt(actor, entityId, priorIds.getFirst());
-            verifyReceiptRetry(prior, purchaseOrderId, ref, date,
-                    receiptLines(actor, entityId, purchaseOrderId, requested, false));
+            verifyReceiptRetry(prior, purchaseOrderId, ref, date, normalizedLines);
             return prior.id();
         }
+        PurchaseOrder order = purchaseOrder(actor, entityId, purchaseOrderId);
         if (!(order.status().equals("ACKNOWLEDGED") || order.status().equals("PARTIALLY_RECEIVED"))) {
             throw new IllegalArgumentException("Only an acknowledged open purchase order can be received.");
         }
-        List<ReceiptInput> lines = receiptLines(actor, entityId, purchaseOrderId, requested, true);
+        String functionalCurrency = entity(actor, entityId).currency();
+        List<ReceiptInput> lines = receiptLines(actor, entityId, order, normalizedLines, functionalCurrency);
         BigDecimal tolerance = overReceiptPercent(entityId).movePointLeft(2);
         long receiptId = insertId("INSERT INTO procurement_receipt "
                         + "(entity_id, purchase_order_id, source_key, reference, received_on, status, created_by) "
@@ -1074,10 +1078,12 @@ public class JdbcProcurementService implements ProcurementService {
             }
             jdbc.update("INSERT INTO procurement_receipt_line "
                             + "(entity_id, receipt_id, purchase_order_id, line_number, order_line_number, sku_id, "
-                            + "sku_code, quantity, unit_code, lot_code, supplier_serial) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "sku_code, quantity, unit_code, lot_code, supplier_serial, source_currency, "
+                            + "source_unit_price, source_extension, valuation_status) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     entityId, receiptId, purchaseOrderId, lineNo++, orderLine.lineNumber(), orderLine.skuId(),
-                    orderLine.skuCode(), line.quantity(), line.unitCode(), line.lotCode(), line.serial());
+                    orderLine.skuCode(), line.quantity(), line.unitCode(), line.lotCode(), line.serial(),
+                    line.sourceCurrency(), line.sourceUnitPrice(), line.sourceExtension(), line.valuationStatus().name());
             jdbc.update("UPDATE procurement_purchase_order_line SET received_quantity = received_quantity + ? "
                             + "WHERE entity_id = ? AND purchase_order_id = ? AND line_number = ?",
                     line.quantity(), entityId, purchaseOrderId, orderLine.lineNumber());
@@ -1113,6 +1119,37 @@ public class JdbcProcurementService implements ProcurementService {
                 entityId, receiptId);
         return new PurchaseReceipt(header.id(), header.purchaseOrderId(), header.reference(), header.sourceKey(),
                 header.receivedOn(), header.status(), lines);
+    }
+
+    @Override
+    public PurchaseReceiptMatchingSnapshot receiptMatchingSnapshot(Actor actor, long entityId, long receiptId) {
+        authorizeReceiptMatchingRead(actor, entityId);
+        ReceiptMatchingHeader header = jdbc.query("SELECT r.id, r.purchase_order_id, r.source_key, r.reference, "
+                        + "r.received_on, p.reference AS purchase_order_reference, p.supplier_id, p.supplier_name "
+                        + "FROM procurement_receipt r JOIN procurement_purchase_order p "
+                        + "ON p.entity_id = r.entity_id AND p.id = r.purchase_order_id "
+                        + "WHERE r.entity_id = ? AND r.id = ?",
+                (rs, row) -> new ReceiptMatchingHeader(rs.getLong("id"), rs.getLong("purchase_order_id"),
+                        rs.getString("purchase_order_reference"), rs.getLong("supplier_id"),
+                        rs.getString("supplier_name"), rs.getString("source_key"), rs.getString("reference"),
+                        rs.getDate("received_on").toLocalDate()), entityId, receiptId).stream().findFirst()
+                .orElseThrow(() -> new IllegalArgumentException("Purchase receipt not found."));
+        List<PurchaseReceiptMatchingSnapshotLine> lines = jdbc.query("SELECT line_number, order_line_number, "
+                        + "sku_id, sku_code, quantity, unit_code, source_unit_price, source_extension, "
+                        + "source_currency, valuation_status, lot_code, supplier_serial "
+                        + "FROM procurement_receipt_line WHERE entity_id = ? AND receipt_id = ? ORDER BY line_number",
+                (rs, row) -> new PurchaseReceiptMatchingSnapshotLine(rs.getInt("line_number"),
+                        rs.getInt("order_line_number"), rs.getLong("sku_id"), rs.getString("sku_code"),
+                        rs.getBigDecimal("quantity"), rs.getString("unit_code"),
+                        rs.getBigDecimal("source_unit_price"), rs.getBigDecimal("source_extension"),
+                        rs.getString("source_currency"),
+                        PurchaseReceiptValuationStatus.valueOf(rs.getString("valuation_status")),
+                        rs.getString("lot_code"), rs.getString("supplier_serial")), entityId, receiptId);
+        String sourceCurrency = lines.stream().map(PurchaseReceiptMatchingSnapshotLine::currency)
+                .filter(value -> value != null).findFirst().orElse(null);
+        return new PurchaseReceiptMatchingSnapshot(entityId, header.id(), header.purchaseOrderId(),
+                header.purchaseOrderReference(), header.supplierId(), header.supplierName(), header.sourceKey(),
+                header.reference(), header.receivedOn(), sourceCurrency, lines);
     }
 
     @Override
@@ -1276,45 +1313,55 @@ public class JdbcProcurementService implements ProcurementService {
         return new ProcurementPage<>(records, total, page, size, (long) (page + 1) * size < total);
     }
 
-    private List<ReceiptInput> receiptLines(Actor actor, long entityId, long orderId,
-                                           List<PurchaseReceiptLineRequest> requested, boolean validateCurrentEligibility) {
+    private List<ReceiptRequestLine> normalizeReceiptLines(List<PurchaseReceiptLineRequest> requested) {
         if (requested == null || requested.isEmpty() || requested.size() > 100) {
             throw new IllegalArgumentException("A receipt must contain between 1 and 100 lines.");
         }
-        List<ReceiptInput> lines = new ArrayList<>();
+        List<ReceiptRequestLine> lines = new ArrayList<>();
         Set<Integer> seen = new java.util.HashSet<>();
         for (PurchaseReceiptLineRequest request : requested) {
             if (request == null || request.orderLineNumber() < 1 || !seen.add(request.orderLineNumber())) {
                 throw new IllegalArgumentException("Receipt lines must reference distinct purchase-order lines.");
             }
-            PurchaseOrder order = purchaseOrder(actor, entityId, orderId);
-            PurchaseOrderLine line = orderLine(order, request.orderLineNumber());
             BigDecimal qty = positiveQuantity(request.quantity());
             String unitCode = unit(request.unitCode());
-            // Historical retries compare the original PO/receipt snapshots; only new receipts need eligibility.
-            if (validateCurrentEligibility) {
-                requireSkuUnit(actor, entityId, activeSku(actor, entityId, line.skuId()), unitCode);
-            }
-            if (!unitCode.equals(line.unitCode())) {
-                throw new IllegalArgumentException("Receipt unit must match the purchase-order line unit.");
-            }
             String lot = optionalIdentifier(request.lotCode(), "Lot code");
             String serial = optionalIdentifier(request.supplierSerial(), "Supplier serial");
-            lines.add(new ReceiptInput(line, qty, unitCode, lot, serial));
+            lines.add(new ReceiptRequestLine(request.orderLineNumber(), qty, unitCode, lot, serial));
+        }
+        return List.copyOf(lines);
+    }
+
+    private List<ReceiptInput> receiptLines(Actor actor, long entityId, PurchaseOrder order,
+                                            List<ReceiptRequestLine> requested, String functionalCurrency) {
+        List<ReceiptInput> lines = new ArrayList<>();
+        for (ReceiptRequestLine request : requested) {
+            PurchaseOrderLine line = orderLine(order, request.orderLineNumber());
+            requireSkuUnit(actor, entityId, activeSku(actor, entityId, line.skuId()), request.unitCode());
+            if (!request.unitCode().equals(line.unitCode())) {
+                throw new IllegalArgumentException("Receipt unit must match the purchase-order line unit.");
+            }
+            BigDecimal sourceUnitPrice = line.unitPrice();
+            BigDecimal sourceExtension = money(request.quantity().multiply(sourceUnitPrice));
+            String sourceCurrency = currency(order.currency());
+            PurchaseReceiptValuationStatus valuationStatus = sourceCurrency.equals(functionalCurrency)
+                    ? PurchaseReceiptValuationStatus.AVAILABLE : PurchaseReceiptValuationStatus.HELD;
+            lines.add(new ReceiptInput(line, request.quantity(), request.unitCode(), request.lotCode(),
+                    request.serial(), sourceCurrency, sourceUnitPrice, sourceExtension, valuationStatus));
         }
         return List.copyOf(lines);
     }
 
     private void verifyReceiptRetry(PurchaseReceipt prior, long orderId, String reference, LocalDate receivedOn,
-                                    List<ReceiptInput> requested) {
+                                    List<ReceiptRequestLine> requested) {
         if (prior.purchaseOrderId() != orderId || !prior.reference().equals(reference)
                 || !prior.receivedOn().equals(receivedOn) || prior.lines().size() != requested.size()) {
             throw new IllegalArgumentException("Receipt source key was already used for a different request.");
         }
         for (int i = 0; i < requested.size(); i++) {
-            ReceiptInput input = requested.get(i);
+            ReceiptRequestLine input = requested.get(i);
             PurchaseReceiptLine priorLine = prior.lines().get(i);
-            if (input.orderLine().lineNumber() != priorLine.orderLineNumber()
+            if (input.orderLineNumber() != priorLine.orderLineNumber()
                     || input.quantity().compareTo(priorLine.quantity()) != 0
                     || !input.unitCode().equals(priorLine.unitCode())
                     || !input.lotCode().equals(priorLine.lotCode())
@@ -1540,6 +1587,13 @@ public class JdbcProcurementService implements ProcurementService {
         platform.legalEntity(actor, entityId);
     }
 
+    private void authorizeReceiptMatchingRead(Actor actor, long entityId) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only the local administrator may read receipt matching evidence.");
+        }
+        authorizeRead(actor, entityId);
+    }
+
     private void authorizeWrite(Actor actor, long entityId) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Only the local administrator may change procurement records.");
@@ -1747,8 +1801,17 @@ public class JdbcProcurementService implements ProcurementService {
                                LocalDate orderDate, String status) {}
     private record ReceiptHeader(long id, long purchaseOrderId, String reference, String sourceKey,
                                   LocalDate receivedOn, String status) {}
+    /** Normalized caller-controlled line values used before any mutable PO lookup. */
+    private record ReceiptRequestLine(int orderLineNumber, BigDecimal quantity, String unitCode,
+                                      String lotCode, String serial) {}
+    /** Immutable PO and supplier identity for one receipt-matching snapshot read. */
+    private record ReceiptMatchingHeader(long id, long purchaseOrderId, String purchaseOrderReference,
+                                         long supplierId, String supplierName, String sourceKey,
+                                         String reference, LocalDate receivedOn) {}
     private record ReturnReversalSnapshot(long id, long supplierReturnId, LocalDate reversedOn, String reason) {}
     private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn) {}
     private record ReceiptInput(PurchaseOrderLine orderLine, BigDecimal quantity, String unitCode,
-                                String lotCode, String serial) {}
+                                String lotCode, String serial, String sourceCurrency,
+                                BigDecimal sourceUnitPrice, BigDecimal sourceExtension,
+                                PurchaseReceiptValuationStatus valuationStatus) {}
 }

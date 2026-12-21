@@ -63,6 +63,17 @@ from net returned quantity and allows a replacement return against the receipt
 line. It does not undo physical stock or write journals; those remain with
 Workflow.
 
+## Receipt-time matching evidence
+
+New receipts snapshot each PO line's source unit price and currency, then store
+`sourceExtension = quantity × sourceUnitPrice` rounded to cents HALF_UP. A line
+is `AVAILABLE` only when its PO currency matches the entity functional currency;
+foreign-currency evidence is `HELD` with no FX conversion. Pre-`V07003` receipts
+remain `UNAVAILABLE` with null amounts and are never backfilled. The
+administrator-only `receiptMatchingSnapshot` reads those immutable values even
+after PO amendments, closure or SKU retirement. This purchasing evidence is not
+an Inventory cost or a posting authorization.
+
 Landed cost is a dated explanatory estimate per order line, not a supplier
 price or ledger posting. Supplier ratings use
 `delivery × 0.40 + quality × 0.40 + service × 0.20`, rounded to two decimal
@@ -100,8 +111,9 @@ legal entity. Every mutation uses a local transaction and appends its Platform
 audit record in that transaction. Local personas are a teaching convenience,
 not production authentication.
 
-The schema is in `V07001__procurement_sourcing_and_orders.sql` and
-`V07002__supplier_return_reversals.sql`. The feature-to-rule-to-test matrix is `PC-001` through `PC-017` in
+The schema is in `V07001__procurement_sourcing_and_orders.sql`,
+`V07002__supplier_return_reversals.sql` and
+`V07003__receipt_matching_price_snapshots.sql`. The feature-to-rule-to-test matrix is `PC-001` through `PC-018` in
 `docs/business-rules.md`; see `docs/data-dictionary.md`,
 `docs/data-ownership.md`, `docs/module-dependencies.md`, and
 `docs/financial-postings.md` for ownership and integration boundaries.
@@ -172,7 +184,7 @@ Service and actual form tests cover collision, unchanged state and correction.
 
 ## Public boundary verification
 
-The database-backed `ProcurementServiceTest` matrix supplements PC-001–016:
+The database-backed `ProcurementServiceTest` matrix supplements PC-001–018:
 
 | Rules | Public behavior | Test |
 | --- | --- | --- |
@@ -184,11 +196,13 @@ The database-backed `ProcurementServiceTest` matrix supplements PC-001–016:
 | PC-001/015 | All seven search families validate input/page bounds, literal text and entity access; immutable detail/history reads preserve quantities | publicSearchAndDocumentReadsPreserveEntityScopeAndImmutableSnapshots |
 | PC-014/016 | Return reversal boundaries, exact/concurrent retries, restored allowance, history/audit and no-stock effects | supplierReturnReversalRestoresAllowanceAndPreservesOriginalRecord, concurrentSupplierReturnReversalRetriesPreserveOneEventAndQuantity |
 | PC-017 | Paged requisition/order detail submit and decision actions, viewer denial, and amount-limit enforcement | offPageRequisitionAndPurchaseOrderActionsRemainAdminAndLimitBound |
+| PC-018 | Receipt-time PO source price/currency/extension snapshots, safe source-key replay, currency hold, legacy unavailability, access isolation and rollback | receiptMatchingSnapshotKeepsPriceForEachPartialReceiptAndRetry, foreignCurrencyReceiptMatchingSnapshotIsHeldWithoutPostingEffects, receiptMatchingSnapshotEnforcesViewerAndEntityBoundaries, failedMultiLineReceiptRollsBackItsSnapshotsAndOrderQuantities, ProcurementReceiptSnapshotUpgradeTest |
 
-Each matrix test uses real public CRM/Catalog/Pricing/Platform fixtures and committed
-service transactions against a disposable Flyway/H2 database. The test context is
-recreated between these methods; no developer data or foreign-table writes are
-used to manufacture eligibility. Viewer denial first revokes the default new-entity
+The service-matrix tests use real public CRM/Catalog/Pricing/Platform fixtures and
+service transactions against a disposable Flyway/H2 database. The legacy-upgrade
+test separately creates a temporary file-backed V07002 database and restarts the
+context after V07003. No developer data or foreign-table writes are used to
+manufacture eligibility. Viewer denial first revokes the default new-entity
 membership through Platform's public API. A partial receipt/return read scenario
 retains gross received 2 and returned 1, with no Inventory movement or journal.
 

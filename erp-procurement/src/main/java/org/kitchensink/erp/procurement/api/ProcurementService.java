@@ -135,6 +135,21 @@ public interface ProcurementService {
                        String reference, LocalDate receivedOn, List<PurchaseReceiptLineRequest> lines);
     /** Reads a recorded receipt and its SKU snapshots. */
     PurchaseReceipt receipt(Actor actor, long entityId, long receiptId);
+    /**
+     * Reads immutable receipt-time source-price evidence for matching; this does not return an Inventory
+     * cost or authorize inventory/accounting posting. Only administrators may read the evidence. Legacy
+     * receipt lines remain UNAVAILABLE with null price/currency/extension fields; they are never inferred
+     * from the current purchase order.
+     *
+     * @param actor administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param receiptId recorded receipt
+     * @return receipt, supplier/order identity and immutable line snapshots; currency is null only when
+     *         every line is UNAVAILABLE
+     * @throws IllegalArgumentException if the receipt is not owned by the entity
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    PurchaseReceiptMatchingSnapshot receiptMatchingSnapshot(Actor actor, long entityId, long receiptId);
     /** Searches supplier receipts by reference, source key, order or status. */
     ProcurementPage<PurchaseReceipt> searchReceipts(Actor actor, long entityId, String text,
                                                      int page, int size);
