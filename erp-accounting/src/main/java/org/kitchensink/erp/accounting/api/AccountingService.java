@@ -43,6 +43,23 @@ public interface AccountingService {
     /** Reads one entity-owned journal with its immutable account and dimension snapshots. */
     JournalEntry journal(Actor actor, long entityId, long journalId);
 
+    /**
+     * Within an existing caller transaction, locks and returns an entity-owned source journal that is still
+     * {@code POSTED} and has neither a reversal origin nor a reversal link. The lock order is legal-entity row
+     * followed by journal row, matching {@link #reverseJournal(Actor, long, long, String, LocalDate, String)}.
+     * Keep the surrounding transaction open while relying on this currentness check; callers must preserve
+     * the same order when acquiring additional Accounting locks.
+     *
+     * @param actor administrator performing the guarded operation
+     * @param entityId owning legal entity
+     * @param journalId candidate source journal
+     * @return the locked journal snapshot, valid until the surrounding transaction completes
+     * @throws IllegalArgumentException if the journal is missing, belongs to another entity, is not posted,
+     *         or has a reversal link
+     * @throws SecurityException if the actor is not authorized to write
+     */
+    JournalEntry lockPostedSourceJournal(Actor actor, long entityId, long journalId);
+
     /** Searches journals by literal reference, source reference or description. */
     AccountingPage<JournalEntry> searchJournals(Actor actor, long entityId, String text,
                                                  JournalStatus status, int page, int size);
@@ -139,6 +156,8 @@ public interface AccountingService {
      * in an open Platform fiscal period and accounting close overlay. A journal
      * in a closed period may be reversed in a later open period without reopening
      * the original period. An identical retry returns the saved reversal.
+     * Lock order is legal-entity row followed by original journal row, matching
+     * {@link #lockPostedSourceJournal(Actor, long, long)}.
      *
      * @param actor        administrator requesting the correction
      * @param entityId     legal entity owning the original and reversal
