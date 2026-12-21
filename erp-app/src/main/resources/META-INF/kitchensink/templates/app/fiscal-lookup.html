@@ -16,7 +16,7 @@
   <div id="page-content" class="container py-4">
   <h1>Fiscal period lookup</h1>
   <p><a th:href="@{/}">Back to dashboard</a></p>
-  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p th:text="${'Entity: ' + shell.selectedEntity().code() + ' - ' + shell.selectedEntity().name()}"></p>
   <p th:text="${'Date: ' + date.toString()}"></p>
   <p th:if="${period == null}">No fiscal period covers this date.</p>
   <p th:if="${period != null}" th:text="${period.name() + ': ' + period.startsOn().toString() + ' to ' + period.endsOn().toString() + (period.closed() ? ' CLOSED' : ' OPEN')}"></p>

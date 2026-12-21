@@ -23,8 +23,6 @@ import org.kitchensink.erp.accounting.api.PeriodAmount;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.LegalEntity;
-import org.kitchensink.erp.platform.api.LocalPersona;
-import org.kitchensink.erp.platform.api.Notification;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -126,11 +124,11 @@ public class UiController {
                             @RequestParam(required = false) LocalDate asOf,
                             @RequestParam(required = false, defaultValue = "30d") String salesTrendPeriod,
                             HttpSession session, Model model) {
-        ShellContext context = shellContext(session);
-        addShellModel(context, model);
+        DashboardSelection context = dashboardSelection(session);
         model.addAttribute("timeZone", context.timeZone());
         model.addAttribute("viewedAt", AS_OF_FORMAT.format(ZonedDateTime.now(context.timeZone())));
-        model.addAttribute("recentNotifications", context.notifications().stream().limit(5).toList());
+        model.addAttribute("recentNotifications", platform.inbox(context.actor(), context.selectedEntity().id())
+                .stream().limit(5).toList());
         LocalDate reportAsOf = asOf == null ? LocalDate.now(context.timeZone()) : asOf;
         LocalDate reportStartsOn = startsOn == null ? reportAsOf.withDayOfYear(1) : startsOn;
         LocalDate reportEndsOn = endsOn == null ? reportAsOf : endsOn;
@@ -163,7 +161,7 @@ public class UiController {
         return "app/dashboard";
     }
 
-    private DashboardMetrics dashboardMetrics(ShellContext context, LocalDate asOf, SalesTrendPeriod trendPeriod) {
+    private DashboardMetrics dashboardMetrics(DashboardSelection context, LocalDate asOf, SalesTrendPeriod trendPeriod) {
         List<DashboardKpi> kpis = new ArrayList<>();
         List<String> notReported = new ArrayList<>();
         List<String> notAuthorized = new ArrayList<>();
@@ -179,7 +177,7 @@ public class UiController {
                 String.join(", ", notAuthorized), agingChart, salesTrend, inventoryCategories);
     }
 
-    private void addRevenueYtd(ShellContext context, LocalDate asOf, List<DashboardKpi> kpis,
+    private void addRevenueYtd(DashboardSelection context, LocalDate asOf, List<DashboardKpi> kpis,
                                List<String> notReported, List<String> notAuthorized) {
         Actor actor = context.actor();
         long entityId = context.selectedEntity().id();
@@ -219,7 +217,7 @@ public class UiController {
     }
 
 
-    private void addOpenOrders(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+    private void addOpenOrders(DashboardSelection context, List<DashboardKpi> kpis, List<String> notAuthorized) {
         try {
             long total = OPEN_ORDER_STATUSES.stream()
                     .mapToLong(status -> sales.searchOrders(context.actor(), context.selectedEntity().id(),
@@ -232,7 +230,7 @@ public class UiController {
         }
     }
 
-    private void addServiceTickets(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+    private void addServiceTickets(DashboardSelection context, List<DashboardKpi> kpis, List<String> notAuthorized) {
         try {
             long total = serviceTickets.ticketCountsByState(context.actor(), context.selectedEntity().id()).stream()
                     .filter(stateCount -> OPEN_SERVICE_TICKET_STATES.contains(stateCount.state()))
@@ -245,7 +243,7 @@ public class UiController {
         }
     }
 
-    private void addInventoryValue(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+    private void addInventoryValue(DashboardSelection context, List<DashboardKpi> kpis, List<String> notAuthorized) {
         try {
             BigDecimal value = inventory.valuation(context.actor(), context.selectedEntity().id(), null).totalValue();
             String currency = context.selectedEntity().currency();
@@ -257,7 +255,7 @@ public class UiController {
         }
     }
 
-    private ChartPresentation.CategoryBars addInventoryCategories(ShellContext context, List<String> notAuthorized) {
+    private ChartPresentation.CategoryBars addInventoryCategories(DashboardSelection context, List<String> notAuthorized) {
         try {
             return ChartPresentation.inventoryCategories("dashboard-inventory-categories", "Inventory by category",
                     context.selectedEntity().currency(), inventory.valuationByCategory(
@@ -268,7 +266,7 @@ public class UiController {
         }
     }
 
-    private ChartPresentation.AgingDonut addAgingReceivables(ShellContext context, LocalDate asOf,
+    private ChartPresentation.AgingDonut addAgingReceivables(DashboardSelection context, LocalDate asOf,
             List<DashboardKpi> kpis, List<String> notAuthorized) {
         try {
             var buckets = receivables.aging(context.actor(), context.selectedEntity().id(), asOf);
@@ -296,7 +294,7 @@ public class UiController {
         }
     }
 
-    private ChartPresentation.TrendChart addSalesTrend(ShellContext context, LocalDate asOf,
+    private ChartPresentation.TrendChart addSalesTrend(DashboardSelection context, LocalDate asOf,
             SalesTrendPeriod trendPeriod, List<String> notAuthorized) {
         try {
             LocalDate from = trendPeriod.from(asOf);
@@ -387,13 +385,11 @@ public class UiController {
 
     /**
      * Displays explicitly fictional examples of the reusable UI components.
-     * @param session the local persona and entity selection
      * @param model server-rendered page model
      * @return the component gallery view
      */
     @GetMapping("/ui-gallery")
-    public String gallery(HttpSession session, Model model) {
-        addShellModel(shellContext(session), model);
+    public String gallery(Model model) {
         model.addAttribute("galleryFieldErrors", List.of("Example validation message"));
         model.addAttribute("galleryCharts", ChartPresentation.galleryExamples());
         return "app/ui-gallery";
@@ -401,13 +397,11 @@ public class UiController {
 
     /**
      * Displays local product and provenance information.
-     * @param session the local persona and entity selection
      * @param model server-rendered page model
      * @return the about view
      */
     @GetMapping("/about")
-    public String about(HttpSession session, Model model) {
-        addShellModel(shellContext(session), model);
+    public String about(Model model) {
         model.addAttribute("correspondingSourceUrl", correspondingSourceUrl);
         return "app/about";
     }
@@ -423,74 +417,21 @@ public class UiController {
                 .body(new ClassPathResource("META-INF/kitchensink/LICENSE"));
     }
 
-    private void addShellModel(ShellContext context, Model model) {
-        model.addAttribute("actor", context.actor());
-        model.addAttribute("currentPersona", context.currentPersona());
-        model.addAttribute("selectedEntity", context.selectedEntity());
-        model.addAttribute("entities", context.entities());
-        model.addAttribute("personaChoices", context.personaChoices());
-        model.addAttribute("unreadCount", context.unreadCount());
-        model.addAttribute("shellError", context.error());
-        model.addAttribute("organization", context.organization());
-    }
-
-    private ShellContext shellContext(HttpSession session) {
-        String selectionError = null;
+    private DashboardSelection dashboardSelection(HttpSession session) {
         Object selectedPersona = session.getAttribute("persona");
-        Actor actor;
-        try {
-            actor = platform.localActor(selectedPersona instanceof String id ? id : "viewer");
-        } catch (IllegalArgumentException ex) {
-            session.setAttribute("persona", "viewer");
-            actor = platform.localActor("viewer");
-            selectionError = "The previously selected persona is no longer available; Viewer is selected.";
-        }
-
-        Object selectedEntityValue = session.getAttribute("entityId");
-        long entityId = selectedEntityValue instanceof Number number ? number.longValue() : 1L;
-        LegalEntity selectedEntity;
-        try {
-            selectedEntity = platform.legalEntity(actor, entityId);
-        } catch (SecurityException ex) {
-            entityId = 1L;
-            session.setAttribute("entityId", entityId);
-            selectedEntity = platform.legalEntity(actor, entityId);
-            selectionError = "The previously selected entity is no longer available; the default entity is selected.";
-        }
-
-        var entityPage = platform.searchLegalEntities(actor, "", 0, 10);
-        List<LegalEntity> entities = new ArrayList<>(entityPage.entries());
-        boolean selectedEntityIncluded = false;
-        for (LegalEntity entity : entities) {
-            if (entity.id() == selectedEntity.id()) {
-                selectedEntityIncluded = true;
-                break;
-            }
-        }
-        if (!selectedEntityIncluded) {
-            entities.add(selectedEntity);
-        }
-        var personaPage = platform.searchSelectablePersonas("", 0, 10);
-        List<LocalPersona> personaChoices = new ArrayList<>(personaPage.entries());
-        String actorId = actor.id();
-        if (personaChoices.stream().noneMatch(persona -> persona.id().equals(actorId))) {
-            personaChoices.add(platform.selectablePersona(actorId));
-        }
-        LocalPersona currentPersona = platform.selectablePersona(actorId);
-
+        Actor actor = platform.localActor(selectedPersona instanceof String id ? id : "viewer");
+        long entityId = selectedEntityId(session);
+        LegalEntity selectedEntity = platform.legalEntity(actor, entityId);
         ZoneId timeZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
-        List<Notification> notifications = platform.inbox(actor, entityId);
-        long unreadCount = notifications.stream().filter(notification -> notification.readAt() == null).count();
-        return new ShellContext(actor, currentPersona, selectedEntity, List.copyOf(entities),
-                List.copyOf(personaChoices), timeZone, notifications, unreadCount,
-                platform.organizationName(), selectionError);
+        return new DashboardSelection(actor, selectedEntity, timeZone);
     }
 
-    private record ShellContext(Actor actor, LocalPersona currentPersona, LegalEntity selectedEntity, List<LegalEntity> entities,
-                                List<LocalPersona> personaChoices, ZoneId timeZone,
-                                List<Notification> notifications, long unreadCount,
-                                String organization, String error) {
+    private static long selectedEntityId(HttpSession session) {
+        Object selectedEntityValue = session.getAttribute("entityId");
+        return selectedEntityValue instanceof Number number ? number.longValue() : 1L;
     }
+
+    private record DashboardSelection(Actor actor, LegalEntity selectedEntity, ZoneId timeZone) {}
 
     /** One source-backed KPI formatted for the dashboard's shared card fragment. */
     public record DashboardKpi(String title, String icon, String tone, String value, String trend,

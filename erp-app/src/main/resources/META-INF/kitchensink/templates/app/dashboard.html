@@ -2,19 +2,18 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
 <html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
-      th:replace="~{platform/layout :: legacyPage('Executive Dashboard', 'dashboard', ${actor}, ${currentPersona}, ${selectedEntity}, ${entities}, ${personaChoices}, ${unreadCount}, ~{::#page-content})}">
+      th:replace="~{platform/layout :: page('Executive Dashboard', ~{::#page-content})}">
 <head><title>Executive Dashboard · KitchenSink ERP</title></head>
 <body>
 <div id="page-content" class="ks-dashboard">
-  <div th:replace="~{platform/fragments/components :: alerts(${shellError}, null)}"></div>
   <section class="ks-dashboard-hero" aria-labelledby="dashboard-title">
     <div class="ks-dashboard-hero-copy">
-      <p class="ks-eyebrow" th:text="${'Welcome, ' + currentPersona.displayName()}">Welcome</p>
+      <p class="ks-eyebrow" th:text="${'Welcome, ' + shell.currentPersona().displayName()}">Welcome</p>
       <h1 id="dashboard-title" class="ks-dashboard-title">Executive Dashboard</h1>
       <p>A real-time view across sales, operations, finance, service and risk.</p>
       <div class="ks-dashboard-meta">
         <span><strong>Organization:</strong> <span th:text="${organization}">Organization</span></span>
-        <span><strong>Entity:</strong> <span th:text="${selectedEntity.name()}">Current legal entity</span></span>
+        <span><strong>Entity:</strong> <span th:text="${shell.selectedEntity().name()}">Current legal entity</span></span>
         <span><strong>Viewed at:</strong> <time th:text="${viewedAt}">Current time</time></span>
       </div>
     </div>
@@ -234,7 +233,7 @@
         <svg class="ks-icon ks-panel-icon" aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#tasks"></use></svg>
         <div>
           <h2 id="notifications-title">Recent Notifications</h2>
-          <p th:text="${'Local notices for ' + currentPersona.displayName() + ' in ' + selectedEntity.name()}">Local notifications</p>
+          <p th:text="${'Local notices for ' + shell.currentPersona().displayName() + ' in ' + shell.selectedEntity().name()}">Local notifications</p>
         </div>
         <a class="btn btn-outline-primary btn-sm" th:href="@{/notifications}">View all</a>
       </div>

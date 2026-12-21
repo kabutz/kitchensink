@@ -35,14 +35,14 @@
           <td th:text="${project.currency() + ' ' + request.budgetBefore() + ' + ' + request.budgetDelta() + ' / ' + request.requestedEndsOn()}">Requested</td>
           <td th:text="${request.status()}">SUBMITTED</td>
           <td>
-            <form method="post" th:if="${actor.role().name() == 'ADMIN' and request.status().name() == 'SUBMITTED'}"
+            <form method="post" th:if="${shell.actor().role().name() == 'ADMIN' and request.status().name() == 'SUBMITTED'}"
                   th:action="@{/projects/{projectId}/change-requests/{requestId}/resolve(projectId=${project.id()},requestId=${request.id()})}" class="d-grid gap-2">
               <input type="hidden" name="approve" value="true">
               <input class="form-control form-control-sm" name="resolutionNote" maxlength="500" placeholder="Approval note" required>
               <input class="form-control form-control-sm" name="idempotencyKey" maxlength="100" placeholder="Decision key" required>
               <button class="btn btn-sm btn-outline-primary" type="submit">Approve</button>
             </form>
-            <form method="post" th:if="${actor.role().name() == 'ADMIN' and request.status().name() == 'SUBMITTED'}"
+            <form method="post" th:if="${shell.actor().role().name() == 'ADMIN' and request.status().name() == 'SUBMITTED'}"
                   th:action="@{/projects/{projectId}/change-requests/{requestId}/resolve(projectId=${project.id()},requestId=${request.id()})}" class="d-grid gap-2 mt-2">
               <input type="hidden" name="approve" value="false">
               <input class="form-control form-control-sm" name="resolutionNote" maxlength="500" placeholder="Rejection note" required>
@@ -55,7 +55,7 @@
       </table>
     </div>
     <form method="post" th:action="@{/projects/{id}/change-requests(id=${project.id()})}" class="row g-3 mt-2"
-          th:if="${actor.role().name() == 'ADMIN'}">
+          th:if="${shell.actor().role().name() == 'ADMIN'}">
       <div class="col-md-2"><label class="form-label" for="change-reference">Request reference</label><input id="change-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
       <div class="col-md-3"><label class="form-label" for="change-reason">Reason</label><input id="change-reason" class="form-control" name="reason" maxlength="500" required></div>
       <div class="col-md-2"><label class="form-label" for="budget-delta">Budget delta (+/-)</label><input id="budget-delta" class="form-control" name="budgetDelta" type="number" step="0.01" required></div>
@@ -66,7 +66,7 @@
     <p class="small text-secondary mt-2">Only one request may be pending per project. The demo administrator role can submit and resolve requests; this slice does not enforce separation of duties.</p>
   </section>
 
-  <section class="ks-panel mb-4" aria-labelledby="cost-summary-title" th:if="${actor.role().name() == 'ADMIN'}">
+  <section class="ks-panel mb-4" aria-labelledby="cost-summary-title" th:if="${shell.actor().role().name() == 'ADMIN'}">
     <div class="ks-panel-heading"><div><h2 id="cost-summary-title">Budget and approved cost roll-up</h2>
       <p>Only immutable approved snapshots from Workforce are included; Projects does not create timesheets or expense claims.</p></div></div>
     <dl class="row mb-3">
@@ -104,11 +104,11 @@
           <td th:text="${task.reference() + ' — ' + task.name()}">Task</td><td th:text="${task.parentTaskId() == null ? '—' : task.parentTaskId()}">Parent</td>
           <td th:text="${task.startsOn() + ' – ' + task.endsOn()}">Dates</td><td class="text-end" th:text="${#numbers.formatDecimal(task.plannedHours(), 1, 2)}">0.00</td>
           <td th:text="${task.status()}">PLANNED</td><td>
-            <form method="post" th:if="${actor.role().name() == 'ADMIN' and task.status().name() == 'PLANNED'}"
+            <form method="post" th:if="${shell.actor().role().name() == 'ADMIN' and task.status().name() == 'PLANNED'}"
                   th:action="@{/projects/{projectId}/tasks/{taskId}/status(projectId=${project.id()},taskId=${task.id()})}">
               <input type="hidden" name="status" value="IN_PROGRESS"><button class="btn btn-sm btn-outline-primary" type="submit">Start</button>
             </form>
-            <form method="post" th:if="${actor.role().name() == 'ADMIN' and task.status().name() == 'IN_PROGRESS'}"
+            <form method="post" th:if="${shell.actor().role().name() == 'ADMIN' and task.status().name() == 'IN_PROGRESS'}"
                   th:action="@{/projects/{projectId}/tasks/{taskId}/status(projectId=${project.id()},taskId=${task.id()})}">
               <input type="hidden" name="status" value="COMPLETE"><button class="btn btn-sm btn-outline-primary" type="submit">Complete</button>
             </form>
@@ -136,7 +136,7 @@
     </div>
     <p class="text-secondary" th:if="${resourceAllocationsPage.hasNext()}">More allocations exist; use the Projects API to page through the full list.</p>
     <form method="post" th:action="@{/projects/{id}/resource-allocations(id=${project.id()})}" class="row g-3 mt-2"
-          th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries())}">
+          th:if="${shell.actor().role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries())}">
       <div class="col-md-2"><label class="form-label" for="allocation-reference">Allocation reference</label><input id="allocation-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
       <div class="col-md-3"><label class="form-label" for="allocation-task">Task</label><select class="form-select" id="allocation-task" name="taskId" required>
         <option th:each="task : ${tasksPage.entries()}" th:if="${task.status().name() != 'COMPLETE'}" th:value="${task.id()}" th:text="${task.reference() + ' — ' + task.name()}"></option>
@@ -156,7 +156,7 @@
     <ul class="list-group mb-3" th:if="${!#lists.isEmpty(dependencies)}">
       <li class="list-group-item" th:each="dependency : ${dependencies}" th:text="${'Task ' + dependency.predecessorTaskId() + ' → task ' + dependency.successorTaskId()}">Dependency</li>
     </ul>
-    <form method="post" th:action="@{/projects/{id}/dependencies(id=${project.id()})}" class="row g-3" th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries())}">
+    <form method="post" th:action="@{/projects/{id}/dependencies(id=${project.id()})}" class="row g-3" th:if="${shell.actor().role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries())}">
       <div class="col-md-5"><label class="form-label" for="predecessor">Predecessor</label><select class="form-select" id="predecessor" name="predecessorTaskId" required>
         <option th:each="task : ${tasksPage.entries()}" th:value="${task.id()}" th:text="${task.reference() + ' — ' + task.name()}"></option></select></div>
       <div class="col-md-5"><label class="form-label" for="successor">Successor</label><select class="form-select" id="successor" name="successorTaskId" required>
@@ -179,14 +179,14 @@
           <td><ul class="mb-0" th:if="${!#lists.isEmpty(milestoneTasks.get(milestone.id()))}">
             <li th:each="task : ${milestoneTasks.get(milestone.id())}" th:text="${task.reference() + ' — ' + task.status()}">Task</li>
           </ul><span th:if="${#lists.isEmpty(milestoneTasks.get(milestone.id()))}">No tasks linked</span></td>
-          <td><form method="post" th:if="${actor.role().name() == 'ADMIN' and milestone.status().name() == 'PLANNED'}"
+          <td><form method="post" th:if="${shell.actor().role().name() == 'ADMIN' and milestone.status().name() == 'PLANNED'}"
                     th:action="@{/projects/{projectId}/milestones/{milestoneId}/accept(projectId=${project.id()},milestoneId=${milestone.id()})}" class="d-grid gap-2">
             <input class="form-control form-control-sm" type="date" name="acceptedOn" aria-label="Acceptance date" required>
             <input class="form-control form-control-sm" name="acceptanceNote" maxlength="500" placeholder="Acceptance note" required>
             <input type="hidden" name="idempotencyKey" th:value="${'accept-' + milestone.id()}">
             <button class="btn btn-sm btn-outline-primary" type="submit">Accept</button>
           </form>
-          <form method="post" th:if="${actor.role().name() == 'ADMIN' and milestone.status().name() == 'ACCEPTED' and milestone.billingAmount().signum() > 0}"
+          <form method="post" th:if="${shell.actor().role().name() == 'ADMIN' and milestone.status().name() == 'ACCEPTED' and milestone.billingAmount().signum() > 0}"
                 th:action="@{/projects/{projectId}/milestones/{milestoneId}/billing-preview(projectId=${project.id()},milestoneId=${milestone.id()})}">
             <input type="hidden" name="idempotencyKey" th:value="${'preview-' + milestone.id()}">
             <button class="btn btn-sm btn-outline-secondary" type="submit">Capture preview</button>
@@ -194,7 +194,7 @@
         </tr></tbody>
       </table>
     </div>
-    <form method="post" th:action="@{/projects/{id}/milestones(id=${project.id()})}" class="row g-2 mt-3" th:if="${actor.role().name() == 'ADMIN'}">
+    <form method="post" th:action="@{/projects/{id}/milestones(id=${project.id()})}" class="row g-2 mt-3" th:if="${shell.actor().role().name() == 'ADMIN'}">
       <div class="col-md-2"><label class="form-label" for="milestone-reference">Reference</label><input id="milestone-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>
       <div class="col-md-4"><label class="form-label" for="milestone-name">Name</label><input id="milestone-name" class="form-control" name="name" maxlength="160" required></div>
       <div class="col-md-2"><label class="form-label" for="milestone-due">Due</label><input id="milestone-due" class="form-control" name="dueOn" type="date" required></div>
@@ -202,7 +202,7 @@
       <div class="col-md-2 align-self-end"><button class="btn btn-primary w-100" type="submit">Add milestone</button></div>
     </form>
     <form method="post" th:action="@{/projects/{id}/milestone-tasks(id=${project.id()})}" class="row g-2 mt-3"
-          th:if="${actor.role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries()) and !#lists.isEmpty(plannedMilestones)}">
+          th:if="${shell.actor().role().name() == 'ADMIN' and !#lists.isEmpty(tasksPage.entries()) and !#lists.isEmpty(plannedMilestones)}">
       <div class="col-md-5"><label class="form-label" for="milestone-link">Milestone</label><select class="form-select" id="milestone-link" name="milestoneId" required>
         <option th:each="milestone : ${plannedMilestones}" th:value="${milestone.id()}" th:text="${milestone.reference() + ' — ' + milestone.name()}"></option>
       </select></div>
@@ -229,7 +229,7 @@
     </div>
   </section>
 
-  <section class="ks-panel" aria-labelledby="new-task-title" th:if="${actor.role().name() == 'ADMIN'}">
+  <section class="ks-panel" aria-labelledby="new-task-title" th:if="${shell.actor().role().name() == 'ADMIN'}">
     <div class="ks-panel-heading"><div><h2 id="new-task-title">Add planned task</h2><p>Task dates must remain within the project and optional parent dates.</p></div></div>
     <form method="post" th:action="@{/projects/{id}/tasks(id=${project.id()})}" class="row g-3">
       <div class="col-md-3"><label class="form-label" for="task-reference">Reference</label><input id="task-reference" class="form-control" name="reference" maxlength="40" pattern="[A-Z0-9][A-Z0-9_-]*" required></div>

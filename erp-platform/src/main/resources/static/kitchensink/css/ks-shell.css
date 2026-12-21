@@ -143,6 +143,24 @@
   box-shadow: 0 0 18px rgb(var(--ks-tone-teal) / 14%);
 }
 
+.ks-nav-link-unavailable,
+.ks-nav-link-unavailable:hover {
+  cursor: not-allowed;
+  color: var(--ks-muted);
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+
+.ks-nav-unavailable {
+  margin-left: auto;
+  color: var(--ks-muted);
+  font-size: 0.6rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
 .ks-nav-link svg,
 .ks-nav-group > summary svg {
   width: 20px;
@@ -439,6 +457,7 @@ body.ks-sidebar-collapsed .ks-brand-copy,
 body.ks-sidebar-collapsed .ks-nav-label,
 body.ks-sidebar-collapsed .ks-nav-heading,
 body.ks-sidebar-collapsed .ks-sidebar-note,
+body.ks-sidebar-collapsed .ks-nav-unavailable,
 body.ks-sidebar-collapsed .ks-nav-group > summary::after {
   display: none;
 }
@@ -476,6 +495,7 @@ body.ks-sidebar-collapsed .ks-nav-group > .ks-nav-link {
   body:not(.ks-sidebar-expanded) .ks-nav-label,
   body:not(.ks-sidebar-expanded) .ks-nav-heading,
   body:not(.ks-sidebar-expanded) .ks-sidebar-note,
+  body:not(.ks-sidebar-expanded) .ks-nav-unavailable,
   body:not(.ks-sidebar-expanded) .ks-nav-group > summary::after {
     display: none;
   }

@@ -9,7 +9,7 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
   <style media="print">nav, .no-print { display: none; }</style></head>
-<body>  <div th:replace="~{platform/fragments/module-header :: moduleHeader}"></div>
+<body>
   <main id="page-main" tabindex="-1" class="container py-4">
   <nav class="no-print"><a th:href="@{/quotations/{id}(id=${quote.id()})}">Back to quote review</a></nav>
   <h1 th:text="${'Sales proposal ' + quote.reference()}"></h1>

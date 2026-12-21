@@ -16,7 +16,7 @@
   <div id="page-content" class="container py-4">
   <h1>Search fiscal periods</h1>
   <p><a th:href="@{/}">Back to dashboard</a></p>
-  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p th:text="${'Entity: ' + shell.selectedEntity().code() + ' - ' + shell.selectedEntity().name()}"></p>
   <form method="get" th:action="@{/fiscal-period/search}">
     <label for="text">Period name</label>
     <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">

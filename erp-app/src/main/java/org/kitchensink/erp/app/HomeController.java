@@ -78,44 +78,13 @@ public class HomeController {
                 || personaPage < 0 || personaPage > 1000) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid dashboard page.");
         }
-        Actor actor;
-        try {
-            actor = actor(session);
-        } catch (IllegalArgumentException ex) {
-            session.setAttribute("persona", "viewer");
-            actor = actor(session);
-            model.addAttribute("error", "The previously selected persona is no longer available; Viewer is selected.");
-        }
-        model.addAttribute("actor", actor);
-        model.addAttribute("currentPersona", platform.selectablePersona(actor.id()));
+        Actor actor = actor(session);
         var activePersonas = platform.searchSelectablePersonas("", 0, 10);
-        var personaChoices = new ArrayList<>(activePersonas.entries());
-        String actorId = actor.id();
-        if (personaChoices.stream().noneMatch(persona -> persona.id().equals(actorId))) {
-            personaChoices.add(platform.selectablePersona(actorId));
-        }
-        model.addAttribute("personaChoices", personaChoices);
         model.addAttribute("recipients", activePersonas.entries());
         model.addAttribute("morePersonas", activePersonas.hasNext());
         model.addAttribute("organization", platform.organizationName());
         long entityId = selectedEntityId(session);
-        LegalEntity selectedEntity;
-        try {
-            selectedEntity = platform.legalEntity(actor, entityId);
-        } catch (SecurityException ex) {
-            session.setAttribute("entityId", 1L);
-            entityId = 1L;
-            selectedEntity = platform.legalEntity(actor, entityId);
-            model.addAttribute("error", "The previously selected entity is no longer available; the default entity is selected.");
-        }
-        model.addAttribute("selectedEntity", selectedEntity);
         var entityPage = platform.searchLegalEntities(actor, "", 0, 10);
-        var entityChoices = new ArrayList<>(entityPage.entries());
-        long chosenEntityId = selectedEntity.id();
-        if (entityChoices.stream().noneMatch(entity -> entity.id() == chosenEntityId)) {
-            entityChoices.add(selectedEntity);
-        }
-        model.addAttribute("entities", entityChoices);
         model.addAttribute("moreEntities", entityPage.hasNext());
         model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
         int entityPageSize = platform.entityPageSize(actor, entityId);
@@ -130,7 +99,6 @@ public class HomeController {
         model.addAttribute("unitPage", unitPage);
         var inbox = platform.inbox(actor, entityId);
         model.addAttribute("inbox", inbox);
-        model.addAttribute("unreadCount", inbox.stream().filter(notification -> notification.readAt() == null).count());
         var fiscalResult = platform.searchFiscalPeriods(actor, entityId, "", FiscalPeriodStatus.ALL, fiscalPage, entityPageSize);
         model.addAttribute("fiscalPeriods", fiscalResult.entries());
         model.addAttribute("fiscalHasNext", fiscalResult.hasNext());
@@ -314,7 +282,6 @@ public class HomeController {
             Actor actor = actor(session);
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.searchLocalPersonas(actor, text, LocalPersonaStatus.ACTIVE, page, 10));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -344,8 +311,6 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.searchLocations(actor, entityId, text, status, page,
                     platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
-            model.addAttribute("actor", actor);
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -376,8 +341,6 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.searchOrganizationUnits(actor, entityId, text, status, page,
                     platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
-            model.addAttribute("actor", actor);
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -408,7 +371,6 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.searchFiscalPeriods(actor, entityId, text, status, page,
                     platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -437,7 +399,6 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.searchNumberSeries(actor, entityId, text, page,
                     platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
         } catch (IllegalArgumentException ex) {
@@ -461,7 +422,6 @@ public class HomeController {
             Actor actor = actor(session);
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.configurationSnapshots(actor, entityId, page, platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
@@ -512,7 +472,6 @@ public class HomeController {
             Actor actor = actor(session);
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.configurationReadinessHistory(actor, entityId, status, page, platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
@@ -570,7 +529,6 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             model.addAttribute("result", platform.searchJobExecutionFailures(actor, entityId, referenceText, jobType, page,
                     platform.entityPageSize(actor, entityId)));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
@@ -596,7 +554,6 @@ public class HomeController {
         try {
             Actor actor = actor(session);
             long entityId = selectedEntityId(session);
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("period", platform.fiscalPeriodOn(actor, entityId, date).orElse(null));
             model.addAttribute("date", date);
         } catch (SecurityException ex) {
@@ -625,9 +582,7 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             int pageSize = platform.entityPageSize(actor, entityId);
             model.addAttribute("result", platform.searchAttachments(actor, entityId, text, status, page, pageSize));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
-            model.addAttribute("actor", actor);
             model.addAttribute("locations", platform.searchLocations(actor, entityId, "", LocationStatus.ALL, 0, pageSize).entries());
         } catch (SecurityException ex) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
@@ -661,9 +616,7 @@ public class HomeController {
             long entityId = selectedEntityId(session);
             int pageSize = platform.entityPageSize(actor, entityId);
             model.addAttribute("result", platform.searchLocationAttachments(actor, entityId, id, text, status, page, pageSize));
-            model.addAttribute("selectedEntity", platform.legalEntity(actor, entityId));
             model.addAttribute("timeZone", ZoneId.of(platform.entityTimeZone(actor, entityId)));
-            model.addAttribute("actor", actor);
             model.addAttribute("locations", platform.searchLocations(actor, entityId, "", LocationStatus.ALL, 0, pageSize).entries());
             model.addAttribute("locationFilter", id);
         } catch (SecurityException ex) {
