@@ -11,8 +11,11 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.DateTimeException;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Currency;
@@ -38,6 +41,7 @@ import org.kitchensink.erp.pricing.api.PricingQuoteLineRequest;
 import org.kitchensink.erp.pricing.api.PricingQuoteRequest;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingTaxRule;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 import org.kitchensink.erp.quotations.api.Quotation;
 import org.kitchensink.erp.quotations.api.QuotationConversion;
 import org.kitchensink.erp.quotations.api.QuotationConversionLine;
@@ -60,6 +64,7 @@ import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesOrderSummary;
 import org.kitchensink.erp.sales.api.SalesPage;
+import org.kitchensink.erp.sales.api.SalesQuoteConversionSummary;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
 import org.kitchensink.erp.sales.api.SalesReservation;
 import org.kitchensink.erp.sales.api.SalesReturnAuthorization;
@@ -71,6 +76,7 @@ import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -450,6 +456,90 @@ public final class JdbcSalesService implements SalesService {
             dailyCounts.add(new SalesOrderDayCount(day, countsByDay.getOrDefault(day, 0L)));
         }
         return List.copyOf(dailyCounts);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<SalesQuoteConversionSummary> quoteConversionSummary(Actor actor, long entityId,
+                                                                     List<AcceptedQuotation> acceptedQuotes,
+                                                                     Instant asOf) {
+        authorizeRead(actor, entityId);
+        if (acceptedQuotes == null || acceptedQuotes.size() > MAX_SIZE || asOf == null) {
+            throw new IllegalArgumentException("A conversion summary needs a cutoff and no more than 100 quotes.");
+        }
+        Set<Long> quoteIds = new HashSet<>();
+        List<Instant> windowEnds = new ArrayList<>(acceptedQuotes.size());
+        for (AcceptedQuotation acceptedQuote : acceptedQuotes) {
+            Instant windowEnd = quoteObservationWindowEnd(acceptedQuote);
+            if (!quoteIds.add(acceptedQuote.quoteId())) {
+                throw new IllegalArgumentException("A conversion summary can include each quote only once.");
+            }
+            windowEnds.add(windowEnd);
+        }
+        if (acceptedQuotes.isEmpty()) {
+            return List.of();
+        }
+
+        StringBuilder query = new StringBuilder();
+        List<Object> arguments = new ArrayList<>(acceptedQuotes.size() * 6);
+        for (int index = 0; index < acceptedQuotes.size(); index++) {
+            if (index > 0) {
+                query.append(" UNION ALL ");
+            }
+            AcceptedQuotation acceptedQuote = acceptedQuotes.get(index);
+            query.append("SELECT ").append(index).append(" AS input_order, EXISTS (SELECT 1 FROM sales_order o ")
+                    .append("WHERE o.entity_id = ? AND o.source_type = 'QUOTE' AND o.quotation_id = ? ")
+                    .append("AND o.quotation_revision = ? AND o.quotation_conversion_id IS NOT NULL ")
+                    .append("AND o.created_at >= ? AND o.created_at < ? AND o.created_at <= ?) AS has_order");
+            arguments.add(entityId);
+            arguments.add(acceptedQuote.quoteId());
+            arguments.add(acceptedQuote.revisionNumber());
+            arguments.add(acceptedQuote.acceptedAt().atOffset(ZoneOffset.UTC));
+            arguments.add(windowEnds.get(index).atOffset(ZoneOffset.UTC));
+            arguments.add(asOf.atOffset(ZoneOffset.UTC));
+        }
+        query.append(" ORDER BY input_order");
+        List<Boolean> matches = jdbc.query(query.toString(),
+                (rs, row) -> rs.getBoolean("has_order"), arguments.toArray());
+        if (matches.size() != acceptedQuotes.size()) {
+            throw new IllegalStateException("Sales did not return one conversion result per accepted quote.");
+        }
+        List<SalesQuoteConversionSummary> summaries = new ArrayList<>(acceptedQuotes.size());
+        for (int index = 0; index < acceptedQuotes.size(); index++) {
+            AcceptedQuotation acceptedQuote = acceptedQuotes.get(index);
+            summaries.add(new SalesQuoteConversionSummary(acceptedQuote.quoteId(),
+                    acceptedQuote.revisionNumber(), acceptedQuote.acceptedAt(), matches.get(index)));
+        }
+        return List.copyOf(summaries);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public SalesPage<SalesOrder> quoteConversionOrders(Actor actor, long entityId,
+                                                        AcceptedQuotation acceptedQuote, Instant asOf,
+                                                        int page, int size) {
+        authorizeRead(actor, entityId);
+        Instant windowEnd = quoteObservationWindowEnd(acceptedQuote);
+        if (asOf == null) {
+            throw new IllegalArgumentException("Conversion-order observation cutoff is required.");
+        }
+        validateSearch(null, page, size);
+        String matchingOrders = "FROM sales_order o WHERE o.entity_id = ? AND o.source_type = 'QUOTE' "
+                + "AND o.quotation_id = ? AND o.quotation_revision = ? "
+                + "AND o.quotation_conversion_id IS NOT NULL AND o.created_at >= ? "
+                + "AND o.created_at < ? AND o.created_at <= ?";
+        List<Object> filterArguments = List.of(entityId, acceptedQuote.quoteId(), acceptedQuote.revisionNumber(),
+                acceptedQuote.acceptedAt().atOffset(ZoneOffset.UTC), windowEnd.atOffset(ZoneOffset.UTC),
+                asOf.atOffset(ZoneOffset.UTC));
+        Long total = jdbc.queryForObject("SELECT COUNT(*) " + matchingOrders, Long.class,
+                filterArguments.toArray());
+        List<Object> pageArguments = new ArrayList<>(filterArguments);
+        pageArguments.add(size + 1);
+        pageArguments.add((long) page * size);
+        List<Long> ids = jdbc.queryForList("SELECT o.id " + matchingOrders
+                        + " ORDER BY o.created_at ASC, o.id ASC LIMIT ? OFFSET ?",
+                Long.class, pageArguments.toArray());
+        return orderPage(actor, entityId, ids, total == null ? 0 : total, page, size);
     }
 
     @Override
@@ -1395,6 +1485,24 @@ public final class JdbcSalesService implements SalesService {
                 (rs, row) -> rs.getLong(1), entityId, orderId);
         if (ids.isEmpty()) {
             throw new IllegalArgumentException("Sales order not found.");
+        }
+    }
+
+    /** Calculates the exclusive end of an accepted quote's 30-elapsed-day observation window.
+     * @param acceptedQuote source quote with a positive identifier, revision and acceptance instant
+     * @return the exclusive observation-window end instant
+     * @throws IllegalArgumentException if the accepted quote is incomplete or its window overflows
+     */
+    private static Instant quoteObservationWindowEnd(AcceptedQuotation acceptedQuote) {
+        if (acceptedQuote == null || acceptedQuote.quoteId() < 1 || acceptedQuote.revisionNumber() < 1
+                || acceptedQuote.acceptedAt() == null) {
+            throw new IllegalArgumentException("A positive quote ID, revision and acceptance instant are required.");
+        }
+        try {
+            return acceptedQuote.acceptedAt().plus(Duration.ofDays(30));
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Accepted quote is outside the supported 30-day observation range.",
+                    ex);
         }
     }
 

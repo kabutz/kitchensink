@@ -8,7 +8,9 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -30,6 +32,7 @@ import org.kitchensink.erp.pricing.api.PricingQuoteRequest;
 import org.kitchensink.erp.pricing.api.PricingQuoteResult;
 import org.kitchensink.erp.pricing.api.PricingPriceBook;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 import org.kitchensink.erp.quotations.api.Quotation;
 import org.kitchensink.erp.quotations.api.QuotationAlternative;
 import org.kitchensink.erp.quotations.api.QuotationConversion;
@@ -48,6 +51,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC-backed quote workflows with immutable revision and acceptance snapshots. */
@@ -236,6 +240,37 @@ public class JdbcQuotationService implements QuotationService {
         List<Quotation> entries = ids.stream().map(id -> quote(actor, entityId, id)).toList();
         return new QuotationPage<>(entries, page, size, total == null ? 0 : total,
                 (long) (page + 1) * size < (total == null ? 0 : total));
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public QuotationPage<AcceptedQuotation> acceptedQuotes(Actor actor, long entityId,
+                                                             Instant acceptedFromInclusive,
+                                                             Instant acceptedBeforeExclusive,
+                                                             int page, int size) {
+        authorizeRead(actor, entityId);
+        validateAcceptedQuotePage(acceptedFromInclusive, acceptedBeforeExclusive, page, size);
+        String cohortTables = "FROM quotation_acceptance a JOIN quotation_quote q "
+                + "ON q.entity_id = a.entity_id AND q.id = a.quote_id "
+                + "JOIN quotation_revision r ON r.entity_id = a.entity_id AND r.quote_id = a.quote_id "
+                + "AND r.revision_number = a.revision_number JOIN quotation_history h "
+                + "ON h.entity_id = a.entity_id AND h.quote_id = a.quote_id "
+                + "AND h.revision_number = a.revision_number AND h.status = ? "
+                + "WHERE a.entity_id = ? AND h.changed_at >= ? AND h.changed_at < ?";
+        List<Object> rangeArguments = List.of(QuotationStatus.ACCEPTED.name(), entityId,
+                acceptedFromInclusive.atOffset(ZoneOffset.UTC), acceptedBeforeExclusive.atOffset(ZoneOffset.UTC));
+        Long total = jdbc.queryForObject("SELECT COUNT(*) " + cohortTables, Long.class, rangeArguments.toArray());
+        List<Object> pageArguments = new ArrayList<>(rangeArguments);
+        pageArguments.add(size);
+        pageArguments.add((long) page * size);
+        List<AcceptedQuotation> entries = jdbc.query("SELECT a.quote_id, q.reference, a.revision_number, "
+                        + "h.changed_at, r.currency, a.accepted_total " + cohortTables
+                        + " ORDER BY h.changed_at ASC, a.quote_id ASC LIMIT ? OFFSET ?",
+                (rs, row) -> new AcceptedQuotation(rs.getLong("quote_id"), rs.getString("reference"),
+                        rs.getInt("revision_number"), rs.getTimestamp("changed_at").toInstant(),
+                        rs.getString("currency"), rs.getBigDecimal("accepted_total")), pageArguments.toArray());
+        long matching = total == null ? 0 : total;
+        return new QuotationPage<>(entries, page, size, matching, (long) (page + 1) * size < matching);
     }
 
     @Override
@@ -892,6 +927,14 @@ public class JdbcQuotationService implements QuotationService {
     private static void paging(String text, int page, int size) {
         if (text == null || text.length() > 100 || page < 0 || page > 1000 || size < 1 || size > 100) {
             throw new IllegalArgumentException("Invalid quotation search or paging input.");
+        }
+    }
+
+    private static void validateAcceptedQuotePage(Instant fromInclusive, Instant beforeExclusive,
+                                                  int page, int size) {
+        if (fromInclusive == null || beforeExclusive == null || !beforeExclusive.isAfter(fromInclusive)
+                || page < 0 || page > 1000 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Accepted-quote range must be ordered and paging must be bounded.");
         }
     }
 
