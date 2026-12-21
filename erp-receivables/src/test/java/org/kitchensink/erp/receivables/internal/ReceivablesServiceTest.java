@@ -46,6 +46,7 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
@@ -233,6 +234,68 @@ class ReceivablesServiceTest {
                 "AR-SHIPPING-PAY-KEY-" + suffix, accountId, new BigDecimal("90.00"), "EUR", DATE);
         receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("90.00"));
         assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+    }
+
+    /** Captured checkout line amounts must not be rebuilt from the undiscounted Sales order price. */
+    @Test
+    void salesInvoiceUsesCapturedCheckoutLineAmountsWithShipping() {
+        ShippedOrder shipped = shippedOrder(BigDecimal.ONE, new BigDecimal("44.00"));
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("2.80"),
+                new BigDecimal("0.56"), new BigDecimal("3.36"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        String reference = "AR-CHECKOUT-" + suffix;
+        String sourceKey = "AR-CHECKOUT-KEY-" + suffix;
+        var lines = List.of(new ReceivableSalesInvoiceLine(1, BigDecimal.ONE, shipped.shipmentId(),
+                new BigDecimal("35.00"), new BigDecimal("7.00"), new BigDecimal("42.00")));
+        long invoiceId = receivables.createSalesInvoiceWithCapturedLineAmounts(ADMIN, 1,
+                reference, sourceKey, shipped.orderId(), DATE, lines, shipping);
+        assertEquals(invoiceId, receivables.createSalesInvoiceWithCapturedLineAmounts(ADMIN, 1,
+                reference, sourceKey, shipped.orderId(), DATE, lines, shipping));
+
+        var draft = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(new BigDecimal("37.80"), draft.netAmount());
+        assertEquals(new BigDecimal("7.56"), draft.taxAmount());
+        assertEquals(new BigDecimal("45.36"), draft.grossAmount());
+        assertEquals(new BigDecimal("35.00"), draft.lines().getFirst().netAmount());
+        assertEquals(new BigDecimal("7.00"), draft.lines().getFirst().taxAmount());
+        assertEquals(new BigDecimal("42.00"), draft.lines().getFirst().grossAmount());
+
+        var changedLine = new ReceivableSalesInvoiceLine(1, BigDecimal.ONE, shipped.shipmentId(),
+                new BigDecimal("36.00"), new BigDecimal("7.20"), new BigDecimal("43.20"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference, sourceKey, shipped.orderId(), DATE, List.of(changedLine), shipping));
+        var changedShipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("3.00"),
+                new BigDecimal("0.60"), new BigDecimal("3.60"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference, sourceKey, shipped.orderId(), DATE, lines, changedShipping));
+        var unbalancedLine = new ReceivableSalesInvoiceLine(1, BigDecimal.ONE, shipped.shipmentId(),
+                new BigDecimal("35.00"), new BigDecimal("7.00"), new BigDecimal("42.01"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference + "-UNBALANCED", sourceKey + "-UNBALANCED", shipped.orderId(),
+                DATE, List.of(unbalancedLine), shipping));
+        var overbilledLine = new ReceivableSalesInvoiceLine(1, new BigDecimal("2"), shipped.shipmentId(),
+                new BigDecimal("35.00"), new BigDecimal("7.00"), new BigDecimal("42.00"));
+        assertThrows(IllegalArgumentException.class, () -> receivables.createSalesInvoiceWithCapturedLineAmounts(
+                ADMIN, 1, reference + "-OVERBILL", sourceKey + "-OVERBILL", shipped.orderId(),
+                DATE, List.of(overbilledLine), shipping));
+
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        var trialBalance = accounting.trialBalance(VIEWER, 1, DATE);
+        assertEquals(new BigDecimal("45.36"), trialBalance.stream()
+                .filter(row -> row.accountCode().equals("1100")).findFirst().orElseThrow().debitBalance());
+        assertEquals(new BigDecimal("37.80"), trialBalance.stream()
+                .filter(row -> row.accountId() == accounting.requireMappedAccount(VIEWER, 1,
+                        AccountRole.REVENUE).id()).findFirst().orElseThrow().creditBalance());
+        assertEquals(new BigDecimal("7.56"), trialBalance.stream()
+                .filter(row -> row.accountId() == accounting.requireMappedAccount(VIEWER, 1,
+                        AccountRole.OUTPUT_VAT).id()).findFirst().orElseThrow().creditBalance());
+        long paymentId = receivables.recordPayment(ADMIN, 1, "AR-CHECKOUT-PAY-" + suffix,
+                "AR-CHECKOUT-PAY-KEY-" + suffix, accountId, new BigDecimal("45.36"), "EUR", DATE);
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, new BigDecimal("45.36"));
+        assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(ReceivablePaymentStatus.ALLOCATED, receivables.payment(VIEWER, 1, paymentId).status());
     }
 
     /** Captured inclusive tax is retained; every shipping field participates in the source retry identity. */
