@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Subscription billing job', ~{::#page-content})}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Subscription billing job | KitchenSink ERP</title></head>
+<body>
+<main id="page-content" class="container-fluid py-4">
+  <nav class="mb-3"><a th:href="@{/workflow/jobs}">Workflow jobs</a> ·
+    <a th:href="@{/workflow/jobs/subscription-billing}">Subscription billing batches</a></nav>
+  <div th:replace="~{platform/fragments/components :: pageHeader('Subscription billing job',
+       'Persisted invoice outcomes and append-only execution history.', 'Workflow jobs')}"></div>
+  <div th:replace="~{platform/fragments/components :: alerts(${error}, ${message})}"></div>
+  <dl class="row"><dt class="col-sm-3">Job ID</dt><dd class="col-sm-9" th:text="${subscriptionJob.id()}"></dd>
+    <dt class="col-sm-3">State</dt><dd class="col-sm-9">
+      <span th:replace="~{platform/fragments/components :: statusBadge(${subscriptionJob.state()}, ${subscriptionJob.state().name() == 'COMPLETED' ? 'success' : subscriptionJob.state().name() == 'PARTIAL' ? 'warning' : subscriptionJob.state().name() == 'FAILED' ? 'danger' : 'neutral'})}"></span>
+    </dd>
+    <dt class="col-sm-3">Request key</dt><dd class="col-sm-9" th:text="${subscriptionJob.requestKey()}"></dd>
+    <dt class="col-sm-3">Items</dt><dd class="col-sm-9" th:text="${subscriptionJob.totalItems()}"></dd>
+    <dt class="col-sm-3">Invoiced / no charge / failed</dt>
+    <dd class="col-sm-9" th:text="${subscriptionJob.invoicedItems() + ' / ' + subscriptionJob.noChargeItems() + ' / ' + subscriptionJob.failedItems()}"></dd>
+    <dt class="col-sm-3">Created / updated</dt>
+    <dd class="col-sm-9" th:text="${subscriptionJob.createdAt() + ' / ' + subscriptionJob.updatedAt()}"></dd></dl>
+  <h2>Persisted item outcomes</h2>
+  <div class="table-responsive"><table class="table table-sm table-striped">
+    <thead><tr><th scope="col">Item</th><th scope="col">Preview</th><th scope="col">Status</th>
+      <th scope="col">Country / category</th><th scope="col">Invoice</th><th scope="col">Attempts</th>
+      <th scope="col">Failure</th><th scope="col">Updated</th></tr></thead>
+    <tbody><tr th:each="item : ${subscriptionJob.items()}">
+      <td th:text="${item.itemNumber()}"></td><td th:text="${item.previewId()}"></td>
+      <td><span th:replace="~{platform/fragments/components :: statusBadge(${item.state()}, ${item.state().name() == 'INVOICED' ? 'success' : item.state().name() == 'NO_CHARGE' ? 'info' : item.state().name() == 'FAILED' ? 'danger' : 'warning'})}"></span></td>
+      <td th:text="${item.countryCode() == null ? '—' : item.countryCode() + ' / ' + item.taxCategoryCode()}"></td>
+      <td th:text="${item.invoiceId() == null ? '—' : item.invoiceId()}"></td>
+      <td th:text="${item.attempts()}"></td><td th:text="${item.failureMessage()}"></td>
+      <td th:text="${item.updatedAt()}"></td>
+    </tr></tbody>
+  </table></div>
+  <h2 class="mt-4">Append-only history</h2>
+  <div class="table-responsive"><table class="table table-sm">
+    <thead><tr><th scope="col">Sequence</th><th scope="col">Item</th><th scope="col">Event</th>
+      <th scope="col">Transition</th><th scope="col">Detail</th><th scope="col">Administrator</th>
+      <th scope="col">Time</th></tr></thead>
+    <tbody><tr th:each="entry : ${subscriptionJob.history()}">
+      <td th:text="${entry.sequence()}"></td><td th:text="${entry.itemNumber() == null ? 'Job' : entry.itemNumber()}"></td>
+      <td th:text="${entry.eventType()}"></td><td th:text="${entry.fromState() + ' → ' + entry.toState()}"></td>
+      <td th:text="${entry.detail()}"></td><td th:text="${entry.actorId()}"></td><td th:text="${entry.occurredAt()}"></td>
+    </tr></tbody>
+  </table></div>
+  <form th:if="${recoverable}" class="mt-3" method="post"
+        th:action="@{/workflow/jobs/subscription-billing/{id}/recover(id=${subscriptionJob.id()})}">
+    <input type="hidden" th:name="${_csrf.parameterName}" th:value="${_csrf.token}">
+    <label class="form-check-label"><input class="form-check-input" type="checkbox" name="confirmed" value="true" required>
+      Confirm retry of unfinished items only</label>
+    <button class="btn btn-outline-primary ms-2" type="submit">Recover job</button>
+  </form>
+  <p th:unless="${recoverable}" class="text-body-secondary">No unfinished items can be recovered.</p>
+</main>
+</body>
+</html>

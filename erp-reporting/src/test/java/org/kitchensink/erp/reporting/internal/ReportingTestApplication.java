@@ -20,7 +20,7 @@ import org.springframework.context.annotation.Primary;
 @SpringBootConfiguration
 @EnableAutoConfiguration
 @Import({PlatformConfiguration.class, CrmConfiguration.class, AccountingConfiguration.class,
-        ProjectsConfiguration.class, ReportingTestSupportConfiguration.class})
+        ProjectsConfiguration.class, ReportingTestSupportConfiguration.class, ReportingTestShellContextAdvice.class})
 public class ReportingTestApplication {
     /** Creates the reporting integration-test application. */
     public ReportingTestApplication() {}

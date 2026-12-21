@@ -56,18 +56,18 @@
           <td th:text="${item.categoryCode()}"></td>
           <td th:text="${item.available() + ' ' + item.unitCode()}"></td>
           <td>
-            <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart}" class="d-inline-flex gap-2">
+            <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart}" class="d-inline-flex gap-2">
               <input type="hidden" name="skuId" th:value="${item.skuId()}">
               <label class="visually-hidden" th:for="${'qty-' + item.skuId()}">Quantity for this product</label>
               <input class="form-control form-control-sm" style="max-width: 7rem" type="number" min="0.001" max="999.999"
                      step="0.001" name="quantity" value="1.000" th:id="${'qty-' + item.skuId()}" required>
               <button class="btn btn-sm btn-primary" type="submit">Set cart quantity</button>
             </form>
-            <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/wishlist}" class="d-inline">
+            <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/wishlist}" class="d-inline">
               <input type="hidden" name="skuId" th:value="${item.skuId()}">
               <button class="btn btn-sm btn-outline-secondary" type="submit">Save to wish list</button>
             </form>
-            <span th:if="${actor.role().name() != 'ADMIN'}" class="text-secondary">Read-only local persona</span>
+            <span th:if="${shell.actor().role().name() != 'ADMIN'}" class="text-secondary">Read-only local persona</span>
           </td>
         </tr>
         </tbody>
@@ -93,7 +93,7 @@
           <td th:text="${line.item().name()}"></td>
           <td th:text="${line.quantity() + ' ' + line.item().unitCode()}"></td>
           <td th:text="${line.item().available() + ' ' + line.item().unitCode()}"></td>
-          <td><form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart/remove}">
+          <td><form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/cart/remove}">
             <input type="hidden" name="skuId" th:value="${line.item().skuId()}">
             <button class="btn btn-sm btn-outline-danger" type="submit">Remove</button>
           </form></td>
@@ -101,7 +101,7 @@
         </tbody>
       </table>
     </div>
-    <form th:if="${actor.role().name() == 'ADMIN' and !cart.lines().isEmpty() and !priceBooks.isEmpty()}"
+    <form th:if="${shell.actor().role().name() == 'ADMIN' and !cart.lines().isEmpty() and !priceBooks.isEmpty()}"
           method="get" th:action="@{/storefront/checkout}" class="row g-3">
       <div class="col-md-4">
         <label class="form-label" for="priceBook">B2C price book</label>
@@ -128,7 +128,7 @@
       </div>
       <div class="col-12"><button class="btn btn-primary" type="submit">Review authoritative quote</button></div>
     </form>
-    <p th:if="${actor.role().name() == 'ADMIN' and !cart.lines().isEmpty() and priceBooks.isEmpty()}"
+    <p th:if="${shell.actor().role().name() == 'ADMIN' and !cart.lines().isEmpty() and priceBooks.isEmpty()}"
        class="alert alert-warning">No active B2C price book is configured. No price is shown until Pricing is configured.</p>
   </section>
 
@@ -138,7 +138,7 @@
     <ul th:if="${!wishlist.isEmpty()}">
       <li th:each="item : ${wishlist}">
         <a th:href="@{/storefront/products/{id}(id=${item.skuId()})}" th:text="${item.sku() + ' — ' + item.name()}"></a>
-        <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/wishlist/remove}" class="d-inline">
+        <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/storefront/wishlist/remove}" class="d-inline">
           <input type="hidden" name="skuId" th:value="${item.skuId()}">
           <button class="btn btn-sm btn-link" type="submit">Remove</button>
         </form>

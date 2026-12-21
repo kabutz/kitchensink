@@ -3,11 +3,10 @@
 package org.kitchensink.erp.storefront.web;
 
 import jakarta.servlet.http.HttpSession;
+import java.time.Clock;
+import java.time.LocalDate;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.foundation.api.Actor;
-import org.kitchensink.erp.platform.api.LegalEntity;
-import org.kitchensink.erp.platform.api.LocalPersona;
-import org.kitchensink.erp.platform.api.Notification;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
@@ -25,10 +24,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.time.Clock;
-import java.time.LocalDate;
 
 /** Renders the public-looking local catalog, basket, checkout simulation and history. */
 @Controller
@@ -77,7 +72,6 @@ public class StorefrontController {
             long entityId = entityId(session);
             int size = platform.entityPageSize(actor, entityId);
             var products = storefront.searchProducts(actor, entityId, text, familyCode, categoryCode, page, size);
-            addShellModel(actor, entityId, model);
             model.addAttribute("entityId", entityId);
             model.addAttribute("text", text);
             model.addAttribute("familyCode", familyCode);
@@ -113,7 +107,6 @@ public class StorefrontController {
         try {
             Actor actor = actor(session);
             long entityId = entityId(session);
-            addShellModel(actor, entityId, model);
             model.addAttribute("item", storefront.product(actor, entityId, skuId));
             return "storefront/product";
         } catch (IllegalArgumentException ex) {
@@ -147,7 +140,6 @@ public class StorefrontController {
                     ? platform.legalEntity(actor, entityId).currency() : targetCurrency;
             var quote = storefront.previewCart(actor, entityId, accountId, priceBookId, couponCode,
                     currency, countryCode, LocalDate.now(clock));
-            addShellModel(actor, entityId, model);
             model.addAttribute("quote", quote);
             model.addAttribute("accountId", accountId);
             model.addAttribute("priceBookId", priceBookId);
@@ -209,7 +201,6 @@ public class StorefrontController {
             Actor actor = actor(session);
             long entityId = entityId(session);
             int size = platform.entityPageSize(actor, entityId);
-            addShellModel(actor, entityId, model);
             model.addAttribute("page", page);
             model.addAttribute("checkouts", storefront.searchCheckouts(actor, entityId, page, size));
             return "storefront/orders";
@@ -302,26 +293,6 @@ public class StorefrontController {
         return entity instanceof Long id ? id : 1L;
     }
 
-    private void addShellModel(Actor actor, long entityId, Model model) {
-        LegalEntity selectedEntity = platform.legalEntity(actor, entityId);
-        List<LegalEntity> entities = new ArrayList<>(platform.searchLegalEntities(actor, "", 0, 10).entries());
-        if (entities.stream().noneMatch(entity -> entity.id() == selectedEntity.id())) {
-            entities.add(selectedEntity);
-        }
-        String actorId = actor.id();
-        List<LocalPersona> personaChoices = new ArrayList<>(platform.searchSelectablePersonas("", 0, 10).entries());
-        if (personaChoices.stream().noneMatch(persona -> persona.id().equals(actorId))) {
-            personaChoices.add(platform.selectablePersona(actorId));
-        }
-        List<Notification> notifications = platform.inbox(actor, entityId);
-        model.addAttribute("actor", actor);
-        model.addAttribute("currentPersona", platform.selectablePersona(actorId));
-        model.addAttribute("selectedEntity", selectedEntity);
-        model.addAttribute("entities", List.copyOf(entities));
-        model.addAttribute("personaChoices", List.copyOf(personaChoices));
-        model.addAttribute("unreadCount", notifications.stream()
-                .filter(notification -> notification.readAt() == null).count());
-    }
 
     @FunctionalInterface
     private interface ActorCommand {

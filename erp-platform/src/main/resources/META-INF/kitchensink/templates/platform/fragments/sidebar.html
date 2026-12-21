@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <!-- AI-generated educational example. Not production software. -->
-<aside xmlns:th="http://www.thymeleaf.org" th:fragment="sidebar(activeNav, actor)"
+<aside xmlns:th="http://www.thymeleaf.org" th:fragment="sidebar(shell)"
        class="ks-sidebar offcanvas-lg offcanvas-start" id="ks-sidebar" tabindex="-1"
        aria-label="Main navigation">
   <div class="offcanvas-header ks-mobile-sidebar-header">
@@ -19,165 +19,53 @@
       </span>
     </a>
     <nav class="ks-primary-nav" aria-label="Primary">
-      <p class="ks-nav-heading">Overview</p>
-      <a class="ks-nav-link" th:href="@{/dashboard}" title="Executive Dashboard"
-         th:classappend="${activeNav == 'dashboard' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'dashboard' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#dashboard"></use></svg>
-        <span class="ks-nav-label">Executive Dashboard</span>
-      </a>
-
-      <details class="ks-nav-group" th:open="${activeNav == 'crm' or activeNav == 'catalog' or activeNav == 'pricing' or activeNav == 'quotations' or activeNav == 'sales' or activeNav == 'storefront' or activeNav == 'subscriptions'}">
-        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg>
-          <span class="ks-nav-label">Customers &amp; Sales</span></summary>
-        <a class="ks-nav-link" th:href="@{/crm/accounts}" title="CRM"
-           th:classappend="${activeNav == 'crm' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'crm' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg><span class="ks-nav-label">CRM</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/catalog}" title="Catalog"
-           th:classappend="${activeNav == 'catalog' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'catalog' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#catalog"></use></svg><span class="ks-nav-label">Catalog</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/pricing}" title="Pricing"
-           th:classappend="${activeNav == 'pricing' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'pricing' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#pricing"></use></svg><span class="ks-nav-label">Pricing</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/quotations}" title="Quotations"
-           th:classappend="${activeNav == 'quotations' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'quotations' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg><span class="ks-nav-label">Quotations</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/sales}" title="Sales Orders"
-           th:classappend="${activeNav == 'sales' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'sales' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg><span class="ks-nav-label">Sales Orders</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/storefront}" title="Online Store"
-           th:classappend="${activeNav == 'storefront' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'storefront' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#orders"></use></svg><span class="ks-nav-label">Online Store</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/subscriptions}" title="Subscriptions"
-           th:classappend="${activeNav == 'subscriptions' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'subscriptions' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg><span class="ks-nav-label">Subscriptions</span>
-        </a>
-      </details>
-
-      <details class="ks-nav-group" th:open="${activeNav == 'inventory' or activeNav == 'procurement' or activeNav == 'fulfillment'}">
-        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#operations"></use></svg>
-          <span class="ks-nav-label">Operations</span></summary>
-        <a class="ks-nav-link" th:href="@{/inventory}" title="Inventory"
-           th:classappend="${activeNav == 'inventory' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'inventory' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#inventory"></use></svg><span class="ks-nav-label">Inventory</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/procurement}" title="Procurement"
-           th:classappend="${activeNav == 'procurement' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'procurement' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#procurement"></use></svg><span class="ks-nav-label">Procurement</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/fulfillment}" title="Fulfillment"
-           th:classappend="${activeNav == 'fulfillment' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'fulfillment' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#operations"></use></svg><span class="ks-nav-label">Fulfillment</span>
-        </a>
-      </details>
-
-      <details class="ks-nav-group" th:open="${activeNav == 'accounting' or activeNav == 'reports' or activeNav == 'receivables' or activeNav == 'payables' or activeNav == 'treasury' or activeNav == 'assets'}">
-        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg>
-          <span class="ks-nav-label">Finance</span></summary>
-        <a class="ks-nav-link" th:href="@{/accounting}" title="General Ledger"
-           th:classappend="${activeNav == 'accounting' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'accounting' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">General Ledger</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/accounting/reports}" title="Financial Statements"
-           th:classappend="${activeNav == 'reports' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'reports' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg><span class="ks-nav-label">Financial Statements</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/receivables}" title="Accounts Receivable"
-           th:classappend="${activeNav == 'receivables' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'receivables' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">Accounts Receivable</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/payables}" title="Accounts Payable"
-           th:classappend="${activeNav == 'payables' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'payables' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">Accounts Payable</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/treasury}" title="Treasury"
-           th:classappend="${activeNav == 'treasury' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'treasury' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#finance"></use></svg><span class="ks-nav-label">Treasury</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/assets}" title="Fixed Assets"
-           th:classappend="${activeNav == 'assets' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'assets' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#entity"></use></svg><span class="ks-nav-label">Fixed Assets</span>
-        </a>
-      </details>
-
-      <details class="ks-nav-group" th:open="${activeNav == 'workforce' or activeNav == 'projects'}">
-        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg>
-          <span class="ks-nav-label">People &amp; Projects</span></summary>
-        <a class="ks-nav-link" th:href="@{/workforce}" title="Workforce"
-           th:classappend="${activeNav == 'workforce' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'workforce' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg><span class="ks-nav-label">Workforce</span>
-        </a>
-        <a class="ks-nav-link" th:href="@{/projects}" title="Projects"
-           th:classappend="${activeNav == 'projects' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'projects' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg><span class="ks-nav-label">Projects</span>
-        </a>
-      </details>
-
-      <details class="ks-nav-group" th:open="${activeNav == 'risk'}">
-        <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg>
-          <span class="ks-nav-label">Management</span></summary>
-        <a class="ks-nav-link" th:href="@{/risk}" title="Risk"
-           th:classappend="${activeNav == 'risk' ? ' is-active' : ''}"
-           th:attr="aria-current=${activeNav == 'risk' ? 'page' : null}">
-          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg><span class="ks-nav-label">Risk</span>
-        </a>
-      </details>
-
-      <p class="ks-nav-heading">Administration</p>
-      <a class="ks-nav-link" th:href="@{/}" title="Platform Workspace"
-         th:classappend="${activeNav == 'settings' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'settings' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#settings"></use></svg><span class="ks-nav-label">Platform Workspace</span>
-      </a>
-      <a th:if="${actor.role().name() == 'ADMIN'}" class="ks-nav-link" th:href="@{/entities/search}" title="Legal Entities"
-         th:classappend="${activeNav == 'entities' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'entities' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#entity"></use></svg><span class="ks-nav-label">Legal Entities</span>
-      </a>
-      <a th:if="${actor.role().name() == 'ADMIN'}" class="ks-nav-link" th:href="@{/personas/search}" title="Personas"
-         th:classappend="${activeNav == 'personas' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'personas' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#customers"></use></svg><span class="ks-nav-label">Personas</span>
-      </a>
-      <a th:if="${actor.role().name() == 'ADMIN'}" class="ks-nav-link" th:href="@{/audit}" title="Audit History"
-         th:classappend="${activeNav == 'audit' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'audit' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#audit"></use></svg><span class="ks-nav-label">Audit History</span>
-      </a>
-      <a class="ks-nav-link" th:href="@{/attachments}" title="Attachments"
-         th:classappend="${activeNav == 'attachments' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'attachments' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#document"></use></svg><span class="ks-nav-label">Attachments</span>
-      </a>
-      <a class="ks-nav-link" th:href="@{/about}" title="About"
-         th:classappend="${activeNav == 'about' ? ' is-active' : ''}"
-         th:attr="aria-current=${activeNav == 'about' ? 'page' : null}">
-        <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#help"></use></svg><span class="ks-nav-label">About</span>
-      </a>
+      <th:block th:each="group : ${T(org.kitchensink.erp.platform.api.NavigationGroup).values()}"
+                th:with="entries=${shell.navigation().?[#this.group() == #vars.group]},
+                         groupLabel=${group.name() == 'OVERVIEW' ? 'Overview' : group.name() == 'CUSTOMERS_SALES' ? 'Customers &amp; Sales' : group.name() == 'OPERATIONS' ? 'Operations' : group.name() == 'FINANCE' ? 'Finance' : group.name() == 'PEOPLE_PROJECTS' ? 'People &amp; Projects' : group.name() == 'MANAGEMENT' ? 'Management' : 'Administration'}">
+        <th:block th:if="${!#lists.isEmpty(entries)}">
+          <th:block th:if="${group.name() == 'OVERVIEW' or group.name() == 'ADMINISTRATION'}">
+            <p class="ks-nav-heading" th:text="${groupLabel}">Overview</p>
+            <th:block th:each="entry : ${entries}">
+              <a th:if="${entry.availability() == T(org.kitchensink.erp.platform.api.NavigationAvailability).AVAILABLE}"
+                 class="ks-nav-link" th:href="${entry.href()}" th:title="${entry.label()}"
+                 th:classappend="${shell.activeEntry() != null and shell.activeEntry().id() == entry.id() ? ' is-active' : ''}"
+                 th:attr="aria-current=${shell.activeEntry() != null and shell.activeEntry().id() == entry.id() ? 'page' : null}">
+                <svg aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + entry.iconKey()}"></use></svg>
+                <span class="ks-nav-label" th:text="${entry.label()}">Navigation entry</span>
+              </a>
+              <span th:if="${entry.availability() == T(org.kitchensink.erp.platform.api.NavigationAvailability).UNAVAILABLE}"
+                    class="ks-nav-link ks-nav-link-unavailable" aria-disabled="true" th:title="${entry.label() + ' is not available yet'}">
+                <svg aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + entry.iconKey()}"></use></svg>
+                <span class="ks-nav-label" th:text="${entry.label()}">Unavailable module</span>
+                <small class="ks-nav-unavailable">Unavailable</small>
+              </span>
+            </th:block>
+          </th:block>
+          <details th:unless="${group.name() == 'OVERVIEW' or group.name() == 'ADMINISTRATION'}"
+                   class="ks-nav-group"
+                   th:open="${shell.activeEntry() != null and shell.activeEntry().group() == group}">
+            <summary>
+              <svg aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + entries.getFirst().iconKey()}"></use></svg>
+              <span class="ks-nav-label" th:text="${groupLabel}">Navigation group</span>
+            </summary>
+            <th:block th:each="entry : ${entries}">
+              <a th:if="${entry.availability() == T(org.kitchensink.erp.platform.api.NavigationAvailability).AVAILABLE}"
+                 class="ks-nav-link" th:href="${entry.href()}" th:title="${entry.label()}"
+                 th:classappend="${shell.activeEntry() != null and shell.activeEntry().id() == entry.id() ? ' is-active' : ''}"
+                 th:attr="aria-current=${shell.activeEntry() != null and shell.activeEntry().id() == entry.id() ? 'page' : null}">
+                <svg aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + entry.iconKey()}"></use></svg>
+                <span class="ks-nav-label" th:text="${entry.label()}">Navigation entry</span>
+              </a>
+              <span th:if="${entry.availability() == T(org.kitchensink.erp.platform.api.NavigationAvailability).UNAVAILABLE}"
+                    class="ks-nav-link ks-nav-link-unavailable" aria-disabled="true" th:title="${entry.label() + ' is not available yet'}">
+                <svg aria-hidden="true"><use th:href="${'/kitchensink/icons/sprite.svg#' + entry.iconKey()}"></use></svg>
+                <span class="ks-nav-label" th:text="${entry.label()}">Unavailable module</span>
+                <small class="ks-nav-unavailable">Unavailable</small>
+              </span>
+            </th:block>
+          </details>
+        </th:block>
+      </th:block>
     </nav>
     <p class="ks-sidebar-note">AI-generated educational example. Not production software.</p>
   </div>

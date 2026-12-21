@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Workflow jobs', ~{::#page-content})}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Workflow jobs | KitchenSink ERP</title></head>
+<body>
+<main id="page-content" class="container-fluid py-4">
+  <div th:replace="~{platform/fragments/components :: pageHeader('Workflow jobs',
+       'Preview explicit sources, run durable batches, and inspect outcomes and history.', 'Operations')}"></div>
+  <section class="row g-3" aria-label="Workflow job families">
+    <article class="col-lg-6"><div class="card h-100"><div class="card-body">
+      <h2 class="h4">Subscription billing</h2>
+      <p>Choose saved renewal previews and provide explicit country and tax-category inputs for chargeable items.</p>
+      <a class="btn btn-primary" th:href="@{/workflow/jobs/subscription-billing}">Open subscription batches</a>
+    </div></div></article>
+    <article class="col-lg-6"><div class="card h-100"><div class="card-body">
+      <h2 class="h4">Fixed-asset depreciation</h2>
+      <p>Choose in-service assets and approved depreciation previews; no values are inferred by the batch screen.</p>
+      <a class="btn btn-primary" th:href="@{/workflow/jobs/fixed-asset-depreciation}">Open depreciation batches</a>
+    </div></div></article>
+  </section>
+  <p class="small text-body-secondary mt-4">Previews are read-only. Jobs run synchronously only after an administrator confirms the displayed selection.</p>
+</main>
+</body>
+</html>

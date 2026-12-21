@@ -16,7 +16,7 @@
   <div id="page-content" class="container py-4">
   <h1>Configuration readiness</h1>
   <p><a th:href="@{/jobs}">Back to job console</a></p>
-  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p th:text="${'Entity: ' + shell.selectedEntity().code() + ' - ' + shell.selectedEntity().name()}"></p>
   <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
   <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
   <p>A check passes only when this entity has at least one open fiscal period and one active location.

@@ -27,6 +27,7 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementPage;
 import org.kitchensink.erp.procurement.api.ProcurementHistory;
 import org.kitchensink.erp.procurement.api.PurchaseOrderAmendment;
+import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
 import org.kitchensink.erp.procurement.api.ProcurementRequestLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrder;
@@ -875,6 +876,21 @@ public class JdbcProcurementService implements ProcurementService {
     }
 
     @Override
+    public List<PurchasePipelineLine> purchasePipeline(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return List.copyOf(jdbc.query("SELECT o.currency, COUNT(DISTINCT o.id) AS order_count, "
+                        + "SUM(l.unit_price * (l.ordered_quantity - l.received_quantity - l.cancelled_quantity)) "
+                        + "AS remaining_net FROM procurement_purchase_order o "
+                        + "JOIN procurement_purchase_order_line l ON l.entity_id = o.entity_id "
+                        + "AND l.purchase_order_id = o.id WHERE o.entity_id = ? "
+                        + "AND o.status IN ('APPROVED', 'ACKNOWLEDGED', 'PARTIALLY_RECEIVED') "
+                        + "AND l.ordered_quantity > l.received_quantity + l.cancelled_quantity "
+                        + "GROUP BY o.currency ORDER BY o.currency",
+                (rs, row) -> new PurchasePipelineLine(rs.getString("currency"),
+                        rs.getLong("order_count"), rs.getBigDecimal("remaining_net")), entityId));
+    }
+
+    @Override
     @Transactional
     public void submitPurchaseOrder(Actor actor, long entityId, long purchaseOrderId) {
         authorizeWrite(actor, entityId);
@@ -1078,11 +1094,12 @@ public class JdbcProcurementService implements ProcurementService {
             }
             jdbc.update("INSERT INTO procurement_receipt_line "
                             + "(entity_id, receipt_id, purchase_order_id, line_number, order_line_number, sku_id, "
-                            + "sku_code, quantity, unit_code, lot_code, supplier_serial, source_currency, "
+                            + "sku_code, quantity, unit_code, base_quantity, lot_code, supplier_serial, source_currency, "
                             + "source_unit_price, source_extension, valuation_status) "
-                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     entityId, receiptId, purchaseOrderId, lineNo++, orderLine.lineNumber(), orderLine.skuId(),
-                    orderLine.skuCode(), line.quantity(), line.unitCode(), line.lotCode(), line.serial(),
+                    orderLine.skuCode(), line.quantity(), line.unitCode(), line.baseQuantity(),
+                    line.lotCode(), line.serial(),
                     line.sourceCurrency(), line.sourceUnitPrice(), line.sourceExtension(), line.valuationStatus().name());
             jdbc.update("UPDATE procurement_purchase_order_line SET received_quantity = received_quantity + ? "
                             + "WHERE entity_id = ? AND purchase_order_id = ? AND line_number = ?",
@@ -1135,12 +1152,13 @@ public class JdbcProcurementService implements ProcurementService {
                         rs.getDate("received_on").toLocalDate()), entityId, receiptId).stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Purchase receipt not found."));
         List<PurchaseReceiptMatchingSnapshotLine> lines = jdbc.query("SELECT line_number, order_line_number, "
-                        + "sku_id, sku_code, quantity, unit_code, source_unit_price, source_extension, "
+                        + "sku_id, sku_code, quantity, unit_code, base_quantity, source_unit_price, source_extension, "
                         + "source_currency, valuation_status, lot_code, supplier_serial "
                         + "FROM procurement_receipt_line WHERE entity_id = ? AND receipt_id = ? ORDER BY line_number",
                 (rs, row) -> new PurchaseReceiptMatchingSnapshotLine(rs.getInt("line_number"),
                         rs.getInt("order_line_number"), rs.getLong("sku_id"), rs.getString("sku_code"),
                         rs.getBigDecimal("quantity"), rs.getString("unit_code"),
+                        rs.getBigDecimal("base_quantity"),
                         rs.getBigDecimal("source_unit_price"), rs.getBigDecimal("source_extension"),
                         rs.getString("source_currency"),
                         PurchaseReceiptValuationStatus.valueOf(rs.getString("valuation_status")),
@@ -1337,17 +1355,21 @@ public class JdbcProcurementService implements ProcurementService {
         List<ReceiptInput> lines = new ArrayList<>();
         for (ReceiptRequestLine request : requested) {
             PurchaseOrderLine line = orderLine(order, request.orderLineNumber());
-            requireSkuUnit(actor, entityId, activeSku(actor, entityId, line.skuId()), request.unitCode());
+            CatalogSku sku = activeSku(actor, entityId, line.skuId());
+            requireSkuUnit(actor, entityId, sku, request.unitCode());
             if (!request.unitCode().equals(line.unitCode())) {
                 throw new IllegalArgumentException("Receipt unit must match the purchase-order line unit.");
             }
+            BigDecimal baseQuantity = positiveBaseQuantity(catalog.convertQuantity(actor, entityId,
+                    request.quantity(), request.unitCode(), sku.unitCode()));
             BigDecimal sourceUnitPrice = line.unitPrice();
             BigDecimal sourceExtension = money(request.quantity().multiply(sourceUnitPrice));
             String sourceCurrency = currency(order.currency());
             PurchaseReceiptValuationStatus valuationStatus = sourceCurrency.equals(functionalCurrency)
                     ? PurchaseReceiptValuationStatus.AVAILABLE : PurchaseReceiptValuationStatus.HELD;
-            lines.add(new ReceiptInput(line, request.quantity(), request.unitCode(), request.lotCode(),
-                    request.serial(), sourceCurrency, sourceUnitPrice, sourceExtension, valuationStatus));
+            lines.add(new ReceiptInput(line, request.quantity(), request.unitCode(), baseQuantity,
+                    request.lotCode(), request.serial(), sourceCurrency, sourceUnitPrice, sourceExtension,
+                    valuationStatus));
         }
         return List.copyOf(lines);
     }
@@ -1666,6 +1688,15 @@ public class JdbcProcurementService implements ProcurementService {
         return value.setScale(6, RoundingMode.UNNECESSARY);
     }
 
+    /** Validates that a captured Catalog conversion fits the persisted base-quantity column. */
+    private static BigDecimal positiveBaseQuantity(BigDecimal value) {
+        BigDecimal quantity = positiveQuantity(value);
+        if (quantity.precision() > 19) {
+            throw new IllegalArgumentException("Catalog base quantity exceeds supported precision.");
+        }
+        return quantity;
+    }
+
     private static BigDecimal nonnegativePrice(BigDecimal value, String field) {
         if (value == null || value.signum() < 0 || value.scale() > 4) {
             throw new IllegalArgumentException(field + " must be nonnegative with at most four decimal places.");
@@ -1811,6 +1842,7 @@ public class JdbcProcurementService implements ProcurementService {
     private record ReturnReversalSnapshot(long id, long supplierReturnId, LocalDate reversedOn, String reason) {}
     private record ReturnForReversal(long receiptId, int lineNumber, BigDecimal quantity, LocalDate returnedOn) {}
     private record ReceiptInput(PurchaseOrderLine orderLine, BigDecimal quantity, String unitCode,
+                                BigDecimal baseQuantity,
                                 String lotCode, String serial, String sourceCurrency,
                                 BigDecimal sourceUnitPrice, BigDecimal sourceExtension,
                                 PurchaseReceiptValuationStatus valuationStatus) {}

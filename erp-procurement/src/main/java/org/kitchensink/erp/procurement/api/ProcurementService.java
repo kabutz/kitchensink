@@ -105,6 +105,17 @@ public interface ProcurementService {
     ProcurementPage<PurchaseOrder> searchPurchaseOrders(Actor actor, long entityId, String text,
                                                         String status, int page, int size);
     /**
+     * Reads outstanding net value for approved, acknowledged and partially received orders,
+     * grouped by currency. Only positive outstanding line quantities contribute; tax and
+     * landed-cost estimates are excluded, and currencies are never converted or combined.
+     *
+     * @param actor actor with read access to the entity
+     * @param entityId owning legal entity
+     * @return immutable currency rows with distinct order counts and remaining net values
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    List<PurchasePipelineLine> purchasePipeline(Actor actor, long entityId);
+    /**
      * Submits an order and captures the approval amount using the latest explicit FX
      * observation on or before its order date across Pricing's supported pages.
      * Missing dated FX rejects without changing the draft. Approval uses the captured
@@ -136,16 +147,16 @@ public interface ProcurementService {
     /** Reads a recorded receipt and its SKU snapshots. */
     PurchaseReceipt receipt(Actor actor, long entityId, long receiptId);
     /**
-     * Reads immutable receipt-time source-price evidence for matching; this does not return an Inventory
-     * cost or authorize inventory/accounting posting. Only administrators may read the evidence. Legacy
-     * receipt lines remain UNAVAILABLE with null price/currency/extension fields; they are never inferred
-     * from the current purchase order.
+     * Reads immutable receipt-time source-price and Catalog base-quantity evidence for matching; this does
+     * not return an Inventory cost or authorize inventory/accounting posting. Only administrators may read it.
+     * Legacy receipt lines remain UNAVAILABLE with null price/currency/extension and base quantity; values
+     * are never inferred from the current purchase order or Catalog.
      *
      * @param actor administrator with access to the entity
      * @param entityId owning legal entity
      * @param receiptId recorded receipt
-     * @return receipt, supplier/order identity and immutable line snapshots; currency is null only when
-     *         every line is UNAVAILABLE
+     * @return receipt, supplier/order identity and immutable line snapshots; base quantity is null when it
+     *         was not captured at receipt time, and currency is null only when every line is UNAVAILABLE
      * @throws IllegalArgumentException if the receipt is not owned by the entity
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */

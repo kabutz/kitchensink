@@ -11,8 +11,6 @@ import java.util.Map;
 import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
-import org.kitchensink.erp.platform.api.LegalEntity;
-import org.kitchensink.erp.platform.api.NotificationReadStatus;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.Project;
 import org.kitchensink.erp.projects.api.ProjectMilestone;
@@ -54,7 +52,6 @@ public class ProjectsController {
                             HttpSession session, Model model) {
         Actor actor = actor(session);
         long entityId = selectedEntityId(session);
-        addShell(actor, entityId, session, model);
         model.addAttribute("projectsPage", projects.searchProjects(actor, entityId, q, ProjectStatus.ACTIVE,
                 page, PAGE_SIZE));
         model.addAttribute("query", q);
@@ -75,7 +72,6 @@ public class ProjectsController {
                          HttpSession session, Model model) {
         Actor actor = actor(session);
         long entityId = selectedEntityId(session);
-        addShell(actor, entityId, session, model);
         Project project = projects.project(actor, entityId, projectId);
         ProjectPage<ProjectTask> tasksPage = projects.searchTasks(actor, entityId, projectId, q, page, 100);
         List<ProjectTask> tasks = tasksPage.entries();
@@ -304,31 +300,6 @@ public class ProjectsController {
         return "redirect:/projects/" + projectId;
     }
 
-    private void addShell(Actor actor, long entityId, HttpSession session, Model model) {
-        LegalEntity selected;
-        try {
-            selected = platform.legalEntity(actor, entityId);
-        } catch (SecurityException ex) {
-            entityId = 1L;
-            session.setAttribute("entityId", entityId);
-            selected = platform.legalEntity(actor, entityId);
-        }
-        var entityPage = platform.searchLegalEntities(actor, "", 0, 10);
-        List<LegalEntity> entities = new ArrayList<>(entityPage.entries());
-        long selectedId = selected.id();
-        if (entities.stream().noneMatch(entity -> entity.id() == selectedId)) {
-            entities.add(selected);
-        }
-        var personaPage = platform.searchSelectablePersonas("", 0, 10);
-        List<?> personaChoices = new ArrayList<>(personaPage.entries());
-        model.addAttribute("actor", actor);
-        model.addAttribute("currentPersona", platform.selectablePersona(actor.id()));
-        model.addAttribute("personaChoices", personaChoices);
-        model.addAttribute("selectedEntity", selected);
-        model.addAttribute("entities", entities);
-        model.addAttribute("unreadCount", platform.searchNotifications(actor, selected.id(), "",
-                NotificationReadStatus.UNREAD, 0, 100).entries().size());
-    }
 
     private Actor actor(HttpSession session) {
         Object selected = session.getAttribute("persona");

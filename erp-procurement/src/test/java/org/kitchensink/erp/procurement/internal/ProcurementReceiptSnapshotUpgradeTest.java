@@ -28,7 +28,7 @@ import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 
-/** Verifies legacy receipt rows survive the V07002-to-V07003 upgrade and application restart. */
+/** Verifies legacy receipt rows survive the V07002-to-V07004 upgrade and application restart. */
 class ProcurementReceiptSnapshotUpgradeTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2025, 1, 15);
@@ -42,7 +42,7 @@ class ProcurementReceiptSnapshotUpgradeTest {
 
     @TempDir Path temporaryDirectory;
 
-    /** Existing receipt rows gain UNAVAILABLE metadata without any inferred price/currency during restart. */
+    /** Existing receipt rows gain unavailable metadata without inferred price or base quantity on restart. */
     @Test
     void legacyReceiptRemainsUnavailableAfterV07002UpgradeAndContextRestart() {
         String databaseUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("procurement-snapshot-upgrade");
@@ -100,6 +100,7 @@ class ProcurementReceiptSnapshotUpgradeTest {
             assertEquals(1, snapshot.lines().size());
             assertEquals(PurchaseReceiptValuationStatus.UNAVAILABLE,
                     snapshot.lines().getFirst().valuationStatus());
+            assertNull(snapshot.lines().getFirst().baseQuantity());
             assertNull(snapshot.lines().getFirst().currency());
             assertNull(snapshot.lines().getFirst().sourceUnitPrice());
             assertNull(snapshot.lines().getFirst().sourceExtension());

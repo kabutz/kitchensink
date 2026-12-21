@@ -21,6 +21,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Properties;
+import java.util.Set;
 import java.util.TreeMap;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationInfo;
@@ -55,12 +56,30 @@ import org.springframework.jdbc.core.JdbcTemplate;
         "spring.aop.proxy-target-class=false"
 })
 class WorkflowServiceRegistrationTest {
+    private static final String PROCUREMENT_LOCATION = "classpath:META-INF/kitchensink/procurement/db/migration";
     private static final String WORKFLOW_LOCATION = "classpath:META-INF/kitchensink/workflow/db/migration";
+    private static final Set<String> PROCUREMENT_SCRIPTS = Set.of(
+            "V07001__procurement_sourcing_and_orders.sql",
+            "V07002__supplier_return_reversals.sql",
+            "V07003__receipt_matching_price_snapshots.sql",
+            "V07004__receipt_matching_base_quantities.sql");
     private static final String WORKFLOW_SCRIPT = "V23001__shipment_cost_posting.sql";
     private static final String FIXED_ASSET_SCRIPT = "V23005__fixed_asset_capitalization.sql";
     private static final String FIXED_ASSET_CHARGE_SCRIPT = "V23006__fixed_asset_charge.sql";
     private static final String WORKFLOW_WIP_SOURCE_SCRIPT = "V23010__production_wip_source_events.sql";
     private static final String WORKFLOW_PURCHASE_RECEIPT_SCRIPT = "V23011__purchase_receipt_posting_links.sql";
+    private static final Set<String> WORKFLOW_SCRIPTS = Set.of(
+            WORKFLOW_SCRIPT,
+            "V23002__subscription_billing_result.sql",
+            "V23003__service_appointment_relationship.sql",
+            "V23004__project_expense_import.sql",
+            FIXED_ASSET_SCRIPT,
+            FIXED_ASSET_CHARGE_SCRIPT,
+            "V23007__subscription_billing_batch_jobs.sql",
+            "V23008__fixed_asset_depreciation_batch_jobs.sql",
+            "V23009__checkout_consumption.sql",
+            WORKFLOW_WIP_SOURCE_SCRIPT,
+            WORKFLOW_PURCHASE_RECEIPT_SCRIPT);
 
     @TempDir
     Path temporary;
@@ -72,12 +91,13 @@ class WorkflowServiceRegistrationTest {
     @Autowired
     private Flyway appFlyway;
 
-    /** The canonical app discovers Workflow and applies V23001 on fresh and populated file databases. */
+    /** The canonical app discovers Procurement and Workflow migrations on fresh and populated file databases. */
     @Test
     void canonicalApplicationRegistersWorkflowAndItsMigration() throws Exception {
         FlywaySettings settings = canonicalSettings();
         assertTrue(settings.outOfOrder(), "Canonical Flyway out-of-order policy is not enabled");
         assertTrue(settings.validateOnMigrate(), "Canonical Flyway validation is not enabled");
+        assertTrue(settings.locations().contains(PROCUREMENT_LOCATION), "Canonical Flyway locations omit Procurement");
         assertTrue(settings.locations().contains(WORKFLOW_LOCATION), "Canonical Flyway locations omit Workflow");
 
         assertNotNull(context.getBean(ShipmentPostingWorkflowService.class));
@@ -86,7 +106,7 @@ class WorkflowServiceRegistrationTest {
         assertNotNull(context.getBean(ProductionRunWorkflowService.class));
         assertNotNull(context.getBean(PurchaseReceiptPostingWorkflowService.class));
         assertNotNull(context.getBean(InventoryWipSourceVerifier.class));
-        Module workflowModule = ShipmentPostingWorkflowService.class.getModule();
+        Module workflowModule = PurchaseReceiptPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
         assertEquals("org.kitchensink.erp.workflow", workflowModule.getName());
         assertTrue(workflowModule.canRead(PlatformService.class.getModule()));
@@ -104,6 +124,8 @@ class WorkflowServiceRegistrationTest {
         assertFalse(ProcurementService.class.getModule().canRead(workflowModule));
         assertTrue(workflowModule.canRead(Actor.class.getModule()));
         assertFalse(workflowModule.canRead(KitchenSinkApplication.class.getModule()));
+        assertModuleMigrations(appFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(appFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.SUCCESS);
         assertEquals(MigrationState.SUCCESS, workflowMigration(appFlyway).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getState());
@@ -123,6 +145,8 @@ class WorkflowServiceRegistrationTest {
         Files.createDirectories(freshDatabase.getParent());
         Flyway freshFlyway = flyway(freshDatabase, settings.locations(), settings);
         freshFlyway.migrate();
+        assertModuleMigrations(freshFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(freshFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.SUCCESS);
         assertEquals(MigrationState.SUCCESS, workflowMigration(freshFlyway).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getState());
@@ -140,11 +164,16 @@ class WorkflowServiceRegistrationTest {
                 .anyMatch(migration -> migration.getVersion() != null
                         && migration.getVersion().getVersion().equals("25001")),
                 "The populated upgrade baseline must include Demo Data V25001");
+        assertModuleMigrations(baselineFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertTrue(moduleMigrations(baselineFlyway, "23").isEmpty(),
+                "The Workflow-free upgrade baseline must not contain Workflow migrations");
         Map<String, Integer> baselineChecksums = checksums(baselineFlyway);
 
         Flyway upgradedFlyway = flyway(baselineDatabase, settings.locations(), settings);
         upgradedFlyway.migrate();
         upgradedFlyway.validate();
+        assertModuleMigrations(upgradedFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(upgradedFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.OUT_OF_ORDER);
         assertEquals(MigrationState.OUT_OF_ORDER, workflowMigration(upgradedFlyway).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER,
@@ -153,7 +182,14 @@ class WorkflowServiceRegistrationTest {
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
         baselineChecksums.forEach((script, checksum) -> assertEquals(checksum, upgradedChecksums.get(script), script));
-        assertEquals(workflowSchema(freshDatabase), workflowSchema(baselineDatabase));
+        assertEquals(moduleChecksums(freshFlyway, "07"), moduleChecksums(upgradedFlyway, "07"),
+                "Procurement migration checksums changed on upgrade");
+        assertEquals(moduleChecksums(freshFlyway, "23"), moduleChecksums(upgradedFlyway, "23"),
+                "Workflow migration checksums differ between fresh and upgraded databases");
+        assertEquals(moduleSchema(freshDatabase, "PROCUREMENT_"), moduleSchema(baselineDatabase, "PROCUREMENT_"),
+                "Procurement schema differs between fresh and upgraded databases");
+        assertEquals(moduleSchema(freshDatabase, "WORKFLOW_"), moduleSchema(baselineDatabase, "WORKFLOW_"),
+                "Workflow schema differs between fresh and upgraded databases");
 
         Flyway restartedFlyway = flyway(baselineDatabase, settings.locations(), settings);
         restartedFlyway.validate();
@@ -196,7 +232,24 @@ class WorkflowServiceRegistrationTest {
         return Arrays.stream(flyway.info().applied())
                 .filter(migration -> migration.getScript().equals(script))
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Workflow " + script + " was not applied"));
+                .orElseThrow(() -> new IllegalStateException("Migration " + script + " was not applied"));
+    }
+
+    private static Map<String, MigrationInfo> moduleMigrations(Flyway flyway, String versionPrefix) {
+        Map<String, MigrationInfo> migrations = new TreeMap<>();
+        for (MigrationInfo migration : flyway.info().applied()) {
+            if (migration.getScript() != null && migration.getScript().startsWith("V" + versionPrefix)) {
+                migrations.put(migration.getScript(), migration);
+            }
+        }
+        return migrations;
+    }
+
+    private static void assertModuleMigrations(Flyway flyway, String versionPrefix,
+            Set<String> scripts, MigrationState expectedState) {
+        Map<String, MigrationInfo> migrations = moduleMigrations(flyway, versionPrefix);
+        assertEquals(scripts, migrations.keySet());
+        migrations.forEach((script, migration) -> assertEquals(expectedState, migration.getState(), script));
     }
 
     private static Map<String, Integer> checksums(Flyway flyway) {
@@ -209,17 +262,24 @@ class WorkflowServiceRegistrationTest {
         return checksums;
     }
 
-    private static List<String> workflowSchema(Path database) throws SQLException {
+    private static Map<String, Integer> moduleChecksums(Flyway flyway, String versionPrefix) {
+        Map<String, Integer> checksums = new TreeMap<>();
+        moduleMigrations(flyway, versionPrefix).forEach((script, migration) -> {
+            if (migration.getChecksum() != null) {
+                checksums.put(script, migration.getChecksum());
+            }
+        });
+        return checksums;
+    }
+
+    private static List<String> moduleSchema(Path database, String modulePrefix) throws SQLException {
         List<String> statements = new ArrayList<>();
         try (Connection connection = DriverManager.getConnection(databaseUrl(database), "sa", "");
              Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery("SCRIPT NODATA")) {
             while (result.next()) {
                 String ddl = result.getString(1).trim();
-                if (!ddl.startsWith("--") && (ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_SHIPMENT_COST_")
-                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_FA_")
-                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_WIP_SOURCE_EVENT")
-                        || ddl.toUpperCase(Locale.ROOT).contains("WORKFLOW_PURCHASE_RECEIPT_POSTING"))) {
+                if (!ddl.startsWith("--") && ddl.toUpperCase(Locale.ROOT).contains(modulePrefix)) {
                     statements.add(ddl.replaceAll("\\\"PUBLIC\\\"\\.\\\"CONSTRAINT_[A-F0-9_]+\\\"",
                             "\"PUBLIC\".\"GENERATED_CONSTRAINT\""));
                 }

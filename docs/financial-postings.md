@@ -3,12 +3,14 @@
 
 AI-generated educational example. Not production software.
 
-Accounting and tax effects are not inferred from inventory movements.
-`erp-inventory` maintains physical quantities, FIFO cost layers and valuation,
-but does not post receipt accrual, COGS, tax or other ledger entries. The
-required integration contract and mandatory numerical reference case are in
-`specs/00-architecture.md`; cross-module source effects remain deferred to
-Workflow prompt 23.
+Accounting and tax effects are not inferred from physical inventory movements.
+`erp-inventory` owns physical quantities, FIFO cost layers, valuation and
+movements; Inventory itself does not post receipt accrual, COGS, tax or other
+ledger entries. Workflow prompt 23 is the cross-module integration boundary.
+Selected Procurement-receipt and shipment-COGS paths are integrated, but other
+financial effects remain partial or deferred. The required integration
+contract and mandatory numerical reference case are in
+`specs/00-architecture.md`.
 
 Platform exposes `PlatformService.requireOpenFiscalPeriodForPosting`, an
 administrator-only guard that must run inside the same transaction as the
@@ -20,127 +22,150 @@ guard in its posting transaction. Future cross-module Workflow operations must
 preserve that same transaction boundary; the current statement does not imply
 that all stock and financial effects are already orchestrated together.
 
-Inventory receipt, issue, transfer, count, adjustment and return transactions
-are local physical-stock events only. The inventory dashboard displays
-non-posting valuation from remaining FIFO-layer quantities and values. Any
-future posting must coordinate inventory and Accounting inside one local
-transaction, invoke the fiscal-period guard, and avoid duplicate journal
-effects on retries.
+Direct Inventory receipt, issue, transfer, count, adjustment and return
+operations remain local physical-stock events only. The inventory dashboard
+displays non-posting valuation from remaining FIFO-layer quantities and values.
+Workflow services may coordinate specific cross-module posting paths through
+public APIs; they do not change direct Inventory semantics. Other postings must
+coordinate Inventory and Accounting inside one local transaction, invoke the
+fiscal-period guard, and avoid duplicate journal effects on retries.
 
-Procurement purchase orders, acknowledgments, landed-cost estimates, receipts
-and vendor returns are purchasing records only. A receipt retry is idempotent
-within Procurement but does not create an Inventory movement or an Accounting
-journal; a vendor return likewise does not reverse stock or post a credit.
-Workflow prompt 23 must coordinate receipt stock, accrual, invoice/payment and
-return reversals in one local transaction using stable source keys before any
-of those effects are enabled.
+Procurement purchase orders, acknowledgments, landed-cost estimates, recorded
+receipts and vendor returns are purchasing evidence. Direct
+`ProcurementService.recordReceipt` remains non-posting; a separate Workflow
+operation posts eligible recorded receipts as described below. Vendor returns
+remain record-only and do not reverse stock or post supplier credits. Workflow
+prompt 23 must coordinate remaining invoice/payment and return effects in one
+local transaction using stable source keys.
 
-## Proposed Procurement receipt and vendor-return handoff — KS-07-004
+## Current integrated receipt and shipment posting boundaries
 
-**Status: PROPOSED; limited source metadata accepted by Finance and
-Integration.** The original handoff was reviewed against `origin/master` at
-`8532fe172531cb61cbc5079e4691a8e99114764e`. Integration accepted only the
-proposed source identity/date evidence on PR #440 head
+Verified against `origin/master` `a91dc1ac821d8912ec63ac2577ce8bcd72e7cc2c`.
+These are narrow workflows, not a complete source set for cash conversion:
+
+- **Receipt valuation:** `ProcurementService.receiptMatchingSnapshot` exposes
+  immutable receipt-time PO source unit price, extension, source currency and
+  valuation status. `AVAILABLE` is usable only when the source currency matches
+  the entity functional currency; `HELD` indicates foreign currency and
+  `UNAVAILABLE` indicates legacy receipts without recoverable price evidence.
+  The snapshot provides neither FX conversion nor landed cost.
+- **Receipt posting:** `PurchaseReceiptPostingWorkflowService.postReceipt`
+  accepts recorded receipts with available functional-currency valuation,
+  creates one Inventory receipt/movement in one destination bin, and posts a
+  `RECEIPT_ACCRUAL` journal for each nonzero line using `receivedOn`. Its durable
+  result links Procurement, Inventory and Accounting records; exact retries do
+  not repeat effects. Direct `recordReceipt` remains record-only.
+- **Shipment COGS:**
+  `ShipmentPostingWorkflowService.confirmShipmentAndPostCogs` posts nonzero
+  Inventory movement-line costs for shipment-issue lines in a newly confirmed
+  shipment. It does not post COGS or stock/credit reversals for returns.
+- **Inventory history:** `InventoryService.valuation` is current FIFO value.
+  `openTraceSnapshot` and `traceBatch` provide recorded-time, exact-identity
+  movement evidence with bounded paging, not an entity-wide posting-date
+  inventory balance.
+
+## Procurement receipt and vendor-return handoff — KS-07-004
+
+**Status: PARTIALLY INTEGRATED.** Earlier Finance and Integration reviews
+accepted bounded source identity/date metadata. Receipt-time matching evidence
+and a same-functional-currency receipt-posting path are now integrated (see
+the current boundaries above); vendor-return/reversal posting and broader
+FX/landed-cost support remain **PROPOSED**. The original handoff was reviewed
+against `origin/master` at `8532fe172531cb61cbc5079e4691a8e99114764e`.
+Integration accepted the proposed source identity/date evidence on PR #440 head
 `1f0e679d905ad379794635d66a2843a720d4eb7a`; Finance requested corrected
 source-type names for Accounting's code limit. Finance and Integration
-accepted only the corrected entity-scoped receipt/return identities,
-candidate source types/references, and `receivedOn`/`returnedOn` source-event
-dates on PR #586 head `5a8ca391ece1edde9bba08a56867d4faea713393`, merged as
-`8ff1940ee3f53309bcd2a7e986bfd99082fd3909`. These dates are not approved
-Accounting journal dates. The acceptance adds no posting API, account/tax
-assignment, Inventory or journal effect, or claim that Procurement data is
-financially available.
+accepted the corrected entity-scoped receipt/return identities, candidate
+source types/references, and `receivedOn`/`returnedOn` source-event dates on
+PR #586 head `5a8ca391ece1edde9bba08a56867d4faea713393`, merged as
+`8ff1940ee3f53309bcd2a7e986bfd99082fd3909`. That metadata acceptance did not
+itself add posting effects or approve a general journal-date policy; the
+integrated receipt operation separately uses `receivedOn` for its posting date.
 
 ### Existing immutable purchasing evidence
 
 | Source | Current public evidence | Boundary |
 | --- | --- | --- |
-| Purchase order | `ProcurementService.purchaseOrder(actor, entityId, id)` returns entity/order/supplier identity, order reference/date/status, header currency/total and line numbers, SKU, ordered/received/returned/cancelled quantities, unit, current unit price and landed-cost estimate. `purchaseOrderAmendments` returns before/after quantity and price plus recorded actor/time/reason. | Currency is the PO currency. The current line price is mutable through amendment; a receipt line does not identify which amendment snapshot applied. The read DTO has no functional amount, approval FX rate/source/date or landed-cost estimate basis. |
-| Supplier receipt | `recordReceipt(...)` returns a stable receipt ID. `receipt(...)` exposes the entity-scoped receipt ID, PO ID, business reference, request `sourceKey`, `receivedOn`, `RECORDED` status and immutable lines: receipt line number, PO line number, SKU ID/code, actual quantity/unit, lot and supplier serial. | Receipt lines contain no unit price, currency, FX, functional amount, tax, actual landed-cost allocation or Inventory movement ID. `sourceKey` is the command retry key, not an accepted Accounting source key. `receivedOn` is a `LocalDate`, not a timestamp. |
+| Purchase order | `ProcurementService.purchaseOrder(actor, entityId, id)` returns entity/order/supplier identity, order reference/date/status, header currency/total and line numbers, SKU, ordered/received/returned/cancelled quantities, unit, current unit price and landed-cost estimate. `purchaseOrderAmendments` returns before/after quantity and price plus recorded actor/time/reason. | Currency is the PO currency. The current line price is mutable through amendment; the current PO read alone does not establish a receipt's historical price. `receiptMatchingSnapshot` below preserves that source-price evidence. The PO read has no functional approval amount, FX rate/source/date or landed-cost estimate basis. |
+| Supplier receipt | `recordReceipt(...)` returns a stable receipt ID. `receipt(...)` exposes the entity-scoped receipt ID, PO ID, business reference, request `sourceKey`, `receivedOn`, `RECORDED` status and immutable lines: receipt line number, PO line number, SKU ID/code, actual quantity/unit, lot and supplier serial. `receiptMatchingSnapshot(...)` separately exposes immutable receipt-time source unit price, source extension, source currency and valuation status. | Direct `recordReceipt` remains non-posting. Matching evidence is PO source-price evidence, not FX-converted functional value, tax, or actual landed cost. `sourceKey` is the command retry key, not the Workflow posting identity. The separate Workflow mapping carries Inventory movement and journal links. |
 | Vendor return | `returnToSupplier(...)` returns a stable return ID; `searchSupplierReturns(...)` exposes return ID/reference, receipt ID/line number, quantity, `returnedOn`, reason and `RECORDED`/`REVERSED` state. The receipt line supplies the unit and SKU identity. | The return has no unit, price, currency, FX, functional amount, tax, supplier-credit or Inventory reversal snapshot. `returnedOn` is a `LocalDate`. `reverseSupplierReturn(...)` returns a reversal ID, but no public read DTO exposes its reference, business date or reason; history records the reversal state/note and recorded time only. |
 
-### Candidate source identities and dates
+### Remaining vendor-return candidate identities and dates
 
 Accounting's existing posting idempotency key is entity + `sourceType` +
-`sourceReference`. For a future Workflow consumer, the proposed physical source
-identity is `(entityId, receiptId, receiptLineNumber)` for each receipt line,
-and `(entityId, supplierReturnId)` for each one-line vendor-return event. A
-candidate mapping is:
+`sourceReference`. The receipt posting path has its own integrated Workflow
+mapping. For a future vendor-return consumer, the proposed physical source
+identity is `(entityId, supplierReturnId)` for each one-line return event. The
+remaining candidate mappings are:
 
 | Event | Candidate `sourceType` | Candidate `sourceReference` | Source date/quantity |
 | --- | --- | --- | --- |
-| Supplier receipt line | `PROC-RECEIPT-LINE` | `<receiptId>:<receiptLineNumber>` | `PurchaseReceipt.receivedOn`; actual receipt-line quantity in its recorded `unitCode` |
 | Supplier return | `PROC-SUPPLIER-RETURN` | `<supplierReturnId>` | `SupplierReturn.returnedOn`; actual returned quantity for its linked receipt line/unit |
 | Return reversal | `PROC-RETURN-REVERSAL` | `<reversalId>` (only after a public reversal read snapshot exists) | Original return quantity and a separately recorded reversal date; never edit the original return source |
 
-These are proposals, not available posting contracts. The numeric event/line IDs
-are preferable to user-entered references for replay identity; Procurement's
-receipt `sourceKey` and receipt/return business references remain useful
-diagnostic and command-idempotency fields but are not themselves accepted
-financial source keys. `PurchaseOrderLine.returnedQuantity` is a mutable
-aggregate; consumers must use the immutable `SupplierReturn` event, not infer
-individual returns from that total. Any eventual financial reversal must have
-its own stable source reference and must not overwrite the original return source.
+These return mappings are proposals, not available posting contracts. The
+numeric event IDs are preferable to user-entered references for replay identity;
+Procurement's receipt `sourceKey` and receipt/return business references remain
+useful diagnostic and command-idempotency fields but are not themselves
+accepted financial source keys. `PurchaseOrderLine.returnedQuantity` is a
+mutable aggregate; consumers must use the immutable `SupplierReturn` event,
+not infer individual returns from that total. Any eventual financial reversal
+must have its own stable source reference and must not overwrite the original
+return source.
 
-### Review correction: Accounting-valid source types
+### Historical review correction: Accounting-valid source types
 
 Finance's review of PR #440 found that its original candidate source-type values
 exceeded Accounting's 20-character limit. The replacement values above each
-match Accounting's `[A-Z0-9][A-Z0-9_-]{0,19}` rule: `PROC-RECEIPT-LINE` (17
-characters), `PROC-SUPPLIER-RETURN` (20), and `PROC-RETURN-REVERSAL` (20).
-They remain proposed identifiers, not authorization to post. Integration's
-acceptance covers only the entity-scoped receipt/return identities and the
-`receivedOn`/`returnedOn` source event dates; those dates are not approved journal
-posting dates. Finance's limited acceptance likewise does not establish a
-posting-date or closed-period policy, receipt/return valuation, functional
-currency amount, FX, tax, landed-cost allocation, account mapping, or reversal
-read contract. Finance and Integration accepted only the bounded metadata
-described above; it is not an available posting contract for dependent
-implementation.
+match Accounting's `[A-Z0-9][A-Z0-9_-]{0,19}` rule: `PROC-SUPPLIER-RETURN` (20)
+and `PROC-RETURN-REVERSAL` (20). The earlier `PROC-RECEIPT-LINE` candidate is
+superseded by the integrated receipt workflow's `PROCUREMENT-RECEIPT` source
+type. The remaining return identifiers are proposed, not authorization to
+post. The old metadata acceptance did not establish vendor-return valuation,
+FX, tax, landed-cost allocation, account mapping, or a reversal-read contract;
+`returnedOn` is not a generally approved journal date.
 
-### Price, FX and valuation gaps
+### Receipt source price, FX and remaining valuation gaps
 
 `PurchaseOrderLine.unitPrice` and `PurchaseOrder.total` are available in the
 order's header currency, and `landedCostEstimate` is explicitly an estimate.
-At submission Procurement chooses dated FX for the approval calculation, but
-the public `PurchaseOrder` snapshot exposes neither the persisted functional
-approval amount nor the FX rate, rate source or effective date. Receipts and
-returns do not carry that approval FX or any receipt/return-time monetary
-snapshot. A public consumer must not read Procurement tables to obtain those
-internal fields.
+The integrated `receiptMatchingSnapshot` preserves each receipt line's source
+unit price, source extension (quantity times price, rounded to cents), PO
+currency and valuation status. `AVAILABLE` means that source currency matches
+the entity's functional currency; `HELD` identifies foreign-currency source
+values, while legacy receipts without recoverable price evidence are
+`UNAVAILABLE`. The snapshot does not translate currency or include landed cost.
+Procurement's dated FX used for order approval is not exposed as receipt FX, and
+the receipt-posting workflow does not infer a rate from it.
 
-For example, an order for 10 EA at EUR 40 may receive 4 EA before the outstanding
-6 are amended to EUR 45. The receipt records 4 EA and its order-line identity;
-the current PO line now reports EUR 45. Multiplying the old receipt by that
-current price gives EUR 180, while EUR 160 from the old price is only a
-hypothesis unless a receipt-time price snapshot is available. A later return
-of 2 EA is quantity evidence, not proof of an EUR 80 supplier credit. Neither
-amount is available as an immutable receipt/return valuation today.
+For example, an order for 10 EA at EUR 40 may receive 4 EA before the remaining
+6 are amended to EUR 45. The receipt snapshot preserves the EUR 40 source price
+and EUR 160 source extension; the current PO line's EUR 45 price does not
+rewrite it. For an EUR-functional entity, the Workflow receipt path can post
+that available source value to Inventory and receipt accrual. For a different
+functional currency the source is held and the workflow does not invent an FX
+conversion. A later return of 2 EA remains quantity evidence, not proof of an
+EUR 80 supplier credit or an Inventory cost reversal.
 
-Missing receipt/return-level source values include the effective unit-price
-revision, an immutable per-line amount, an invoice/receipt-specific currency
-(the linked PO does expose its order currency), functional currency/amount and
-rounding, FX rate/source/date tied to the receipt, actual freight/duty
-allocation, landed-cost basis/amount, tax treatment, and AP invoice/credit/payment
-references. The `receiptMatchingSnapshot` in
-`docs/agents/logistics/procurement-matching-snapshot-gap.md` is a separate
-PROPOSED persistence/API addition for these fields; it remains unaccepted and
-is not implied by this handoff. The FX-history note in
-`docs/agents/logistics/procurement-fx-history-proposal.md` is also PROPOSED; it
-does not make the receipt/return rate available to consumers.
+Remaining receipt/return gaps include FX rate/source/date and converted
+functional value for foreign-currency receipts, actual freight/duty allocation,
+landed-cost basis/amount, tax treatment, and AP invoice/credit/payment links.
+The supplier-return API has no accepted credit amount or Inventory reversal
+snapshot; the public reversal read remains incomplete. The earlier
+`procurement-matching-snapshot-gap.md` design is superseded for the receipt-time
+source-price API, which is now integrated; the separate FX-history note in
+`docs/agents/logistics/procurement-fx-history-proposal.md` remains PROPOSED and
+does not supply receipt/return FX to consumers.
 
-The event granularity and source-date evidence are accepted only at the limited
-proposal level described above. Finance and Integration accepted the corrected
-receipt/return source types, references and entity-scoped identities; the
-reversal source remains conditional on a public immutable reversal read
-snapshot. The still-open accounting-date, amount/currency/FX and
-return/reversal semantics must be decided before implementation. Until then,
-Procurement remains purchasing evidence only; no journal call, stock effect,
-accrual, supplier credit or functional valuation may be inferred from these
-records. Procurement and Accounting source observations were reviewed at
-`c4435eb4b1ffea34e70cc31bc8e0b92781dfc75d` and those module files are unchanged
-through current `origin/master` `d92763d7e98984f38ae4ea18319c0a3adfdfd70b`.
-This documentation-only correction ran no application tests.
+The earlier Finance and Integration metadata acceptance remains limited to
+entity-scoped identities and source dates. The integrated receipt workflow
+uses `receivedOn` as the posting date for that specific receipt operation; this
+does not establish a general journal-date policy for other events. Vendor
+return/reversal valuation and posting remain unimplemented, and direct
+Procurement receipt/return commands still have no posting effects. Current
+Procurement, Workflow and Inventory evidence was verified against
+`origin/master` `a91dc1ac821d8912ec63ac2577ce8bcd72e7cc2c`; this documentation
+correction does not claim application tests or a complete CCC source set.
 
 Quotations snapshots Pricing amounts and customer-credit state for review.
 Accepted quotes and their conversion-eligibility previews are not Sales orders:

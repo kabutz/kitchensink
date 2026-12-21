@@ -5,7 +5,7 @@ package org.kitchensink.erp.procurement.api;
 import java.math.BigDecimal;
 import java.util.Objects;
 
-/** Immutable receipt and purchase-order line identity with source-currency price evidence.
+/** Immutable receipt and purchase-order line identity with source-price and Catalog base-quantity evidence.
  *
  * @param lineNumber one-based receipt line number
  * @param orderLineNumber one-based source purchase-order line number
@@ -13,6 +13,7 @@ import java.util.Objects;
  * @param skuCode SKU code snapshotted when the purchase order was created
  * @param quantity source quantity in the purchase-order line unit
  * @param unitCode source purchase-order line unit
+ * @param baseQuantity quantity converted to the SKU Catalog base unit at receipt time; null for legacy rows
  * @param sourceUnitPrice immutable purchase-order unit price, null for unavailable legacy evidence
  * @param sourceExtension source quantity times source unit price, rounded to cents HALF_UP, null if unavailable
  * @param currency source purchase-order currency, null if unavailable
@@ -22,6 +23,7 @@ import java.util.Objects;
  */
 public record PurchaseReceiptMatchingSnapshotLine(int lineNumber, int orderLineNumber, long skuId,
                                                    String skuCode, BigDecimal quantity, String unitCode,
+                                                   BigDecimal baseQuantity,
                                                    BigDecimal sourceUnitPrice, BigDecimal sourceExtension,
                                                    String currency, PurchaseReceiptValuationStatus valuationStatus,
                                                    String lotCode, String supplierSerial) {
@@ -37,6 +39,9 @@ public record PurchaseReceiptMatchingSnapshotLine(int lineNumber, int orderLineN
                 || quantity.signum() <= 0 || quantity.scale() > 6 || unitCode.isBlank()
                 || lotCode.length() > 60 || supplierSerial.length() > 60) {
             throw new IllegalArgumentException("Receipt matching line identity is invalid.");
+        }
+        if (baseQuantity != null && (baseQuantity.signum() <= 0 || baseQuantity.scale() > 6)) {
+            throw new IllegalArgumentException("Receipt base quantity must be positive with at most six decimals.");
         }
         if (valuationStatus == PurchaseReceiptValuationStatus.UNAVAILABLE) {
             if (sourceUnitPrice != null || sourceExtension != null || currency != null) {

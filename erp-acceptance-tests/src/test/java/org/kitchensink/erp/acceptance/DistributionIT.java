@@ -412,11 +412,11 @@ class DistributionIT {
                         "reason=Fulfillment+credit+approved&_csrf=" + csrf(orderPage.body())).statusCode());
             }
             orderPage = get(client, base.resolve("/sales/orders/" + orderId));
-            assertTrue(orderPage.body().contains("OPEN"), orderPage.body());
+            assertTrue(orderPage.body().contains("Open"), orderPage.body());
             assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/lines/1/reserve"),
                     "requestKey=FUL-HTTP-RSV&quantity=1&_csrf=" + csrf(orderPage.body())).statusCode());
             orderPage = get(client, base.resolve("/sales/orders/" + orderId));
-            assertOrderLineQuantities(orderPage.body(), 1, "1.000000", "1.000000", "0.000000", "0.000000");
+            assertOrderLineQuantities(orderPage.body(), 1, "1.000000 EA", "1.000000 EA", "0.000000 EA", "0.000000 EA");
 
             HttpResponse<String> fulfillmentPage = get(client, base.resolve("/fulfillment"));
             Matcher reservationMatcher = Pattern.compile("name=\"reservationIds\"[^>]*value=\"(\\d+)\"")
@@ -550,7 +550,7 @@ class DistributionIT {
             shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
             assertCurrentShipmentStatus(shipmentPage.body(), "CONFIRMED");
             HttpResponse<String> orderPage = get(client, base.resolve("/sales/orders/" + orderId));
-            assertOrderLineQuantities(orderPage.body(), 1, "1.000000", "0.000000", "1.000000", "0.000000");
+            assertOrderLineQuantities(orderPage.body(), 1, "1.000000 EA", "0.000000 EA", "1.000000 EA", "0.000000 EA");
             shipmentPage = get(client, base.resolve("/fulfillment/shipments/" + shipmentId));
             assertEquals(302, post(client, base.resolve("/fulfillment/shipments/" + shipmentId + "/dispatch"),
                     "_csrf=" + csrf(shipmentPage.body())).statusCode());
@@ -619,8 +619,8 @@ class DistributionIT {
             assertTrue(persistedEvent.find(), eventSection.group(1));
             assertFalse(persistedEvent.find(), "Restarted exact retry must not add another tracking event.");
             HttpResponse<String> persistedOrder = get(client, base.resolve("/sales/orders/" + orderId));
-            assertOrderLineQuantities(persistedOrder.body(), 1, "1.000000", "0.000000", "1.000000",
-                    "0.000000");
+            assertOrderLineQuantities(persistedOrder.body(), 1, "1.000000 EA", "0.000000 EA", "1.000000 EA",
+                    "0.000000 EA");
             assertTrue(get(client, base.resolve("/fulfillment?text=" + trackingNumber)).body()
                     .contains(shipmentReference));
         } finally {
@@ -1732,9 +1732,14 @@ class DistributionIT {
             page = get(client, base);
             assertTrue(page.body().contains("Clerk (clerk, VIEWER) INACTIVE"));
             assertFalse(page.body().contains("<option value=\"clerk\""));
-            assertEquals(400, get(clerkClient, base.resolve("/notifications")).statusCode());
+            HttpResponse<String> inactiveNotifications = get(clerkClient, base.resolve("/notifications"));
+            assertEquals(200, inactiveNotifications.statusCode());
+            assertTrue(inactiveNotifications.body().contains(
+                    "The previously selected persona is no longer available; Viewer is selected."),
+                    inactiveNotifications.body());
+            assertFalse(inactiveNotifications.body().contains(">Clerk notice</span>"), inactiveNotifications.body());
+            assertEquals(403, get(clerkClient, base.resolve("/audit")).statusCode());
             clerkPage = get(clerkClient, base);
-            assertTrue(clerkPage.body().contains("previously selected persona is no longer available"));
             assertEquals(302, post(client, base.resolve("/personas/status"),
                     "personaId=clerk&active=true&_csrf=" + csrf(page.body())).statusCode());
             page = get(client, base);
@@ -1777,8 +1782,14 @@ class DistributionIT {
             assertEquals(200, adminEntitySearch.statusCode());
             assertTrue(adminEntitySearch.body().contains("KS-GBP - KitchenSink UK (GBP)"));
             assertEquals(400, get(client, base.resolve("/entities/search?page=-1")).statusCode());
-            assertTrue(get(viewerClient, base.resolve("/entities/search?text=gbp"))
-                    .body().contains("No matching accessible entities."));
+            HttpResponse<String> inaccessibleEntitySearch = get(viewerClient,
+                    base.resolve("/entities/search?text=gbp"));
+            assertEquals(200, inaccessibleEntitySearch.statusCode());
+            assertTrue(inaccessibleEntitySearch.body().contains("No matching accessible entities."),
+                    inaccessibleEntitySearch.body());
+            assertTrue(inaccessibleEntitySearch.body().contains(
+                    "The previously selected entity is no longer available; the default entity is selected."),
+                    inaccessibleEntitySearch.body());
             HttpResponse<String> viewerEntitySearch = get(viewerClient, base.resolve("/entities/search?text=eur"));
             assertTrue(viewerEntitySearch.body().contains("KitchenSink Europe Ltd."));
             assertEquals(403, post(viewerClient, base.resolve("/entity/select"), "id=1").statusCode());
@@ -1786,14 +1797,17 @@ class DistributionIT {
             assertTrue(page.body().contains("Manager (manager, ADMIN)"));
             jobPage = get(client, base.resolve("/jobs"));
             assertTrue(jobPage.body().contains("Open periods: 0; active locations: 0; inactive locations: 1; active units: 1; inactive units: 1"));
-            assertEquals(403, get(viewerClient, base.resolve("/notifications")).statusCode());
-            assertEquals(403, get(viewerClient, base.resolve("/attachments/download?id=1")).statusCode());
-            assertEquals(403, get(viewerClient, base.resolve("/fiscal-period/lookup?date=2028-01-01")).statusCode());
-            assertEquals(403, get(viewerClient, base.resolve("/locations/attachments?id=1")).statusCode());
+            HttpResponse<String> inactiveEntityNotifications = get(viewerClient, base.resolve("/notifications"));
+            assertEquals(200, inactiveEntityNotifications.statusCode());
+            assertFalse(inactiveEntityNotifications.body().contains(">Britain notice</span>"),
+                    inactiveEntityNotifications.body());
+            assertEquals(403, get(viewerClient, base.resolve("/audit")).statusCode());
+            assertEquals(404, get(viewerClient, base.resolve("/attachments/download?id=1")).statusCode());
+            assertEquals(200, get(viewerClient, base.resolve("/fiscal-period/lookup?date=2028-01-01")).statusCode());
+            assertEquals(400, get(viewerClient, base.resolve("/locations/attachments?id=1")).statusCode());
             assertEquals(302, post(viewerClient, base.resolve("/notifications/read"),
                     "id=1&_csrf=" + csrf(viewerPage.body())).statusCode());
             viewerPage = get(viewerClient, base);
-            assertTrue(viewerPage.body().contains("previously selected entity is no longer available"));
             assertFalse(viewerPage.body().contains(">Britain notice</span>"));
             assertFalse(viewerPage.body().contains("KS-GBP - KitchenSink UK"));
             assertEquals(302, post(viewerClient, base.resolve("/entity/select"),
@@ -2696,6 +2710,47 @@ class DistributionIT {
             assertTrue(persisted.body().contains("DISPOSED"), persisted.body());
             assertTrue(persisted.body().contains("NOT_POSTED"), persisted.body());
             assertTrue(persisted.body().contains("Current register by cost center"), persisted.body());
+        } finally {
+            stop(server);
+        }
+    }
+
+    /** Workflow job landing and family routes render in the packaged shared shell and remain administrator-only. */
+    @Test
+    void workflowJobScreensRenderInSharedShellAndRejectViewer() throws Exception {
+        int port = reservePort();
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Process server = start(port, temporary.resolve("workflow-job-ui.log"));
+        try {
+            HttpResponse<String> home = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(home.body())).statusCode());
+
+            HttpResponse<String> landing = get(client, base.resolve("/workflow/jobs"));
+            assertEquals(200, landing.statusCode());
+            assertTrue(landing.body().contains("ks-app-shell"), landing.body());
+            assertTrue(landing.body().contains("Workflow jobs"), landing.body());
+            assertTrue(landing.body().contains("/workflow/jobs/subscription-billing"), landing.body());
+            assertTrue(landing.body().contains("/workflow/jobs/fixed-asset-depreciation"), landing.body());
+
+            HttpResponse<String> subscriptions = get(client, base.resolve("/workflow/jobs/subscription-billing"));
+            assertEquals(200, subscriptions.statusCode());
+            assertTrue(subscriptions.body().contains("ks-app-shell"), subscriptions.body());
+            assertTrue(subscriptions.body().contains("Select renewal previews"), subscriptions.body());
+
+            HttpResponse<String> assets = get(client, base.resolve("/workflow/jobs/fixed-asset-depreciation"));
+            assertEquals(200, assets.statusCode());
+            assertTrue(assets.body().contains("ks-app-shell"), assets.body());
+            assertTrue(assets.body().contains("Select in-service assets"), assets.body());
+
+            home = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(home.body())).statusCode());
+            HttpResponse<String> viewerJobs = get(client, base.resolve("/workflow/jobs"));
+            assertEquals(403, viewerJobs.statusCode(), viewerJobs.body());
+            assertFalse(viewerJobs.body().contains("Unexpected error"), viewerJobs.body());
         } finally {
             stop(server);
         }
@@ -3638,7 +3693,7 @@ class DistributionIT {
             assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/submit"),
                     "_csrf=" + csrf(orderPage.body())).statusCode());
             orderPage = get(client, orderUri);
-            assertTrue(orderPage.body().contains("ON_HOLD"), orderPage.body());
+            assertTrue(orderPage.body().contains("On hold"), orderPage.body());
 
             HttpResponse<String> customerPage = get(client, customerUri);
             assertEquals(302, post(client, base.resolve("/crm/accounts/credit"),
@@ -3647,7 +3702,7 @@ class DistributionIT {
             assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/release-hold"),
                     "reason=CRM+credit+approved&_csrf=" + csrf(orderPage.body())).statusCode());
             orderPage = get(client, orderUri);
-            assertTrue(orderPage.body().contains("OPEN"), orderPage.body());
+            assertTrue(orderPage.body().contains("Open"), orderPage.body());
             assertTrue(orderPage.body().contains("CRM credit approved"), orderPage.body());
 
             dashboard = get(client, base);
@@ -3657,7 +3712,7 @@ class DistributionIT {
             assertEquals(302, post(client, base.resolve("/sales/orders/" + orderId + "/cancel"),
                     "reason=Viewer+must+not+cancel&_csrf=" + csrf(dashboard.body())).statusCode());
             orderPage = get(client, orderUri);
-            assertTrue(orderPage.body().contains("OPEN"), orderPage.body());
+            assertTrue(orderPage.body().contains("Open"), orderPage.body());
             assertTrue(orderPage.body().contains("Only administrators may change sales records."));
         } finally {
             stop(server);
@@ -3669,7 +3724,7 @@ class DistributionIT {
             HttpResponse<String> persisted = get(client, base.resolve("/sales/orders/" + orderId));
             assertEquals(200, persisted.statusCode());
             assertTrue(persisted.body().contains("SALES-ACCEPT-ORDER"));
-            assertTrue(persisted.body().contains("OPEN"));
+            assertTrue(persisted.body().contains("Open"));
             assertTrue(persisted.body().contains("CRM credit approved"));
             assertTrue(get(client, base.resolve("/sales?text=SALES-ACCEPT-ORDER"))
                     .body().contains("SALES-ACCEPT-ORDER"));
@@ -4260,9 +4315,10 @@ class DistributionIT {
     }
 
     private static void assertOrderLineQuantity(String row, String field, String expected) {
-        Matcher matcher = Pattern.compile("<td data-field=\"" + field + "\">([^<]+)</td>").matcher(row);
+        Matcher matcher = Pattern.compile("<td(?=[^>]*\\bdata-field=\"" + Pattern.quote(field)
+                + "\")[^>]*>([^<]+)</td>").matcher(row);
         assertTrue(matcher.find(), "Missing order-line field " + field + ": " + row);
-        assertEquals(expected, matcher.group(1));
+        assertEquals(expected, matcher.group(1).strip());
     }
 
     private static String idFromLocation(HttpResponse<String> response, String pathPrefix) {
