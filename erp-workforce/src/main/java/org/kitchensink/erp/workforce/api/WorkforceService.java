@@ -60,6 +60,40 @@ public interface WorkforceService {
     List<WorkforceEmployee> employees(Actor actor, long entityId);
 
     /**
+     * Reads entity-wide scheduled, approved-leave and approved-worked seconds from one current-state snapshot.
+     * Shift time is clipped to local calendar midnights in the entity's current time zone; full reversals are
+     * subtracted without changing the approved source entries.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date
+     * @return exact source seconds, current time zone and snapshot generation instant
+     * @throws IllegalArgumentException for invalid dates, an unrepresentable end boundary or a missing entity
+     * @throws SecurityException if actor is not an administrator or cannot access the entity
+     * @throws IllegalStateException if source shifts overlap or contain invalid intervals or time precision
+     */
+    WorkforceUtilizationTotals workforceUtilizationTotals(Actor actor, long entityId,
+                                                          LocalDate startsOn, LocalDate endsOn);
+
+    /**
+     * Reads a bounded employee detail page in stable employee-ID order from one current-state snapshot.
+     * This is administrator-only and does not include rates, payroll data or historical/as-of reconstruction.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date
+     * @param page zero-based page index
+     * @param size page size from 1 to 100
+     * @return the selected employee rows and whether another page exists
+     * @throws IllegalArgumentException for invalid dates, page or size, or a missing entity
+     * @throws SecurityException if actor is not an administrator or cannot access the entity
+     * @throws IllegalStateException if source shifts overlap or contain invalid intervals or time precision
+     */
+    WorkforceUtilizationEmployeePage workforceUtilizationEmployeePage(Actor actor, long entityId,
+                                                                        LocalDate startsOn, LocalDate endsOn,
+                                                                        int page, int size);
+
+    /**
      * Records an immutable fictional skill assessment for an active employee. Reassessments use a later
      * assessment date; an exact idempotency-key replay returns the original snapshot.
      * @param actor administrator
