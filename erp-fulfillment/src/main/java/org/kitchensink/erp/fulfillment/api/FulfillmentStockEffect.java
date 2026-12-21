@@ -25,7 +25,8 @@ import java.time.LocalDate;
  * @param serialCode original serial identity, or null for nonserialized stock
  * @param quantity positive issued or physically returned quantity, including scrapped goods
  * @param stockQuantityChange signed on-hand change; zero for quarantine scrap
- * @param stockValueChange signed Inventory extended value in currency; no new rounding
+ * @param stockValueChange signed Inventory extended value in currency; restock is the cumulative-cent delta
+ *                         per original issue line, while scrap is zero physical value; no new rounding
  * @param currency immutable entity functional ISO currency, not a carrier quote conversion
  * @param movementDate original physical business date
  * @param binId source bin for issue, disposition target for returns (no on-hand addition for scrap)

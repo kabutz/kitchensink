@@ -311,7 +311,10 @@ public interface FulfillmentService {
     /**
      * Reads disposition events with their original issue lineage and signed stock value.
      * Quarantined/inspected receipts without disposition return no effects. Scrap reports
-     * physical returned quantity but zero on-hand/value change. No journal is implied.
+     * physical returned quantity but zero on-hand/value change. Restock value is the difference between
+     * original issue-line extended-cost fractions before and after cumulative returns, each rounded HALF_UP
+     * to cents; scrap advances that same source-line quantity but remains zero physical value. For 3 EA / EUR
+     * 0.02, one-unit scrap/restock/restock effects carry EUR 0.00 / EUR 0.00 / EUR 0.01. No journal is implied.
      * @param actor persona with access to the entity
      * @param entityId owning legal entity
      * @param returnId Fulfillment return receipt identifier
