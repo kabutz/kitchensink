@@ -38,7 +38,7 @@ These are loader-only operations over existing Service concepts, not direct pers
 
 ## Business dates and real audit time
 
-The contract controls dates for newly loaded business records; it does not reconstruct the entire system as it existed on those dates. `DemoLoadContext.historyStartsOn()` and `endDate()` bound the loader's 24-month transaction history. The Demo Data part must reject completed business dates outside that inclusive range or after `endDate`; Service independently rejects a supplied as-of date later than the current date in the ticket's persisted business-hours zone. Service does not receive the run's `endDate`, so the Demo Data part owns that additional upper bound. Dates for one ticket's events are on or after `openedOn` and nondecreasing by event order. Exact retries use the original business date; reusing a request key with a different date is a changed request and fails.
+The contract controls dates for newly loaded business records; it does not reconstruct the entire system as it existed on those dates. `DemoLoadContext.historyStartsOn()` and `endDate()` bound the loader's 24-month transaction history. The Demo Data part must reject completed business dates outside that inclusive range or after `endDate`; Service independently rejects a supplied as-of date later than the current date in the applicable business-hours zone. `openTicketAsOf` uses the `BusinessHoursCalendar` supplied in the request, while later writes use the calendar zone stored with the ticket. Service does not receive the run's `endDate`, so the Demo Data part owns that additional upper bound. Dates for one ticket's events are on or after `openedOn` and nondecreasing by event order. Exact retries use the original business date; reusing a request key with a different date is a changed request and fails.
 
 | Record or operation | Business-date meaning | Existing timestamp / boundary |
 | --- | --- | --- |
@@ -80,7 +80,7 @@ The seed part must call public Service, Inventory and other owning-module operat
 
 ## Implementation slices
 
-1. **Service contract and persistence — Operations.** Add the qualified loader API and internal as-of paths, preserve ordinary calls, add the next additive migration and cover date validation, authorization, transaction, idempotency, lifecycle, Inventory, and real-time audit semantics. Keep this slice Service-owned; do not add a reverse dependency.
+1. **Service contract and persistence — Manufacturing.** Add the qualified loader API and internal as-of paths, preserve ordinary calls, add the next additive migration and cover date validation, authorization, transaction, idempotency, lifecycle, Inventory, and real-time audit semantics. Keep this slice Service-owned; do not add a reverse dependency.
 2. **Demo Data integration — Integration with Service coordination.** Register the allowed Maven/JPMS edge and module graph, add an ordered deterministic part after delivered source fixtures, create Service assets/tickets/parts/work through public APIs, and update counts/scenarios and repeat/recovery tests.
 3. **Independent acceptance — QA.** Verify named-module isolation, no web route, ADMIN/entity denial without side effects, exact historical dates versus real timestamps, migration upgrade/fresh parity, and end-to-end seed determinism/recovery against the exact implementation SHA.
 
