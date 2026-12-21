@@ -52,6 +52,22 @@ public final class ShellContextAssembler {
         }
     }
 
+    /** Checks whether the session entity is usable without repairing a stale selection.
+     * @param session current local session
+     * @return whether the selected entity is available to the resolved actor
+     */
+    boolean hasResolvableEntitySelection(HttpSession session) {
+        Actor actor = resolveActor(session).actor();
+        Object selectedEntityValue = session.getAttribute("entityId");
+        long entityId = selectedEntityValue instanceof Number number ? number.longValue() : 1L;
+        try {
+            platform.legalEntity(actor, entityId);
+            return true;
+        } catch (IllegalArgumentException | SecurityException ex) {
+            return false;
+        }
+    }
+
     /** Builds the shell using the exact registered MVC route pattern.
      * @param request current MVC request containing the normalized selection
      * @param routePattern exact MVC route pattern, or null for an unmapped error dispatch
@@ -99,14 +115,10 @@ public final class ShellContextAssembler {
 
     private Selection resolveSelection(HttpSession session) {
         String selectionNotice = null;
-        Object selectedPersona = session.getAttribute("persona");
-        String personaId = selectedPersona instanceof String id ? id : "viewer";
-        Actor actor;
-        try {
-            actor = platform.localActor(personaId);
-        } catch (IllegalArgumentException ex) {
+        ActorResolution actorResolution = resolveActor(session);
+        Actor actor = actorResolution.actor();
+        if (actorResolution.fallback()) {
             session.setAttribute("persona", "viewer");
-            actor = platform.localActor("viewer");
             selectionNotice = "The previously selected persona is no longer available; Viewer is selected.";
         }
 
@@ -123,6 +135,26 @@ public final class ShellContextAssembler {
         }
         return new Selection(actor, selectedEntity, selectionNotice);
     }
+
+    /** Resolves a session's local actor without changing a stale persona selection.
+     * @param session current local session
+     * @return the actor and whether the viewer fallback was required
+     */
+    private ActorResolution resolveActor(HttpSession session) {
+        Object selectedPersona = session.getAttribute("persona");
+        String personaId = selectedPersona instanceof String id ? id : "viewer";
+        try {
+            return new ActorResolution(platform.localActor(personaId), false);
+        } catch (IllegalArgumentException ex) {
+            return new ActorResolution(platform.localActor("viewer"), true);
+        }
+    }
+
+    /** Resolved actor and whether an unavailable persona required viewer fallback.
+     * @param actor the usable local actor
+     * @param fallback whether the stored persona could not be resolved
+     */
+    private record ActorResolution(Actor actor, boolean fallback) {}
 
     private record Selection(Actor actor, LegalEntity selectedEntity, String selectionNotice) {}
 }
