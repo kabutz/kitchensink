@@ -16,12 +16,15 @@ module org.kitchensink.erp.workflow {
     requires org.kitchensink.erp.storefront;
     requires transitive org.kitchensink.erp.projects;
     requires org.kitchensink.erp.workforce;
+    requires org.apache.tomcat.embed.core;
     requires spring.beans;
     requires spring.boot.autoconfigure;
     requires spring.context;
     requires spring.core;
     requires spring.jdbc;
     requires spring.tx;
+    requires spring.web;
+    requires spring.webmvc;
     requires transitive org.kitchensink.erp.foundation;
     requires transitive org.kitchensink.erp.manufacturing;
     requires transitive org.kitchensink.erp.receivables;
@@ -32,4 +35,5 @@ module org.kitchensink.erp.workflow {
     exports org.kitchensink.erp.workflow.api;
     opens org.kitchensink.erp.workflow.config to spring.beans, spring.context, spring.core;
     opens org.kitchensink.erp.workflow.internal to spring.beans, spring.context, spring.core;
+    opens org.kitchensink.erp.workflow.web to spring.beans, spring.context, spring.core, spring.web, spring.webmvc;
 }

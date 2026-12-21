@@ -3,15 +3,21 @@
 package org.kitchensink.erp.workflow.config;
 
 import java.time.Clock;
+import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
+import org.kitchensink.erp.platform.api.NavigationAvailability;
+import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -51,6 +57,7 @@ import org.kitchensink.erp.workflow.internal.ServiceBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SubscriptionBillingJobServiceImpl;
 import org.kitchensink.erp.workflow.internal.SubscriptionBillingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.WorkflowServiceImpl;
+import org.kitchensink.erp.workflow.web.WorkflowJobsController;
 import org.kitchensink.erp.workflow.internal.WorkforcePostingWorkflowServiceImpl;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
@@ -58,14 +65,27 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 
 /** Explicit Workflow composition using public contracts of adjacent modules. */
 @AutoConfiguration
+@Import(WorkflowJobsController.class)
 public class WorkflowConfiguration {
     /** Creates the Workflow configuration. */
     public WorkflowConfiguration() {}
+
+    /** Registers the durable Workflow job screens in Management navigation.
+     * @return the Workflow job navigation entry and exact rendered-page patterns
+     */
+    @Bean
+    public ModuleNavigationContributor workflowJobsNavigationContributor() {
+        return () -> List.of(new NavigationEntry("workflow-jobs", "workflow", NavigationGroup.MANAGEMENT, 1,
+                "Workflow jobs", "/workflow/jobs", "operations",
+                List.of("/workflow/jobs", "/workflow/jobs/{family}", "/workflow/jobs/{family}/{jobId}"),
+                Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
+    }
 
     /** Creates the atomic Storefront checkout-source to Sales order and reservation handoff.
      * @param jdbc transaction-aware access to Workflow-owned consumption state

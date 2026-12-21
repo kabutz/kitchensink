@@ -141,7 +141,7 @@ amount, currency, posting date, Accounting journal ID/reference, source referenc
 key replay returns the original job, while changed selections conflict; recovery never resubmits posted items.
 
 Migration `V23008__fixed_asset_depreciation_batch_jobs.sql` owns the durable job, item and append-only history tables.
-No Assets or Accounting tables are written directly, and the feature adds no web route or operator screen.
+No Assets or Accounting tables are written directly; the operator screens below use only the public job and source APIs.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -150,6 +150,31 @@ No Assets or Accounting tables are written directly, and the feature adds no web
 | `WF-FA-DEPR-JOB-03` one failed item does not roll back a successful item; recovery retries only unfinished items after file-H2 reload | `FixedAssetChargeWorkflowTest.partialBatchSurvivesReloadAndRecoversOnlyFailedItems` |
 | `WF-FA-DEPR-JOB-04` concurrent identical requests share one durable job and one posting | `FixedAssetChargeWorkflowTest.concurrentExactBatchRequestsCreateOneJobAndCharge` |
 | `WF-FA-DEPR-JOB-05` viewer and foreign-entity access is refused | `FixedAssetChargeWorkflowTest.batchCommandsDenyViewersAndForeignEntities` |
+
+## Recurring-job operator screens
+
+The administrator-only job landing page is `GET /workflow/jobs`. Subscription billing and fixed-asset depreciation
+pages are `GET /workflow/jobs/subscription-billing` and `GET /workflow/jobs/fixed-asset-depreciation`. They live in
+Workflow's `web` package and namespaced Thymeleaf templates and render through the shared `page(title, content)` shell.
+
+Each family page selects existing source records and calls the corresponding read-only `previewBatch` operation.
+The returned readiness, amounts, dates and currencies are displayed before the administrator can run anything.
+Preview state and a generated request key are held in the local session with the selected entity; changing entity
+requires a fresh preview. The POST run operation uses the exact server-held selection and synchronously redirects to
+`GET /workflow/jobs/{family}/{jobId}`. That detail page shows the persisted summary, per-item results and ordered
+history. It offers `POST /workflow/jobs/{family}/{jobId}/recover` only when unfinished items remain and requires an
+explicit confirmation. Recovery uses the saved job ID and never resubmits posted or invoiced items.
+
+The Workflow Management navigation entry is visible to administrators and owns only the real landing, family and
+job-detail GET patterns. Preview, run and recovery remain POST actions; there is no cross-job history query and no
+direct controller access to Workflow, Assets, Subscription or Accounting tables. These screens add no migration.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-JOBS-UI-01` route metadata is admin-only and covers only the landing, family and detail pages | `WorkflowJobsControllerTest.registersOnlyTheNormalAdminJobPagesInManagementNavigation` |
+| `WF-JOBS-UI-02` previews preserve exact inputs and a changed entity cannot run the pending selection | `WorkflowJobsControllerTest.subscriptionPreviewKeepsExactInputsServerSideAndBindsRunToSelectedEntity`; `fixedAssetPreviewAndRunUseOnlyTheSelectedAssetPreviewPairs` |
+| `WF-JOBS-UI-03` administrator views render in the shared shell and viewers are denied | `WorkflowJobsViewsTest.administratorPagesRenderInSharedShellAndViewerIsForbidden`; `DistributionIT.workflowJobScreensRenderInSharedShellAndRejectViewer` |
+| `WF-JOBS-UI-04` completed jobs cannot be recovered | `WorkflowJobsControllerTest.viewerCannotAccessJobScreensAndCompletedJobsCannotBeRecovered` |
 
 ## Manufacturing WIP source links
 
