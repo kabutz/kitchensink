@@ -15,7 +15,7 @@ class AssignIssueTest(unittest.TestCase):
     """Exercise review resumption without GitHub or other agent worktrees."""
 
     def setUp(self):
-        self.temp = tempfile.TemporaryDirectory(prefix="kitchensink-dispatch-")
+        self.temp = tempfile.TemporaryDirectory(prefix="kitchensink-dispatch-", dir=SCRIPTS.parent)
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
         self.env = dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull,
@@ -62,7 +62,7 @@ class AssignIssueTest(unittest.TestCase):
         self.git(repo, "commit", "-m", "baseline")
 
     def set_fixture(self, *, status="status:review", blocked=None, extra_issues=None, prs=None,
-                    timeline_prs=None):
+                    timeline_prs=None, children_by_issue=None, blocked_by_issue=None):
         issue = {
             "number": 123,
             "title": "[KS-TEST] Resume review correction",
@@ -84,12 +84,32 @@ class AssignIssueTest(unittest.TestCase):
             "issues": [issue, *(extra_issues or [])],
             "children": [],
             "blocked": blocked or [],
+            "children_by_issue": children_by_issue or {},
+            "blocked_by_issue": blocked_by_issue or {},
             "prs": prs or [],
             "timeline_prs": (prs or []) if timeline_prs is None else timeline_prs,
             "comments": [],
         }
         self.state_file.write_text(json.dumps(state))
         self.calls_file.write_text("")
+
+    def ready_issue(self, number):
+        return {
+            "number": number,
+            "title": "Independent ready work",
+            "state": "open",
+            "state_reason": None,
+            "locked": False,
+            "pull_request": None,
+            "html_url": f"https://github.com/kabutz/kitchensink/issues/{number}",
+            "assignees": [],
+            "labels": [
+                {"name": "agent:core"},
+                {"name": "status:ready"},
+                {"name": "type:implementation"},
+                {"name": "priority:p1"},
+            ],
+        }
 
     def write_gh_stub(self):
         stub = self.bin / "gh"
@@ -178,6 +198,12 @@ else:
         self.assertEqual(code, result.returncode, result.stdout + result.stderr)
         return result.stdout + result.stderr
 
+    def dispatch_next(self, *args, code=0):
+        result = subprocess.run([str(DISPATCHER), "core", "--next", *args], cwd=self.repo,
+                                env=self.env, text=True, capture_output=True)
+        self.assertEqual(code, result.returncode, result.stdout + result.stderr)
+        return result.stdout + result.stderr
+
     def state(self):
         return json.loads(self.state_file.read_text())
 
@@ -228,6 +254,58 @@ else:
         self.assertIn("Issue #123", result.stdout + result.stderr)
         self.assertIn("New-issue branch suggestion", result.stdout + result.stderr)
         self.assertEqual("status:ready", self.state()["issue"]["labels"][1]["name"])
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
+    def test_next_skips_parent_and_tries_next_ready_leaf(self):
+        self.set_fixture(status="status:ready", extra_issues=[self.ready_issue(124)],
+                         children_by_issue={"123": [{"number": 125, "title": "Child issue"}]})
+
+        output = self.dispatch_next("--dry-run")
+
+        self.assertIn("Skipping #123: parent/tracking issue.", output)
+        self.assertIn("Issue #124", output)
+        self.assertEqual("status:ready", next(label["name"] for label in self.state()["issue"]["labels"]
+                                               if label["name"].startswith("status:")))
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
+    def test_next_skips_unresolved_dependency_and_tries_next_ready_leaf(self):
+        self.set_fixture(status="status:ready", extra_issues=[self.ready_issue(124)],
+                         blocked_by_issue={"123": [{
+                             "number": 456, "title": "Prerequisite", "state": "open", "state_reason": None,
+                         }]})
+
+        output = self.dispatch_next("--dry-run")
+
+        self.assertIn("Skipping #123: unresolved native GitHub dependencies.", output)
+        self.assertIn("#456 Prerequisite", output)
+        self.assertIn("Issue #124", output)
+        self.assertEqual("status:ready", next(label["name"] for label in self.state()["issue"]["labels"]
+                                               if label["name"].startswith("status:")))
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
+    def test_next_returns_no_ready_issue_when_all_candidates_are_ineligible(self):
+        self.set_fixture(status="status:ready", extra_issues=[self.ready_issue(124)],
+                         children_by_issue={"123": [{"number": 125, "title": "Child issue"}]},
+                         blocked_by_issue={"124": [{
+                             "number": 456, "title": "Prerequisite", "state": "open", "state_reason": None,
+                         }]})
+
+        output = self.dispatch_next("--dry-run", code=3)
+
+        self.assertIn("Skipping #123: parent/tracking issue.", output)
+        self.assertIn("Skipping #124: unresolved native GitHub dependencies.", output)
+        self.assertIn("No eligible ready issue for core", output)
+        self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
+
+    def test_explicit_parent_assignment_still_fails_without_claiming(self):
+        self.set_fixture(status="status:ready",
+                         children_by_issue={"123": [{"number": 125, "title": "Child issue"}]})
+
+        output = self.dispatch(code=1)
+
+        self.assertIn("#123 is a parent/tracking issue.", output)
+        self.assertEqual("status:ready", next(label["name"] for label in self.state()["issue"]["labels"]
+                                               if label["name"].startswith("status:")))
         self.assertFalse(any(call["method"] in ("PATCH", "POST") for call in self.calls()))
 
     def test_unresolved_dependency_does_not_claim_slot(self):
