@@ -226,6 +226,42 @@ class InventoryWipDispositionTest {
         assertEquals(new BigDecimal("20.00"), cumulativeCost(issue.id()));
     }
 
+    /** INV-014: a public event read reloads the durable evidence after an exact retry. */
+    @Test
+    void publicEventReadReloadsSavedEvidenceAfterExactReplay() {
+        InventoryMovement issue = issue("5", "10");
+        InventoryWipDispositionEvent original = production(linkedService(issue), 302,
+                issue, "2", hash(302));
+
+        InventoryWipDispositionEvent replay = production(serviceWith(verifier()), 302,
+                issue, "2", hash(302));
+        InventoryWipDispositionEvent reloaded = serviceWith(null).wipDispositionEvent(
+                VIEWER, entityId, 302, issue.id(), 1);
+
+        assertEquals(original, replay);
+        assertEquals(original, reloaded);
+        assertEquals(1, countWipEvents(issue.id()));
+    }
+
+    /** INV-014: a public event read rejects absent, foreign-entity and mismatched source identities. */
+    @Test
+    void publicEventReadRequiresExactEntityAndSourceIdentity() {
+        InventoryMovement issue = issue("2", "1");
+        InventoryService service = linkedService(issue);
+        production(service, 303, issue, "1", hash(303));
+        String foreignEntityCode = "WIP-FOR-" + suffix;
+        platform.createLegalEntity(ADMIN, foreignEntityCode, "Foreign WIP read test " + suffix, "EUR");
+        long foreignEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(row -> row.code().equals(foreignEntityCode)).findFirst().orElseThrow().id();
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.wipDispositionEvent(ADMIN, entityId, 304, issue.id(), 1));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.wipDispositionEvent(ADMIN, entityId, 303, issue.id(), 2));
+        assertThrows(IllegalArgumentException.class,
+                () -> service.wipDispositionEvent(ADMIN, foreignEntityId, 303, issue.id(), 1));
+    }
+
     /** INV-014: WIP return retries require fresh authorization and never duplicate their physical movement. */
     @Test
     void wipReturnReplayRequiresAuthorizationAndPreservesOneMovement() {

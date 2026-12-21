@@ -295,6 +295,22 @@ public interface InventoryService {
                                                          boolean restockable, String reason, String requestHash);
 
     /**
+     * Reads one persisted WIP disposition event by its exact Workflow event and source issue line.
+     * The event ID is not a substitute for the entity, movement, and line identity.
+     *
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param workflowEventId stable Workflow event identifier
+     * @param issueMovementId posted Inventory issue movement
+     * @param issueLineNumber one-based source line within that movement
+     * @return the immutable persisted event evidence
+     * @throws IllegalArgumentException if any identifier is invalid or no event matches the exact identity
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    InventoryWipDispositionEvent wipDispositionEvent(Actor actor, long entityId, long workflowEventId,
+                                                      long issueMovementId, int issueLineNumber);
+
+    /**
      * Places a quality hold on unreserved, unheld stock of one bin/SKU/batch. {@code batchCode} is the
      * lot code (LOT), the serial (SERIAL, exactly one base unit) or {@code @BULK}. The hold lowers
      * availability only; on-hand and FIFO cost are unchanged. {@code holdReference} is the entity-scoped
