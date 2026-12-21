@@ -87,6 +87,17 @@ public interface RiskService {
     RiskPage<RiskIncident> searchIncidents(Actor actor, long entityId, String text,
                                            String status, int page, int size);
 
+    /**
+     * Counts open operational incidents in severity bands without paging incident rows.
+     *
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @return counts for LOW, MEDIUM, HIGH and CRITICAL bands, plus the total open count
+     * @throws IllegalArgumentException if the actor or entity is missing or invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    RiskIncidentSeverityCounts openIncidentCountsBySeverity(Actor actor, long entityId);
+
     /** Creates an OPEN mitigation task on an APPROVED/ACCEPTED/MITIGATING risk item. */
     long createMitigation(Actor actor, long entityId, long riskItemId, String title,
                           String description, String assignee, LocalDate dueOn);

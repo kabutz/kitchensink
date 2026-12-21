@@ -46,6 +46,7 @@ import org.kitchensink.erp.risk.api.OverdueBalance;
 import org.kitchensink.erp.risk.api.RiskBand;
 import org.kitchensink.erp.risk.api.RiskCreditLimit;
 import org.kitchensink.erp.risk.api.RiskIncident;
+import org.kitchensink.erp.risk.api.RiskIncidentSeverityCounts;
 import org.kitchensink.erp.risk.api.RiskItem;
 import org.kitchensink.erp.risk.api.RiskItemHistory;
 import org.kitchensink.erp.risk.api.RiskItemStatus;
@@ -393,6 +394,20 @@ public final class JdbcRiskService implements RiskService {
             rows = rows.subList(0, pageSize);
         }
         return new RiskPage<>(rows, hasNext);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public RiskIncidentSeverityCounts openIncidentCountsBySeverity(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return jdbc.queryForObject("SELECT COUNT(CASE WHEN severity BETWEEN 0 AND 29 THEN 1 END) AS low_count, "
+                        + "COUNT(CASE WHEN severity BETWEEN 30 AND 59 THEN 1 END) AS medium_count, "
+                        + "COUNT(CASE WHEN severity BETWEEN 60 AND 79 THEN 1 END) AS high_count, "
+                        + "COUNT(CASE WHEN severity BETWEEN 80 AND 100 THEN 1 END) AS critical_count, "
+                        + "COUNT(*) AS total_open FROM risk_incident WHERE entity_id = ? AND status = 'OPEN'",
+                (rs, row) -> new RiskIncidentSeverityCounts(rs.getLong("low_count"),
+                        rs.getLong("medium_count"), rs.getLong("high_count"),
+                        rs.getLong("critical_count"), rs.getLong("total_open")), entityId);
     }
 
     @Override
