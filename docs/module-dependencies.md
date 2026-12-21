@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory, assets, sales, storefront |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory, assets, sales, storefront, catalog, procurement |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -53,14 +53,14 @@ excluded.
 These are direct dependencies declared in module descriptors, not transitive
 permission to access another module's internal packages or tables. The current
 feature modules use public APIs and keep their own persistence. Procurement's
-Inventory dependency remains reserved for future Workflow procurement
-integration; its receipts and returns do not currently create stock movements.
-Workflow's current slices coordinate shipment stock-cost posting, Service
-billing, approved Workforce payroll and reimbursement posting, fixed-asset
-capitalization of verified Payables expense lines, and the Storefront checkout
-source to Sales order/reservation handoff through public owner APIs (Workflow
-depends on Assets, Sales and Storefront; none of those modules depends on
-Workflow).
+Inventory dependency remains unused by Procurement receipt persistence.
+Workflow now coordinates purchase-receipt posting through public Procurement,
+Catalog, Inventory and Accounting APIs; recording a Procurement receipt by
+itself still does not create a stock movement. Workflow's current slices also
+coordinate shipment stock-cost posting, Service billing, approved Workforce
+payroll and reimbursement posting, fixed-asset capitalization of verified
+Payables expense lines, and the Storefront checkout source to Sales
+order/reservation handoff (none of those modules depends on Workflow).
 Quotations' Inventory
 dependency is likewise reserved for future orchestration; quote acceptance
 does not reserve stock. Inventory owns physical quantities and cost layers.
@@ -77,10 +77,11 @@ Accounting's opening-balance operation, in each ordered part transaction and
 owns only its seed manifest. Retail's B2C history reads published products and
 uses non-posting Storefront price previews, then creates independent Sales orders
 through Sales and completes their fulfillment and Receivables history; it does
-not consume or promote Storefront checkout simulations. Workflow coordinates shipment
-confirmation and stock-cost posting with Fulfillment and Accounting, Service
-billing through Service, Pricing and Receivables, and approved payroll and
-reimbursement posting through Workforce and Accounting.
+not consume or promote Storefront checkout simulations. Workflow coordinates
+shipment confirmation and stock-cost posting with Fulfillment and Accounting,
+purchase-receipt posting through Procurement, Catalog, Inventory and Accounting,
+Service billing through Service, Pricing and Receivables, and approved payroll
+and reimbursement posting through Workforce and Accounting.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Risk and Projects APIs. Projects owns its project/task and
 cost-snapshot records. Workforce owns workforce operations and immutable
@@ -126,22 +127,24 @@ Workflow.
 ## Registered Workflow module
 
 Core registers the standalone Workflow module and application composition for
-the implemented shipment-posting, Service-billing, and Workforce-posting
-slices. Its configuration is discovered from
-`AutoConfiguration.imports`; the public API is exported by the named module,
-and the app includes the Workflow JPMS dependency and `V23001` Flyway location.
-The shipment workflow consumes Fulfillment effects and Accounting journals;
-the Service workflow consumes Service, Pricing and Receivables public APIs;
-the Workforce workflow posts approved payroll and reimbursement snapshots
-through Accounting and records durable markers through Workforce's API. The
-production-run workflow issues work-order components through Inventory's
-public `issue` API and records the verified run through Manufacturing's
-`WorkOrderProductionService`; Workflow also supplies Manufacturing's
-`ProductionIssueEvidence` port over `InventoryService.movement`, so
-Manufacturing gains no Inventory edge
-(`docs/agents/manufacturing/quality-recall-contract.md`, issue #720). It
-adds no Workflow-owned persistence; owner-specific module migrations remain
-discovered by their owning modules. The shipment contract is recorded in
+the implemented shipment-posting, purchase-receipt, Service-billing,
+Workforce-posting, fixed-asset, checkout and production-run slices. Its
+configuration is discovered from `AutoConfiguration.imports`; the public API
+is exported by the named module, and the app includes the Workflow JPMS
+dependency and namespaced Flyway location. Shipment posting consumes
+Fulfillment effects and Accounting journals; purchase-receipt posting reads
+Procurement's immutable valuation snapshot and Catalog conversion, then
+coordinates Inventory and Accounting through their public APIs. Service billing
+uses Service, Pricing and Receivables; Workforce posting uses Accounting and
+records durable markers through Workforce's API. The production-run workflow
+issues work-order components through Inventory's public `issue` API and records
+the verified run through Manufacturing's `WorkOrderProductionService`; Workflow
+also supplies Manufacturing's `ProductionIssueEvidence` port over
+`InventoryService.movement`, so Manufacturing gains no Inventory edge
+(`docs/agents/manufacturing/quality-recall-contract.md`, issue #720). Workflow
+owns durable cross-module links in its own migrations, including
+`V23011__purchase_receipt_posting_links.sql`; owner-specific source and effect
+records remain owned by their modules. The shipment contract is recorded in
 `docs/agents/integration/workflow-shipment-posting-contract.md`.
 
 ## Shared public contracts
@@ -198,6 +201,11 @@ The shared APIs available in this checkout include:
   state. Quality uses it to validate a new supplier complaint; a blocked
   supplier can still have complaint history, and Quality performs no
   Procurement writes.
+* `PurchaseReceiptPostingWorkflowService.postReceipt(Actor, long, long, long)`
+  uses the immutable recorded receipt valuation snapshot,
+  rejects nonfunctional-currency and unavailable values, then coordinates one
+  Inventory receipt/movement and per-line Accounting accruals with durable
+  Workflow-owned links; Procurement does not depend on Workflow.
 * `SalesService`: `long createOrderFromQuote(Actor, long, String, long,
   LocalDate, List<SalesQuoteLineRequest>)`,
   `long reserveLine(Actor, long, long, int, String, BigDecimal, LocalDate,
@@ -264,9 +272,9 @@ are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
-Projects V17001–V17005,
-Workforce V18001–V18005, Assets V19001–V19002, Subscriptions V20001, Risk V22001 and
-Demo Data V25001. Applied migrations are immutable; add a new version for
+Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
+Subscriptions V20001, Risk V22001, Workflow V23001, V23005–V23006 and
+V23008–V23011, and Demo Data V25001. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum
