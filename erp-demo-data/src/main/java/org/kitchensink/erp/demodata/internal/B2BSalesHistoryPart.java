@@ -50,6 +50,7 @@ import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 
 /** Adds dated B2B order, shipment, receivable and payment history for Manufacturing and Wholesale only. */
 public final class B2BSalesHistoryPart implements DemoPart {
@@ -76,6 +77,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
     private final InventoryService inventory;
     private final SalesService sales;
     private final FulfillmentService fulfillment;
+    private final ShipmentPostingWorkflowService shipmentPosting;
     private final ReceivablesService receivables;
     private final AccountingService accounting;
 
@@ -103,13 +105,15 @@ public final class B2BSalesHistoryPart implements DemoPart {
      * @param inventory physical stock receipt and availability owner
      * @param sales order and reservation owner
      * @param fulfillment pick, pack and shipment owner
+     * @param shipmentPosting atomic shipment confirmation and cost posting workflow
      * @param receivables invoice, payment and aging owner
      * @param accounting chart and journal owner
      */
     public B2BSalesHistoryPart(int companyIndex, String companyCode, String shortCode,
                                PlatformService platform, CrmService crm, CatalogService catalog,
                                PricingService pricing, InventoryService inventory, SalesService sales,
-                               FulfillmentService fulfillment, ReceivablesService receivables,
+                               FulfillmentService fulfillment, ShipmentPostingWorkflowService shipmentPosting,
+                               ReceivablesService receivables,
                                AccountingService accounting) {
         this.companyIndex = companyIndex;
         this.companyCode = companyCode;
@@ -121,6 +125,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
         this.inventory = inventory;
         this.sales = sales;
         this.fulfillment = fulfillment;
+        this.shipmentPosting = shipmentPosting;
         this.receivables = receivables;
         this.accounting = accounting;
     }
@@ -515,10 +520,13 @@ public final class B2BSalesHistoryPart implements DemoPart {
                 AccountType.LIABILITY, null);
         long revenue = accounting.createAccount(actor, entityId, "4000", "Sales revenue",
                 AccountType.REVENUE, null);
+        long cogs = accounting.createAccount(actor, entityId, "5000", "Cost of goods sold",
+                AccountType.EXPENSE, null);
         accounting.mapAccount(actor, entityId, AccountRole.CASH, cash);
         accounting.mapAccount(actor, entityId, AccountRole.ACCOUNTS_RECEIVABLE, receivablesAccount);
         accounting.mapAccount(actor, entityId, AccountRole.OUTPUT_VAT, outputVat);
         accounting.mapAccount(actor, entityId, AccountRole.REVENUE, revenue);
+        accounting.mapAccount(actor, entityId, AccountRole.COGS, cogs);
     }
 
     private long accountId(List<AccountingAccount> accounts, String code, AccountType type) {
@@ -633,8 +641,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
         if (rates.isEmpty()) throw new IllegalStateException("Local Fulfillment rate simulator returned no rates.");
         fulfillment.selectRate(actor, entityId, shipment, rates.getFirst().id());
         fulfillment.markPacked(actor, entityId, shipment);
-        var confirmation = fulfillment.confirmShipment(actor, entityId, shipment, shippedOn);
-        if (!confirmation.newlyConfirmed()) throw new IllegalStateException("New demo shipment was already confirmed.");
+        shipmentPosting.confirmShipmentAndPostCogs(actor, entityId, shipment, shippedOn);
         fulfillment.dispatchShipment(actor, entityId, shipment);
         return shipment;
     }

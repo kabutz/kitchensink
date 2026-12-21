@@ -143,9 +143,11 @@ half of those invoices is paid (TINY pays its single invoice per company) throug
 payment proposals and Workflow's executable Treasury batch; simulated statement lines are
 matched to those payments. AP aging, the AP control account, the statement and Cash ledger
 reconcile; purchase-receipt Inventory/accrual remains matched. The six approval expense
-invoices remain pending and unposted. Opening and Sales stock remain physical-only, and
-shipment COGS is not yet journalled. No assets, subscriptions, production orders or service
-tickets are seeded. This is not completion of spec 25.
+invoices remain pending and unposted. B2B and Retail shipments post movement-line COGS
+through Workflow, so cost of sales appears in profit. Opening and Sales stock receipts
+remain physical-only, so total stock does not fully reconcile to its ledger account.
+No assets, subscriptions, production orders or service tickets are seeded. This is not
+completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
 Part-specific seeded generators (`DemoLoadContext.random`) determine B2B/Retail
@@ -159,7 +161,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v17` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v18` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -199,8 +201,8 @@ Retail receives planned B2C stock and fulfills dated web orders. Purchase histor
 adds Workflow-posted purchase receipts across six categories without changing the
 reserved sink, transfer valve or FIFO seal-kit examples. Sales invoices and payments post
 through Receivables; supplier invoices and payments clear a selected share of those
-receipt accruals through Payables and Treasury. Shipment COGS is still not journalled,
-and opening/Sales stock remains physical-only.
+receipt accruals through Payables and Treasury. Shipment COGS posts through Workflow,
+while opening and Sales stock receipts remain physical-only.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

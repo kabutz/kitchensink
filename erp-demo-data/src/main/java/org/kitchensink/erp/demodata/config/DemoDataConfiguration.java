@@ -35,6 +35,7 @@ import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -121,9 +122,10 @@ public class DemoDataConfiguration {
     @Order(300)
     public DemoPart manufacturingB2BSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
-            ReceivablesService receivables, AccountingService accounting) {
+            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables,
+            AccountingService accounting) {
         return new B2BSalesHistoryPart(0, "DEMO-MFG", "MFG", platform, crm, catalog, pricing, inventory, sales,
-                fulfillment, receivables, accounting);
+                fulfillment, shipmentPosting, receivables, accounting);
     }
 
     /** Registers Wholesale's date-bounded B2B Sales and Receivables history after its opening balances. */
@@ -131,9 +133,10 @@ public class DemoDataConfiguration {
     @Order(301)
     public DemoPart wholesaleB2BSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
-            ReceivablesService receivables, AccountingService accounting) {
+            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables,
+            AccountingService accounting) {
         return new B2BSalesHistoryPart(1, "DEMO-WHOLESALE", "WHL", platform, crm, catalog, pricing, inventory, sales,
-                fulfillment, receivables, accounting);
+                fulfillment, shipmentPosting, receivables, accounting);
     }
 
     /** Registers Retail's Storefront-backed B2C Sales and Receivables history. */
@@ -141,9 +144,10 @@ public class DemoDataConfiguration {
     @Order(302)
     public DemoPart retailSalesHistory(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, InventoryService inventory, StorefrontService storefront, SalesService sales,
-            FulfillmentService fulfillment, ReceivablesService receivables, AccountingService accounting) {
+            FulfillmentService fulfillment, ShipmentPostingWorkflowService shipmentPosting,
+            ReceivablesService receivables, AccountingService accounting) {
         return new RetailSalesHistoryPart(platform, crm, catalog, pricing, inventory, storefront, sales, fulfillment,
-                receivables, accounting);
+                shipmentPosting, receivables, accounting);
     }
 
     /** Registers Manufacturing's purchase orders and physical supplier receipts after Sales history. */
