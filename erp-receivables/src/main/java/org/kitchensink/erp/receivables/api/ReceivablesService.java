@@ -26,6 +26,30 @@ public interface ReceivablesService {
                             List<ReceivableInvoiceLineRequest> lines);
 
     /**
+     * Creates a Sales invoice with the billable order lines and one caller-supplied captured shipping line.
+     * Shipping amounts and tax evidence are retained as snapshots; they are not resolved or recalculated from Pricing.
+     * Net, tax and gross must balance, and the shipping currency must equal the Sales order currency.
+     * The source key covers the order lines and shipping snapshot together, so changed retries conflict.
+     *
+     * @param actor administrator creating the invoice draft
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param sourceKey entity-scoped idempotency key shared with Sales invoice creation
+     * @param salesOrderId Sales order whose billable quantities are invoiced
+     * @param invoiceDate explicit invoice date
+     * @param lines billable Sales order lines
+     * @param shippingCharge captured shipping amounts, currency and tax evidence
+     * @return existing or newly created invoice ID for an identical source payload
+     * @throws IllegalArgumentException if the order, currency, captured amounts or tax evidence are invalid,
+     *         or the source key is reused with a different payload
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createSalesInvoiceWithShipping(Actor actor, long entityId, String reference, String sourceKey,
+                                        long salesOrderId, LocalDate invoiceDate,
+                                        List<ReceivableInvoiceLineRequest> lines,
+                                        ReceivableSalesShippingCharge shippingCharge);
+
+    /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
      * A foreign-currency draft may be retained, but posting requires the entity's functional
      * currency. Idempotent on entity + sourceKey for an identical payload, including the reference.
