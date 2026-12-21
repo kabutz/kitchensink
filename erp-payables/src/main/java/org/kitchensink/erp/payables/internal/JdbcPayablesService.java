@@ -70,6 +70,7 @@ import org.kitchensink.erp.payables.api.PaymentProposalLine;
 import org.kitchensink.erp.payables.api.PaymentProposalReservation;
 import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
 import org.kitchensink.erp.payables.api.PaymentProposalStatus;
+import org.kitchensink.erp.payables.api.PurchaseOrderSpendAggregate;
 import org.kitchensink.erp.payables.api.SupplierStatement;
 import org.kitchensink.erp.payables.api.SupplierStatementLine;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -768,6 +769,112 @@ public final class JdbcPayablesService implements PayablesService {
                         + "LIMIT ? OFFSET ?",
                 (rs, row) -> rs.getLong(1), entityId, state, state, needle, needle, needle, pageSize, offset);
         List<PayableCreditNote> entries = ids.stream().map(id -> loadCredit(entityId, id)).toList();
+        long count = total == null ? 0 : total;
+        return new PayablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public PayablesPage<PurchaseOrderSpendAggregate> searchPostedPurchaseOrderSpend(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "spend start date");
+        LocalDate to = requiredDate(toDate, "spend end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Spend start date cannot be after its end date.");
+        }
+        int pageSize = pageSize(size);
+        int offset = offset(page, pageSize);
+        String groupedRows = "WITH eligible_invoices AS ("
+                + "SELECT entity_id, id, supplier_id, supplier_reference, supplier_name, purchase_order_id, "
+                + "purchase_order_reference, currency, net_amount, tax_amount, gross_amount "
+                + "FROM payables_invoice WHERE entity_id = ? AND invoice_kind = 'PO' AND status = 'POSTED' "
+                + "AND invoice_date >= ? AND invoice_date <= ?), "
+                + "allocation_facts AS ("
+                + "SELECT a.entity_id, a.invoice_id, a.invoice_line_number, COUNT(*) AS allocation_count, "
+                + "SUM(CASE WHEN a.functional_currency_source_amount IS NULL THEN 1 ELSE 0 END) "
+                + "AS allocations_without_source_amount, "
+                + "SUM(CASE WHEN a.functional_currency_source_amount IS NOT NULL THEN 1 ELSE 0 END) "
+                + "AS allocations_with_source_amount FROM payables_invoice_receipt_allocation a "
+                + "JOIN eligible_invoices e ON e.entity_id = a.entity_id AND e.id = a.invoice_id "
+                + "GROUP BY a.entity_id, a.invoice_id, a.invoice_line_number), "
+                + "line_coverage AS ("
+                + "SELECT l.entity_id, l.invoice_id, COUNT(*) AS invoice_line_count, "
+                + "SUM(CASE WHEN COALESCE(a.allocation_count, 0) > 0 THEN 1 ELSE 0 END) "
+                + "AS invoice_lines_with_allocations, "
+                + "SUM(CASE WHEN COALESCE(a.allocation_count, 0) = 0 THEN 1 ELSE 0 END) "
+                + "AS invoice_lines_without_allocations, SUM(COALESCE(a.allocation_count, 0)) "
+                + "AS receipt_allocation_count, SUM(COALESCE(a.allocations_with_source_amount, 0)) "
+                + "AS receipt_allocations_with_source_amount, "
+                + "SUM(COALESCE(a.allocations_without_source_amount, 0)) "
+                + "AS receipt_allocations_without_source_amount FROM payables_invoice_line l "
+                + "JOIN eligible_invoices e ON e.entity_id = l.entity_id AND e.id = l.invoice_id "
+                + "LEFT JOIN allocation_facts a ON a.entity_id = l.entity_id AND a.invoice_id = l.invoice_id "
+                + "AND a.invoice_line_number = l.line_number GROUP BY l.entity_id, l.invoice_id), "
+                + "spend_documents AS ("
+                + "SELECT e.entity_id, e.supplier_id, e.supplier_reference, e.supplier_name, "
+                + "e.purchase_order_id, e.purchase_order_reference, e.currency, "
+                + "e.net_amount AS invoice_net, e.tax_amount AS invoice_tax, e.gross_amount AS invoice_gross, "
+                + "CAST(1 AS BIGINT) AS invoice_count, CAST(0 AS DECIMAL(19, 2)) AS credit_net, "
+                + "CAST(0 AS DECIMAL(19, 2)) AS credit_tax, CAST(0 AS DECIMAL(19, 2)) AS credit_gross, "
+                + "CAST(0 AS BIGINT) AS credit_count, COALESCE(c.invoice_line_count, 0) AS invoice_line_count, "
+                + "COALESCE(c.invoice_lines_with_allocations, 0) AS invoice_lines_with_allocations, "
+                + "COALESCE(c.invoice_lines_without_allocations, 0) AS invoice_lines_without_allocations, "
+                + "COALESCE(c.receipt_allocation_count, 0) AS receipt_allocation_count, "
+                + "COALESCE(c.receipt_allocations_with_source_amount, 0) "
+                + "AS receipt_allocations_with_source_amount, "
+                + "COALESCE(c.receipt_allocations_without_source_amount, 0) "
+                + "AS receipt_allocations_without_source_amount FROM eligible_invoices e "
+                + "LEFT JOIN line_coverage c ON c.entity_id = e.entity_id AND c.invoice_id = e.id "
+                + "UNION ALL "
+                + "SELECT c.entity_id, c.supplier_id, c.supplier_reference, c.supplier_name, "
+                + "i.purchase_order_id, i.purchase_order_reference, c.currency, "
+                + "CAST(0 AS DECIMAL(19, 2)) AS invoice_net, CAST(0 AS DECIMAL(19, 2)) AS invoice_tax, "
+                + "CAST(0 AS DECIMAL(19, 2)) AS invoice_gross, CAST(0 AS BIGINT) AS invoice_count, "
+                + "c.net_amount AS credit_net, c.tax_amount AS credit_tax, c.gross_amount AS credit_gross, "
+                + "CAST(1 AS BIGINT) AS credit_count, CAST(0 AS BIGINT) AS invoice_line_count, "
+                + "CAST(0 AS BIGINT) AS invoice_lines_with_allocations, "
+                + "CAST(0 AS BIGINT) AS invoice_lines_without_allocations, "
+                + "CAST(0 AS BIGINT) AS receipt_allocation_count, "
+                + "CAST(0 AS BIGINT) AS receipt_allocations_with_source_amount, "
+                + "CAST(0 AS BIGINT) AS receipt_allocations_without_source_amount "
+                + "FROM payables_credit_note c JOIN payables_invoice i "
+                + "ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.invoice_kind = 'PO' "
+                + "AND i.status = 'POSTED' AND c.credit_date >= ? AND c.credit_date <= ?) "
+                + "SELECT entity_id, supplier_id, supplier_reference, supplier_name, purchase_order_id, "
+                + "purchase_order_reference, currency, SUM(invoice_net) AS posted_invoice_net_amount, "
+                + "SUM(invoice_tax) AS posted_invoice_tax_amount, SUM(invoice_gross) AS posted_invoice_gross_amount, "
+                + "SUM(invoice_count) AS posted_invoice_count, SUM(credit_net) AS posted_credit_net_amount, "
+                + "SUM(credit_tax) AS posted_credit_tax_amount, SUM(credit_gross) AS posted_credit_gross_amount, "
+                + "SUM(credit_count) AS posted_credit_count, SUM(invoice_line_count) AS invoice_line_count, "
+                + "SUM(invoice_lines_with_allocations) AS invoice_lines_with_receipt_allocations, "
+                + "SUM(invoice_lines_without_allocations) AS invoice_lines_without_receipt_allocations, "
+                + "SUM(receipt_allocation_count) AS receipt_allocation_count, "
+                + "SUM(receipt_allocations_with_source_amount) AS receipt_allocations_with_source_amount, "
+                + "SUM(receipt_allocations_without_source_amount) AS receipt_allocations_without_source_amount "
+                + "FROM spend_documents GROUP BY entity_id, supplier_id, supplier_reference, supplier_name, "
+                + "purchase_order_id, purchase_order_reference, currency";
+        Object[] queryParameters = {entityId, from, to, entityId, from, to};
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM (" + groupedRows + ") AS spend_groups",
+                Long.class, queryParameters);
+        List<PurchaseOrderSpendAggregate> entries = jdbc.query(groupedRows
+                        + " ORDER BY supplier_name, purchase_order_reference, currency, supplier_id, purchase_order_id "
+                        + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                (rs, row) -> new PurchaseOrderSpendAggregate(rs.getLong("entity_id"),
+                        rs.getLong("supplier_id"), rs.getString("supplier_reference"),
+                        rs.getString("supplier_name"), rs.getLong("purchase_order_id"),
+                        rs.getString("purchase_order_reference"), rs.getString("currency"),
+                        rs.getLong("posted_invoice_count"), rs.getBigDecimal("posted_invoice_net_amount"),
+                        rs.getBigDecimal("posted_invoice_tax_amount"), rs.getBigDecimal("posted_invoice_gross_amount"),
+                        rs.getLong("posted_credit_count"), rs.getBigDecimal("posted_credit_net_amount"),
+                        rs.getBigDecimal("posted_credit_tax_amount"), rs.getBigDecimal("posted_credit_gross_amount"),
+                        rs.getLong("invoice_line_count"), rs.getLong("invoice_lines_with_receipt_allocations"),
+                        rs.getLong("invoice_lines_without_receipt_allocations"),
+                        rs.getLong("receipt_allocation_count"),
+                        rs.getLong("receipt_allocations_with_source_amount"),
+                        rs.getLong("receipt_allocations_without_source_amount")),
+                entityId, from, to, entityId, from, to, offset, pageSize);
         long count = total == null ? 0 : total;
         return new PayablesPage<>(entries, count, offset + entries.size() < count);
     }

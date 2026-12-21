@@ -126,6 +126,26 @@ public interface PayablesService {
                                                       PayableCreditStatus status, int page, int size);
 
     /**
+     * Reads a bounded document-date aggregate of posted PO invoice net/tax/gross and posted credits linked to PO
+     * invoices. Invoice dates and credit dates are filtered independently and inclusively; a credit-only period
+     * may have negative net spend. Results group immutable supplier snapshots, PO and currency, count each document
+     * once, and report receipt-allocation coverage for invoices dated in the range. This is Payables document spend,
+     * not cash paid, receipt value or a ledger-reconciled total; no currency conversion is performed.
+     *
+     * @param actor persona allowed to read the entity's Payables records
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first invoice or credit document date
+     * @param toDate inclusive last invoice or credit document date
+     * @param page zero-based page index
+     * @param size page size from 1 through 100
+     * @return bounded supplier/PO/currency aggregate page
+     * @throws IllegalArgumentException if the range is null/reversed, page is negative, or size is outside 1–100
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    PayablesPage<PurchaseOrderSpendAggregate> searchPostedPurchaseOrderSpend(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size);
+
+    /**
      * Posts a draft credit note through Accounting as {@code SUPPLIER-CREDIT}, using the credit
      * reference as source reference (Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT / variance), and
      * reduces the linked invoice's open balance and credited quantities. Return-linked credits revalidate the
