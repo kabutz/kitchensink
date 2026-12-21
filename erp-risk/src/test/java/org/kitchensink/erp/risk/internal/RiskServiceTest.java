@@ -37,6 +37,7 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.CustomerCreditExposure;
 import org.kitchensink.erp.risk.api.RiskBand;
+import org.kitchensink.erp.risk.api.RiskIncidentSeverityCounts;
 import org.kitchensink.erp.risk.api.RiskItemStatus;
 import org.kitchensink.erp.risk.api.RiskMitigationApprovalStatus;
 import org.kitchensink.erp.risk.api.RiskScoreComponents;
@@ -393,6 +394,42 @@ class RiskServiceTest {
         assertEquals(new BigDecimal("55.0000"), recoveredScore.weightedScore());
         assertEquals(RiskBand.MEDIUM, recoveredScore.band());
         assertEquals(otherEntityScore, risk.score(VIEWER, otherEntityId, DATE));
+    }
+
+    /** Counts every inclusive severity boundary, excludes closed incidents and remains read-only/entity-scoped. */
+    @Test
+    void openIncidentCountsBySeverityReturnsAllBandsWithoutMutation() {
+        for (int severity : List.of(0, 29, 30, 59, 60, 79, 80, 100)) {
+            risk.createIncident(ADMIN, 1, null, "Severity " + severity + " " + suffix,
+                    "Open boundary incident", severity, DATE);
+        }
+        long closedIncident = risk.createIncident(ADMIN, 1, null, "Closed boundary " + suffix,
+                "Closed severity 100", 100, DATE);
+        risk.closeIncident(ADMIN, 1, closedIncident);
+
+        String otherCode = "RK-CNT-O-" + suffix;
+        String emptyCode = "RK-CNT-E-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Risk counts other " + suffix, "EUR");
+        platform.createLegalEntity(ADMIN, emptyCode, "Risk counts empty " + suffix, "EUR");
+        long otherEntity = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?", Long.class, otherCode);
+        long emptyEntity = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?", Long.class, emptyCode);
+        risk.createIncident(ADMIN, otherEntity, null, "Other entity " + suffix,
+                "Isolated severity 100", 100, DATE);
+
+        int incidentsBeforeRead = jdbc.queryForObject("SELECT COUNT(*) FROM risk_incident", Integer.class);
+        int auditEventsBeforeRead = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+        assertEquals(new RiskIncidentSeverityCounts(2, 2, 2, 2, 8),
+                risk.openIncidentCountsBySeverity(VIEWER, 1));
+        assertEquals(new RiskIncidentSeverityCounts(0, 0, 0, 1, 1),
+                risk.openIncidentCountsBySeverity(VIEWER, otherEntity));
+        assertEquals(new RiskIncidentSeverityCounts(0, 0, 0, 0, 0),
+                risk.openIncidentCountsBySeverity(VIEWER, emptyEntity));
+        assertThrows(IllegalArgumentException.class,
+                () -> risk.openIncidentCountsBySeverity(VIEWER, Long.MAX_VALUE));
+        assertEquals(incidentsBeforeRead,
+                jdbc.queryForObject("SELECT COUNT(*) FROM risk_incident", Integer.class));
+        assertEquals(auditEventsBeforeRead,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
     }
 
     /** Risk items support draft/rejected edits, acceptance, mitigation and terminal closure. */

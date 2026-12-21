@@ -157,6 +157,18 @@ Bands: **LOW** &lt; 30, **MEDIUM** &lt; 60, **HIGH** &lt; 80, **CRITICAL** ≥ 8
 
 Inherent register score: `round(likelihood × impact / 100)` clipped 0–100.
 
+## Open incident counts by severity
+
+`RiskService.openIncidentCountsBySeverity` reads only entity-scoped OPEN operational incidents;
+it does not page `searchIncidents`, count risk-register items, or persist a score. The inclusive
+bands are LOW 0–29, MEDIUM 30–59, HIGH 60–79 and CRITICAL 80–100. `totalOpen` equals the sum of
+the four band counts, and each count is present even when zero. This is a true-zero read, separate
+from the maximum-severity incident component used by `score()`.
+
+| Rule | Invariant | Behavioral regression |
+| --- | --- | --- |
+| `RISK-INC-COUNT-01` | Count only open incidents in the requested entity, include every inclusive severity boundary and return zero counts without mutating data. | `openIncidentCountsBySeverityReturnsAllBandsWithoutMutation` |
+
 ## Lifecycle
 
 Risk item: `DRAFT → SUBMITTED → APPROVED|ACCEPTED → MITIGATING → CLOSED`.
