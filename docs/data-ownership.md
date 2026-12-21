@@ -406,8 +406,7 @@ effectiveness remain Sales-owned evidence, separate from the Sales order
 lifecycle and quantities. CRM customer details, Catalog SKU identity and unit,
 Pricing currency/price/discount/tax, and accepted quote line amounts are
 snapshots captured through public APIs; Sales does not re-write those modules'
-tables. Sales reads accepted-quote cohorts only through Quotations' public
-contract and does not query Quotations-owned tables.
+tables.
 
 Inventory exclusively owns reservation allocations, batch quantities and
 stock movements. Sales invokes Inventory reservation/release/fulfillment

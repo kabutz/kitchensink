@@ -78,10 +78,11 @@ to Workflow prompt 23.
 
 ## Customer commitments
 
-An administrator may record one simulated in-app customer commitment for an
-OPEN order whose stored CRM credit status is APPROVED. The append-only event
-captures the customer-promised date, entity time zone, accepted and database
-recording instants, and every order line's quantity and unit. Exact entity-scoped
+An administrator may record one simulated in-app customer commitment when the
+current CRM credit status is APPROVED; the Sales order may remain ON_HOLD until
+the separate hold-release command. The append-only event captures the
+customer-promised date, entity time zone, accepted and Sales-recorded instants,
+and every order line's quantity and unit. Exact entity-scoped
 request retries are idempotent; no external document reference is recorded and
 the Sales order status and quantities do not change.
 
@@ -91,12 +92,6 @@ effective commitment only when acceptance and database recording occur before
 the previous promised date begins in its captured time zone. Late events are
 retained as ineffective history and do not change Sales lifecycle or quantities.
 Existing orders are not backfilled with inferred customer commitments.
-
-The public accepted-quote cohort API reads Quotations acceptance history, and
-the Sales conversion API counts linked order creation instants for the accepted
-revision in the exact 30-day observation window and through the supplied
-inclusive cutoff. These bounded module APIs do not add a Reporting screen or
-read another module's tables.
 
 ## Calculations
 
