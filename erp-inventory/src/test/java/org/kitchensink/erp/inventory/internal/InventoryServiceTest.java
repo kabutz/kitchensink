@@ -18,12 +18,15 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryDocumentType;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventorySupplierReturnResult;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -51,6 +54,7 @@ class InventoryServiceTest {
     @Autowired CatalogService catalog;
     @Autowired PlatformService platform;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactionManager;
 
     private long warehouse;
     private long bin;
@@ -148,6 +152,230 @@ class InventoryServiceTest {
         assertEquals(new BigDecimal("1.00"), first.lines().getFirst().extendedCost()
                 .add(second.lines().getFirst().extendedCost()).add(third.lines().getFirst().extendedCost()));
         assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-SUP-RETURN-01: supplier returns consume only their mapped receipt layer and replay exactly. */
+    @Test
+    void supplierReturnUsesOriginalReceiptLayerAndReplays() {
+        long firstReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-SOURCE-A" + suffix, bin, DATE,
+                "Original supplier stock", List.of(item(bulkSku, "4", "EA", "4", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, firstReceipt);
+        long laterReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-SOURCE-B" + suffix, bin, DATE.plusDays(1),
+                "Later stock in same batch", List.of(item(bulkSku, "4", "EA", "8", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, laterReceipt);
+        long supplierReturnId = firstReceipt + 100_000;
+        long sourceLayerId = jdbc.queryForObject("SELECT id FROM inventory_fifo_layer WHERE entity_id = ? "
+                + "AND source_receipt_id = ? AND source_receipt_line_number = 1", Long.class, entityId, firstReceipt);
+
+        InventorySupplierReturnResult result = inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId,
+                firstReceipt, 1, new BigDecimal("2"), List.of(), DATE.plusDays(2), "Return original stock");
+        assertEquals(firstReceipt, result.inventoryReceiptId());
+        assertEquals(1, result.receiptLineNumber());
+        assertEquals(new BigDecimal("2.000000"), result.quantity());
+        assertEquals(new BigDecimal("8.00"), result.extendedCost());
+        assertEquals(1, result.allocations().size());
+        assertEquals(sourceLayerId, result.allocations().getFirst().sourceLayerId());
+        assertEquals(result, inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId, firstReceipt,
+                1, new BigDecimal("2.000000"), List.of(), DATE.plusDays(2), " Return original stock "));
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                supplierReturnId, firstReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(2),
+                "Return original stock"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                supplierReturnId, laterReceipt, 1, new BigDecimal("2"), List.of(), DATE.plusDays(2),
+                "Return original stock"));
+        assertThrows(SecurityException.class, () -> inventory.issueSupplierReturn(VIEWER, entityId,
+                supplierReturnId + 1, firstReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(2),
+                "Unauthorized return"));
+        assertEquals("SUPPLIER_RETURN", inventory.movement(VIEWER, entityId, result.movementId()).sourceType());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return WHERE entity_id = ? "
+                + "AND supplier_return_id = ?", Integer.class, entityId, supplierReturnId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return_allocation "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", Integer.class, entityId, supplierReturnId));
+        assertEquals(new BigDecimal("40.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                supplierReturnId + 2, firstReceipt, 1, new BigDecimal("3"), List.of(), DATE.plusDays(2),
+                "Cannot consume later receipt stock"));
+
+        String otherCode = "SUP-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other supplier return entity", "USD");
+        long otherEntity = platform.legalEntities(ADMIN).stream().filter(row -> row.code().equals(otherCode))
+                .findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, otherEntity,
+                supplierReturnId, firstReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(2),
+                "Cross-entity source"));
+    }
+
+    /** INV-SUP-RETURN-02: cumulative partial source-layer consumption preserves every cent. */
+    @Test
+    void supplierReturnPartialLayerConsumptionConservesCents() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SUP-CENTS" + suffix, bin, DATE,
+                "Partial supplier return cents", List.of(item(bulkSku, "3", "EA", "0.333333", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, receipt);
+        long supplierReturnId = receipt + 200_000;
+        var first = inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId, receipt, 1,
+                BigDecimal.ONE, List.of(), DATE.plusDays(1), "First partial supplier return");
+        var second = inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId + 1, receipt, 1,
+                BigDecimal.ONE, List.of(), DATE.plusDays(2), "Second partial supplier return");
+        var third = inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId + 2, receipt, 1,
+                BigDecimal.ONE, List.of(), DATE.plusDays(3), "Final partial supplier return");
+
+        assertEquals(new BigDecimal("0.33"), first.extendedCost());
+        assertEquals(new BigDecimal("0.34"), second.extendedCost());
+        assertEquals(new BigDecimal("0.33"), third.extendedCost());
+        assertEquals(new BigDecimal("1.00"), first.extendedCost().add(second.extendedCost())
+                .add(third.extendedCost()));
+        assertEquals(first, inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId, receipt, 1,
+                BigDecimal.ONE, List.of(), DATE.plusDays(1), "First partial supplier return"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                supplierReturnId + 3, receipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(4),
+                "No original layer quantity remains"));
+        assertEquals(new BigDecimal("0.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return WHERE entity_id = ? "
+                + "AND inventory_receipt_id = ?", Integer.class, entityId, receipt));
+    }
+
+    /** INV-SUP-RETURN-03: depleted, legacy and ambiguous source layers fail without physical effects. */
+    @Test
+    void supplierReturnFailsClosedForDepletedLegacyAndAmbiguousLayers() {
+        long partiallyConsumedReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-PARTIAL" + suffix, bin, DATE,
+                "Partially consumed source", List.of(item(bulkSku, "3", "EA", "4", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, partiallyConsumedReceipt);
+        inventory.issue(ADMIN, entityId, "SUP-PARTIAL-ISS" + suffix, bin, DATE.plusDays(1), "Consume source layer",
+                List.of(item(bulkSku, "2", "EA", "0", null, null, List.of())));
+        long partialReturnId = partiallyConsumedReceipt + 300_000;
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                partialReturnId, partiallyConsumedReceipt, 1, new BigDecimal("2"), List.of(),
+                DATE.plusDays(2), "Exceeds remaining source layer"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return WHERE entity_id = ? "
+                + "AND supplier_return_id = ?", Integer.class, entityId, partialReturnId));
+        assertEquals(new BigDecimal("4.00"), inventory.issueSupplierReturn(ADMIN, entityId, partialReturnId + 1,
+                partiallyConsumedReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(2),
+                "Return remaining source layer").extendedCost());
+
+        long reservedReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-RESERVED" + suffix, bin, DATE,
+                "Reserved source fixture", List.of(item(bulkSku, "1", "EA", "5", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, reservedReceipt);
+        long reservation = inventory.reserve(ADMIN, entityId, "SUP-RESERVATION" + suffix, bulkSku,
+                BigDecimal.ONE, "EA", DATE, null, null);
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                reservedReceipt + 400_000, reservedReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(1),
+                "Reserved source must remain available"));
+        inventory.releaseReservation(ADMIN, entityId, reservation, "Supplier return not yet authorized");
+
+        String transferLot = "SUP-TRANSFER-LOT-" + suffix;
+        long transferredReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-TRANSFER" + suffix, bin, DATE,
+                "Transferred source fixture", List.of(item(lotSku, "1", "EA", "5", transferLot,
+                        DATE.plusDays(400), List.of())));
+        inventory.postReceipt(ADMIN, entityId, transferredReceipt);
+        long transfer = inventory.createTransfer(ADMIN, entityId, "SUP-TRANSFER-DOC" + suffix, bin, secondBin,
+                DATE.plusDays(1), "Move supplier return source", List.of(item(lotSku, "1", "EA", "0",
+                        transferLot, DATE.plusDays(400), List.of())));
+        inventory.dispatchTransfer(ADMIN, entityId, transfer);
+        inventory.receiveTransfer(ADMIN, entityId, transfer);
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                transferredReceipt + 500_000, transferredReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(2),
+                "Transferred child layer is not original source"));
+
+        long legacyReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-LEGACY" + suffix, bin, DATE,
+                "Legacy source fixture", List.of(item(bulkSku, "1", "EA", "5", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, legacyReceipt);
+        jdbc.update("UPDATE inventory_fifo_layer SET source_receipt_id = NULL, source_receipt_line_number = NULL "
+                        + "WHERE entity_id = ? AND source_receipt_id = ?",
+                entityId, legacyReceipt);
+        long legacyReturnId = legacyReceipt + 600_000;
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                legacyReturnId, legacyReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(1),
+                "Unproven legacy source"));
+
+        long ambiguousReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-AMBIG-A" + suffix, bin, DATE,
+                "Ambiguous source fixture", List.of(item(bulkSku, "1", "EA", "6", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, ambiguousReceipt);
+        long otherReceipt = inventory.createReceipt(ADMIN, entityId, "SUP-AMBIG-B" + suffix, bin, DATE,
+                "Conflicting layer fixture", List.of(item(bulkSku, "1", "EA", "6", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, otherReceipt);
+        jdbc.update("UPDATE inventory_fifo_layer SET source_receipt_id = ?, source_receipt_line_number = 1 "
+                        + "WHERE entity_id = ? AND source_receipt_id = ? AND source_receipt_line_number = 1",
+                ambiguousReceipt, entityId, otherReceipt);
+        long ambiguousReturnId = ambiguousReceipt + 700_000;
+        assertThrows(IllegalStateException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                ambiguousReturnId, ambiguousReceipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(1),
+                "Ambiguous source layers"));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return WHERE entity_id = ? "
+                + "AND supplier_return_id IN (?, ?)", Integer.class, entityId, legacyReturnId, ambiguousReturnId));
+    }
+
+    /** INV-SUP-RETURN-04: serialized supplier returns consume only the explicitly selected original serial layer. */
+    @Test
+    void serializedSupplierReturnRequiresExactOriginalSerial() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SUP-SERIAL" + suffix, bin, DATE,
+                "Serialized supplier return", List.of(item(serialSku, "2", "EA", "7", null, null,
+                        List.of("SUP-SER-1", "SUP-SER-2"))));
+        inventory.postReceipt(ADMIN, entityId, receipt);
+        long supplierReturnId = receipt + 400_000;
+        var result = inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId, receipt, 1,
+                BigDecimal.ONE, List.of("SUP-SER-2"), DATE.plusDays(1), "Return selected serial");
+
+        assertEquals("SUP-SER-2", result.allocations().getFirst().serialCode());
+        assertEquals(new BigDecimal("7.00"), result.extendedCost());
+        assertEquals("ISSUED", inventory.searchSerials(VIEWER, entityId, "SUP-SER-2", 0, 10)
+                .entries().getFirst().status());
+        assertEquals("AVAILABLE", inventory.searchSerials(VIEWER, entityId, "SUP-SER-1", 0, 10)
+                .entries().getFirst().status());
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                supplierReturnId, receipt, 1, BigDecimal.ONE, List.of("SUP-SER-1"), DATE.plusDays(1),
+                "Changed serial selection"));
+        assertThrows(IllegalArgumentException.class, () -> inventory.issueSupplierReturn(ADMIN, entityId,
+                supplierReturnId + 1, receipt, 1, BigDecimal.ONE, List.of("SUP-SER-2"), DATE.plusDays(1),
+                "Serial already issued to supplier"));
+        assertEquals(new BigDecimal("7.00"), inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId + 2,
+                receipt, 1, BigDecimal.ONE, List.of("SUP-SER-1"), DATE.plusDays(1),
+                "Return remaining original serial").extendedCost());
+    }
+
+    /** INV-SUP-RETURN-05: supplier-return posting joins its caller transaction and rolls back atomically. */
+    @Test
+    void supplierReturnJoinsCallerTransaction() {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SUP-ROLLBACK" + suffix, bin, DATE,
+                "Supplier return rollback", List.of(item(bulkSku, "2", "EA", "5", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, receipt);
+        long supplierReturnId = receipt + 500_000;
+        int auditBefore = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class);
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId, receipt, 1, BigDecimal.ONE,
+                    List.of(), DATE.plusDays(1), "Rollback supplier return");
+            status.setRollbackOnly();
+        });
+
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return WHERE entity_id = ? "
+                + "AND supplier_return_id = ?", Integer.class, entityId, supplierReturnId));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement WHERE entity_id = ? "
+                + "AND source_type = 'SUPPLIER_RETURN' AND source_reference = ?",
+                Integer.class, entityId, Long.toString(supplierReturnId)));
+        assertEquals(auditBefore, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Integer.class));
+        assertEquals(new BigDecimal("2.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(new BigDecimal("10.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
+    }
+
+    /** INV-SUP-RETURN-06: concurrent exact retries create one supplier-return movement and source allocation. */
+    @Test
+    void concurrentSupplierReturnRetriesPostOnce() throws Exception {
+        long receipt = inventory.createReceipt(ADMIN, entityId, "SUP-CONCURRENT" + suffix, bin, DATE,
+                "Concurrent supplier return", List.of(item(bulkSku, "2", "EA", "5", null, null, List.of())));
+        inventory.postReceipt(ADMIN, entityId, receipt);
+        long supplierReturnId = receipt + 600_000;
+        var movementIds = simultaneousIds(() -> inventory.issueSupplierReturn(ADMIN, entityId, supplierReturnId,
+                receipt, 1, BigDecimal.ONE, List.of(), DATE.plusDays(1), "Concurrent exact retry").movementId());
+
+        assertEquals(movementIds.getFirst(), movementIds.getLast());
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return WHERE entity_id = ? "
+                + "AND supplier_return_id = ?", Integer.class, entityId, supplierReturnId));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM inventory_supplier_return_allocation "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", Integer.class, entityId, supplierReturnId));
+        assertEquals(new BigDecimal("1.000000"), inventory.searchStock(VIEWER, entityId, "INV-BULK",
+                warehouse, bin, 0, 10).entries().getFirst().onHand());
+        assertEquals(new BigDecimal("5.00"), inventory.valuation(VIEWER, entityId, warehouse).totalValue());
     }
 
     /** Lot reservations select FEFO, reject expired lots, and serials remain unique and traceable. */

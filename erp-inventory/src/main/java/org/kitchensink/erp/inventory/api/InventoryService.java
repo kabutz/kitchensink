@@ -226,6 +226,33 @@ public interface InventoryService {
     long receiveReturn(Actor actor, long entityId, String reference, long issueMovementId, int issueLineNumber,
                        long destinationBinId, BigDecimal quantity, LocalDate date, boolean restockable,
                        String reason);
+    /** Issues supplier-return stock only from the verified FIFO layer(s) created by one posted receipt line.
+     * Inventory owns the receipt-line/layer link and fails closed for missing or inconsistent lineage, unavailable
+     * stock, and transferred quantities that no longer remain on their original layers; transfer descendants are
+     * never inferred. A serialized line requires its exact serial selection.
+     * The supplier-return ID is an entity-scoped idempotency key; exact retries return saved layer allocations,
+     * while changed receipt, line, quantity, serials, date or reason are rejected. This physical operation
+     * joins the caller's REQUIRED transaction and writes no accounting journal.
+     *
+     * @param actor administrator with write access to the entity
+     * @param entityId owning legal entity
+     * @param supplierReturnId stable source Procurement supplier-return ID
+     * @param inventoryReceiptId posted source Inventory receipt
+     * @param receiptLineNumber one-based source line within that receipt
+     * @param baseQuantity positive quantity in the SKU's base unit
+     * @param serialNumbers exact returned serials, or an empty list for bulk/lot stock
+     * @param date physical supplier-return date, no earlier than the source receipt
+     * @param reason required movement explanation
+     * @return durable movement and exact original FIFO-layer allocations
+     * @throws IllegalArgumentException for missing or invalid sources, insufficient original-layer stock,
+     *         or a changed idempotency payload
+     * @throws IllegalStateException if persisted source-layer lineage is incomplete or inconsistent
+     * @throws SecurityException if the actor cannot change inventory
+     */
+    InventorySupplierReturnResult issueSupplierReturn(Actor actor, long entityId, long supplierReturnId,
+                                                        long inventoryReceiptId, int receiptLineNumber,
+                                                        BigDecimal baseQuantity, List<String> serialNumbers,
+                                                        LocalDate date, String reason);
     /**
      * Establishes the trusted Workflow link for one posted issue line. Inventory verifies the link and
      * serializes it against ordinary returns; a source line with a committed return cannot be linked.
