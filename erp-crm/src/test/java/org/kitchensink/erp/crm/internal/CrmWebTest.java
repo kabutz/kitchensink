@@ -235,6 +235,26 @@ class CrmWebTest {
                 .andExpect(status().is3xxRedirection()).andExpect(flash().attributeExists("error"));
     }
 
+    /** Keeps the populated accounts table named and its horizontal scroll region keyboard-focusable. */
+    @Test
+    @Transactional
+    void populatedAccountsTableIsNamedAndItsScrollRegionIsKeyboardFocusable() throws Exception {
+        MockHttpSession admin = session("admin", 1L);
+        createAccount(admin, "WEB-ACCESSIBLE", "Accessible Account", "");
+
+        String html = mvc.perform(get("/crm/accounts").session(admin))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+
+        assertTrue(html.contains("<caption class=\"visually-hidden\">CRM accounts</caption>"),
+                "the accounts table should have an accessible name");
+        assertTrue(html.contains("class=\"table-responsive\" tabindex=\"0\" role=\"region\" "
+                        + "aria-label=\"Scrollable CRM accounts\""),
+                "the accounts table scroll region should be named and keyboard-focusable");
+    }
+
     /** Maps invalid requests and prevents unauthorized writes and cross-entity reads. */
     @Test
     @Transactional
