@@ -91,8 +91,10 @@ final class PurchaseHistoryAssertions {
             BigDecimal purchaseReceiptValue = purchaseReceiptValue(actor, entity, receipts, seededPurchaseOrderIds,
                     procurement);
             BigDecimal invoicedReceiptValue = invoicedReceiptValue(actor, entity.id(), seededPurchaseOrderIds, payables);
-            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, invoicedReceiptValue, accounting);
-
+            BigDecimal shipmentCogsValue = postedShipmentCogs(actor, entity.id(), run.endDate(), inventory);
+            assertTrue(shipmentCogsValue.signum() > 0, entity.code() + " has posted shipment COGS");
+            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, invoicedReceiptValue,
+                    shipmentCogsValue, accounting);
             var valuation = inventory.valuation(actor, entity.id(), null);
             Set<String> stockedCategories = new HashSet<>();
             valuation.rows().stream().filter(row -> row.quantity().signum() > 0)
@@ -190,19 +192,52 @@ final class PurchaseHistoryAssertions {
         }
     }
 
-    /** Reconciles posted receipt inventory/accrual balances and the entity's full trial balance. */
+    /** Sums posted shipment costs from the public Inventory movement history through an inclusive date. */
+    private static BigDecimal postedShipmentCogs(Actor actor, long entityId, LocalDate asOf,
+                                                InventoryService inventory) {
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        for (int page = 0; ; page++) {
+            var result = inventory.searchMovements(actor, entityId, "", page, 100);
+            for (var movement : result.entries()) {
+                if (!"RESERVATION".equals(movement.sourceType()) || movement.movementDate().isAfter(asOf)) continue;
+                BigDecimal movementCost = movement.lines().stream().map(line -> line.extendedCost())
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                value = value.add(movementCost);
+            }
+            if (!result.hasNext()) return value;
+        }
+    }
+
+    /** Reconciles posted purchase receipts and shipment COGS, receipt accruals and the full trial balance.
+     * @param actor administrator reading the entity's accounting data
+     * @param entity demo legal entity
+     * @param asOf inclusive accounting date
+     * @param purchaseReceiptValue posted purchase-receipt source value
+     * @param invoicedReceiptValue receipt value relieved by posted supplier invoices
+     * @param shipmentCogsValue posted shipment COGS from public Inventory movement snapshots
+     * @param accounting public source of mapped accounts and the trial balance
+     */
     private static void assertReceiptLedger(Actor actor, LegalEntity entity, LocalDate asOf,
                                             BigDecimal purchaseReceiptValue, BigDecimal invoicedReceiptValue,
+                                            BigDecimal shipmentCogsValue,
                                             AccountingService accounting) {
         long inventoryId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).id();
+        long cogsId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.COGS).id();
         long accrualId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).id();
         var trialBalance = accounting.trialBalance(actor, entity.id(), asOf);
         var inventory = trialBalance.stream().filter(row -> row.accountId() == inventoryId).findFirst()
                 .orElseThrow(() -> new AssertionError(entity.code() + " Inventory account is in the trial balance"));
+        var cogs = trialBalance.stream().filter(row -> row.accountId() == cogsId).findFirst()
+                .orElseThrow(() -> new AssertionError(entity.code() + " COGS account is in the trial balance"));
         var accrual = trialBalance.stream().filter(row -> row.accountId() == accrualId).findFirst()
                 .orElseThrow(() -> new AssertionError(entity.code() + " receipt-accrual account is in the trial balance"));
-        assertEquals(0, inventory.debitBalance().subtract(inventory.creditBalance()).compareTo(purchaseReceiptValue),
-                entity.code() + " purchase receipts reconcile to the Inventory debit balance");
+        BigDecimal postedCogsBalance = cogs.debitBalance().subtract(cogs.creditBalance());
+        assertEquals(0, postedCogsBalance.compareTo(shipmentCogsValue), entity.code()
+                + " Inventory movement costs reconcile to posted shipment COGS");
+        BigDecimal expectedInventoryBalance = purchaseReceiptValue.subtract(shipmentCogsValue);
+        BigDecimal ledgerInventoryValue = inventory.debitBalance().subtract(inventory.creditBalance());
+        assertEquals(0, ledgerInventoryValue.compareTo(expectedInventoryBalance), entity.code()
+                + " posted purchase receipts less shipment COGS reconcile to the net Inventory account balance");
         BigDecimal outstandingReceiptAccrual = purchaseReceiptValue.subtract(invoicedReceiptValue);
         assertEquals(0, accrual.creditBalance().subtract(accrual.debitBalance()).compareTo(outstandingReceiptAccrual),
                 entity.code() + " uninvoiced purchase receipts reconcile to receipt-accrual credit balance");
