@@ -145,3 +145,26 @@ HTML, print and CSV routes.
 `GET /reporting/workforce-utilization.csv` exports the same summary and detail
 page. Optional `startsOn`, `endsOn`, and `page` filters apply consistently; no
 entity ID is accepted from the request.
+
+## Accepted-quote conversion
+
+`ReportingService.quoteConversionReport` reads the accepted-quote cohort from
+Quotations in inclusive UTC date bounds and combines bounded owner pages with
+Sales conversion summaries. The full cohort—not only the displayed page—drives
+the counts. A quote enters the denominator once its acceptance time plus 30 days
+is at or before `asOf`; it converts once if Sales reports any linked order created
+at or after acceptance, before that 30-day endpoint, and no later than `asOf`.
+Later cancellation does not erase the conversion event. Immature quotes are
+reported separately, and a zero matured denominator returns `NO_DATA` with a
+null rate. Accepted amounts remain attached to their original currency; no
+cross-currency amount or total is calculated.
+
+`ReportingService.quoteConversionOrders` returns a separately paged detail for
+one accepted revision, including order creation instant, business date, current
+Sales status, conversion identity, currency, and original amount. Report pages
+are limited to 100 rows; whole-cohort traversal is bounded at 100,100 accepted
+quotes, and per-quote order details are limited to 100 rows per page. Both calls
+use independent read-only `REPEATABLE_READ` transactions and read only through
+the public Quotations and Sales APIs. Reporting stores no conversion data and
+does not query owner tables directly; this feature currently exposes service APIs
+without adding web, print, or CSV routes.

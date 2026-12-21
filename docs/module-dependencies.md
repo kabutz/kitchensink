@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects, workforce |
+| reporting | foundation, platform, accounting, risk, projects, workforce, quotations, sales |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -90,9 +90,12 @@ Supplier settlement consumes Payables' invoice and proposal contracts, Workflow'
 executable payment batch, Treasury's statement matching, and Accounting's mapped
 balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
-Accounting, Risk, Projects and Workforce APIs. Workforce owns its utilization
-source aggregate and bounded employee pages; Reporting derives and renders only
-administrator-facing summaries and detail without querying Workforce tables.
+Accounting, Risk, Projects, Workforce, Quotations and Sales APIs. Workforce owns
+its utilization source aggregate and bounded employee pages; Reporting derives
+and renders administrator-facing summaries and detail without querying Workforce
+tables. Quote conversion reads the complete accepted cohort in bounded owner pages,
+combines it with Sales-owned batch summaries in an independent REPEATABLE_READ
+snapshot, and preserves each quote's original currency without aggregating amounts.
 Projects owns its project/task and
 cost-snapshot records. Workforce owns workforce operations and immutable
 payroll and reimbursement snapshots; payroll calculations are illustrative,
