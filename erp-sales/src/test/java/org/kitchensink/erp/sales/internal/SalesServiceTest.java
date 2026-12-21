@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -30,11 +31,13 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.quotations.api.QuotationLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesCheckoutOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesCheckoutOrderRequest;
 import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesOrderSummary;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnStatus;
@@ -134,6 +137,140 @@ class SalesServiceTest {
                 "created_at DESC; SELECT 1", "asc", 0, 10));
         assertThrows(IllegalArgumentException.class, () -> sales.searchOrders(VIEWER, 1, "", null,
                 "date", "sideways", 0, 10));
+    }
+
+    /** Verifies open-status selection, per-currency totals, and entity-scoped read-only access. */
+    @Test
+    void orderSummaryIncludesOnlyOwnerDecidedOpenStatusesAndKeepsCurrencyAndEntityScope() {
+        Map<String, SalesOrderSummary> expectedSummaries = summaryByCurrency(sales.openOrderSummary(VIEWER, 1));
+        long baselineDailyCount = sales.orderCountByDay(VIEWER, 1, DATE, DATE).getFirst().orderCount();
+        long bin = stockBin();
+        receive(bin, "5");
+
+        String secondSkuCode = "SA-METRIC-SKU-" + suffix;
+        long secondSkuId = catalog.createProduct(ADMIN, 1, secondSkuCode, "Sales metric item " + suffix,
+                "SA-FAM-" + suffix, "SA-CAT-" + suffix, "EA", TrackingPolicy.BULK,
+                null, null, null, null, null, Map.of());
+        catalog.changeLifecycle(ADMIN, 1, secondSkuId, CatalogLifecycle.ACTIVE);
+        long euroPriceBook = pricing.createPriceBook(ADMIN, 1, "SA-METRIC-EUR-" + suffix,
+                "Sales metric EUR book " + suffix, PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, euroPriceBook, skuId, new BigDecimal("100.00"), "STANDARD");
+        pricing.setBookItem(ADMIN, 1, euroPriceBook, secondSkuId, new BigDecimal("50.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, euroPriceBook, PricingStatus.ACTIVE);
+
+        long heldOrder = sales.createOrder(ADMIN, 1, "SA-METRIC-HOLD-" + suffix, accountId, euroPriceBook,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, heldOrder);
+        assertEquals(SalesOrderStatus.ON_HOLD, sales.order(VIEWER, 1, heldOrder).status());
+
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long openOrder = sales.createOrder(ADMIN, 1, "SA-METRIC-OPEN-" + suffix, accountId, euroPriceBook,
+                DATE, "DE", List.of(
+                        new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null),
+                        new SalesOrderLineRequest(secondSkuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, openOrder);
+        assertEquals(SalesOrderStatus.OPEN, sales.order(VIEWER, 1, openOrder).status());
+        long partiallyReservedOrder = submittedOrder("SA-METRIC-PARTIAL-RESERVED-" + suffix,
+                2, DATE, euroPriceBook);
+        reserveOrderLine(partiallyReservedOrder, 1, "SA-METRIC-RESERVE-PARTIAL-" + suffix);
+        assertEquals(SalesOrderStatus.PARTIALLY_RESERVED,
+                sales.order(VIEWER, 1, partiallyReservedOrder).status());
+
+        long readyOrder = submittedOrder("SA-METRIC-READY-" + suffix, 1, DATE, euroPriceBook);
+        reserveOrderLine(readyOrder, 1, "SA-METRIC-RESERVE-READY-" + suffix);
+        assertEquals(SalesOrderStatus.READY_TO_FULFILL, sales.order(VIEWER, 1, readyOrder).status());
+
+        long usdPriceBook = pricing.createPriceBook(ADMIN, 1, "SA-METRIC-USD-" + suffix,
+                "Sales metric USD book " + suffix, PricingChannel.B2C, "USD", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, usdPriceBook, skuId, new BigDecimal("100.00"), "STANDARD");
+        pricing.changePriceBookStatus(ADMIN, 1, usdPriceBook, PricingStatus.ACTIVE);
+        pricing.setShippingRule(ADMIN, 1, PricingChannel.B2C, "DE", "USD",
+                BigDecimal.ZERO, BigDecimal.ZERO, null, "STANDARD");
+        long partiallyFulfilledOrder = submittedOrder("SA-METRIC-PARTIAL-FULFILLED-" + suffix,
+                2, DATE, usdPriceBook);
+        long partialFulfillment = reserveOrderLine(partiallyFulfilledOrder, 1,
+                "SA-METRIC-RESERVE-PARTIAL-FULFILLED-" + suffix);
+        fulfillSalesReservation(partialFulfillment, "SA-METRIC-FULFILL-PARTIAL-" + suffix);
+        assertEquals(SalesOrderStatus.PARTIALLY_FULFILLED,
+                sales.order(VIEWER, 1, partiallyFulfilledOrder).status());
+
+        long partiallyCancelledOrder = submittedOrder("SA-METRIC-PARTIAL-CANCELLED-" + suffix,
+                2, DATE, euroPriceBook);
+        long partialCancellation = reserveOrderLine(partiallyCancelledOrder, 1,
+                "SA-METRIC-RESERVE-PARTIAL-CANCELLED-" + suffix);
+        fulfillSalesReservation(partialCancellation, "SA-METRIC-FULFILL-PARTIAL-CANCELLED-" + suffix);
+        sales.cancelRemaining(ADMIN, 1, partiallyCancelledOrder, "The remaining unit was cancelled.");
+        assertEquals(SalesOrderStatus.PARTIALLY_CANCELLED,
+                sales.order(VIEWER, 1, partiallyCancelledOrder).status());
+
+        long fulfilledOrder = submittedOrder("SA-METRIC-FULFILLED-" + suffix, 1, DATE, usdPriceBook);
+        long fulfillment = reserveOrderLine(fulfilledOrder, 1, "SA-METRIC-RESERVE-FULFILLED-" + suffix);
+        fulfillSalesReservation(fulfillment, "SA-METRIC-FULFILL-COMPLETE-" + suffix);
+        assertEquals(SalesOrderStatus.FULFILLED, sales.order(VIEWER, 1, fulfilledOrder).status());
+
+        long cancelledOrder = submittedOrder("SA-METRIC-CANCELLED-" + suffix, 1, DATE, euroPriceBook);
+        sales.cancelRemaining(ADMIN, 1, cancelledOrder, "The order was cancelled.");
+        assertEquals(SalesOrderStatus.CANCELLED, sales.order(VIEWER, 1, cancelledOrder).status());
+        long draftOrder = sales.createOrder(ADMIN, 1, "SA-METRIC-DRAFT-" + suffix, accountId, euroPriceBook,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        assertEquals(SalesOrderStatus.DRAFT, sales.order(VIEWER, 1, draftOrder).status());
+
+        addSummary(expectedSummaries, "EUR", 4, new BigDecimal("650.00"));
+        addSummary(expectedSummaries, "USD", 1, new BigDecimal("200.00"));
+        int auditCountBeforeReads = platform.audit(ADMIN).size();
+        assertEquals(expectedSummaries, summaryByCurrency(sales.openOrderSummary(VIEWER, 1)));
+        assertEquals(baselineDailyCount + 7,
+                sales.orderCountByDay(VIEWER, 1, DATE, DATE).getFirst().orderCount());
+        assertEquals(auditCountBeforeReads, platform.audit(ADMIN).size());
+
+        String otherEntityCode = "SA-METRIC-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Sales metric isolation " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode))
+                .findFirst()
+                .orElseThrow()
+                .id();
+        platform.setViewerEntityAccess(ADMIN, otherEntityId, false);
+        assertTrue(sales.openOrderSummary(ADMIN, otherEntityId).isEmpty());
+        assertEquals(List.of(new SalesOrderDayCount(DATE, 0)),
+                sales.orderCountByDay(ADMIN, otherEntityId, DATE, DATE));
+        assertThrows(SecurityException.class, () -> sales.openOrderSummary(VIEWER, otherEntityId));
+        assertThrows(SecurityException.class,
+                () -> sales.orderCountByDay(VIEWER, otherEntityId, DATE, DATE));
+    }
+
+    /** Verifies inclusive daily boundaries, zero-filled days, and bounded date-range validation. */
+    @Test
+    void orderCountByDayIncludesBoundariesZeroDaysAndRejectsInvalidRanges() {
+        LocalDate from = DATE.plusDays(100);
+        LocalDate to = from.plusDays(2);
+        long heldOrder = sales.createOrder(ADMIN, 1, "SA-DAY-HOLD-" + suffix, accountId, priceBookId,
+                from, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, heldOrder);
+        sales.createOrder(ADMIN, 1, "SA-DAY-DRAFT-" + suffix, accountId, priceBookId,
+                from, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        submittedOrder("SA-DAY-START-" + suffix, 1, from, priceBookId);
+        submittedOrder("SA-DAY-END-" + suffix, 1, to, priceBookId);
+        long cancelledOrder = submittedOrder("SA-DAY-CANCELLED-" + suffix, 1, to, priceBookId);
+        sales.cancelRemaining(ADMIN, 1, cancelledOrder, "The order was cancelled.");
+        submittedOrder("SA-DAY-BEFORE-" + suffix, 1, from.minusDays(1), priceBookId);
+        submittedOrder("SA-DAY-AFTER-" + suffix, 1, to.plusDays(1), priceBookId);
+
+        assertEquals(List.of(
+                new SalesOrderDayCount(from, 2),
+                new SalesOrderDayCount(from.plusDays(1), 0),
+                new SalesOrderDayCount(to, 1)),
+                sales.orderCountByDay(VIEWER, 1, from, to));
+        assertEquals(366, sales.orderCountByDay(VIEWER, 1, from, from.plusDays(365)).size());
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderCountByDay(VIEWER, 1, from, from.minusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderCountByDay(VIEWER, 1, from, from.plusDays(366)));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderCountByDay(VIEWER, 1, null, to));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderCountByDay(VIEWER, 1, from, null));
     }
 
     /** Checks pricing snapshots, idempotent reference, credit hold release, role scope and search bounds. */
@@ -821,6 +958,42 @@ class SalesServiceTest {
         assertThrows(IllegalArgumentException.class, () -> sales.createOrder(ADMIN, 1, "SA-NEG-INVALID",
                 accountId, priceBookId, DATE, "DE",
                 List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, BigDecimal.TEN, ""))));
+    }
+
+    /** Creates and submits an order using the selected price book. */
+    private long submittedOrder(String reference, int quantity, LocalDate orderDate, long orderPriceBookId) {
+        long orderId = sales.createOrder(ADMIN, 1, reference, accountId, orderPriceBookId, orderDate, "DE",
+                List.of(new SalesOrderLineRequest(skuId, BigDecimal.valueOf(quantity), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        return orderId;
+    }
+
+    /** Reserves the requested quantity on an order's first line. */
+    private long reserveOrderLine(long orderId, int quantity, String requestKey) {
+        return sales.reserveLine(ADMIN, 1, orderId, 1, requestKey, BigDecimal.valueOf(quantity), DATE, null, null);
+    }
+
+    /** Fulfills a test reservation with a stable key. */
+    private void fulfillSalesReservation(long reservationId, String fulfillmentKey) {
+        sales.fulfillReservation(ADMIN, 1, reservationId, fulfillmentKey);
+    }
+
+    /** Indexes summary records by their currency code for an exact fixture comparison. */
+    private Map<String, SalesOrderSummary> summaryByCurrency(List<SalesOrderSummary> summaries) {
+        Map<String, SalesOrderSummary> byCurrency = new HashMap<>();
+        for (SalesOrderSummary summary : summaries) {
+            byCurrency.put(summary.currency(), summary);
+        }
+        return byCurrency;
+    }
+
+    /** Adds the new fixture's order count and net amount to the pre-existing currency total. */
+    private void addSummary(Map<String, SalesOrderSummary> summaries, String currency, long addedCount,
+                            BigDecimal addedAmount) {
+        SalesOrderSummary existing = summaries.get(currency);
+        long count = existing == null ? 0 : existing.orderCount();
+        BigDecimal amount = existing == null ? new BigDecimal("0.00") : existing.netAmount();
+        summaries.put(currency, new SalesOrderSummary(currency, count + addedCount, amount.add(addedAmount)));
     }
 
     private long stockBin() {

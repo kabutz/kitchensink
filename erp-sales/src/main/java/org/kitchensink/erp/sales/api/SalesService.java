@@ -64,6 +64,30 @@ public interface SalesService {
     SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text, SalesOrderStatus status,
                                        String sort, String direction, int page, int size);
 
+    /**
+     * Summarizes the full net amount and count of open orders separately by currency. ON_HOLD orders are open;
+     * DRAFT, PARTIALLY_CANCELLED, FULFILLED and CANCELLED orders are excluded.
+     * @param actor authorized reader
+     * @param entityId owning entity
+     * @return per-currency totals ordered by currency code
+     * @throws IllegalArgumentException if the actor or entity is invalid
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    List<SalesOrderSummary> openOrderSummary(Actor actor, long entityId);
+
+    /**
+     * Counts all orders except DRAFT and CANCELLED by order date, including zero-count days and both bounds.
+     * The inclusive range may contain at most 366 calendar days.
+     * @param actor authorized reader
+     * @param entityId owning entity
+     * @param from first included business date
+     * @param to last included business date
+     * @return one count per day in ascending date order
+     * @throws IllegalArgumentException if a bound is null, the range is inverted, or it exceeds 366 days
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    List<SalesOrderDayCount> orderCountByDay(Actor actor, long entityId, LocalDate from, LocalDate to);
+
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);
 
