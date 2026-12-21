@@ -54,7 +54,9 @@ references, SKU or caller IDs alone never prove work-order linkage.
 
 A good-output link records the successful Inventory `postReceipt` movement/
 line, canonical SKU, base quantity, lot/serial, date and cost. Inventory owns
-those identities; Manufacturing persists the link. Quality #380 reads source-
+those identities; Manufacturing may persist an optional link only when it creates
+the report after that receipt; it does not append a link after report creation.
+Quality #380 reads source-
 to-output links through APIs, not supplied `QualityLotGenealogyLink`s. Retain
 scrap/rework evidence even when it creates no good-stock receipt.
 
@@ -353,10 +355,11 @@ equals the existing immutable output-report ID. `outputLineId` is the existing
 one-based `OutputReportLine.lineNumber` and is unique only together with
 `outputEventId` (and the entity scope); Workflow fingerprints that tuple and
 never treats a line number alone as globally unique. The read retains all
-report dispositions; Workflow may select only `GOOD` lines for receipts, never
-`SCRAP` or `REWORK`. Preserve each line's captured SKU, base unit and exact
-base quantity. Every accepted amount's currency is the owning entity's
-functional currency, not a caller-selected currency.
+report dispositions. `postAcceptedOutput` accepts only `outputEventId`, so it
+selects every `GOOD` line; it never selects `SCRAP` or `REWORK`. Preserve each
+line's captured SKU, base unit and exact base quantity. Every accepted amount's
+currency is the owning entity's functional currency, not a caller-selected
+currency.
 
 Add `OutputValueAvailability valueAvailability`,
 `Optional<AcceptedOutputValue> acceptedValue` and
@@ -372,20 +375,26 @@ valuation, planned minutes or a caller-provided amount. A reported value on a
 `SCRAP` or `REWORK` line records only its explicit cost disposition and does
 not make it receiptable. Availability is per line, so a good line need not be
 hidden solely because a different line or residual remains in WIP. Workflow
-must reject a `GOOD` line whose value is `UNAVAILABLE` before creating an
-Inventory draft.
+must reject the entire event before creating any Inventory draft if any `GOOD`
+line has value `UNAVAILABLE`. If partial-line posting is later required, line
+selection must be an explicit request field included in the request fingerprint.
 
 The tracking snapshot is recorded by Manufacturing as part of the immutable
 output-report line (columns or a child evidence row keyed by the same
 event/line identity) **before** Workflow calls Inventory. Capture the effective
 Catalog `TrackingPolicy` and the actual produced identity: `BULK` has no
-lot or serial identity; `LOT` carries the lot code and its expiry date when
-required by the tracked item; `SERIAL` carries the complete normalized serial
-list for the base quantity. Do not accept these identities from Workflow as a
-replacement for Manufacturing evidence. Inventory's returned receipt movement
-must be checked against this snapshot; Manufacturing may retain the existing
-`OutputReportReceiptLink` only as the post-receipt result. Missing or
-contradictory tracking evidence is not a successful receiptable projection.
+lot or serial identity; `LOT` requires a lot code and may carry an optional
+expiry date; `SERIAL` carries the complete normalized serial list for the base
+quantity. Expiry is optional under the current Catalog tracking and Inventory
+receipt contracts; missing expiry alone does not make output non-receiptable.
+Do not accept these identities from Workflow as a replacement for Manufacturing
+evidence. Inventory's returned receipt movement must be checked against this
+snapshot. The Workflow-owned source-to-result mapping, keyed by
+`(entityId, outputEventId, outputLineId)`, is the sole post-receipt result and
+points to the actual Inventory movement/line. Manufacturing must not write that
+mapping, append an `OutputReportReceiptLink`, or otherwise mutate the immutable
+`OutputReport` after creation. Missing or contradictory tracking evidence is
+not a successful receiptable projection.
 
 ### Value source and allocation semantics
 
@@ -438,12 +447,24 @@ receiptable later.
   interpreted as zero. Inconsistent persisted identity/source links or an
   unavailable required evidence provider fail closed (for example,
   `IllegalStateException`); the read performs no stock or financial effects.
-- A good line with incomplete tracking evidence is not receiptable. Workflow
-  validates the event, value state, currency, quantities and tracking before
-  drafting; then it verifies the posted movement and persists the actual
-  receipt/movement-line links in its own boundary. A repeated or changed
-  Workflow request remains governed by the event/hash rules in the Logistics
-  proposal; Manufacturing does not write Workflow mappings.
+- `postAcceptedOutput(outputEventId)` preflights every `GOOD` line as one event
+  before creating any draft: each line must have `AVAILABLE` value and valid
+  tracking, currency and quantity evidence. If any `GOOD` line fails, no line
+  is drafted or posted. The command has no line selector; any future partial
+  selection must be explicit and included in the request fingerprint.
+- Before `createReceipt`, Workflow rejects a selected `GOOD` line with a
+  pre-existing `OutputReportReceiptLink` unless its exact Workflow mapping
+  already exists and the call is an exact replay. Never adopt an unmapped
+  movement. An exact replay returns the existing mapping without posting a
+  second receipt.
+- For a new post, one outer `REQUIRED` transaction covers `createReceipt`,
+  Inventory `postReceipt`, movement verification and persistence of the
+  Workflow-owned source-to-result mapping. That mapping is the only
+  post-receipt result of this operation; Workflow does not call
+  `recordOutputReport` to attach a receipt or otherwise mutate the immutable
+  Manufacturing report. Inventory `postReceipt` joins the caller's transaction.
+  Repeated or changed requests remain governed by the event/hash rules in the
+  Logistics proposal.
 
 ### Proposed implementation slices and estimates
 

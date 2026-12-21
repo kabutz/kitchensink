@@ -32,6 +32,22 @@ journal or subledger movement.
 price (price-tolerance %). Clean match → `MATCHED`, auto-`APPROVED` when gross ≤
 approval limit. Outside tolerance → `EXCEPTION`.
 
+Invoice lines may reference one receipt line or provide explicit
+`PayableInvoiceReceiptAllocationRequest` rows to span receipts. A reference to
+one available receipt line is captured as an allocation automatically. Each
+allocation must match the invoice order and PO line; `HELD` foreign-currency
+values are rejected, and `UNAVAILABLE` legacy lines retain PO-price clearing.
+Matched base quantity is bounded cumulatively by the receipt-line snapshot.
+Allocation amounts use the immutable source extension and cumulative
+`HALF_UP` cent rounding, and are returned on `PayableInvoiceLine`. The invoice
+screen displays those receipt IDs, lines, base quantities and source amounts.
+
+For lines with available allocations, invoice quantity above allocated receipt
+quantity is an exception, and posting clears only the persisted allocation
+amount. Invoice net less allocated receipt amount is posted to `EXPENSE`; the
+existing PO-price match tolerance remains unchanged. Lines without available
+allocations use the existing quantity × PO unit price clearing behavior.
+
 Expense invoices (`invoice_kind=EXPENSE`) are created already `MATCHED` with no
 PO; they follow submit / approve / post without three-way match.
 
@@ -47,7 +63,7 @@ required before posting.
 
 On PO post (`SUPPLIER-INVOICE`):
 
-1. Dr `RECEIPT_ACCRUAL` for Σ(qty × PO unit price)
+1. Dr `RECEIPT_ACCRUAL` for Σ(persisted receipt-source amounts), or Σ(qty × PO unit price) for legacy/unallocated lines
 2. Dr `INPUT_VAT` for tax
 3. Dr/Cr `EXPENSE` for unfavorable/favorable net vs accrual variance
 4. Cr `ACCOUNTS_PAYABLE` for gross
@@ -133,6 +149,11 @@ Expense lines supply exclusive net amount directly (quantity 1 × unit price).
 Payment 480.00 clears open balance to 0.00; AP (2000) and receipt accrual (2100)
 return to zero when the prior educational accrual journal is included.
 
+For an amended order with 4 units received at EUR 10 and 6 later received at
+EUR 12, an invoice for 10 units at EUR 12 has net EUR 120. Available receipt
+snapshots allocate EUR 40 + EUR 72 = EUR 112 to `RECEIPT_ACCRUAL`; the EUR 8
+net variance goes to `EXPENSE`, plus EUR 24 input VAT, for EUR 144 AP.
+
 Expense EUR 100.00 + 20% VAT → Dr EXPENSE 100 / Dr INPUT_VAT 20 / Cr AP 120.
 
 ## Operator screens
@@ -153,3 +174,4 @@ local teaching identities, not production authentication.
 - `V12002__payables_dispute_proposal_expense.sql` — disputes, proposals, expenses and credit notes
 - `V12003__payment_proposal_payload_hash.sql` — stable idempotency for proposal source payloads
 - `V12004__payables_payment_proposal_reservations_and_reversals.sql` — durable proposal reservations and payment reversal evidence
+- `V12005__payables_invoice_receipt_allocations.sql` — per-invoice-line receipt quantities and matched source amounts

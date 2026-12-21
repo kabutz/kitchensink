@@ -271,7 +271,7 @@ registered module is not thereby considered complete.
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
 are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
-V05003, Inventory V06001, Procurement V07001–V07003, Quotations V08001, Sales
+V05003, Inventory V06001, Procurement V07001–V07004, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
 Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
