@@ -1519,6 +1519,19 @@ public class JdbcInventoryService implements InventoryService {
                 InventoryWipDispositionKind.RETURN, quantity, hash, allocation, outcome, movementId);
     }
 
+    @Override
+    public InventoryWipDispositionEvent wipDispositionEvent(Actor actor, long entityId, long workflowEventId,
+                                                              long issueMovementId, int issueLineNumber) {
+        authorizeRead(actor, entityId);
+        requirePositiveWipIdentity(workflowEventId, issueMovementId, issueLineNumber);
+        InventoryWipDispositionEvent event = findWipDispositionEvent(entityId, issueMovementId,
+                issueLineNumber, workflowEventId);
+        if (event == null) {
+            throw new IllegalArgumentException("WIP disposition event not found for this entity and source line.");
+        }
+        return event;
+    }
+
     /** Historical physical return key; date/bin/reason are immutable movement snapshots. */
     private record ReturnRetry(long id, long issueMovementId, int issueLineNumber, BigDecimal quantity,
                                boolean restockable) {}
