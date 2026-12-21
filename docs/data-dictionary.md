@@ -70,7 +70,8 @@ and audit rows remain platform-owned. Timestamps on CRM history use the
 database transaction clock. CRM credit and consent fields are illustrative
 and are not integrated with accounting, outbound communications or sales
 documents. Lead conversion coordinates CRM account/contact APIs in one local
-transaction. Campaign activation snapshots account-level consent; it performs
+transaction and assigns an entity-unique customer identifier derived from the
+lead ID. Campaign activation snapshots account-level consent; it performs
 no communication. Opportunity outcomes do not create orders or financial
 postings.
 

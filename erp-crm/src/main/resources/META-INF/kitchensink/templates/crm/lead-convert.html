@@ -14,7 +14,9 @@
   <p class="alert alert-info" th:if="${existingAccountId != null}">This lead is already converted; retrying returns the same account.</p>
   <dl class="row"><dt class="col-sm-3">Lead</dt><dd class="col-sm-9" th:text="${lead.name()}"></dd>
     <dt class="col-sm-3">New account</dt><dd class="col-sm-9" th:text="${lead.accountType().name() == 'PERSON' ? lead.name() : lead.organizationName()}"></dd>
+    <dt class="col-sm-3">Customer identifier</dt><dd class="col-sm-9" th:text="${customerIdentifier == null ? 'Not assigned' : customerIdentifier}"></dd>
     <dt class="col-sm-3">Contact</dt><dd class="col-sm-9" th:text="${lead.name()}"></dd></dl>
+  <p th:if="${lead.convertedAccountId() == null}">The identifier is generated from the lead ID; a suffix is added if the entity already uses it.</p>
   <p>Conversion creates one account and one local contact in the selected legal entity. It sends no communication and creates no sales or financial document.</p>
   <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/crm/leads/convert}">
     <input type="hidden" name="id" th:value="${lead.id()}"><input type="hidden" name="confirm" value="true">

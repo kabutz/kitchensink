@@ -164,10 +164,11 @@ public class JdbcCrmWorkflowService implements CrmWorkflowService {
             throw new IllegalArgumentException("Only a qualified lead can be converted.");
         }
         String accountReference = "LEAD-" + lead.reference();
+        String customerIdentifier = uniqueLeadCustomerIdentifier(entityId, lead.id());
         String accountName = lead.accountType() == AccountType.ORGANIZATION
                 ? lead.organizationName() : lead.name();
         long accountId = crm.createAccount(actor, entityId, accountReference, accountName,
-                lead.accountType(), null, null, null);
+                lead.accountType(), null, customerIdentifier, null);
         crm.createContact(actor, entityId, accountId, lead.name(), "Lead contact",
                 lead.email(), lead.phone(), false);
         jdbc.update("UPDATE crm_lead SET status = 'CONVERTED', converted_account_id = ? "
@@ -175,8 +176,24 @@ public class JdbcCrmWorkflowService implements CrmWorkflowService {
                 accountId, entityId, leadId);
         recordLeadStatus(entityId, leadId, LeadStatus.QUALIFIED, LeadStatus.CONVERTED, actor.id());
         audit(actor, "CRM lead converted: " + lead.reference() + " to account " + accountReference
-                + " for entity " + entityId);
+                + " with customer identifier " + customerIdentifier + " for entity " + entityId);
         return accountId;
+    }
+
+    /** Builds the next collision-free entity-scoped customer identifier for a converted lead.
+     * @param entityId owning legal entity
+     * @param leadId converted lead ID
+     * @return `LEAD-{leadId}` or the first available incremented suffix
+     */
+    private String uniqueLeadCustomerIdentifier(long entityId, long leadId) {
+        String baseIdentifier = "LEAD-" + leadId;
+        String candidate = baseIdentifier;
+        long suffix = 2;
+        while (jdbc.queryForObject("SELECT COUNT(*) FROM crm_account WHERE entity_id = ? "
+                + "AND customer_identifier = ?", Integer.class, entityId, candidate) > 0) {
+            candidate = baseIdentifier + "-" + suffix++;
+        }
+        return candidate;
     }
 
     @Override
