@@ -13,8 +13,10 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -41,6 +43,7 @@ import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot;
 import org.kitchensink.erp.service.api.ServiceTicketSkillSnapshot.MappingStatus;
 import org.kitchensink.erp.service.api.ServiceTicketSlaStatus;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketStateCount;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionGuard;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
@@ -200,6 +203,23 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         boolean hasNext = ids.size() > size;
         List<ServiceTicket> entries = ids.stream().limit(size).map(id -> loadTicket(entityId, id)).toList();
         return new ServiceTicketPage(entries, page, size, hasNext);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public List<ServiceTicketStateCount> ticketCountsByState(Actor actor, long entityId) {
+        requireEntityAccess(actor, entityId);
+        Map<ServiceTicketState, Long> countsByState = new EnumMap<>(ServiceTicketState.class);
+        jdbc.query("SELECT state, COUNT(*) AS ticket_count FROM service_ticket WHERE entity_id = ? GROUP BY state",
+                        (rs, row) -> new ServiceTicketStateCount(ServiceTicketState.valueOf(rs.getString("state")),
+                                rs.getLong("ticket_count")), entityId)
+                .forEach(count -> countsByState.put(count.state(), count.count()));
+        List<ServiceTicketStateCount> orderedCounts = new ArrayList<>(ServiceTicketState.values().length);
+        for (ServiceTicketState state : ServiceTicketState.values()) {
+            orderedCounts.add(new ServiceTicketStateCount(state, countsByState.getOrDefault(state, 0L)));
+        }
+        return List.copyOf(orderedCounts);
     }
 
     /** {@inheritDoc} */

@@ -86,6 +86,7 @@ import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
 import org.kitchensink.erp.service.api.ServiceTicketPage;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketStateCount;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
 import org.kitchensink.erp.service.api.WarrantyCoverageStatus;
@@ -720,6 +721,60 @@ class InstalledAssetServiceTest {
         verify(platform, times(9)).recordAuditEvent(eq(ADMIN), anyString());
     }
 
+    /** SRV-TICKET-COUNTS-01: state counts include zeros in enum order and remain entity-scoped and read-only. */
+    @Test
+    void countsCurrentTicketsByStateForOnlyTheRequestedEntityWithoutMutation() {
+        openTicketForStateCounts(ENTITY_ID);
+        openTicketForStateCounts(ENTITY_ID);
+        transitionForStateCounts(openTicketForStateCounts(ENTITY_ID), ServiceTicketCommand.START_WORK);
+        ServiceTicket waiting = transitionForStateCounts(openTicketForStateCounts(ENTITY_ID),
+                ServiceTicketCommand.START_WORK);
+        transitionForStateCounts(waiting, ServiceTicketCommand.WAIT_FOR_PARTS);
+        ServiceTicket completed = transitionForStateCounts(openTicketForStateCounts(ENTITY_ID),
+                ServiceTicketCommand.START_WORK);
+        transitionForStateCounts(completed, ServiceTicketCommand.COMPLETE_NO_PARTS);
+        transitionForStateCounts(openTicketForStateCounts(ENTITY_ID), ServiceTicketCommand.CANCEL);
+        openTicketForStateCounts(2);
+
+        long ticketCountBefore = count("service_ticket");
+        long eventCountBefore = count("service_ticket_event");
+        List<String> ticketStatesBefore = ticketStates();
+        List<ServiceTicketStateCount> viewerCounts = tickets.ticketCountsByState(VIEWER, ENTITY_ID);
+
+        assertEquals(List.of(
+                new ServiceTicketStateCount(ServiceTicketState.OPEN, 2),
+                new ServiceTicketStateCount(ServiceTicketState.IN_PROGRESS, 1),
+                new ServiceTicketStateCount(ServiceTicketState.WAITING_FOR_PARTS, 1),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_NO_PARTS, 1),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_WITH_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.CANCELLED, 1)),
+                viewerCounts);
+        assertEquals(viewerCounts, tickets.ticketCountsByState(ADMIN, ENTITY_ID));
+        assertEquals(List.of(
+                new ServiceTicketStateCount(ServiceTicketState.OPEN, 1),
+                new ServiceTicketStateCount(ServiceTicketState.IN_PROGRESS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.WAITING_FOR_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_NO_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_WITH_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.CANCELLED, 0)),
+                tickets.ticketCountsByState(VIEWER, 2));
+        assertEquals(List.of(
+                new ServiceTicketStateCount(ServiceTicketState.OPEN, 0),
+                new ServiceTicketStateCount(ServiceTicketState.IN_PROGRESS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.WAITING_FOR_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_NO_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_WITH_PARTS, 0),
+                new ServiceTicketStateCount(ServiceTicketState.CANCELLED, 0)),
+                tickets.ticketCountsByState(VIEWER, 3));
+        assertThrows(IllegalArgumentException.class, () -> tickets.ticketCountsByState(VIEWER, 0));
+        when(platform.legalEntity(eq(VIEWER), eq(4L))).thenThrow(new SecurityException("Entity access denied"));
+        assertThrows(SecurityException.class, () -> tickets.ticketCountsByState(VIEWER, 4));
+
+        assertEquals(ticketCountBefore, count("service_ticket"));
+        assertEquals(eventCountBefore, count("service_ticket_event"));
+        assertEquals(ticketStatesBefore, ticketStates());
+    }
+
     /** SRV-TICKET-05: snapshots expired coverage as chargeable eligibility without creating any billing effect. */
     @Test
     void snapshotsExpiredWarrantyWhenOpeningTicketWithoutBilling() {
@@ -1272,6 +1327,28 @@ class InstalledAssetServiceTest {
 
     private ServiceTicketTransitionRequest transitionRequest(String key, ServiceTicketCommand command, String detail) {
         return new ServiceTicketTransitionRequest(key, command, detail);
+    }
+
+    private ServiceTicket openTicketForStateCounts(long entityId) {
+        int fixture = NEXT_FIXTURE.incrementAndGet();
+        long shipmentId = 1000L + fixture;
+        String serial = "STATE-COUNT-" + entityId + "-" + fixture;
+        source(entityId, shipmentId, serial, TrackingPolicy.SERIAL, "DELIVERED", null, true);
+        InstalledAsset asset = assets.registerFromDeliveredShipment(ADMIN, entityId,
+                request("state-count-asset-" + fixture, shipmentId, serial));
+        return tickets.openTicket(ADMIN, entityId,
+                ticketRequest("state-count-open-" + fixture, asset.id(), fixture));
+    }
+
+    private ServiceTicket transitionForStateCounts(ServiceTicket ticket, ServiceTicketCommand command) {
+        String key = "state-count-" + ticket.entityId() + "-" + ticket.id() + "-" + command.name();
+        return tickets.transition(ADMIN, ticket.entityId(), ticket.id(),
+                transitionRequest(key, command, "State count fixture transition"));
+    }
+
+    private List<String> ticketStates() {
+        return jdbc.query("SELECT state FROM service_ticket ORDER BY entity_id, id",
+                (rs, row) -> rs.getString("state"));
     }
 
     /** SRV-ESTIMATE-UI-01: calculates from cited rates and Catalog parts without persisting or consuming stock. */

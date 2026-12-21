@@ -30,6 +30,10 @@ class ServiceTicketContractTest {
     /** SRV-TICKET-CONTRACT-01: validates evidence, bounded texts, page metadata and immutable ticket lineage. */
     @Test
     void rejectsMalformedTicketRequestsAndSnapshots() {
+        assertThrows(NullPointerException.class, () -> new ServiceTicketStateCount(null, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> new ServiceTicketStateCount(ServiceTicketState.OPEN, -1));
+
         ServiceTicketOpenRequest validRequest = openRequest("ticket-key", 10, calendar(Set.of()));
         assertThrows(IllegalArgumentException.class, () -> openRequest("bad key", 10, calendar(Set.of())));
         assertThrows(IllegalArgumentException.class, () -> openRequest("bad-asset", 0, calendar(Set.of())));

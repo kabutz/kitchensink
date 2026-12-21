@@ -3,6 +3,7 @@
 package org.kitchensink.erp.service.api;
 
 import java.time.Instant;
+import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
 
 /** Entity-scoped Service ticket persistence, history, completion and SLA monitoring. */
@@ -36,6 +37,15 @@ public interface ServiceTicketService {
      * @return bounded ordered result page
      */
     ServiceTicketPage searchTickets(Actor actor, long entityId, String text, String state, int page, int size);
+
+    /** Reads the current number of tickets in every state for one legal entity.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @return immutable counts in {@link ServiceTicketState} enum order, including zero-count states
+     * @throws IllegalArgumentException when the legal entity does not exist
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    List<ServiceTicketStateCount> ticketCountsByState(Actor actor, long entityId);
 
     /** Applies an allowed transition and appends exactly one immutable event.
      * @param actor administrator changing ticket state
