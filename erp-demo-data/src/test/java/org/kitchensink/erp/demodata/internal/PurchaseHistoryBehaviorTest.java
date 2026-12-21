@@ -4,6 +4,7 @@ package org.kitchensink.erp.demodata.internal;
 
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
@@ -30,6 +31,7 @@ class PurchaseHistoryBehaviorTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
             + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+            + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     /** The lightweight test profile still executes the real purchase-order creation path. */
@@ -45,7 +47,7 @@ class PurchaseHistoryBehaviorTest {
             var evidence = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
-                    context.getBean(ReceivablesService.class));
+                    context.getBean(ReceivablesService.class), context.getBean(AccountingService.class));
             assertTrue(evidence.documents().stream().anyMatch(document -> document.startsWith("ORDER|")));
             assertEquals(3, evidence.ratios().size());
         }

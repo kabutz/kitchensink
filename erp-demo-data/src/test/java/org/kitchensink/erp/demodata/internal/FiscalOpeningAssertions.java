@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
@@ -33,7 +34,7 @@ final class FiscalOpeningAssertions {
 
     private FiscalOpeningAssertions() {}
 
-    /** Checks contiguous open periods, one balanced opening source, Sales revenue and no stock-cost posting. */
+    /** Checks open periods, opening balances, receipt mappings, ledger balance and no cost-of-sales posting. */
     static List<String> assertOpeningData(Actor actor, DemoRun run,
                                           PlatformService platform, AccountingService accounting) {
         List<LegalEntity> entities = platform.legalEntities(actor).stream()
@@ -63,17 +64,19 @@ final class FiscalOpeningAssertions {
             assertEquals(run.endDate(), periods.getLast().endsOn());
 
             List<AccountingAccount> accounts = accounting.accounts(actor, entity.id(), true);
-            List<String> expectedCodes = List.of("1000", "1100", "2200", "3000", "4000");
+            List<String> expectedCodes = List.of("1000", "1100", "1200", "2200", "2300", "3000", "4000");
             assertEquals(expectedCodes, accounts.stream().map(AccountingAccount::code).toList(),
                     entity.code() + " chart accounts");
             assertTrue(accounts.stream().noneMatch(account -> account.name().toLowerCase(java.util.Locale.ROOT)
                     .contains("bank")), entity.code() + " opening chart has no Treasury bank account");
-            List<String> expectedNames = List.of("Cash in hand", "Trade receivables", "Output VAT payable",
-                    "Opening equity", "Sales revenue");
+            List<String> expectedNames = List.of("Cash in hand", "Trade receivables", "Inventory",
+                    "Output VAT payable", "Receipt accrual", "Opening equity", "Sales revenue");
             assertEquals(expectedNames, accounts.stream().map(AccountingAccount::name).toList());
-            List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET,
-                    AccountType.LIABILITY, AccountType.EQUITY, AccountType.REVENUE);
+            List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+                    AccountType.LIABILITY, AccountType.LIABILITY, AccountType.EQUITY, AccountType.REVENUE);
             assertEquals(expectedTypes, accounts.stream().map(AccountingAccount::type).toList());
+            assertEquals("1200", accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).code());
+            assertEquals("2300", accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).code());
             var journalPage = accounting.searchJournals(actor, entity.id(), "DEMO-OPEN", JournalStatus.POSTED, 0, 10);
             assertEquals(1, journalPage.entries().size(), entity.code() + " opening-journal count");
             assertFalse(journalPage.hasNext());

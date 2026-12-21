@@ -39,6 +39,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
                 + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+                + "classpath:META-INF/kitchensink/workflow/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
 })
@@ -68,7 +69,7 @@ class DemoDataMediumProfileTest {
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
         var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
-                procurement, receivables);
+                procurement, receivables, accounting);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
@@ -76,7 +77,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
 
-        assertEquals("loader-engine-v15", run.version());
+        assertEquals("loader-engine-v16", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());

@@ -126,15 +126,17 @@ receivables overdue; TINY pays its invoices in full for the normal-build determi
 fixture.
 Purchase orders extend the original partial supplier-delivery example to the profile
 targets. They use active bulk SKUs across all six categories, date acknowledgments and
-partial deliveries inside the history window, and post received quantities to physical
-Inventory through its public API. Outstanding purchase value targets six weeks of the
-company's modeled cost of sales from its preceding twelve months; Small/Medium tests
-measure and verify the resulting four-to-eight-week open-order and two-to-four-month
-stock coverage. These physical receipts do not post to the ledger. No PO-matched supplier
-invoices or payments are created; the six expense invoices remain pending and unposted.
-No stock-cost/COGS journals, Treasury bank accounts, assets,
-subscriptions, production orders or service tickets are seeded. Required Workflow,
-Quality, Service and Reporting orchestration is absent. This is not completion of spec 25.
+partial deliveries inside the history window. Purchase-history receipts go through
+`PurchaseReceiptPostingWorkflowService`, which posts the Inventory movement and matching
+`INVENTORY` / `RECEIPT_ACCRUAL` journal from the receipt-time valuation. Outstanding
+purchase value targets six weeks of the company's modeled cost of sales from its preceding
+twelve months; Small/Medium tests measure and verify the resulting four-to-eight-week
+open-order and two-to-four-month stock coverage. No PO-matched supplier invoices or
+payments are created; the six expense invoices remain pending and unposted. Opening and
+sales-stock receipts remain physical-only, and no COGS journals, Treasury bank accounts,
+assets, subscriptions, production orders or service tickets are seeded. Purchase-receipt
+posting is one integrated Workflow slice; other Workflow, Quality, Service and Reporting
+orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
 Part-specific seeded generators (`DemoLoadContext.random`) determine B2B/Retail
@@ -148,7 +150,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v15` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v16` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -158,13 +160,15 @@ Each new entity receives open, inclusive calendar-month posting periods covering
 history dates; periods remain open for later demo parts. Platform creates every
 period through its public API.
 
-Accounting creates `1000 Cash in hand` and `3000 Opening equity` and posts one
+Accounting creates `1000 Cash in hand`, `1200 Inventory`, `2300 Receipt accrual` and
+`3000 Opening equity`, maps the Inventory and receipt-accrual roles, and posts one
 balanced, idempotent `OPENING` journal per entity on the first history date. Each entry is
 100,000.00 in that entity's functional currency and uses
 `AccountingService.postOpeningBalances`. This is a general-ledger opening only,
 for physical cash-in-hand rather than a Treasury bank account or business
-transaction. No receivable, payable or stock-cost balances are fabricated in
-this part; it asserts no bank balance.
+transaction. The Inventory and receipt-accrual accounts have no opening balance; no
+receivable, payable or stock balance is fabricated in this part, and it asserts no bank
+balance.
 
 ## Physical and purchasing examples
 
@@ -183,9 +187,10 @@ The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt d
 not also receive stock. The separate opening-balance entry is not derived from
 these stock or PO examples. B2B shipments consume separately received trade SKUs;
 Retail receives planned B2C stock and fulfills dated web orders. Purchase history
-adds physical receipts across six categories without changing the reserved sink,
-transfer valve or FIFO seal-kit examples. Their invoices and cash-in-hand payments
-post through Receivables, but the seed creates no Inventory/COGS journal or purchase invoice.
+adds Workflow-posted purchase receipts across six categories without changing the
+reserved sink, transfer valve or FIFO seal-kit examples. Sales invoices and payments post
+through Receivables; purchase receipts post Inventory/accrual journals, but the seed
+creates no COGS journal or supplier invoice/payment.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

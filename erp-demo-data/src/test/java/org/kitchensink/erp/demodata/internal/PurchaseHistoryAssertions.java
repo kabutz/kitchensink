@@ -10,6 +10,8 @@ import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.demodata.api.DemoTargets;
@@ -43,7 +45,7 @@ final class PurchaseHistoryAssertions {
     /** Asserts public Procurement and Inventory behavior and reports measured coverage for each demo company. */
     static Evidence assertHistory(Actor actor, DemoRun run, PlatformService platform, CatalogService catalog,
                                   InventoryService inventory, ProcurementService procurement,
-                                  ReceivablesService receivables) {
+                                  ReceivablesService receivables, AccountingService accounting) {
         List<LegalEntity> entities = platform.legalEntities(actor).stream()
                 .filter(entity -> entity.code().startsWith("DEMO-"))
                 .sorted(Comparator.comparing(LegalEntity::code)).toList();
@@ -56,6 +58,9 @@ final class PurchaseHistoryAssertions {
             List<PurchaseOrder> orders = purchaseOrders(actor, entity.id(), procurement);
             List<PurchaseOrder> historyOrders = orders.stream()
                     .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")).toList();
+            Set<Long> seededPurchaseOrderIds = historyOrders.stream()
+                    .filter(order -> order.reference().startsWith("DEMO-PO-HIST-"))
+                    .map(PurchaseOrder::id).collect(java.util.stream.Collectors.toSet());
             int historyTarget = DemoTargets.share(run.profile().targets().purchaseOrders(), entityIndex);
             assertEquals(historyTarget, historyOrders.size(), entity.code() + " purchase history order target");
             assertEquals(historyTarget + 2, orders.size(), entity.code() + " total orders including approvals");
@@ -80,6 +85,9 @@ final class PurchaseHistoryAssertions {
                 assertTrue(receivedCategories.size() >= 6,
                         entity.code() + " purchase receipts cover all six categories: " + receivedCategories);
             }
+            BigDecimal purchaseReceiptValue = purchaseReceiptValue(actor, entity, receipts, seededPurchaseOrderIds,
+                    procurement);
+            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, accounting);
 
             var valuation = inventory.valuation(actor, entity.id(), null);
             Set<String> stockedCategories = new HashSet<>();
@@ -112,6 +120,7 @@ final class PurchaseHistoryAssertions {
                     + stockedCategories.size() + " stocked categories and " + receivedCategories.size()
                     + " receipt categories.");
             documents.addAll(documentEvidence(entity, orders, receipts, valuation.rows()));
+            documents.add("PURCHASE-LEDGER|" + entity.code() + "|" + purchaseReceiptValue);
         }
         assertTrue(ratioFailures.isEmpty(), String.join("\n", ratioFailures));
         return new Evidence(documents, ratios);
@@ -136,6 +145,46 @@ final class PurchaseHistoryAssertions {
             receipts.addAll(result.entries());
             if (!result.hasNext()) return List.copyOf(receipts);
         }
+    }
+
+    /** Sums immutable receipt-time values for purchase-history orders through the public Procurement snapshot. */
+    private static BigDecimal purchaseReceiptValue(Actor actor, LegalEntity entity, List<PurchaseReceipt> receipts,
+                                                   Set<Long> purchaseOrderIds, ProcurementService procurement) {
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        int matchedReceipts = 0;
+        for (PurchaseReceipt receipt : receipts) {
+            if (!purchaseOrderIds.contains(receipt.purchaseOrderId())) continue;
+            var snapshot = procurement.receiptMatchingSnapshot(actor, entity.id(), receipt.id());
+            assertEquals(entity.currency(), snapshot.currency(), entity.code() + " receipt functional currency");
+            for (var line : snapshot.lines()) {
+                assertNotNull(line.sourceExtension(), entity.code() + " receipt source amount");
+                value = value.add(line.sourceExtension());
+            }
+            matchedReceipts++;
+        }
+        assertTrue(matchedReceipts > 0, entity.code() + " has a purchase-history receipt to post");
+        return value;
+    }
+
+    /** Reconciles posted receipt inventory/accrual balances and the entity's full trial balance. */
+    private static void assertReceiptLedger(Actor actor, LegalEntity entity, LocalDate asOf,
+                                            BigDecimal purchaseReceiptValue, AccountingService accounting) {
+        long inventoryId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).id();
+        long accrualId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).id();
+        var trialBalance = accounting.trialBalance(actor, entity.id(), asOf);
+        var inventory = trialBalance.stream().filter(row -> row.accountId() == inventoryId).findFirst()
+                .orElseThrow(() -> new AssertionError(entity.code() + " Inventory account is in the trial balance"));
+        var accrual = trialBalance.stream().filter(row -> row.accountId() == accrualId).findFirst()
+                .orElseThrow(() -> new AssertionError(entity.code() + " receipt-accrual account is in the trial balance"));
+        assertEquals(0, inventory.debitBalance().subtract(inventory.creditBalance()).compareTo(purchaseReceiptValue),
+                entity.code() + " purchase receipts reconcile to the Inventory debit balance");
+        assertEquals(0, accrual.creditBalance().subtract(accrual.debitBalance()).compareTo(purchaseReceiptValue),
+                entity.code() + " purchase receipts reconcile to the receipt-accrual credit balance");
+        BigDecimal debits = trialBalance.stream().map(row -> row.debitTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal credits = trialBalance.stream().map(row -> row.creditTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertEquals(0, debits.compareTo(credits), entity.code() + " trial balance after purchase receipts");
     }
 
     /** Estimates modeled cost of sales from posted sales invoices and the seeded product-cost rates. */
