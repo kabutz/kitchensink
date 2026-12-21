@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
@@ -33,15 +34,24 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketStateCount;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -82,6 +92,17 @@ class DashboardMetricsWebTest {
 
     @Autowired
     InventoryService inventory;
+
+    @MockitoBean
+    ServiceTicketService serviceTickets;
+
+    @BeforeEach
+    void returnZeroServiceTicketCounts() {
+        when(serviceTickets.ticketCountsByState(any(Actor.class), anyLong())).thenReturn(
+                List.of(ServiceTicketState.values()).stream()
+                        .map(state -> new ServiceTicketStateCount(state, 0))
+                        .toList());
+    }
 
     @Test
     void rendersOnlyAvailableMetricsAndCountsOpenOrders() throws Exception {
@@ -130,13 +151,15 @@ class DashboardMetricsWebTest {
         assertTrue(kpiCard(html, "Aging Receivables").contains("ks-kpi-red"));
         assertTrue(kpiCard(html, "Aging Receivables")
                 .contains("href=\"/receivables/aging?asOf=" + AS_OF + "\""));
+        assertTrue(kpiCard(html, "Service Tickets").contains(">0</p>"));
+        assertTrue(kpiCard(html, "Service Tickets").contains("href=\"/service/tickets\""));
+        assertFalse(kpiCard(html, "Service Tickets").contains("ks-kpi-note"));
         assertTrue(html.contains("View exact aging values"));
         assertTrue(html.contains("31–60 days overdue"));
         assertTrue(html.contains("<td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("<th scope=\"row\">Total</th><td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("Current open balances; the selected date sets bucket boundaries"));
-        assertTrue(html.contains("Purchase Pipeline, Service Tickets, Risk Alerts"));
-        assertFalse(html.contains("<h3>Service Tickets</h3>"));
+        assertTrue(html.contains("Purchase Pipeline, Risk Alerts"));
         assertFalse(html.contains("Not available to this persona"));
         assertFalse(html.contains("Browse Online Store"));
         assertTrue(html.contains("Balance check"));
@@ -148,6 +171,57 @@ class DashboardMetricsWebTest {
                 .andReturn().getResponse().getContentAsString();
         assertTrue(detailHtml.contains("DAYS_31_60"));
         assertTrue(detailHtml.contains("119.00"));
+    }
+
+    @Test
+    void rendersServiceTicketsAsEntityScopedSumOfOnlyNonterminalStates() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity otherEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        when(serviceTickets.ticketCountsByState(ADMIN, entity.id())).thenReturn(List.of(
+                new ServiceTicketStateCount(ServiceTicketState.OPEN, 2),
+                new ServiceTicketStateCount(ServiceTicketState.IN_PROGRESS, 3),
+                new ServiceTicketStateCount(ServiceTicketState.WAITING_FOR_PARTS, 5),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_NO_PARTS, 11),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_WITH_PARTS, 13),
+                new ServiceTicketStateCount(ServiceTicketState.CANCELLED, 17)));
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+
+        String html = dashboardHtml(session, null);
+        String serviceTicketsCard = kpiCard(html, "Service Tickets");
+
+        assertTrue(serviceTicketsCard.contains(">10</p>"));
+        assertTrue(serviceTicketsCard.contains("href=\"/service/tickets\""));
+        assertFalse(serviceTicketsCard.contains("ks-kpi-note"));
+        verify(serviceTickets).ticketCountsByState(ADMIN, entity.id());
+        verify(serviceTickets, never()).ticketCountsByState(ADMIN, otherEntity.id());
+    }
+
+    @Test
+    void listsServiceTicketsAsUnavailableWhenSourceRejectsPersona() throws Exception {
+        LegalEntity entity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        when(serviceTickets.ticketCountsByState(ADMIN, entity.id())).thenThrow(new SecurityException("forbidden"));
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+
+        String html = dashboardHtml(session, null);
+
+        assertFalse(html.contains("<h3>Service Tickets</h3>"));
+        assertTrue(html.contains("Not available to this persona"));
+        assertTrue(html.contains("<span>Service Tickets</span>"));
+        assertFalse(html.contains("Not yet reported:</strong> <span>Purchase Pipeline, Service Tickets"));
     }
 
     @Test
