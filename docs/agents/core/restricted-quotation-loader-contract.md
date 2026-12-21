@@ -123,3 +123,11 @@ This append-only correction resolves the two compatibility findings in Integrati
 
 - The shared `QuotationService.expireRevision` operation must reject `businessDate > LocalDate.now(clock)` while still requiring an approved current revision and a date after `validThrough`. Persist the supplied business date as the expiry history date. This is an intentional shared behavior change: ordinary `QuotationService` and `QuotationController` signatures and normal current-date use remain unchanged, but their explicit future-dated expiry requests, which the current service accepts, will be rejected.
 - `QuotationServiceTest.discountMarginApprovalExpiryAndRevisionBoundaries` currently succeeds by expiring at `TODAY.plusDays(1)` while its clock is fixed at `TODAY`. Revise the successful case so the expiry date is after `validThrough` and no later than the service clock's current date; add a separate assertion that `TODAY.plusDays(1)` is rejected while the clock remains at `TODAY`. Ordinary API/controller regression coverage should distinguish this intended stricter date bound from unchanged signatures and current-date behavior; do not claim every existing test remains unchanged.
+
+## Correction after Integration REVISE (KS-REQ0002-22 / issue #1200)
+
+This append-only correction resolves the remaining compatibility finding in Integration's REVISE decision on issue #1174, reviewed against proposal blob `1cde0752af5a4cb540274c3338790d1012d826e0`. The loader remains proposed; no loader API or application behavior is implemented.
+
+### Future-expiry cancellation fixture
+
+- The shared expiry upper bound also affects `QuotationServiceTest.cancellationWithdrawsEveryEligibleCurrentStateAndExactRetryIsAtomic`. Its `EXPIRED` fixture creates a revision valid through `TODAY`, then expires it at `TODAY.plusDays(1)` while `TEST_CLOCK` remains fixed at `TODAY`. Advance `TEST_CLOCK` to the expiry date before expiring this fixture, so the date remains after `validThrough` and no later than `LocalDate.now(clock)`; expect cancellation to use the advanced clock date for this iteration. Retain the separate assertion that a future expiry date is rejected when the clock remains at `TODAY`.
