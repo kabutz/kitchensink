@@ -119,7 +119,7 @@ final class FixedAssetLifecycleFixture {
         assertEquals("AP:" + invoiceId + ":LINE:1:ASSET:" + assetId, capitalization.sourceReference());
         assertEquals(PayableInvoiceStatus.POSTED, payables.invoice(ADMIN, ENTITY_ID, invoiceId).status());
         assertJournal(accounting, capitalization.reclassJournalId(), capitalization.sourceType(),
-                capitalization.sourceReference(), LocalDate.of(2026, 1, 5), accountIds, null,
+                capitalization.sourceReference(), LocalDate.of(2026, 1, 5), accountIds,
                 line(AccountRole.FIXED_ASSET_COST, COST, BigDecimal.ZERO, null),
                 line(AccountRole.EXPENSE, BigDecimal.ZERO, COST, null));
         assertReconciled(assets, JANUARY_END, COST, BigDecimal.ZERO, BigDecimal.ZERO);
