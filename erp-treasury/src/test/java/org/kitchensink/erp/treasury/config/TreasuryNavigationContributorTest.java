@@ -16,8 +16,10 @@ import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.NavigationRegistry;
 import org.kitchensink.erp.treasury.web.TreasuryController;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Verifies Treasury navigation metadata covers its implemented page handlers. */
 class TreasuryNavigationContributorTest {
@@ -27,9 +29,13 @@ class TreasuryNavigationContributorTest {
         ModuleNavigationContributor contributor = new TreasuryConfiguration().treasuryNavigationContributor();
         NavigationEntry entry = contributor.navigationEntries().get(0);
         List<String> expectedRoutes = List.of("/treasury", "/treasury/accounts/{id}", "/treasury/statements/{id}",
-                "/treasury/charges", "/treasury/charges/{id}", "/treasury/batches", "/treasury/batches/{id}",
+                "/treasury/statements/preview", "/treasury/charges", "/treasury/charges/{id}",
+                "/treasury/batches", "/treasury/batches/{id}",
                 "/treasury/transfers", "/treasury/fx-differences", "/treasury/transfers/{id}",
                 "/treasury/forecast", "/treasury/reconcile");
+        Set<String> expectedGetRoutes = expectedRoutes.stream()
+                .filter(route -> !route.equals("/treasury/statements/preview"))
+                .collect(Collectors.toSet());
 
         assertEquals(1, contributor.navigationEntries().size());
         assertEquals("treasury", entry.id());
@@ -42,7 +48,8 @@ class TreasuryNavigationContributorTest {
         assertEquals(expectedRoutes, entry.pageRoutePatterns());
         assertEquals(Actor.Role.VIEWER, entry.minimumRole());
         assertEquals(NavigationAvailability.AVAILABLE, entry.availability());
-        assertEquals(Set.copyOf(expectedRoutes), controllerGetMappings());
+        assertEquals(expectedGetRoutes, controllerGetMappings());
+        assertTrue(controllerPostMappings().contains("/treasury/statements/preview"));
 
         NavigationRegistry registry = new NavigationRegistry(List.of(contributor));
         for (String route : expectedRoutes) {
@@ -55,6 +62,15 @@ class TreasuryNavigationContributorTest {
         return Arrays.stream(TreasuryController.class.getDeclaredMethods())
                 .flatMap(method -> {
                     GetMapping mapping = method.getAnnotation(GetMapping.class);
+                    return mapping == null ? Stream.empty() : Arrays.stream(mapping.value());
+                })
+                .collect(Collectors.toSet());
+    }
+
+    private static Set<String> controllerPostMappings() {
+        return Arrays.stream(TreasuryController.class.getDeclaredMethods())
+                .flatMap(method -> {
+                    PostMapping mapping = method.getAnnotation(PostMapping.class);
                     return mapping == null ? Stream.empty() : Arrays.stream(mapping.value());
                 })
                 .collect(Collectors.toSet());
