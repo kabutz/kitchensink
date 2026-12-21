@@ -2701,6 +2701,47 @@ class DistributionIT {
         }
     }
 
+    /** Workflow job landing and family routes render in the packaged shared shell and remain administrator-only. */
+    @Test
+    void workflowJobScreensRenderInSharedShellAndRejectViewer() throws Exception {
+        int port = reservePort();
+        URI base = URI.create("http://127.0.0.1:" + port);
+        HttpClient client = HttpClient.newBuilder().cookieHandler(new CookieManager())
+                .connectTimeout(Duration.ofSeconds(2)).build();
+        Process server = start(port, temporary.resolve("workflow-job-ui.log"));
+        try {
+            HttpResponse<String> home = awaitServer(client, base, server);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=admin&_csrf=" + csrf(home.body())).statusCode());
+
+            HttpResponse<String> landing = get(client, base.resolve("/workflow/jobs"));
+            assertEquals(200, landing.statusCode());
+            assertTrue(landing.body().contains("ks-app-shell"), landing.body());
+            assertTrue(landing.body().contains("Workflow jobs"), landing.body());
+            assertTrue(landing.body().contains("/workflow/jobs/subscription-billing"), landing.body());
+            assertTrue(landing.body().contains("/workflow/jobs/fixed-asset-depreciation"), landing.body());
+
+            HttpResponse<String> subscriptions = get(client, base.resolve("/workflow/jobs/subscription-billing"));
+            assertEquals(200, subscriptions.statusCode());
+            assertTrue(subscriptions.body().contains("ks-app-shell"), subscriptions.body());
+            assertTrue(subscriptions.body().contains("Select renewal previews"), subscriptions.body());
+
+            HttpResponse<String> assets = get(client, base.resolve("/workflow/jobs/fixed-asset-depreciation"));
+            assertEquals(200, assets.statusCode());
+            assertTrue(assets.body().contains("ks-app-shell"), assets.body());
+            assertTrue(assets.body().contains("Select in-service assets"), assets.body());
+
+            home = get(client, base);
+            assertEquals(302, post(client, base.resolve("/persona"),
+                    "persona=viewer&_csrf=" + csrf(home.body())).statusCode());
+            HttpResponse<String> viewerJobs = get(client, base.resolve("/workflow/jobs"));
+            assertEquals(403, viewerJobs.statusCode(), viewerJobs.body());
+            assertFalse(viewerJobs.body().contains("Unexpected error"), viewerJobs.body());
+        } finally {
+            stop(server);
+        }
+    }
+
     /**
      * Exercises a Catalog-to-Inventory receipt through the packaged module path and restart.
      * @throws Exception if the module-path process or HTTP exchange fails
