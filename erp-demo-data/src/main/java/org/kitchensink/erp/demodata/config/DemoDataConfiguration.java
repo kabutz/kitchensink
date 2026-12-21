@@ -10,6 +10,7 @@ import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
+import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
@@ -23,6 +24,8 @@ import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -151,6 +154,33 @@ public class DemoDataConfiguration {
             ReceivablesService receivables) {
         return new PurchaseHistoryPart(2, "DEMO-RETAIL", "RTL", platform, crm, catalog, pricing, inventory,
                 procurement, receivables);
+    }
+
+    /** Registers Manufacturing's risks, incidents and items awaiting approval. */
+    @Bean
+    @Order(500)
+    public DemoPart manufacturingRiskContent(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, ProcurementService procurement, SalesService sales,
+            PayablesService payables, RiskService risk) {
+        return new RiskContentPart(0, platform, crm, catalog, pricing, procurement, sales, payables, risk);
+    }
+
+    /** Registers Wholesale's risks, incidents and items awaiting approval. */
+    @Bean
+    @Order(501)
+    public DemoPart wholesaleRiskContent(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, ProcurementService procurement, SalesService sales,
+            PayablesService payables, RiskService risk) {
+        return new RiskContentPart(1, platform, crm, catalog, pricing, procurement, sales, payables, risk);
+    }
+
+    /** Registers Retail's risks, incidents and items awaiting approval. */
+    @Bean
+    @Order(502)
+    public DemoPart retailRiskContent(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, ProcurementService procurement, SalesService sales,
+            PayablesService payables, RiskService risk) {
+        return new RiskContentPart(2, platform, crm, catalog, pricing, procurement, sales, payables, risk);
     }
 
     /** Wires the load engine to every registered part, in order. */

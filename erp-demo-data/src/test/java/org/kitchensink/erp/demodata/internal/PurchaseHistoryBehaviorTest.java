@@ -26,9 +26,11 @@ class PurchaseHistoryBehaviorTest {
             + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
             + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
+            + "classpath:META-INF/kitchensink/payables/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
-            + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/demodata/db/migration";
+            + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+            + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     /** The lightweight test profile still executes the real purchase-order creation path. */
     @Test
@@ -39,7 +41,7 @@ class PurchaseHistoryBehaviorTest {
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false",
                         "kitchensink.demo.allow-tiny=true").run()) {
             var run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals(DemoProfile.TINY.targets().purchaseOrders(), run.purchaseOrders());
+            assertEquals(DemoProfile.TINY.targets().purchaseOrders() + 6, run.purchaseOrders());
             var evidence = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),

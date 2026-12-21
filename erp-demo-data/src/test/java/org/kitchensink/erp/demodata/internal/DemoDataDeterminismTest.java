@@ -13,9 +13,11 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -33,10 +35,11 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
-            + "classpath:META-INF/kitchensink/procurement/db/migration,"
+            + "classpath:META-INF/kitchensink/procurement/db/migration,classpath:META-INF/kitchensink/payables/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
@@ -51,7 +54,8 @@ class DemoDataDeterminismTest {
 
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
                             List<String> openingSummary, List<String> salesOrderDateSummary,
-                            PurchaseHistoryAssertions.Evidence purchaseHistory) {}
+                            PurchaseHistoryAssertions.Evidence purchaseHistory,
+                            List<String> riskApprovalSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -67,6 +71,10 @@ class DemoDataDeterminismTest {
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
                     context.getBean(ReceivablesService.class));
+            List<String> riskApprovalSummary = RiskContentAssertions.assertContent(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(RiskService.class),
+                    context.getBean(PayablesService.class), context.getBean(ProcurementService.class),
+                    context.getBean(SalesService.class));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
@@ -75,7 +83,8 @@ class DemoDataDeterminismTest {
             LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
-            return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory);
+            return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory,
+                    riskApprovalSummary);
         }
     }
 
@@ -90,6 +99,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.openingSummary(), second.openingSummary());
         assertEquals(first.salesOrderDateSummary(), second.salesOrderDateSummary());
         assertEquals(first.purchaseHistory(), second.purchaseHistory());
+        assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(1_200, first.counts().get("catalog_sku"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
@@ -99,7 +109,8 @@ class DemoDataDeterminismTest {
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE",
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,RISK-APPROVALS-DEMO-MFG:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,RISK-APPROVALS-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 }

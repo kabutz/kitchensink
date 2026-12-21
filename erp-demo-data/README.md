@@ -17,7 +17,7 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 45 Sales orders, 37
+The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 48 Sales orders, 37
 Receivables invoices and 37 payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
@@ -49,8 +49,8 @@ The first usable spec 25 slice includes:
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
 | Physical inventory movement rows | 1,602 | 7,746 |
-| Purchase orders (all statuses) | 300 | 1,500 |
-| Sales orders (all statuses) | 1,500 | 7,500 |
+| Purchase orders (all statuses) | 306 | 1,506 |
+| Sales orders (all statuses) | 1,503 | 7,503 |
 | Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
 | Allocated customer payments | date-dependent | date-dependent |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
@@ -59,21 +59,22 @@ The first usable spec 25 slice includes:
 | Opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
+| Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
 | Discoverable guided scenarios | 26 | 26 |
 
 | Profile | Entity | Sales orders | Posted Sales invoices | Allocated payments |
 | --- | --- | ---: | ---: | ---: |
-| Tiny | Manufacturing | 7 | 4 | 4 |
-| Tiny | Wholesale | 18 | 15 | 15 |
-| Tiny | Retail | 20 | 18 | 18 |
-| Small | Manufacturing | 225 | 217 | 157 |
-| Small | Wholesale | 600 | 581 | 479 |
-| Small | Retail | 675 | 673 | date-dependent |
-| Medium | Manufacturing | 1,125 | 1,091 | 812 |
-| Medium | Wholesale | 3,000 | 2,911 | 2,411 |
-| Medium | Retail | 3,375 | 3,373 | date-dependent |
+| Tiny | Manufacturing | 8 | 4 | 4 |
+| Tiny | Wholesale | 19 | 15 | 15 |
+| Tiny | Retail | 21 | 18 | 18 |
+| Small | Manufacturing | 226 | 217 | 157 |
+| Small | Wholesale | 601 | 581 | 479 |
+| Small | Retail | 676 | 673 | date-dependent |
+| Medium | Manufacturing | 1,126 | 1,091 | 812 |
+| Medium | Wholesale | 3,001 | 2,911 | 2,411 |
+| Medium | Retail | 3,376 | 3,373 | date-dependent |
 
 Small and Medium have posted B2B and Retail invoices in each intersecting
 calendar-month bucket; the inclusive 24-month date window intersects 24 or 25
@@ -98,6 +99,12 @@ journal. Both quote valid-through dates are at least 30 days after the quotation
 service's current UTC date so the quotes remain actionable even when the selected
 historical seed date is in the past; other scenario dates still derive from the
 requested reference date.
+After the transaction histories, each company receives two open risk items and two
+open incidents with severity values 2 and 4. Payables creates two pending, unposted
+expense invoices; Procurement creates two submitted purchase orders; Sales creates
+one additional credit-held order. These approval examples add three Sales orders
+and six purchase orders to each profile without creating supplier payments, journals,
+receipts or stock reservations.
 Small seeds 10 and Medium 33 `ACTIVE` customer-linked projects per
 entity (30 / 100 total), each with two `PLANNED` tasks (60 / 200
 total). Project start dates use a deterministic offset of zero to 29 days after the
@@ -123,8 +130,9 @@ partial deliveries inside the history window, and post received quantities to ph
 Inventory through its public API. Outstanding purchase value targets six weeks of the
 company's modeled cost of sales from its preceding twelve months; Small/Medium tests
 measure and verify the resulting four-to-eight-week open-order and two-to-four-month
-stock coverage. These physical receipts do not post to the ledger. No supplier invoices,
-stock-cost/COGS journals, Treasury bank accounts, assets,
+stock coverage. These physical receipts do not post to the ledger. No PO-matched supplier
+invoices or payments are created; the six expense invoices remain pending and unposted.
+No stock-cost/COGS journals, Treasury bank accounts, assets,
 subscriptions, production orders or service tickets are seeded. Required Workflow,
 Quality, Service and Reporting orchestration is absent. This is not completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
@@ -140,7 +148,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v14` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v15` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances

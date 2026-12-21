@@ -4,7 +4,7 @@
 AI-generated educational example. Not production software. Implements issue #822
 (REQ-0002-R1 to R4), with master-data parts from #889 and fiscal-opening parts from
 #826, B2B Sales/Receivables parts from #828, Retail history from #829, and purchase
-history from #830.
+history from #830. Risk and pending-approval content comes from #831.
 
 ## Sizes and end date
 
@@ -80,8 +80,8 @@ peak. It posts one Receivables invoice per completed shipment, reconciles the
 subledger to account `1100`, and leaves loadable Small/Medium profiles with
 balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
 Stock receipts cover planned Retail demand and a three-month reserve; these physical
-movements do not create Inventory/COGS journals. No Retail B2B, purchase invoices
-or COGS/stock-cost journals are created.
+movements do not create Inventory/COGS journals. No Retail B2B, PO-matched supplier
+invoices or COGS/stock-cost journals are created.
 
 `PurchaseHistoryPart` runs at orders 400–402 after all Sales history. Per entity it
 creates the profile's target count of approved, supplier-acknowledged orders from
@@ -92,20 +92,28 @@ partially received example. One fifth of newly created orders are partly receive
 through Procurement and posted as physical-only Inventory receipts. The Small and
 Medium integration tests report each company's stock-month and open-purchase-week
 ratios and verify two-to-four months of stock and four-to-eight weeks outstanding.
-The purchase receipts do not create supplier invoices, payments or ledger journals.
+The purchase receipts do not create PO-matched supplier invoices, payments or ledger journals.
+
+`RiskContentPart` runs at orders 500–502 after transaction history. Per company it
+creates two open risk items, two OPEN incidents with severity values 2 and 4, two
+PENDING_APPROVAL unposted Payables expense invoices, two SUBMITTED purchase orders,
+and one ON_HOLD Sales order. These five approval-queue examples per company use the
+public Risk, Payables, Procurement and Sales operations; they create no payable
+journals, purchase receipts or Sales reservations. The two approval purchase orders
+are additional to the profile's purchase-history target and are included in totals.
 
 | Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
-| Sales orders across all three entities | 45 | 1,500 | 7,500 |
+| Sales orders across all three entities | 48 | 1,503 | 7,503 |
 | Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
 | Allocated customer payments | 37 | date-dependent | date-dependent |
-| Purchase orders (all statuses) | 9 | 300 | 1,500 |
+| Purchase orders (all statuses) | 15 | 306 | 1,506 |
 | Physical inventory movement rows | 109 | 1,602 | 7,746 |
 
 Small/Medium payment totals vary with the chosen end date because current and
 overdue balances are intentionally retained; the recipe is deterministic for each
-end date. Recipe `loader-engine-v14` adds purchase history; earlier recipe rows are not
-upgraded in place. Use a fresh database for the current recipe.
+end date. Recipe `loader-engine-v15` adds risk and approval content; earlier recipe
+rows are not upgraded in place. Use a fresh database for the current recipe.
 
 ## Determinism
 
