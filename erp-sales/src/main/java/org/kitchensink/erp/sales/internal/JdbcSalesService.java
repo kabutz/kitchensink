@@ -13,6 +13,7 @@ import java.sql.Statement;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Currency;
 import java.util.HexFormat;
@@ -53,9 +54,11 @@ import org.kitchensink.erp.sales.api.SalesCommission;
 import org.kitchensink.erp.sales.api.SalesHistory;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
+import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesOrderSummary;
 import org.kitchensink.erp.sales.api.SalesPage;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
 import org.kitchensink.erp.sales.api.SalesReservation;
@@ -81,6 +84,7 @@ public final class JdbcSalesService implements SalesService {
     private static final BigDecimal DEFAULT_COMMISSION = new BigDecimal("5.000");
     private static final int MAX_PAGE = 1000;
     private static final int MAX_SIZE = 100;
+    private static final int MAX_ORDER_COUNT_RANGE_DAYS = 366;
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -407,6 +411,45 @@ public final class JdbcSalesService implements SalesService {
                 Long.class, entityId, status == null ? null : status.name(),
                 status == null ? null : status.name(), term, term, term, size + 1, (long) page * size);
         return orderPage(actor, entityId, ids, total == null ? 0 : total, page, size);
+    }
+
+    @Override
+    public List<SalesOrderSummary> openOrderSummary(Actor actor, long entityId) {
+        authorizeRead(actor, entityId);
+        return jdbc.query("SELECT order_totals.currency, COUNT(*) AS order_count, "
+                        + "SUM(order_totals.net_amount) AS net_amount FROM ("
+                        + "SELECT o.id, o.currency, SUM(l.net_amount) AS net_amount "
+                        + "FROM sales_order o JOIN sales_order_line l ON l.entity_id = o.entity_id "
+                        + "AND l.order_id = o.id WHERE o.entity_id = ? AND o.status IN (?, ?, ?, ?, ?) "
+                        + "GROUP BY o.entity_id, o.id, o.currency) order_totals "
+                        + "GROUP BY order_totals.currency ORDER BY order_totals.currency",
+                (rs, row) -> new SalesOrderSummary(rs.getString("currency"), rs.getLong("order_count"),
+                        rs.getBigDecimal("net_amount")),
+                entityId, SalesOrderStatus.ON_HOLD.name(), SalesOrderStatus.OPEN.name(),
+                SalesOrderStatus.PARTIALLY_RESERVED.name(), SalesOrderStatus.READY_TO_FULFILL.name(),
+                SalesOrderStatus.PARTIALLY_FULFILLED.name());
+    }
+
+    @Override
+    public List<SalesOrderDayCount> orderCountByDay(Actor actor, long entityId, LocalDate from, LocalDate to) {
+        authorizeRead(actor, entityId);
+        long rangeDays = validateOrderCountRange(from, to);
+        List<SalesOrderDayCount> persistedCounts = jdbc.query("SELECT order_date, COUNT(*) AS order_count "
+                        + "FROM sales_order WHERE entity_id = ? AND order_date BETWEEN ? AND ? "
+                        + "AND status NOT IN (?, ?) GROUP BY order_date ORDER BY order_date",
+                (rs, row) -> new SalesOrderDayCount(rs.getDate("order_date").toLocalDate(),
+                        rs.getLong("order_count")),
+                entityId, from, to, SalesOrderStatus.DRAFT.name(), SalesOrderStatus.CANCELLED.name());
+        Map<LocalDate, Long> countsByDay = new HashMap<>();
+        for (SalesOrderDayCount persistedCount : persistedCounts) {
+            countsByDay.put(persistedCount.day(), persistedCount.orderCount());
+        }
+        List<SalesOrderDayCount> dailyCounts = new ArrayList<>((int) rangeDays);
+        for (long offset = 0; offset < rangeDays; offset++) {
+            LocalDate day = from.plusDays(offset);
+            dailyCounts.add(new SalesOrderDayCount(day, countsByDay.getOrDefault(day, 0L)));
+        }
+        return List.copyOf(dailyCounts);
     }
 
     @Override
@@ -1362,6 +1405,17 @@ public final class JdbcSalesService implements SalesService {
         if (page < 0 || page > MAX_PAGE || size < 1 || size > MAX_SIZE) {
             throw new IllegalArgumentException("Page must be 0–1000 and size must be 1–100.");
         }
+    }
+
+    private long validateOrderCountRange(LocalDate from, LocalDate to) {
+        if (from == null || to == null || from.isAfter(to)) {
+            throw new IllegalArgumentException("Order-count date range must have non-null, ordered bounds.");
+        }
+        long rangeDays = ChronoUnit.DAYS.between(from, to) + 1;
+        if (rangeDays > MAX_ORDER_COUNT_RANGE_DAYS) {
+            throw new IllegalArgumentException("Order-count date range must not exceed 366 calendar days.");
+        }
+        return rangeDays;
     }
 
     private List<SalesOrderLineRequest> directLines(List<SalesOrderLineRequest> lines) {
