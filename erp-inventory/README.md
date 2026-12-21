@@ -142,6 +142,13 @@ For EUR 400.00 over 10 units, consuming 3 costs EUR 120.00 and leaves 7 / EUR 28
 A two-cent layer over three units consumes one cent, then one cent, then zero,
 conserving the original two cents. Costs are entity-functional-currency amounts.
 
+`InventoryService.valuationByCategory(actor, entityId, warehouseId)` groups the
+same remaining FIFO value by current Catalog category. Category values add exactly
+to the filtered valuation total; `valueShare` is the category/total ratio rounded
+to four decimals HALF_UP, not a percent or quantity share. Unassigned SKUs use
+`UNCATEGORIZED`; a zero total returns an empty list. This is a read-only,
+entity-scoped view and creates no stock or journal effects.
+
 Issue references are entity scoped. Retrying an issue must match date,
 description, source bin, SKU/base quantities, lot/serial and line memo. Repeated
 identical SKU selections may be regrouped: 2 + 3 base units is equivalent to 5.
@@ -156,6 +163,8 @@ Changed selections under the same key fail without creating another movement.
 | INV-ALLOC-01 | InventoryServiceTest.inactiveStorageCannotSatisfyReservationsAndFailureLeavesNoAllocation: disabled bin/warehouse, no failed reservation, recovery |
 | INV-ALLOC-02 | InventoryServiceTest.concurrentReservationsRejectOversell: synchronized competing requests, one succeeds, exact reserved/available balances |
 | INV-DOC-HISTORY-01 | InventoryServiceTest.documentHistoryReturnsRevisionOrderedReceiptTransferAndCountEvents and documentHistoryRejectsMissingForeignAndInaccessibleDocuments; InventoryWebTest.receiptTransferAndCountDetailsRenderStatusHistory |
+| INV-VAL-CATEGORY-01 | InventoryCategoryValuationTest.categoryValuesReconcileAndSharesUseRoundedValueRatios: exact reconciliation, 4-place value shares, warehouse/entity isolation and viewer reads |
+| INV-VAL-CATEGORY-02 | InventoryCategoryValuationTest.missingCatalogCategoryUsesUncategorizedGroupWithoutForeignTableWrites and zeroFifoValueReturnsNoCategoryRows: explicit unassigned group and empty zero-total result |
 
 Existing tests also cover FIFO partial depletion, conversion, lot expiry, serial
 uniqueness, transfers, counts, adjustments, returns, permission/entity checks and

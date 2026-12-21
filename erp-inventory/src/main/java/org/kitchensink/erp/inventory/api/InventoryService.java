@@ -324,6 +324,21 @@ public interface InventoryService {
     /** Reads FIFO valuation as of current posted movements. */
     InventoryValuation valuation(Actor actor, long entityId, Long warehouseId);
     /**
+     * Reads FIFO carrying value grouped by the current Catalog category assignment, optionally for one
+     * warehouse. Category values reconcile exactly to {@link InventoryValuation#totalValue()}; an SKU
+     * without a category is grouped under {@code UNCATEGORIZED}. Shares are value ratios rounded to four
+     * decimal places HALF_UP, not percentages or quantity shares. A zero total returns an empty list.
+     *
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param warehouseId optional warehouse filter
+     * @return immutable category values in category-code order
+     * @throws IllegalArgumentException if the entity or warehouse is not available
+     * @throws IllegalStateException if Catalog category evidence cannot reconcile to the Inventory valuation
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    List<InventoryCategoryValue> valuationByCategory(Actor actor, long entityId, Long warehouseId);
+    /**
      * Reads one immutable physical-stock event by its stable identifier.
      * Costs are in the owning entity's functional currency; no journal is implied.
      *
