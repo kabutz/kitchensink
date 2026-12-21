@@ -19,10 +19,10 @@ import org.kitchensink.erp.fulfillment.api.ShippingRate;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
-import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePayment;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesCheckoutOrderLineRequest;
@@ -178,11 +178,14 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
         }
         ShipmentCostPostingRun postingRun = confirmAndPostShipment(actor, source, order, shipmentRef, settlementDate);
         SalesOrder shippedOrder = sales.order(actor, entityId, order.id());
-        List<ReceivableInvoiceLineRequest> invoiceLines = shippedOrder.lines().stream()
-                .map(line -> invoiceLine(line, postingRun.shipmentId())).toList();
+        if (shippedOrder.lines().size() != source.lines().size()) {
+            throw new IllegalStateException("Shipped checkout order lines differ from the immutable Storefront source.");
+        }
+        List<ReceivableSalesInvoiceLine> invoiceLines = shippedOrder.lines().stream()
+                .map(line -> invoiceLine(line, source.lines(), postingRun.shipmentId())).toList();
         String receivableSourceKey = "STOREFRONT-CHECKOUT-" + checkoutId;
         var shipping = source.shipping();
-        long invoiceId = receivables.createSalesInvoiceWithShipping(actor, entityId, invoiceRef,
+        long invoiceId = receivables.createSalesInvoiceWithCapturedLineAmounts(actor, entityId, invoiceRef,
                 receivableSourceKey, shippedOrder.id(), settlementDate, invoiceLines,
                 new ReceivableSalesShippingCharge(source.currency(), shipping.netAmount(), shipping.taxAmount(),
                         shipping.grossAmount(), shipping.taxCategory(), shipping.taxRuleId(),
@@ -301,12 +304,22 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
         return postingRun;
     }
 
-    private ReceivableInvoiceLineRequest invoiceLine(SalesOrderLine line, long shipmentId) {
+    private ReceivableSalesInvoiceLine invoiceLine(SalesOrderLine line,
+                                                   List<StorefrontCheckoutSourceLine> sourceLines,
+                                                   long shipmentId) {
         BigDecimal billable = line.shippedQuantity().subtract(line.invoicedQuantity());
         if (billable.signum() <= 0) {
             throw new IllegalStateException("Fulfilled checkout order line has no uninvoiced quantity.");
         }
-        return new ReceivableInvoiceLineRequest(line.lineNumber(), billable, shipmentId);
+        StorefrontCheckoutSourceLine captured = sourceLines.stream()
+                .filter(sourceLine -> sourceLine.lineNumber() == line.lineNumber())
+                .findFirst().orElseThrow(() -> new IllegalStateException(
+                        "Storefront source is missing Sales order line " + line.lineNumber() + "."));
+        if (billable.compareTo(line.orderedQuantity()) != 0 || billable.compareTo(captured.quantity()) != 0) {
+            throw new IllegalStateException("Checkout invoice line must match the complete captured shipment quantity.");
+        }
+        return new ReceivableSalesInvoiceLine(line.lineNumber(), billable, shipmentId,
+                captured.netAmount(), captured.taxAmount(), captured.grossAmount());
     }
 
     private String settlementAddress(StorefrontAddressSnapshot address) {

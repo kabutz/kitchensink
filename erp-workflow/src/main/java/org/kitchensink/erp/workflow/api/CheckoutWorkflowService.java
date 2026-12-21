@@ -25,7 +25,8 @@ public interface CheckoutWorkflowService {
 
     /**
      * Settles an approved checkout by creating its Sales order, confirming one locally packed shipment with COGS,
-     * posting a captured-shipping invoice, and recording and fully allocating a simulated customer payment.
+     * posting an invoice from captured merchandise-line and shipping amounts, and recording and fully allocating a
+     * simulated customer payment.
      * Every owner call and the durable Workflow result join one REQUIRED transaction. The original source persona
      * must make the call. Exact retries return the saved identity; changed references or date reject without effects.
      * No payment gateway, carrier or other external service is contacted.

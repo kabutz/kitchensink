@@ -67,10 +67,11 @@ import org.springframework.test.context.DynamicPropertySource;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Real-owner regressions for atomic and single-use Storefront checkout consumption. */
+/** Real-owner regressions for atomic Storefront checkout consumption and settlement. */
 @SpringBootTest(classes = CheckoutWorkflowTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -264,6 +265,19 @@ class CheckoutWorkflowServiceTest {
         assertEquals(0, source.total().compareTo(invoice.grossAmount()));
         assertEquals(0, invoice.openBalance().signum());
         assertEquals(2, invoice.lines().size());
+        var capturedLine = source.lines().getFirst();
+        var invoiceItemLine = invoice.lines().getFirst();
+        assertEquals(capturedLine.lineNumber(), invoiceItemLine.salesOrderLineNumber());
+        assertEquals(result.shipmentId(), invoiceItemLine.shipmentId());
+        assertDecimalEquals("Captured invoice line net", capturedLine.netAmount(), invoiceItemLine.netAmount());
+        assertDecimalEquals("Captured invoice line tax", capturedLine.taxAmount(), invoiceItemLine.taxAmount());
+        assertDecimalEquals("Captured invoice line gross", capturedLine.grossAmount(), invoiceItemLine.grossAmount());
+        var invoiceShippingLine = invoice.lines().getLast();
+        assertNull(invoiceShippingLine.salesOrderLineNumber());
+        assertDecimalEquals("Captured shipping net", source.shipping().netAmount(), invoiceShippingLine.netAmount());
+        assertDecimalEquals("Captured shipping tax", source.shipping().taxAmount(), invoiceShippingLine.taxAmount());
+        assertDecimalEquals("Captured shipping gross", source.shipping().grossAmount(),
+                invoiceShippingLine.grossAmount());
         var payment = receivables.payment(ADMIN, fixture.entityId(), result.paymentId());
         assertEquals(references.paymentReference(), payment.reference());
         assertEquals(ReceivablePaymentStatus.ALLOCATED, payment.status());
@@ -514,7 +528,7 @@ class CheckoutWorkflowServiceTest {
         }
     }
 
-    /** V23009 upgrades a populated V23008 database without changing its Storefront source or entity data. */
+    /** Current Workflow migrations upgrade a populated V23008 database without changing its source or entity data. */
     @Test
     void migrationUpgradesExistingDatabaseAndPreservesSource() {
         String upgradeUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("checkout-upgrade").toAbsolutePath()
