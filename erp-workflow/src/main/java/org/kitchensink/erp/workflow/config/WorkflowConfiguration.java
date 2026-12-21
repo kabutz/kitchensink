@@ -159,8 +159,9 @@ public class WorkflowConfiguration {
     @Bean
     public SubscriptionBillingWorkflowService subscriptionBillingWorkflowService(
             JdbcTemplate jdbc, PlatformService platform, PricingService pricing,
-            ReceivablesService receivables, SubscriptionService subscriptions) {
-        return new SubscriptionBillingWorkflowServiceImpl(jdbc, platform, pricing, receivables, subscriptions);
+            ReceivablesService receivables, SubscriptionService subscriptions,
+            @Qualifier("subscriptionClock") Clock clock) {
+        return new SubscriptionBillingWorkflowServiceImpl(jdbc, platform, pricing, receivables, subscriptions, clock);
     }
 
     /** Creates the durable Subscription billing batch job coordinator.
