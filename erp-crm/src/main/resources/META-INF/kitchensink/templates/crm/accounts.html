@@ -29,8 +29,10 @@
   </form>
 
   <p th:if="${#lists.isEmpty(result.entries())}">No matching accounts.</p>
-  <div class="table-responsive" th:unless="${#lists.isEmpty(result.entries())}">
+  <div class="table-responsive" tabindex="0" role="region" aria-label="Scrollable CRM accounts"
+       th:unless="${#lists.isEmpty(result.entries())}">
     <table class="table table-striped">
+      <caption class="visually-hidden">CRM accounts</caption>
       <thead><tr><th>Reference</th><th>Name</th><th>Type</th><th>Credit</th><th>Hierarchy / merge</th></tr></thead>
       <tbody>
       <tr th:each="account : ${result.entries()}">
