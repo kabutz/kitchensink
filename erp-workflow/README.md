@@ -177,3 +177,51 @@ Inventory returns are rejected once a line is linked. Migration
 | `WF-MFG-WIP-SOURCE-03` Inventory or audit failure rolls back issue, run, event and link together | `ProductionRunWorkflowTest.participantFailuresRollBackEverything` |
 | `WF-MFG-WIP-SOURCE-04` viewers and foreign-entity callers cannot resolve or authorize another entity's source event | `ProductionRunWorkflowTest.sourceVerifierScopesLinksAndDeniesUnauthorizedOrMismatchedEvidence` |
 | `WF-MFG-WIP-SOURCE-05` a file-H2 restart preserves the link and return gate | `ProductionRunWipSourceRestartTest.sourceLinkSurvivesFileDatabaseRestartAndExactRetry` |
+
+## Procurement receipt valuation and accrual posting
+
+`PurchaseReceiptPostingWorkflowService.postReceipt` coordinates a same-entity
+`RECORDED` Procurement receipt whose every line has `AVAILABLE` valuation in
+the entity's functional currency. It reads Procurement's immutable matching
+snapshot through the public API, converts source quantities with Catalog, and
+posts one Inventory receipt and movement to the requested bin. It never uses a
+current purchase-order price, an estimated cost, or an inferred zero.
+
+The Workflow service holds the entity lock and runs with `REQUIRED` propagation.
+It checks the Platform fiscal period and Accounting close overlay on every new
+posting. If any source extension is positive, it also resolves the mapped
+`INVENTORY` asset and `RECEIPT_ACCRUAL` liability roles before creating stock.
+Each positive source line posts a balanced `Dr INVENTORY / Cr RECEIPT_ACCRUAL`
+journal dated on the Procurement receipt date, with Accounting source type
+`PROCUREMENT-RECEIPT` and source reference
+`RECEIPT:<receiptId>:LINE:<lineNumber>`. Accounting journal references are `PRA`
+plus the receipt ID and line number in uppercase base-36.
+
+Catalog conversion must be exact at six base-unit decimal places and round-trip
+to the captured source quantity. Workflow calculates per-base-unit cost as the
+source extension divided by the converted base quantity, rounded to six places;
+the unrounded product of base quantity and unit cost must exactly equal
+Procurement's captured extension. A value that only matches after cent rounding
+is rejected before an Inventory draft is created. For example, two `PACK` at EUR 12
+each with six `EA` per `PACK` yield 12 `EA` at EUR 2 per `EA`, for EUR 24 total.
+An explicitly `AVAILABLE` zero extension is retained as zero-cost stock with no
+zero-amount journal; this has no financial effect and does not stand in for an
+unavailable valuation.
+
+`workflow_purchase_receipt_posting` and
+`workflow_purchase_receipt_posting_line` store the immutable request hash and
+line-level Procurement-to-Inventory-to-journal links in Workflow migration
+`V23011__purchase_receipt_posting_links.sql`. The deterministic Inventory
+reference is `PR` plus the Procurement receipt ID in uppercase base-36. Exact
+retries return the stored result before checking posting periods; a changed
+destination or source amount conflicts. A pre-existing Inventory draft with
+that reference is a collision and is never adopted. Workflow does not query or
+write Procurement, Inventory, Catalog, or Accounting tables directly.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-PURCHASE-RECEIPT-01` only recorded, available, functional-currency snapshots post, using exact Catalog conversion and receipt-time prices | `PurchaseReceiptPostingWorkflowTest.postsFourAtTenAndSixAtTwelveAsSeparateReceiptAccruals`; `convertsPackQuantityAndCostToCatalogBaseUnits`; `postsOneAccrualJournalForEachReceiptLine` |
+| `WF-PURCHASE-RECEIPT-02` line journals use mapped roles and exact source extensions; explicit zero values create no zero journal | `PurchaseReceiptPostingWorkflowTest.postsOneAccrualJournalForEachReceiptLine`; `recordsExplicitZeroValuationWithoutCreatingAZeroJournal` |
+| `WF-PURCHASE-RECEIPT-03` invalid valuation, unit precision, tracking, period, role, caller, or entity fails without partial effects | `PurchaseReceiptPostingWorkflowTest.rejectsInexactQuantityAndUnrepresentableUnitCostBeforeDraft`; `serialReceiptRequiresOneBaseUnitAndOneSupplierSerial`; `rejectsHeldAndUnavailableValuationWithoutEffects`; `rejectsClosedPlatformPeriodWithoutEffects`; `accountingCloseRollsBackInventoryDraftAndMovement`; `missingLedgerRoleMappingRejectsBeforeInventory`; `deniesViewerAndForeignEntityRequests` |
+| `WF-PURCHASE-RECEIPT-04` participant failures roll back drafts, movement, journals, and links; unrelated matching drafts are not adopted | `PurchaseReceiptPostingWorkflowTest.draftCreationFailureRollsBackTheDraft`; `movementPostingFailureRollsBackTheMovement`; `journalPostingFailureRollsBackInventoryAndWorkflowLinks`; `refusesToAdoptAnUnrelatedInventoryDraftWithTheDeterministicReference` |
+| `WF-PURCHASE-RECEIPT-05` exact retries, changed payload/bin conflicts, concurrency, and file-H2 reload preserve one result | `PurchaseReceiptPostingWorkflowTest.exactRetrySurvivesContextReloadAndChangedBinConflicts`; `changedSourceAmountConflictsWithPersistedRequestHash`; `concurrentExactRequestsConvergeOnOnePosting`; `WorkflowServiceRegistrationTest.canonicalApplicationRegistersWorkflowAndItsMigration` |

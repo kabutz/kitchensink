@@ -5,6 +5,7 @@ package org.kitchensink.erp.workflow.config;
 import java.time.Clock;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetService;
+import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
@@ -13,6 +14,7 @@ import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -25,6 +27,7 @@ import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
+import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceBillingWorkflowService;
@@ -40,6 +43,7 @@ import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
 import org.kitchensink.erp.workflow.internal.JdbcInventoryWipSourceVerifier;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.JdbcPurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentWorkflowServiceImpl;
@@ -89,6 +93,25 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, FulfillmentService fulfillment,
             AccountingService accounting) {
         return new JdbcShipmentPostingWorkflowService(jdbc, platform, fulfillment, accounting);
+    }
+
+    /** Creates the atomic Procurement receipt to Inventory and receipt-accrual posting.
+     * @param jdbc transaction-aware access to Workflow-owned receipt links
+     * @param platform entity authorization, functional currency and period guard
+     * @param procurement owner of immutable receipt-time source valuation
+     * @param catalog source-to-base unit conversion and tracking policy
+     * @param inventory owner of physical receipt posting and movement evidence
+     * @param accounting owner of journal posting and role-based accounts
+     * @return public purchase-receipt posting operations
+     */
+    @Bean
+    @ConditionalOnBean({ProcurementService.class, CatalogService.class, InventoryService.class,
+            AccountingService.class})
+    public PurchaseReceiptPostingWorkflowService purchaseReceiptPostingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, ProcurementService procurement,
+            CatalogService catalog, InventoryService inventory, AccountingService accounting) {
+        return new JdbcPurchaseReceiptPostingWorkflowService(jdbc, platform, procurement, catalog, inventory,
+                accounting);
     }
 
     /** Creates the atomic Service-to-Receivables handoff.
