@@ -17,6 +17,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -48,6 +49,7 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
+import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
@@ -1135,6 +1137,108 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("336.00"), ar.debitBalance());
     }
 
+    /** Source, document-date, status and posting evidence are preserved in a bounded adjustment read. */
+    @Test
+    void subscriptionAdjustmentReadFiltersPostedSourceAndDateWithPostingEvidence() {
+        LocalDate fromDate = LocalDate.of(2030, 7, 1);
+        LocalDate toDate = LocalDate.of(2030, 7, 31);
+        String taxCategory = "VAT20-" + suffix;
+        long creditInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-CREDIT-INV-" + suffix);
+        long creditId = createPostedCreditNote(1, creditInvoice, fromDate, "AR-SUB-ADJ-CREDIT-IN-" + suffix);
+        LocalDate reversedCreditDate = fromDate.plusDays(14);
+        long reversedCreditInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-REVERSED-INV-" + suffix);
+        long reversedCreditId = createPostedCreditNote(1, reversedCreditInvoice, reversedCreditDate,
+                "AR-SUB-ADJ-CREDIT-REVERSED-" + suffix);
+        long reversedCreditJournalId = receivables.creditNote(VIEWER, 1, reversedCreditId).journalId();
+        accounting.reverseJournal(ADMIN, 1, reversedCreditJournalId, "AR-SUB-ADJ-REV-" + suffix,
+                reversedCreditDate.plusDays(1), "Reverse Subscription credit adjustment journal");
+        long debitInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-DEBIT-INV-" + suffix);
+        long debitId = createPostedDebitNote(1, debitInvoice, toDate, "AR-SUB-ADJ-DEBIT-IN-" + suffix);
+
+        long beforeInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-BEFORE-INV-" + suffix);
+        createPostedCreditNote(1, beforeInvoice, fromDate.minusDays(1), "AR-SUB-ADJ-CREDIT-BEFORE-" + suffix);
+        long afterInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-AFTER-INV-" + suffix);
+        createPostedDebitNote(1, afterInvoice, toDate.plusDays(1), "AR-SUB-ADJ-DEBIT-AFTER-" + suffix);
+        long manualInvoice = receivables.createManualInvoice(ADMIN, 1, "AR-SUB-ADJ-MANUAL-" + suffix,
+                "AR-SUB-ADJ-MANUAL-KEY-" + suffix, accountId, "EUR", DATE, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Manual service", BigDecimal.ONE,
+                        new BigDecimal("10.00"), "VAT20-" + suffix)));
+        receivables.postInvoice(ADMIN, 1, manualInvoice);
+        createPostedCreditNote(1, manualInvoice, fromDate.plusDays(10), "AR-SUB-ADJ-CREDIT-MANUAL-" + suffix);
+        long draftInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-DRAFT-INV-" + suffix);
+        receivables.createCreditNote(ADMIN, 1, "AR-SUB-ADJ-CREDIT-DRAFT-" + suffix,
+                "AR-SUB-ADJ-CREDIT-DRAFT-KEY-" + suffix, draftInvoice, fromDate.plusDays(5),
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.createDebitNote(ADMIN, 1, "AR-SUB-ADJ-DEBIT-DRAFT-" + suffix,
+                "AR-SUB-ADJ-DEBIT-DRAFT-KEY-" + suffix, draftInvoice, fromDate.plusDays(5),
+                List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        long cancelledInvoice = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SUB-ADJ-CANCELLED-INV-" + suffix);
+        long cancelledCredit = receivables.createCreditNote(ADMIN, 1, "AR-SUB-ADJ-CREDIT-CANCELLED-" + suffix,
+                "AR-SUB-ADJ-CREDIT-CANCELLED-KEY-" + suffix, cancelledInvoice, fromDate.plusDays(6),
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.cancelCreditDraft(ADMIN, 1, cancelledCredit, "Cancelled before posting");
+
+        EntityCustomer otherEntity = createSubscriptionAdjustmentEntity();
+        String otherTaxCategory = "VAT20-ISO-" + suffix;
+        long otherInvoice = postedSubscriptionInvoice(otherEntity.entityId(), otherEntity.customerId(), "USD",
+                otherTaxCategory, "AR-SUB-ADJ-OTHER-INV-" + suffix);
+        createPostedCreditNote(otherEntity.entityId(), otherInvoice, fromDate.plusDays(2),
+                "AR-SUB-ADJ-OTHER-CREDIT-" + suffix);
+
+        var firstPage = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                fromDate, toDate, 0, 2);
+        assertEquals(3, firstPage.total());
+        assertEquals(2, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertAdjustmentEvidence(firstPage.entries().get(0), debitId, debitInvoice,
+                ReceivableSubscriptionInvoiceAdjustment.DocumentType.DEBIT_NOTE,
+                "AR-SUB-ADJ-DEBIT-IN-" + suffix, toDate, false);
+        assertAdjustmentEvidence(firstPage.entries().get(1), reversedCreditId, reversedCreditInvoice,
+                ReceivableSubscriptionInvoiceAdjustment.DocumentType.CREDIT_NOTE,
+                "AR-SUB-ADJ-CREDIT-REVERSED-" + suffix, reversedCreditDate, true);
+
+        var lastPage = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                fromDate, toDate, 1, 2);
+        assertEquals(3, lastPage.total());
+        assertEquals(1, lastPage.entries().size());
+        assertFalse(lastPage.hasNext());
+        assertAdjustmentEvidence(lastPage.entries().getFirst(), creditId, creditInvoice,
+                ReceivableSubscriptionInvoiceAdjustment.DocumentType.CREDIT_NOTE,
+                "AR-SUB-ADJ-CREDIT-IN-" + suffix, fromDate, false);
+
+        var singleDate = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                fromDate, fromDate, 0, 10);
+        assertEquals(1, singleDate.total());
+        assertEquals(creditId, singleDate.entries().getFirst().id());
+        var otherEntityPage = receivables.searchPostedSubscriptionInvoiceAdjustments(ADMIN, otherEntity.entityId(),
+                fromDate, toDate, 0, 10);
+        assertEquals(1, otherEntityPage.total());
+        assertEquals(otherEntity.entityId(), otherEntityPage.entries().getFirst().entityId());
+        assertEquals("USD", otherEntityPage.entries().getFirst().currency());
+        var empty = receivables.searchPostedSubscriptionInvoiceAdjustments(VIEWER, 1,
+                toDate.plusDays(2), toDate.plusDays(3), 0, 10);
+        assertEquals(0, empty.total());
+        assertTrue(empty.entries().isEmpty());
+        assertFalse(empty.hasNext());
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, toDate, fromDate, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, null, toDate, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, fromDate, toDate, -1, 10));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                VIEWER, 1, fromDate, toDate, 0, 101));
+        assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
+                ADMIN, Long.MAX_VALUE, fromDate, toDate, 0, 10));
+    }
+
     /** Draft credits reserve remaining capacity; credit and debit drafts cancel with history. */
     @Test
     void creditAndDebitDraftsCanBeCancelledAndRead() {
@@ -1808,6 +1912,93 @@ class ReceivablesServiceTest {
     }
 
     private record EntityCustomer(long entityId, long customerId) {}
+
+    /** Creates a separate USD entity and only the public data required to post a Subscription adjustment. */
+    private EntityCustomer createSubscriptionAdjustmentEntity() {
+        String entityCode = "AR-SUB-ISO-" + suffix;
+        platform.createLegalEntity(ADMIN, entityCode, "Subscription adjustment entity " + suffix, "USD");
+        long entityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(entityCode)).findFirst().orElseThrow().id();
+        platform.createFiscalPeriod(ADMIN, entityId, "FY30-SUB-ISO-" + suffix,
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long cash = accounting.createAccount(ADMIN, entityId, "1000", "Cash",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long ar = accounting.createAccount(ADMIN, entityId, "1100", "Accounts receivable",
+                org.kitchensink.erp.accounting.api.AccountType.ASSET, null);
+        long revenue = accounting.createAccount(ADMIN, entityId, "4000", "Revenue",
+                org.kitchensink.erp.accounting.api.AccountType.REVENUE, null);
+        long outputVat = accounting.createAccount(ADMIN, entityId, "2100", "Output VAT",
+                org.kitchensink.erp.accounting.api.AccountType.LIABILITY, null);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.CASH, cash);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.ACCOUNTS_RECEIVABLE, ar);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.REVENUE, revenue);
+        accounting.mapAccount(ADMIN, entityId, AccountRole.OUTPUT_VAT, outputVat);
+        long customerId = crm.createAccount(ADMIN, entityId, "AR-SUB-ISO-CUST-" + suffix,
+                "Subscription adjustment customer " + suffix, AccountType.ORGANIZATION, null,
+                "AR-SUB-ISO-CUSTOMER-" + suffix, null);
+        crm.setCreditStatus(ADMIN, entityId, customerId, CreditStatus.APPROVED);
+        String taxCategory = "VAT20-ISO-" + suffix;
+        pricing.createTaxCategory(ADMIN, entityId, taxCategory, "Exclusive 20 percent Subscription tax");
+        pricing.createTaxRule(ADMIN, entityId, taxCategory, new BigDecimal("20"), false,
+                LocalDate.of(2020, 1, 1), LocalDate.of(2099, 12, 31));
+        return new EntityCustomer(entityId, customerId);
+    }
+
+    /** Checks the mixed adjustment row against its source invoice and Accounting posting evidence. */
+    private void assertAdjustmentEvidence(ReceivableSubscriptionInvoiceAdjustment adjustment, long expectedId,
+                                          long invoiceId,
+                                          ReceivableSubscriptionInvoiceAdjustment.DocumentType documentType,
+                                          String reference, LocalDate documentDate, boolean reversed) {
+        assertEquals(expectedId, adjustment.id());
+        assertEquals(1, adjustment.entityId());
+        assertEquals(documentType, adjustment.documentType());
+        assertEquals(reference, adjustment.reference());
+        assertEquals(invoiceId, adjustment.invoiceId());
+        assertEquals(documentDate, adjustment.documentDate());
+        assertEquals("EUR", adjustment.currency());
+        assertEquals(new BigDecimal("10.00"), adjustment.netAmount());
+        assertEquals(new BigDecimal("2.00"), adjustment.taxAmount());
+        assertEquals(new BigDecimal("12.00"), adjustment.grossAmount());
+        var invoice = receivables.invoice(VIEWER, 1, invoiceId);
+        assertEquals(ReceivableInvoiceSourceType.SUBSCRIPTION, invoice.sourceType());
+        assertEquals(ReceivableInvoiceStatus.POSTED, invoice.status());
+        assertEquals(invoice.reference(), adjustment.invoiceReference());
+        var journal = accounting.journal(VIEWER, 1, adjustment.journalId());
+        assertEquals(journal.id(), adjustment.journalId());
+        assertEquals(journal.reference(), adjustment.journalReference());
+        assertEquals(journal.journalDate(), adjustment.journalDate());
+        assertEquals(documentDate, adjustment.journalDate());
+        assertEquals(reversed, journal.status() == JournalStatus.REVERSED);
+        assertEquals(reversed, adjustment.journalReversed());
+        assertTrue(adjustment.journalPostedAt() != null);
+        assertEquals(journal.postedAt(), adjustment.journalPostedAt());
+    }
+
+    /** Creates and posts a Subscription-sourced invoice through the Receivables public contract. */
+    private long postedSubscriptionInvoice(long entityId, long customerId, String currency,
+                                           String taxCategory, String reference) {
+        long invoiceId = receivables.createSubscriptionInvoice(ADMIN, entityId, reference, reference + "-KEY",
+                customerId, currency, DATE, "DE", List.of(new ManualInvoiceLineRequest(null,
+                        "Subscription service", BigDecimal.ONE, new BigDecimal("10.00"), taxCategory)));
+        receivables.postInvoice(ADMIN, entityId, invoiceId);
+        return invoiceId;
+    }
+
+    /** Creates and posts one credit note against the supplied invoice. */
+    private long createPostedCreditNote(long entityId, long invoiceId, LocalDate documentDate, String reference) {
+        long creditId = receivables.createCreditNote(ADMIN, entityId, reference, reference + "-KEY", invoiceId,
+                documentDate, List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.postCreditNote(ADMIN, entityId, creditId);
+        return creditId;
+    }
+
+    /** Creates and posts one debit note against the supplied invoice. */
+    private long createPostedDebitNote(long entityId, long invoiceId, LocalDate documentDate, String reference) {
+        long debitId = receivables.createDebitNote(ADMIN, entityId, reference, reference + "-KEY", invoiceId,
+                documentDate, List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        receivables.postDebitNote(ADMIN, entityId, debitId);
+        return debitId;
+    }
 
     private long stockBin(String token) {
         long warehouse = inventory.createWarehouse(ADMIN, 1, "AR-WH-" + token,

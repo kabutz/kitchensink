@@ -235,6 +235,26 @@ public interface ReceivablesService {
                                                             int page, int size);
 
     /**
+     * Reads posted credit and debit notes against posted {@code SUBSCRIPTION} invoices, filtered by the
+     * inclusive note-document date range. Results are ordered newest first and include Accounting posting
+     * evidence; {@code journalPostedAt} is the immutable original posting timestamp, while
+     * {@code journalReversed} reflects a later reversal of that posting.
+     *
+     * @param actor persona allowed to read the entity's Receivables records
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first note-document date
+     * @param toDate inclusive last note-document date
+     * @param page zero-based page index
+     * @param size page size from 1 through 100
+     * @return bounded mixed page of posted Subscription invoice adjustments
+     * @throws IllegalArgumentException if the range is null/reversed, page is negative, or size is outside 1–100
+     * @throws SecurityException if the actor cannot read the entity
+     * @throws IllegalStateException if a posted note has inconsistent Accounting posting evidence
+     */
+    ReceivablesPage<ReceivableSubscriptionInvoiceAdjustment> searchPostedSubscriptionInvoiceAdjustments(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size);
+
+    /**
      * Posts a draft credit note (Dr REVENUE / Dr OUTPUT_VAT / Cr AR), reduces invoice open balance
      * and credited quantities.
      */

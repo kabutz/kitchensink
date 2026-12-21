@@ -26,7 +26,9 @@ import java.util.Set;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.CatalogSku;
@@ -73,6 +75,7 @@ import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePostingPreviewLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
+import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
 import org.kitchensink.erp.receivables.api.ReceivableWriteOff;
 import org.kitchensink.erp.receivables.api.ReceivablesPage;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -925,6 +928,57 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 (rs, row) -> rs.getLong(1), entityId, statusFilter, statusFilter, needle, needle,
                 needle, needle, offset, pageSize);
         List<ReceivableCreditNote> entries = ids.stream().map(id -> loadCredit(entityId, id)).toList();
+        long count = total == null ? 0 : total;
+        return new ReceivablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivablesPage<ReceivableSubscriptionInvoiceAdjustment> searchPostedSubscriptionInvoiceAdjustments(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "adjustment start date");
+        LocalDate to = requiredDate(toDate, "adjustment end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Adjustment start date cannot be after its end date.");
+        }
+        int pageSize = pageSize(size);
+        long offset = offset(page, pageSize);
+        String creditRows = "SELECT 'CREDIT_NOTE' AS document_type, c.id AS adjustment_id, c.entity_id, "
+                + "c.reference, c.invoice_id, i.reference AS invoice_reference, "
+                + "c.credit_date AS document_date, c.currency, c.net_amount, c.tax_amount, c.gross_amount, "
+                + "c.journal_id FROM receivables_credit_note c JOIN receivables_invoice i "
+                + "ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND c.journal_id IS NOT NULL "
+                + "AND i.status = 'POSTED' AND i.source_type = 'SUBSCRIPTION' "
+                + "AND c.credit_date >= ? AND c.credit_date <= ?";
+        String debitRows = "SELECT 'DEBIT_NOTE' AS document_type, d.id AS adjustment_id, d.entity_id, "
+                + "d.reference, d.invoice_id, i.reference AS invoice_reference, "
+                + "d.debit_date AS document_date, d.currency, d.net_amount, d.tax_amount, d.gross_amount, "
+                + "d.journal_id FROM receivables_debit_note d JOIN receivables_invoice i "
+                + "ON i.entity_id = d.entity_id AND i.id = d.invoice_id "
+                + "WHERE d.entity_id = ? AND d.status = 'POSTED' AND d.journal_id IS NOT NULL "
+                + "AND i.status = 'POSTED' AND i.source_type = 'SUBSCRIPTION' "
+                + "AND d.debit_date >= ? AND d.debit_date <= ?";
+        String union = "(" + creditRows + " UNION ALL " + debitRows + ") AS adjustments";
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM " + union, Long.class,
+                entityId, from, to, entityId, from, to);
+        List<SubscriptionAdjustmentRow> rows = jdbc.query("SELECT * FROM " + union
+                        + " ORDER BY document_date DESC, document_type ASC, adjustment_id DESC "
+                        + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                (rs, row) -> new SubscriptionAdjustmentRow(rs.getLong("adjustment_id"),
+                        rs.getLong("entity_id"),
+                        ReceivableSubscriptionInvoiceAdjustment.DocumentType.valueOf(
+                                rs.getString("document_type")),
+                        rs.getString("reference"), rs.getLong("invoice_id"), rs.getString("invoice_reference"),
+                        rs.getDate("document_date").toLocalDate(), rs.getString("currency"),
+                        rs.getBigDecimal("net_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("tax_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getBigDecimal("gross_amount").setScale(2, RoundingMode.HALF_UP),
+                        rs.getLong("journal_id")),
+                entityId, from, to, entityId, from, to, offset, pageSize);
+        List<ReceivableSubscriptionInvoiceAdjustment> entries = rows.stream()
+                .map(adjustment -> subscriptionInvoiceAdjustment(actor, adjustment)).toList();
         long count = total == null ? 0 : total;
         return new ReceivablesPage<>(entries, count, offset + entries.size() < count);
     }
@@ -2098,6 +2152,38 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 rs.getBoolean("pro_forma"), rs.getTimestamp("created_at").toInstant(), lines);
     }
 
+    private ReceivableSubscriptionInvoiceAdjustment subscriptionInvoiceAdjustment(
+            Actor actor, SubscriptionAdjustmentRow adjustment) {
+        JournalEntry journal;
+        try {
+            journal = accounting.journal(actor, adjustment.entityId(), adjustment.journalId());
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Posted Subscription adjustment is missing its Accounting journal.",
+                    exception);
+        }
+        String expectedSourceType = switch (adjustment.documentType()) {
+            case CREDIT_NOTE -> "CUSTOMER-CREDIT";
+            case DEBIT_NOTE -> "CUSTOMER-DEBIT";
+        };
+        boolean reversed = journal.status() == JournalStatus.REVERSED;
+        if (journal.id() != adjustment.journalId() || journal.entityId() != adjustment.entityId()
+                || !expectedSourceType.equals(journal.sourceType())
+                || !adjustment.reference().equals(journal.sourceReference())
+                || !adjustment.documentDate().equals(journal.journalDate())
+                || !adjustment.currency().equals(journal.currency())
+                || journal.postedAt() == null
+                || journal.status() != JournalStatus.POSTED && !reversed
+                || journal.reversalOfId() != null
+                || reversed != (journal.reversedById() != null)) {
+            throw new IllegalStateException("Posted Subscription adjustment has inconsistent Accounting evidence.");
+        }
+        return new ReceivableSubscriptionInvoiceAdjustment(adjustment.id(), adjustment.entityId(),
+                adjustment.documentType(), adjustment.reference(), adjustment.invoiceId(),
+                adjustment.invoiceReference(), adjustment.documentDate(), adjustment.currency(),
+                adjustment.netAmount(), adjustment.taxAmount(), adjustment.grossAmount(), journal.id(),
+                journal.reference(), journal.journalDate(), reversed, journal.postedAt());
+    }
+
     private ReceivableCreditNote loadCredit(long entityId, long creditId) {
         List<ReceivableCreditNote> headers = jdbc.query(
                 "SELECT * FROM receivables_credit_note WHERE entity_id = ? AND id = ?",
@@ -2866,6 +2952,12 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalStateException("SHA-256 is required by the Java runtime.", ex);
         }
     }
+
+    private record SubscriptionAdjustmentRow(long id, long entityId,
+                                             ReceivableSubscriptionInvoiceAdjustment.DocumentType documentType,
+                                             String reference, long invoiceId, String invoiceReference,
+                                             LocalDate documentDate, String currency, BigDecimal netAmount,
+                                             BigDecimal taxAmount, BigDecimal grossAmount, long journalId) {}
 
     private record LineAmounts(BigDecimal net, BigDecimal tax, BigDecimal gross) {}
 
