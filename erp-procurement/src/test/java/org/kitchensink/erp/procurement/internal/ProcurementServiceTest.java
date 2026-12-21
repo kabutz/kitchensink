@@ -4,6 +4,7 @@ package org.kitchensink.erp.procurement.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -34,6 +35,7 @@ import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptMatchingSnapshot;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptSummary;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
 import org.kitchensink.erp.procurement.api.SupplierOfferLine;
 import org.kitchensink.erp.procurement.api.SupplierReturn;
@@ -1408,6 +1410,119 @@ class ProcurementServiceTest {
         assertTrue(procurement.purchasePipeline(viewer, 1).isEmpty());
         platform.setViewerEntityAccess(admin, otherEntity, false);
         assertThrows(SecurityException.class, () -> procurement.purchasePipeline(viewer, otherEntity));
+    }
+
+    /** PROC-RECEIPT-SUMMARY-01: receipt dates, currencies and source valuation states remain distinct. */
+    @Test
+    @Transactional
+    void purchaseReceiptSummaryGroupsInclusiveDatesAndPreservesReturnIdentity() {
+        long eurOrder = procurement.createPurchaseOrder(admin, 1, "RECEIPT-SUMMARY-EUR", supplierOne, "EUR", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("0.3350"), "Rounded source price")));
+        procurement.submitPurchaseOrder(admin, 1, eurOrder);
+        procurement.approvePurchaseOrder(procurementApprover, 1, eurOrder, "Approved summary order");
+        procurement.acknowledgePurchaseOrder(admin, 1, eurOrder, "ACK-RECEIPT-SUMMARY-EUR", TODAY);
+        long firstReceipt = procurement.recordReceipt(admin, 1, eurOrder, "SUMMARY-EUR-A", "SUMMARY-RECEIPT-A",
+                TODAY, List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        long unavailableReceipt = procurement.recordReceipt(admin, 1, eurOrder, "SUMMARY-EUR-B",
+                "SUMMARY-RECEIPT-B", TODAY.plusDays(1),
+                List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        jdbc.update("UPDATE procurement_receipt_line SET source_currency = NULL, source_unit_price = NULL, "
+                        + "source_extension = NULL, valuation_status = 'UNAVAILABLE' "
+                        + "WHERE entity_id = 1 AND receipt_id = ? AND line_number = 1",
+                unavailableReceipt);
+        long returned = procurement.returnToSupplier(admin, 1, firstReceipt, 1,
+                "SUMMARY-RETURN", BigDecimal.ONE, TODAY.plusDays(2), "Return after report period");
+        long reversal = procurement.reverseSupplierReturn(admin, 1, returned,
+                "SUMMARY-REVERSAL", TODAY.plusDays(3), "Reverse return after report period");
+
+        pricing.setFxRate(admin, 1, "USD", "EUR", TODAY, new BigDecimal("0.90000000"));
+        long usdOrder = procurement.createPurchaseOrder(admin, 1, "RECEIPT-SUMMARY-USD", supplierTwo, "USD", TODAY,
+                List.of(new PurchaseOrderLineRequest(skuId, new BigDecimal("2"), "EA",
+                        new BigDecimal("5.00"), "Held source amount")));
+        procurement.submitPurchaseOrder(admin, 1, usdOrder);
+        procurement.approvePurchaseOrder(procurementApprover, 1, usdOrder, "Approved foreign-currency order");
+        procurement.acknowledgePurchaseOrder(admin, 1, usdOrder, "ACK-RECEIPT-SUMMARY-USD", TODAY);
+        procurement.recordReceipt(admin, 1, usdOrder, "SUMMARY-USD-A", "SUMMARY-RECEIPT-USD-A",
+                TODAY.plusDays(1), List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        procurement.recordReceipt(admin, 1, usdOrder, "SUMMARY-USD-OUTSIDE", "SUMMARY-RECEIPT-USD-OUTSIDE",
+                TODAY.plusDays(2), List.of(new PurchaseReceiptLineRequest(1, BigDecimal.ONE, "EA", null, null)));
+        long openPipelineOrder = acknowledgedOrder("RECEIPT-SUMMARY-PIPELINE", new BigDecimal("2"), "EUR",
+                new BigDecimal("6.00"));
+
+        int historyBeforeRead = procurement.history(admin, 1, "ORDER", eurOrder).size();
+        int auditBeforeRead = auditCount();
+        PurchaseReceiptSummary summary = procurement.purchaseReceiptSummary(admin, 1, TODAY, TODAY.plusDays(1));
+        assertEquals(1, summary.entityId());
+        assertEquals(TODAY, summary.fromDate());
+        assertEquals(TODAY.plusDays(1), summary.toDate());
+        assertEquals(3, summary.receiptCount());
+        assertEquals(3, summary.lineCount());
+        assertEquals(1, summary.availableLineCount());
+        assertEquals(1, summary.heldLineCount());
+        assertEquals(1, summary.unavailableLineCount());
+        assertEquals(3, summary.groups().size());
+
+        var available = summary.groups().stream().filter(group -> group.purchaseOrderId() == eurOrder
+                && group.valuationStatus() == PurchaseReceiptValuationStatus.AVAILABLE).findFirst().orElseThrow();
+        assertEquals("EUR", available.sourceCurrency());
+        assertEquals(1, available.receiptCount());
+        assertEquals(1, available.lineCount());
+        assertEquals(new BigDecimal("0.34"), available.sourceExtension());
+        assertEquals(1, available.supplierReturns().size());
+        var returnEvidence = available.supplierReturns().getFirst();
+        assertEquals(returned, returnEvidence.supplierReturnId());
+        assertEquals(firstReceipt, returnEvidence.receiptId());
+        assertEquals("SUMMARY-RETURN", returnEvidence.returnReference());
+        assertEquals("REVERSED", returnEvidence.status());
+        assertFalse(returnEvidence.financiallyPosted());
+        assertEquals(reversal, returnEvidence.reversalId());
+        assertEquals("SUMMARY-REVERSAL", returnEvidence.reversalReference());
+        assertEquals(TODAY.plusDays(3), returnEvidence.reversedOn());
+
+        var unavailable = summary.groups().stream().filter(group -> group.purchaseOrderId() == eurOrder
+                && group.valuationStatus() == PurchaseReceiptValuationStatus.UNAVAILABLE)
+                .findFirst().orElseThrow();
+        assertNull(unavailable.sourceCurrency());
+        assertNull(unavailable.sourceExtension());
+        var held = summary.groups().stream().filter(group -> group.purchaseOrderId() == usdOrder).findFirst().orElseThrow();
+        assertEquals(PurchaseReceiptValuationStatus.HELD, held.valuationStatus());
+        assertEquals("USD", held.sourceCurrency());
+        assertEquals(new BigDecimal("5.00"), held.sourceExtension());
+        assertTrue(summary.groups().stream().noneMatch(group -> group.purchaseOrderId() == openPipelineOrder));
+        assertEquals(1, procurement.purchasePipeline(admin, 1).size());
+        assertEquals(new BigDecimal("12.00"), procurement.purchasePipeline(admin, 1).getFirst().remainingNet());
+        assertEquals(summary, procurement.purchaseReceiptSummary(admin, 1, TODAY, TODAY.plusDays(1)));
+        assertThrows(UnsupportedOperationException.class, summary.groups()::clear);
+        assertEquals(historyBeforeRead, procurement.history(admin, 1, "ORDER", eurOrder).size());
+        assertEquals(auditBeforeRead, auditCount());
+        assertThrows(SecurityException.class, () -> procurement.purchaseReceiptSummary(
+                platform.localActor("viewer"), 1, TODAY, TODAY.plusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.purchaseReceiptSummary(admin, 1, TODAY.plusDays(1), TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> procurement.purchaseReceiptSummary(admin, 1, null, TODAY));
+        var empty = procurement.purchaseReceiptSummary(admin, 1, TODAY.plusDays(4), TODAY.plusDays(5));
+        assertEquals(0, empty.receiptCount());
+        assertTrue(empty.groups().isEmpty());
+        platform.createLegalEntity(admin, "SUM-OTHER", "Other receipt summary", "GBP");
+        long otherEntity = platform.legalEntities(admin).stream()
+                .filter(entity -> entity.code().equals("SUM-OTHER")).findFirst().orElseThrow().id();
+        assertEquals(0, procurement.purchaseReceiptSummary(admin, otherEntity, TODAY, TODAY.plusDays(1))
+                .receiptCount());
+    }
+
+    /** PROC-PIPELINE-03: each outstanding source line rounds HALF_UP before currency aggregation. */
+    @Test
+    @Transactional
+    void purchasePipelineRoundsEachLineBeforeSumming() {
+        acknowledgedOrder("PIPE-ROUND-A", BigDecimal.ONE, "EUR", new BigDecimal("0.3350"));
+        acknowledgedOrder("PIPE-ROUND-B", BigDecimal.ONE, "EUR", new BigDecimal("0.3350"));
+
+        List<PurchasePipelineLine> pipeline = procurement.purchasePipeline(admin, 1);
+        assertEquals(1, pipeline.size());
+        assertEquals(2, pipeline.getFirst().orderCount());
+        assertEquals(0, new BigDecimal("0.68").compareTo(pipeline.getFirst().remainingNet()));
     }
 
     /** PC-APPROVAL-DETAIL-01: off-page approvals remain reachable and keep current authorization/amount limits. */

@@ -4,5 +4,5 @@ package org.kitchensink.erp.procurement.api;
 
 import java.math.BigDecimal;
 
-/** Net outstanding committed value and distinct purchase-order count for one currency. */
+/** Net outstanding committed value, with each line rounded HALF_UP to cents, and distinct order count for one currency. */
 public record PurchasePipelineLine(String currency, long orderCount, BigDecimal remainingNet) {}

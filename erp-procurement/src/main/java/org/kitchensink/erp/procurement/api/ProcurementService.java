@@ -108,6 +108,7 @@ public interface ProcurementService {
      * Reads outstanding net value for approved, acknowledged and partially received orders,
      * grouped by currency. Only positive outstanding line quantities contribute; tax and
      * landed-cost estimates are excluded, and currencies are never converted or combined.
+     * Each outstanding line extension is rounded HALF_UP to currency cents before summing.
      *
      * @param actor actor with read access to the entity
      * @param entityId owning legal entity
@@ -161,6 +162,25 @@ public interface ProcurementService {
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     PurchaseReceiptMatchingSnapshot receiptMatchingSnapshot(Actor actor, long entityId, long receiptId);
+    /**
+     * Summarizes recorded receipts by supplier, purchase order, snapshotted source currency and valuation status
+     * for the inclusive receipt-date interval. Source extensions remain separate by currency and status;
+     * unavailable lines have no currency or amount, while held lines remain source-currency evidence only.
+     * Return and reversal IDs are included for lines on receipts in the interval, regardless of return date;
+     * they are evidence only and are not netted from received quantities or source extensions. This is a
+     * historical receipt read, separate from the current open purchase pipeline.
+     * Only administrators may read the source-price evidence.
+     *
+     * @param actor administrator with read access to the entity
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first receipt date
+     * @param toDate inclusive last receipt date
+     * @return immutable currency- and valuation-status-separated receipt groups
+     * @throws IllegalArgumentException if a date is missing or the interval is reversed
+     * @throws SecurityException if the actor is not an administrator or cannot read the entity
+     */
+    PurchaseReceiptSummary purchaseReceiptSummary(Actor actor, long entityId,
+                                                   LocalDate fromDate, LocalDate toDate);
     /** Searches supplier receipts by reference, source key, order or status. */
     ProcurementPage<PurchaseReceipt> searchReceipts(Actor actor, long entityId, String text,
                                                      int page, int size);
