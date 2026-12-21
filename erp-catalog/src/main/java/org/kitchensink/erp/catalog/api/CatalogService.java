@@ -35,6 +35,17 @@ public interface CatalogService {
     /** Reads an entity unit by code. */
     CatalogUnit unit(Actor actor, long entityId, String code);
 
+    /**
+     * Reads the immutable unit selected as a product's conversion base.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param productId entity-scoped product identifier
+     * @return the configured product base unit, including its factor and dimension
+     * @throws IllegalArgumentException if the entity or product is invalid or not found
+     * @throws SecurityException if the actor cannot read Catalog in this entity
+     */
+    CatalogUnit productBaseUnit(Actor actor, long entityId, long productId);
+
     /** Searches units by literal code/name with bounded pagination. */
     CatalogPage<CatalogUnit> searchUnits(Actor actor, long entityId, String text, int page, int size);
 

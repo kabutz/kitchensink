@@ -78,17 +78,21 @@ to Workflow prompt 23.
 
 ## Customer commitments
 
-An administrator may record one simulated in-app customer commitment for an
-OPEN order whose stored CRM credit status is APPROVED. The append-only event
-captures the customer-promised date, entity time zone, accepted and database
-recording instants, and every order line's quantity and unit. Exact entity-scoped
-request retries are idempotent; no external document reference is recorded and
+An administrator may record one simulated in-app customer commitment when the
+current CRM credit status is APPROVED; the Sales order may remain ON_HOLD until
+the separate hold-release command. The append-only event captures the
+customer-promised date, entity time zone, accepted and Sales-recorded instants,
+and every order line's quantity and unit. When Catalog can resolve conversion,
+each line also snapshots its product-base quantity and unit; otherwise both
+base fields remain null. Exact entity-scoped request retries are idempotent; no
+external document reference is recorded and
 the Sales order status and quantities do not change.
 
 Customer-accepted amendments append a complete replacement line snapshot;
-customer cancellations append selected line quantities. Both affect the
-effective commitment only when acceptance and database recording occur before
-the previous promised date begins in its captured time zone. Late events are
+customer cancellations append selected line quantities and available base
+snapshots. Both affect the effective commitment only when acceptance and Sales
+recording occur before the previous promised date begins in its captured time
+zone. Late events are
 retained as ineffective history and do not change Sales lifecycle or quantities.
 Existing orders are not backfilled with inferred customer commitments.
 
@@ -135,7 +139,7 @@ All routes are local,
 entity-scoped and use the repository's persona model; personas are not
 production authentication.
 
-Migrations V09001 through V09003 own the Sales schema. SA-001 through SA-018 in
+Migrations V09001 through V09004 own the Sales schema. SA-001 through SA-018 in
 `docs/business-rules.md` link the rules to service/database, MVC and packaged
 distribution tests. Schema and ownership are listed in
 `docs/data-dictionary.md` and `docs/data-ownership.md`; the integration

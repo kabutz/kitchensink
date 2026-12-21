@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 This describes the schema after platform migrations V01001–V01026, CRM
 migrations V02001–V02002, Catalog migration V03001, Pricing migration V04001,
 Accounting migration V05001, Inventory migrations V06001–V06003, Procurement
-migrations V07001–V07003, Sales migrations V09001–V09003 and Storefront
+migrations V07001–V07003, Sales migrations V09001–V09004 and Storefront
 migrations V21001–V21003. Each module owns and writes its listed tables; other
 modules must use published APIs rather than writing them. See
 [data ownership](data-ownership.md) for transaction and integration
@@ -99,7 +99,9 @@ tables. Optional barcodes are stored on packaging records so the generated
 `EA` each-package can carry the initial SKU barcode and uniqueness can be
 enforced uniformly across package levels. The service also validates product
 variant keys, relationship cycles and lifecycle transitions; those rules are
-not fully expressible as SQL constraints.
+not fully expressible as SQL constraints. The public `productBaseUnit` read
+returns the unit referenced by `catalog_product.base_unit_id`; consumers use
+`convertQuantity` rather than reading Catalog-owned tables.
 
 Pricing tables are created by V04001 and owned by `erp-pricing`:
 
@@ -236,10 +238,11 @@ Quotations writes only its owned tables and uses public Platform, CRM,
 Catalog and Pricing contracts. It does not write Inventory, Accounting or
 Sales tables; conversion eligibility is a safe intermediate workflow.
 
-Sales tables are created by V09001 and extended by V09002 and V09003; they are
+Sales tables are created by V09001 and extended by V09002–V09004; they are
 owned by `erp-sales`. V09002 adds the `CHECKOUT` source type and persisted source
 snapshots; V09003 adds append-only customer commitment events and line snapshots
-without backfilling legacy orders. Neither extension rewrites an earlier migration.
+without backfilling legacy orders; V09004 adds optional base-unit snapshots and
+leaves existing rows unconverted. No migration rewrites an earlier version.
 
 | Table | Columns and meaning | Keys, constraints and important semantics |
 | --- | --- | --- |
@@ -256,8 +259,8 @@ without backfilling legacy orders. Neither extension rewrites an earlier migrati
 | `sales_order_checkout_source` | entity/order key, unique `source_checkout_id`, `source_actor_id`, version, CRM account/reference/name, price-book/date, source/target/functional currencies, captured FX rate/date, bill-to/ship-to identity/revision/value snapshots, shipping option and source/target amounts/tax evidence, source/target merchandise totals and total | Composite order FK and unique `(entity_id, source_checkout_id)` make one immutable checkout source produce at most one Sales order. A check requires target currency to equal functional currency and consistent same-/foreign-currency FX evidence. CRM/Storefront tables are not referenced. |
 | `sales_order_checkout_source_line` | entity/order/line key, source SKU/code/description/unit/quantity, source base/effective price, subtotal, promotion/coupon/combined discounts, source net/tax/gross, target base/effective price, subtotal/discount, captured tax category/rule/rate/inclusive flag and applied codes | Composite FK to the same-entity Sales order line. The order line retains target net/tax/gross and unit price; this extension preserves the complete source's additional commercial evidence. |
 | `sales_order_commitment_event` | `id`, `entity_id`, `order_id`, event type, nullable amendment revision/prior event ID, entity request key and SHA-256 payload hash, customer-accepted and Sales-recorded instants, promised date, captured entity time zone, effective flag and actor | Append-only PROMISE/AMENDMENT/CUSTOMER_CANCELLATION events. Entity/request is unique; amendment revision is unique per order; composite FKs bind the order and prior event to the same entity and order. Sales captures the current instant from its trusted `Clock`; callers cannot supply or backdate it. Legacy orders are not backfilled. |
-| `sales_order_commitment_line` | entity/order/event/line key, SKU ID/code/description snapshot, promised quantity `DECIMAL(19,6)` and unit code | Composite FKs bind the event and current order line to the same entity/order; quantity is nonnegative. PROMISE and AMENDMENT events capture a complete line snapshot. |
-| `sales_order_customer_cancellation_line` | entity/order/event/line key, SKU ID/code/description snapshot, customer-cancelled quantity `DECIMAL(19,6)` and unit code | Composite FKs bind the cancellation event and order line to the same entity/order; quantity is positive. Accepted cancellation evidence never changes Sales line quantities or order status. |
+| `sales_order_commitment_line` | entity/order/event/line key, SKU ID/code/description snapshot, promised quantity `DECIMAL(19,6)`, unit code, nullable Catalog base quantity `DECIMAL(19,6)` and base-unit code | Composite FKs bind the event and current order line to the same entity/order; quantity is nonnegative. PROMISE and AMENDMENT events capture a complete line snapshot. V09004 leaves both base fields null when no Catalog conversion was available and does not backfill earlier events. |
+| `sales_order_customer_cancellation_line` | entity/order/event/line key, SKU ID/code/description snapshot, customer-cancelled quantity `DECIMAL(19,6)`, unit code, nullable Catalog base quantity `DECIMAL(19,6)` and base-unit code | Composite FKs bind the cancellation event and order line to the same entity/order; quantity is positive. Accepted cancellation evidence never changes Sales line quantities or order status. Both base fields are null when no Catalog conversion was available. |
 
 Sales writes only its owned tables. Customer commitments are explicit, simulated
 in-app acceptance events; no external document reference is recorded and no

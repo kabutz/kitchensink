@@ -720,7 +720,7 @@ public final class JdbcSalesService implements SalesService {
                 entityId, orderId, key, hash, acceptedAt.atOffset(ZoneOffset.UTC),
                 recordedAt.atOffset(ZoneOffset.UTC), date, timeZone, actor.id());
         for (SalesOrderLine line : order.lines()) {
-            insertCommitmentLine(entityId, orderId, eventId, line, line.orderedQuantity());
+            insertCommitmentLine(actor, entityId, orderId, eventId, line, line.orderedQuantity());
         }
         audit(actor, "Sales customer commitment recorded for order " + order.reference());
         return eventId;
@@ -761,7 +761,7 @@ public final class JdbcSalesService implements SalesService {
                 recordedAt.atOffset(ZoneOffset.UTC), date, timeZone, effective, actor.id());
         for (SalesOrderPromiseLineRequest requested : requestedLines) {
             SalesOrderLine line = orderLines.get(requested.lineNumber());
-            insertCommitmentLine(entityId, orderId, eventId, line, requested.promisedQuantity());
+            insertCommitmentLine(actor, entityId, orderId, eventId, line, requested.promisedQuantity());
         }
         audit(actor, "Sales customer commitment amended for order " + order.reference());
         return eventId;
@@ -810,8 +810,8 @@ public final class JdbcSalesService implements SalesService {
                 entityId, orderId, prior.id(), key, hash, acceptedAt.atOffset(ZoneOffset.UTC),
                 recordedAt.atOffset(ZoneOffset.UTC), prior.promisedDate(), prior.zone().getId(), effective, actor.id());
         for (SalesOrderCustomerCancellationLineRequest requested : requestedLines) {
-            insertCustomerCancellationLine(entityId, orderId, eventId, orderLines.get(requested.lineNumber()),
-                    requested.cancelledQuantity());
+            insertCustomerCancellationLine(actor, entityId, orderId, eventId,
+                    orderLines.get(requested.lineNumber()), requested.cancelledQuantity());
         }
         audit(actor, "Sales customer cancellation recorded for order " + order.reference());
         return eventId;
@@ -1733,21 +1733,42 @@ public final class JdbcSalesService implements SalesService {
         }
     }
 
-    private void insertCommitmentLine(long entityId, long orderId, long eventId,
+    private void insertCommitmentLine(Actor actor, long entityId, long orderId, long eventId,
                                       SalesOrderLine line, BigDecimal promisedQuantity) {
+        BaseUnitSnapshot base = baseUnitSnapshot(actor, entityId, line, promisedQuantity);
         jdbc.update("INSERT INTO sales_order_commitment_line (entity_id, order_id, event_id, line_number, sku_id, "
-                        + "sku_code, description, promised_quantity, unit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "sku_code, description, promised_quantity, unit_code, base_quantity, base_unit_code) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
-                promisedQuantity, line.unitCode());
+                promisedQuantity, line.unitCode(), base.quantity(), base.unitCode());
     }
 
-    private void insertCustomerCancellationLine(long entityId, long orderId, long eventId,
+    private void insertCustomerCancellationLine(Actor actor, long entityId, long orderId, long eventId,
                                                  SalesOrderLine line, BigDecimal cancelledQuantity) {
+        BaseUnitSnapshot base = baseUnitSnapshot(actor, entityId, line, cancelledQuantity);
         jdbc.update("INSERT INTO sales_order_customer_cancellation_line (entity_id, order_id, event_id, line_number, "
-                        + "sku_id, sku_code, description, cancelled_quantity, unit_code) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "sku_id, sku_code, description, cancelled_quantity, unit_code, base_quantity, base_unit_code) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
-                cancelledQuantity, line.unitCode());
+                cancelledQuantity, line.unitCode(), base.quantity(), base.unitCode());
+    }
+
+    /** Converts an order-line quantity to its Catalog-owned product base unit when that public lookup is available.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param line immutable Sales line identity and unit snapshot
+     * @param quantity line quantity to convert
+     * @return the converted quantity/unit or a pair of null values when Catalog cannot resolve the conversion
+     */
+    private BaseUnitSnapshot baseUnitSnapshot(Actor actor, long entityId, SalesOrderLine line, BigDecimal quantity) {
+        try {
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            var baseUnit = catalog.productBaseUnit(actor, entityId, sku.productId());
+            BigDecimal baseQuantity = catalog.convertQuantity(actor, entityId, quantity, line.unitCode(), baseUnit.code());
+            return new BaseUnitSnapshot(baseQuantity, baseUnit.code());
+        } catch (IllegalArgumentException ex) {
+            return BaseUnitSnapshot.unavailable();
+        }
     }
 
     private Map<Integer, BigDecimal> commitmentQuantities(long entityId, long orderId, long eventId) {
@@ -2346,6 +2367,13 @@ public final class JdbcSalesService implements SalesService {
 
     /** Existing commitment request identity and canonical payload hash. */
     private record CommitmentReplay(long id, String requestHash) {}
+
+    /** Catalog conversion captured with a commitment line, or both null when no conversion is available. */
+    private record BaseUnitSnapshot(BigDecimal quantity, String unitCode) {
+        private static BaseUnitSnapshot unavailable() {
+            return new BaseUnitSnapshot(null, null);
+        }
+    }
 
     /** Latest effective promise revision used to decide amendment and cancellation timing. */
     private record CommitmentRevision(long id, int revisionNumber, LocalDate promisedDate, ZoneId zone) {}
