@@ -16,7 +16,7 @@
   <div id="page-content" class="container py-4">
   <h1>Search locations</h1>
   <p><a th:href="@{/}">Back to dashboard</a></p>
-  <p th:text="${'Entity: ' + selectedEntity.code() + ' - ' + selectedEntity.name()}"></p>
+  <p th:text="${'Entity: ' + shell.selectedEntity().code() + ' - ' + shell.selectedEntity().name()}"></p>
   <form method="get" th:action="@{/locations/search}">
     <label for="text">Reference, name or address</label>
     <input class="form-control" id="text" name="text" maxlength="100" th:value="${text}">
@@ -34,7 +34,7 @@
       <span th:text="${' (ID ' + location.id() + ')' + (location.unitId() == null ? ' - unassigned' : ' - unit ID ' + location.unitId())}"></span>
       <span th:if="${!location.address().isEmpty()}" th:text="${' - ' + location.address()}"></span>
       <a th:href="@{/locations/attachments(id=${location.id()})}">Location attachments</a>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/attachments/location}">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/attachments/location}">
         <input type="hidden" name="locationId" th:value="${location.id()}">
         <label th:for="${'attachment-' + location.id()}">Attachment ID to assign</label>
         <input class="form-control" type="number" min="1" th:id="${'attachment-' + location.id()}" name="id" required>
@@ -42,7 +42,7 @@
       </form>
     </li>
   </ul>
-  <p th:if="${actor.role().name() == 'ADMIN'}"><a th:href="@{/attachments}">Find an attachment ID</a></p>
+  <p th:if="${shell.actor().role().name() == 'ADMIN'}"><a th:href="@{/attachments}">Find an attachment ID</a></p>
   <nav aria-label="Location search pages">
     <a th:if="${page > 0}" th:href="@{/locations/search(text=${text},status=${status},page=${page - 1})}">Previous</a>
     <span th:text="${'Page ' + (page + 1)}"></span>

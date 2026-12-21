@@ -7,12 +7,13 @@ import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
 
 /**
- * Coordinates fixed-asset capitalization from a verified Payables expense-invoice line (decision #29, KS-19-010).
- * Each command runs in one {@code READ_COMMITTED} transaction: Workflow locks the legal entity and its persisted
- * AP-line capacity row, re-reads the invoice through Payables, posts an approved invoice once if needed, asks
- * Accounting for the net reclassification, and records Assets evidence. Any failure leaves no allocation, AP
- * posting, journal, evidence or success audit. Approved depreciation and impairment previews are posted by
- * {@link #postDepreciation} and {@link #postImpairment} (KS-19-011); disposal and reversal are not offered.
+ * Coordinates fixed-asset capitalization, charges and confirmed disposals (decision #29). Every command runs in one
+ * {@code READ_COMMITTED} transaction and starts by locking the legal entity. Capitalization additionally locks its
+ * AP-line capacity, verifies and posts Payables when needed, then posts the Accounting reclassification and Assets
+ * evidence. Disposal verifies its confirmed source through Assets, posts positive proceeds through Receivables when
+ * applicable, then posts the Accounting derecognition journal and Assets evidence. Any participant failure rolls
+ * back the coupled owner writes and success audit. Approved depreciation and impairment previews are posted by
+ * {@link #postDepreciation} and {@link #postImpairment} (KS-19-011); disposal reversal is not offered.
  */
 public interface FixedAssetPostingWorkflowService {
     /**
@@ -43,7 +44,7 @@ public interface FixedAssetPostingWorkflowService {
                                                     String reason);
 
     /**
-     * Reads one stored fixed-asset posting.
+     * Reads one stored capitalization posting.
      * @param actor administrator
      * @param entityId owning legal entity
      * @param postingId Workflow posting ID
@@ -84,6 +85,39 @@ public interface FixedAssetPostingWorkflowService {
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     FixedAssetChargeResult postImpairment(Actor actor, long entityId, long assetId, long impairmentPreviewId);
+
+    /**
+     * Posts a confirmed zero-proceeds disposal on the Assets effective date, without creating a receivable. The
+     * derecognition journal and Assets evidence commit atomically; an exact retry replays the original result.
+     * @param actor administrator
+     * @param entityId owning legal entity
+     * @param assetId disposed asset in the entity
+     * @param confirmedDisposalId confirmed Assets disposal event
+     * @return the new or exactly replayed posting; {@code invoiceId} and {@code apJournalId} are zero
+     * @throws IllegalArgumentException if the disposal has positive proceeds or its source, vector, mapping, period or
+     *                                  replay payload is invalid
+     * @throws IllegalStateException if an owner rejects the coupled operation
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    FixedAssetPostingResult postDisposal(Actor actor, long entityId, long assetId, long confirmedDisposalId);
+
+    /**
+     * Creates and posts the Receivables evidence for a positive-proceeds disposal, then posts the Assets
+     * derecognition journal and evidence in the same {@code READ_COMMITTED} transaction. A retry must retain the
+     * same customer, buyer-obligation reference and tax category; settlement does not change the saved proceeds.
+     * @param actor administrator asserting the buyer obligation
+     * @param entityId owning legal entity
+     * @param assetId disposed asset in the entity
+     * @param confirmedDisposalId confirmed Assets disposal event
+     * @param proceedsRequest customer and assertion details for the Receivables invoice
+     * @return the new or exactly replayed posting, including its Receivables invoice and journal identifiers
+     * @throws IllegalArgumentException if the disposal has zero proceeds or its source, request, vector, mapping,
+     *                                  period or replay payload is invalid
+     * @throws IllegalStateException if an owner rejects the coupled operation
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    FixedAssetPostingResult postDisposal(Actor actor, long entityId, long assetId, long confirmedDisposalId,
+                                         AssetDisposalProceedsRequest proceedsRequest);
 
     /**
      * Reads one stored depreciation or impairment charge.

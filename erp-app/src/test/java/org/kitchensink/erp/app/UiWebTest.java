@@ -189,6 +189,9 @@ class UiWebTest {
         assertEquals(200, response.statusCode());
         assertTrue(response.body().contains("aria-controls=\"ks-sidebar\""));
         assertTrue(response.body().contains("aria-expanded=\"true\""));
+        assertTrue(response.body().contains("Quality"));
+        assertTrue(response.body().contains("aria-disabled=\"true\""));
+        assertFalse(response.body().contains("href=\"/quality\""));
     }
 
     @Test

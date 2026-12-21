@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, projects, workforce, storefront |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, projects, workforce, storefront, risk |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -56,7 +56,9 @@ feature modules use public APIs and keep their own persistence. Procurement's
 Inventory dependency remains unused by Procurement receipt persistence.
 Workflow now coordinates purchase-receipt posting through public Procurement,
 Catalog, Inventory and Accounting APIs; recording a Procurement receipt by
-itself still does not create a stock movement. Workflow's current slices also
+itself still does not create a stock movement. The app registers
+`PurchaseReceiptPostingWorkflowService`; the Workflow-to-Procurement edge is
+one-way, and Procurement does not read Workflow. Workflow's current slices also
 coordinate shipment stock-cost posting, Service billing, approved Workforce
 payroll and reimbursement posting, fixed-asset capitalization of verified
 Payables expense lines, and the Storefront checkout source to Sales
@@ -269,12 +271,12 @@ registered module is not thereby considered complete.
 Each prompt owns `Vxx001`–`Vxx999` under a unique
 `META-INF/kitchensink/<module>/db/migration/` path. Current migration heads
 are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
-V05003, Inventory V06001, Procurement V07001, Quotations V08001, Sales
+V05003, Inventory V06001, Procurement V07001–V07004, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
 Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
-Subscriptions V20001, Risk V22001, Workflow V23001, V23005–V23006 and
-V23008–V23011, and Demo Data V25001. Applied migrations are immutable; add a new version for
+Subscriptions V20001, Risk V22001, Workflow V23001–V23011, and Demo Data
+V25001. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum

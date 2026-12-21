@@ -54,8 +54,8 @@
   <form method="post" th:action="@{/persona}">
       <label for="persona">Local persona</label>
       <select class="form-select" id="persona" name="persona">
-        <option th:each="persona : ${personaChoices}" th:value="${persona.id()}"
-                th:selected="${actor.id() == persona.id()}"
+        <option th:each="persona : ${shell.personaChoices()}" th:value="${persona.id()}"
+                th:selected="${shell.actor().id() == persona.id()}"
                 th:text="${persona.displayName() + ' (' + persona.id() + ', ' + persona.role().name() + ')'}"></option>
       </select>
       <button class="btn btn-secondary mt-2" type="submit">Switch persona</button>
@@ -65,7 +65,7 @@
     <section class="mt-4">
       <h2>Legal entity</h2>
       <p><a th:href="@{/entities/search}">Search legal entities</a></p>
-      <p>Selected: <strong th:text="${selectedEntity.name() + ' (' + selectedEntity.currency() + ')'}"></strong></p>
+      <p>Selected: <strong th:text="${shell.selectedEntity().name() + ' (' + shell.selectedEntity().currency() + ')'}"></strong></p>
       <p th:if="${moreEntities}">The chooser shows the first ten accessible entities and the current selection.
         Use search to choose another entity.</p>
       <p th:text="${'Display time zone: ' + timeZone.id}"></p>
@@ -73,23 +73,23 @@
       <form method="post" th:action="@{/entity/select}">
         <label for="entityId">Choose legal entity</label>
         <select class="form-select" id="entityId" name="id">
-          <option th:each="entity : ${entities}" th:value="${entity.id()}"
-                  th:selected="${entity.id() == selectedEntity.id()}"
+          <option th:each="entity : ${shell.entities()}" th:value="${entity.id()}"
+                  th:selected="${entity.id() == shell.selectedEntity().id()}"
                   th:text="${entity.code() + ' - ' + entity.name()}"></option>
         </select>
         <button class="btn btn-secondary mt-2" type="submit">Select entity</button>
       </form>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/entity/rename}" class="mt-3">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/entity/rename}" class="mt-3">
         <label for="renameEntity">Rename selected entity</label>
-        <input class="form-control" id="renameEntity" name="name" maxlength="120" required th:value="${selectedEntity.name()}">
+        <input class="form-control" id="renameEntity" name="name" maxlength="120" required th:value="${shell.selectedEntity().name()}">
         <button class="btn btn-primary mt-2" type="submit">Save entity name</button>
       </form>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/entity/time-zone}" class="mt-3">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/entity/time-zone}" class="mt-3">
         <label for="timeZone">Display time zone (UTC or IANA region, e.g. Europe/London)</label>
         <input class="form-control" id="timeZone" name="timeZone" maxlength="100" required th:value="${timeZone.id}">
         <button class="btn btn-primary mt-2" type="submit">Save time zone</button>
       </form>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/entity/page-size}" class="mt-3">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/entity/page-size}" class="mt-3">
         <label for="entityPageSize">Entity list page size</label>
         <select class="form-select" id="entityPageSize" name="pageSize">
           <option th:each="size : ${ {5, 10, 20, 50} }" th:value="${size}"
@@ -97,18 +97,18 @@
         </select>
         <button class="btn btn-primary mt-2" type="submit">Save page size</button>
       </form>
-      <div th:if="${actor.role().name() == 'ADMIN'}" class="mt-3">
+      <div th:if="${shell.actor().role().name() == 'ADMIN'}" class="mt-3">
         <p th:text="${viewerAccess ? 'Viewer access: granted' : 'Viewer access: revoked'}"></p>
-        <form th:if="${selectedEntity.id() != 1 or !viewerAccess}" method="post" th:action="@{/entity/viewer-access}">
+        <form th:if="${shell.selectedEntity().id() != 1 or !viewerAccess}" method="post" th:action="@{/entity/viewer-access}">
           <input type="hidden" name="allowed" th:value="${!viewerAccess}">
           <button type="submit" class="btn btn-secondary"
                   th:text="${viewerAccess ? 'Revoke viewer access' : 'Grant viewer access'}"></button>
         </form>
-        <p th:if="${selectedEntity.id() == 1}">Viewer access to the default entity is permanent.</p>
+        <p th:if="${shell.selectedEntity().id() == 1}">Viewer access to the default entity is permanent.</p>
         <p>Memberships are shown for viewers on the current <a href="#persona-management">persona management page</a>.</p>
         <div th:each="persona : ${personaResults}" th:if="${persona.role().name() == 'VIEWER' and persona.id() != 'viewer'}">
           <span th:text="${persona.displayName() + ' (' + persona.id() + '): ' + (personaAccess[persona.id()] ? 'access granted' : 'access revoked')}"></span>
-          <form th:if="${selectedEntity.id() != 1}" method="post" th:action="@{/personas/entity-access}">
+          <form th:if="${shell.selectedEntity().id() != 1}" method="post" th:action="@{/personas/entity-access}">
             <input type="hidden" name="personaId" th:value="${persona.id()}">
             <input type="hidden" name="allowed" th:value="${!personaAccess[persona.id()]}">
             <button type="submit" class="btn btn-sm btn-secondary" th:text="${personaAccess[persona.id()] ? 'Revoke access' : 'Grant access'}"></button>
@@ -126,20 +126,20 @@
           <span th:text="${unit.code() + ' - ' + unit.name() + ' (ID ' + unit.id() + ')'}"></span>
           <span th:text="${unit.parentId() == null ? ' - top level' : ' - parent ID ' + unit.parentId()}"></span>
           <span th:text="${unit.active() ? ' ACTIVE' : ' INACTIVE'}"></span>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/rename}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/units/rename}">
             <input type="hidden" name="id" th:value="${unit.id()}">
             <label th:for="${'unitRename' + unit.id()}">Unit name</label>
             <input class="form-control" th:id="${'unitRename' + unit.id()}" name="name"
                    maxlength="120" required th:value="${unit.name()}">
             <button type="submit" class="btn btn-sm btn-secondary">Rename unit</button>
           </form>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/status}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/units/status}">
             <input type="hidden" name="id" th:value="${unit.id()}">
             <input type="hidden" name="active" th:value="${!unit.active()}">
             <button type="submit" class="btn btn-sm btn-secondary"
                     th:text="${unit.active() ? 'Deactivate unit' : 'Activate unit'}"></button>
           </form>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units/move}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/units/move}">
             <input type="hidden" name="id" th:value="${unit.id()}">
             <label th:for="${'unitParent' + unit.id()}">Move under</label>
             <select class="form-select" th:id="${'unitParent' + unit.id()}" name="parentId">
@@ -160,7 +160,7 @@
         <span th:text="${'Unit page ' + (unitPage + 1)}"></span>
         <a th:if="${unitHasNext}" th:href="@{/(unitPage=${unitPage + 1},locationPage=${locationPage},fiscalPage=${fiscalPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Next units</a>
       </nav>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/units}">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/units}">
         <label for="unitCode">Unit reference</label>
         <input class="form-control" id="unitCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
         <label for="unitName">Unit name</label>
@@ -185,20 +185,20 @@
           <span th:text="${location.unitId() == null ? ' - unassigned' : ' - unit ID ' + location.unitId()}"></span>
           <a th:href="@{/locations/attachments(id=${location.id()})}">Location attachments</a>
           <p th:if="${!location.address().isEmpty()}" th:text="${location.address()}"></p>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/rename}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/locations/rename}">
             <input type="hidden" name="id" th:value="${location.id()}">
             <label th:for="${'locationRename' + location.id()}">Location name</label>
             <input class="form-control" th:id="${'locationRename' + location.id()}" name="name"
                    maxlength="120" required th:value="${location.name()}">
             <button type="submit" class="btn btn-sm btn-secondary">Rename location</button>
           </form>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/status}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/locations/status}">
             <input type="hidden" name="id" th:value="${location.id()}">
             <input type="hidden" name="active" th:value="${!location.active()}">
             <button type="submit" class="btn btn-sm btn-secondary"
                     th:text="${location.active() ? 'Deactivate' : 'Activate'}"></button>
           </form>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/unit}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/locations/unit}">
             <input type="hidden" name="id" th:value="${location.id()}">
             <label th:for="${'locationUnit' + location.id()}">Organization unit</label>
             <select class="form-select" th:id="${'locationUnit' + location.id()}" name="unitId">
@@ -211,7 +211,7 @@
             </select>
             <button type="submit" class="btn btn-sm btn-secondary">Save unit</button>
           </form>
-          <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations/address}">
+          <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/locations/address}">
             <input type="hidden" name="id" th:value="${location.id()}">
             <label th:for="${'locationAddress' + location.id()}">Address (optional)</label>
             <input class="form-control" th:id="${'locationAddress' + location.id()}" name="address"
@@ -225,7 +225,7 @@
         <span th:text="${'Location page ' + (locationPage + 1)}"></span>
         <a th:if="${locationHasNext}" th:href="@{/(locationPage=${locationPage + 1},unitPage=${unitPage},fiscalPage=${fiscalPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Next locations</a>
       </nav>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/locations}">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/locations}">
         <label for="locationCode">Location reference</label>
         <input class="form-control" id="locationCode" name="code" maxlength="20" pattern="[A-Z0-9-]+" required>
         <label for="locationName">Location name</label>
@@ -265,7 +265,7 @@
         <li th:each="period : ${fiscalPeriods}">
           <span th:text="${period.name() + ': ' + period.startsOn().toString() + ' to ' + period.endsOn().toString()}"></span>
           <span th:text="${period.closed() ? ' CLOSED' : ' OPEN'}"></span>
-          <form th:if="${!period.closed() and actor.role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period/close}">
+          <form th:if="${!period.closed() and shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period/close}">
             <input type="hidden" name="id" th:value="${period.id()}">
             <button type="submit" class="btn btn-sm btn-secondary">Close period</button>
           </form>
@@ -276,7 +276,7 @@
         <span th:text="${'Fiscal period page ' + (fiscalPage + 1)}"></span>
         <a th:if="${fiscalHasNext}" th:href="@{/(fiscalPage=${fiscalPage + 1},unitPage=${unitPage},locationPage=${locationPage},seriesPage=${seriesPage},personaPage=${personaPage})}">Next periods</a>
       </nav>
-      <form th:if="${actor.role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period}">
+      <form th:if="${shell.actor().role().name() == 'ADMIN'}" method="post" th:action="@{/fiscal-period}">
         <label for="periodName">Period name</label>
         <input class="form-control" id="periodName" name="name" maxlength="40" required>
         <label for="startsOn">Start date</label>
@@ -286,7 +286,7 @@
         <button class="btn btn-primary mt-2" type="submit">Create period</button>
       </form>
     </section>
-    <section th:if="${actor.role().name() == 'ADMIN'}" class="mt-4">
+    <section th:if="${shell.actor().role().name() == 'ADMIN'}" class="mt-4">
       <h2>Document number series</h2>
       <p><a th:href="@{/number-series/search}">Search number series</a></p>
       <p th:if="${#lists.isEmpty(seriesResults)}">No number series on this page.</p>

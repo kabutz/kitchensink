@@ -131,15 +131,36 @@ fi
 
 if [[ $requested == --next ]]; then
     # A missing priority sorts last. Explicit assignment can override tie order.
-    number=$(jq -r '[.[] | select(.pull_request == null) |
+    candidates=$(jq -r '[.[] | select(.pull_request == null) |
         select(([.labels[].name | select(startswith("agent:"))]) == ["agent:'"$role"'"]) |
         select(([.labels[].name | select(startswith("status:"))]) == ["status:ready"]) |
         select(all(.labels[]; .name != "type:epic" and .name != "type:feature")) |
         select((.assignees // []) | length == 0) |
         . + {rank: ([.labels[].name | select(test("^priority:p[0-3]$")) | .[-1:] | tonumber] | min // 4)}] |
-        sort_by(.rank, .number) | .[0].number // empty' <<< "$role_issues")
+        sort_by(.rank, .number) | .[].number' <<< "$role_issues") || die 'Cannot rank ready issues.'
+    number=''
+    while IFS= read -r next_candidate; do
+        [[ -n $next_candidate ]] || continue
+        candidate_endpoint="repos/$REPO/issues/$next_candidate"
+        candidate_children=$(api --paginate --slurp "$candidate_endpoint/sub_issues?per_page=100" | jq -ce 'add // []') || \
+            die "Cannot inspect sub-issues for #$next_candidate."
+        if [[ $(jq 'length' <<< "$candidate_children") -gt 0 ]]; then
+            info "Skipping #$next_candidate: parent/tracking issue."
+            continue
+        fi
+        candidate_blocked=$(api --paginate --slurp "$candidate_endpoint/dependencies/blocked_by?per_page=100" | jq -ce 'add // []') || \
+            die "Cannot inspect native dependencies for #$next_candidate."
+        candidate_unresolved=$(jq -r '.[] | select(.state != "closed" or .state_reason != "completed") | "#\(.number) \(.title)"' <<< "$candidate_blocked")
+        if [[ -n $candidate_unresolved ]]; then
+            info "Skipping #$next_candidate: unresolved native GitHub dependencies."
+            info "$candidate_unresolved"
+            continue
+        fi
+        number=$next_candidate
+        break
+    done <<< "$candidates"
     if [[ -z $number ]]; then
-        info "No ready issue for $role. Remain on clean home branch feature/$role after parking and running the verified origin/master synchronization script (AGENTS.md section 13)."
+        info "No eligible ready issue for $role. Remain on clean home branch feature/$role after parking and running the verified origin/master synchronization script (AGENTS.md section 13)."
         exit 3
     fi
 else

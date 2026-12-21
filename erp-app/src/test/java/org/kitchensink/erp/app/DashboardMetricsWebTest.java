@@ -4,9 +4,11 @@ package org.kitchensink.erp.app;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
@@ -18,6 +20,9 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryCategoryValue;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
@@ -29,15 +34,24 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketStateCount;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.mock.web.MockHttpSession;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -76,6 +90,20 @@ class DashboardMetricsWebTest {
     @Autowired
     ReceivablesService receivables;
 
+    @Autowired
+    InventoryService inventory;
+
+    @MockitoBean
+    ServiceTicketService serviceTickets;
+
+    @BeforeEach
+    void returnZeroServiceTicketCounts() {
+        when(serviceTickets.ticketCountsByState(any(Actor.class), anyLong())).thenReturn(
+                List.of(ServiceTicketState.values()).stream()
+                        .map(state -> new ServiceTicketStateCount(state, 0))
+                        .toList());
+    }
+
     @Test
     void rendersOnlyAvailableMetricsAndCountsOpenOrders() throws Exception {
         LegalEntity entity = createEntity();
@@ -113,18 +141,25 @@ class DashboardMetricsWebTest {
         assertTrue(kpiCard(html, "Open Orders").contains(">2</p>"));
         assertTrue(kpiCard(html, "Open Orders").contains("Includes orders on credit hold"));
         assertTrue(kpiCard(html, "Inventory Value").contains("EUR 0.00"));
+        String inventoryChart = chartFigure(html, "dashboard-inventory-categories");
+        assertTrue(inventoryChart.contains("No category values are available."));
+        assertTrue(inventoryChart.contains("Not applicable"));
+        assertFalse(inventoryChart.contains("100.0%"));
+        assertFalse(inventoryChart.contains("<svg"));
         assertTrue(kpiCard(html, "Aging Receivables").contains("EUR 119.00"));
         assertTrue(kpiCard(html, "Aging Receivables").contains("overdue EUR 119.00"));
         assertTrue(kpiCard(html, "Aging Receivables").contains("ks-kpi-red"));
         assertTrue(kpiCard(html, "Aging Receivables")
                 .contains("href=\"/receivables/aging?asOf=" + AS_OF + "\""));
+        assertTrue(kpiCard(html, "Service Tickets").contains(">0</p>"));
+        assertTrue(kpiCard(html, "Service Tickets").contains("href=\"/service/tickets\""));
+        assertFalse(kpiCard(html, "Service Tickets").contains("ks-kpi-note"));
         assertTrue(html.contains("View exact aging values"));
         assertTrue(html.contains("31–60 days overdue"));
         assertTrue(html.contains("<td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("<th scope=\"row\">Total</th><td class=\"ks-chart-number\">EUR 119.00</td>"));
         assertTrue(html.contains("Current open balances; the selected date sets bucket boundaries"));
-        assertTrue(html.contains("Purchase Pipeline, Service Tickets, Risk Alerts"));
-        assertFalse(html.contains("<h3>Service Tickets</h3>"));
+        assertTrue(html.contains("Purchase Pipeline, Risk Alerts"));
         assertFalse(html.contains("Not available to this persona"));
         assertFalse(html.contains("Browse Online Store"));
         assertTrue(html.contains("Balance check"));
@@ -138,11 +173,222 @@ class DashboardMetricsWebTest {
         assertTrue(detailHtml.contains("119.00"));
     }
 
+    @Test
+    void rendersServiceTicketsAsEntityScopedSumOfOnlyNonterminalStates() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity otherEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        when(serviceTickets.ticketCountsByState(ADMIN, entity.id())).thenReturn(List.of(
+                new ServiceTicketStateCount(ServiceTicketState.OPEN, 2),
+                new ServiceTicketStateCount(ServiceTicketState.IN_PROGRESS, 3),
+                new ServiceTicketStateCount(ServiceTicketState.WAITING_FOR_PARTS, 5),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_NO_PARTS, 11),
+                new ServiceTicketStateCount(ServiceTicketState.COMPLETED_WITH_PARTS, 13),
+                new ServiceTicketStateCount(ServiceTicketState.CANCELLED, 17)));
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+
+        String html = dashboardHtml(session, null);
+        String serviceTicketsCard = kpiCard(html, "Service Tickets");
+
+        assertTrue(serviceTicketsCard.contains(">10</p>"));
+        assertTrue(serviceTicketsCard.contains("href=\"/service/tickets\""));
+        assertFalse(serviceTicketsCard.contains("ks-kpi-note"));
+        verify(serviceTickets).ticketCountsByState(ADMIN, entity.id());
+        verify(serviceTickets, never()).ticketCountsByState(ADMIN, otherEntity.id());
+    }
+
+    @Test
+    void listsServiceTicketsAsUnavailableWhenSourceRejectsPersona() throws Exception {
+        LegalEntity entity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        when(serviceTickets.ticketCountsByState(ADMIN, entity.id())).thenThrow(new SecurityException("forbidden"));
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+
+        String html = dashboardHtml(session, null);
+
+        assertFalse(html.contains("<h3>Service Tickets</h3>"));
+        assertTrue(html.contains("Not available to this persona"));
+        assertTrue(html.contains("<span>Service Tickets</span>"));
+        assertFalse(html.contains("Not yet reported:</strong> <span>Purchase Pipeline, Service Tickets"));
+    }
+
+    @Test
+    void rendersAlignedSalesTrendForEachPeriodAndKeepsEntityAndLedgerFilters() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity otherEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        Ledger ledger = createLedger(entity);
+        post(entity, ledger, "DASH-TREND-JAN-" + entity.id(), AS_OF.minusMonths(1), "50.00");
+        post(entity, ledger, "DASH-TREND-FEB-" + entity.id(), AS_OF, "100.00");
+        createSalesOrders(entity);
+
+        platform.createFiscalYear(ADMIN, otherEntity.id(), "DASHBOARD-FY-" + otherEntity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, otherEntity.id(), "DASHBOARD-PERIOD-" + otherEntity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        Ledger otherLedger = createLedger(otherEntity);
+        post(otherEntity, otherLedger, "DASH-TREND-OTHER-" + otherEntity.id(), AS_OF, "900.00");
+        createSalesOrders(otherEntity);
+
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+        int auditEventsBeforeDashboard = platform.audit(ADMIN).size();
+
+        String dailyHtml = dashboardHtml(session, null);
+        String dailyTrend = trendFigure(dailyHtml);
+        assertEquals(31, dailyTrend.split("</tr>", -1).length - 1);
+        assertTrue(dailyTrend.contains("Revenue (EUR)"));
+        assertTrue(dailyTrend.contains("Orders (orders)"));
+        assertTrue(dailyTrend.contains("Feb 3, 2031"));
+        assertTrue(dailyTrend.contains("EUR 100.00"));
+        assertTrue(dailyTrend.contains("2 orders"));
+        assertFalse(dailyTrend.contains("EUR 900.00"));
+        assertTrue(dailyHtml.contains("name=\"startsOn\" value=\"" + FISCAL_YEAR_START + "\""));
+        assertTrue(dailyHtml.contains("name=\"endsOn\" value=\"" + AS_OF + "\""));
+        assertTrue(dailyHtml.contains("name=\"asOf\" value=\"" + AS_OF + "\""));
+        assertTrue(kpiCard(dailyHtml, "Revenue YTD").contains("EUR 150.00"));
+
+        String quarterTrend = trendFigure(dashboardHtml(session, "quarter"));
+        assertTrue(quarterTrend.contains("Dec 31, 2030–Jan 6, 2031"));
+        assertTrue(quarterTrend.contains("Jan 28–Feb 3, 2031"));
+        assertTrue(quarterTrend.contains("EUR 50.00"));
+        assertTrue(quarterTrend.contains("EUR 100.00"));
+        assertTrue(quarterTrend.contains("2 orders"));
+        assertEquals(14, quarterTrend.split("</tr>", -1).length - 1);
+
+        String yearTrend = trendFigure(dashboardHtml(session, "12m"));
+        assertTrue(yearTrend.contains("Mar 2030"));
+        assertTrue(yearTrend.contains("Feb 2031"));
+        assertTrue(yearTrend.contains("EUR 50.00"));
+        assertTrue(yearTrend.contains("EUR 100.00"));
+        assertEquals(13, yearTrend.split("</tr>", -1).length - 1);
+        assertEquals(auditEventsBeforeDashboard, platform.audit(ADMIN).size());
+    }
+
+    @Test
+    void rendersAuthorizedZeroSalesTrendAsRealData() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity foreignEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+
+        String trend = trendFigure(dashboardHtml(session, "30d"));
+
+        assertTrue(trend.contains("Revenue (EUR)"));
+        assertTrue(trend.contains("Orders (orders)"));
+        assertTrue(trend.contains("EUR 0.00"));
+        assertTrue(trend.contains("0 orders"));
+        assertFalse(trend.contains("No trend data is available."));
+    }
+
+    private String dashboardHtml(MockHttpSession session, String period) throws Exception {
+        var request = get("/dashboard").session(session)
+                .param("startsOn", FISCAL_YEAR_START.toString())
+                .param("endsOn", AS_OF.toString())
+                .param("asOf", AS_OF.toString());
+        if (period != null) {
+            request.param("salesTrendPeriod", period);
+        }
+        return mockMvc.perform(request)
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
+
+    @Test
+    void rendersTopInventoryCategoriesAndReconcilesOtherWithSelectedEntity() throws Exception {
+        LegalEntity entity = createEntity();
+        LegalEntity foreignEntity = createEntity();
+        platform.createFiscalYear(ADMIN, entity.id(), "DASHBOARD-FY-" + entity.id(), FISCAL_YEAR_START,
+                LocalDate.of(2031, 6, 30));
+        platform.createFiscalPeriod(ADMIN, entity.id(), "DASHBOARD-PERIOD-" + entity.id(),
+                LocalDate.of(2029, 1, 1), LocalDate.of(2031, 12, 31));
+        createLedger(entity);
+        createInventoryStock(entity, "Category", List.of(new BigDecimal("40.00"), new BigDecimal("60.00"),
+                new BigDecimal("100.00"), new BigDecimal("90.00"), new BigDecimal("50.00"),
+                new BigDecimal("80.00"), new BigDecimal("70.00")));
+        createInventoryStock(foreignEntity, "Foreign category", List.of(new BigDecimal("9999.00")));
+        List<InventoryCategoryValue> exactValues = inventory.valuationByCategory(ADMIN, entity.id(), null);
+        assertEquals(new BigDecimal("490.00"), exactValues.stream()
+                .map(InventoryCategoryValue::value)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", ADMIN.id());
+        session.setAttribute("entityId", entity.id());
+        String html = mockMvc.perform(get("/dashboard").session(session)
+                        .param("startsOn", AS_OF.toString())
+                        .param("endsOn", AS_OF.toString())
+                        .param("asOf", AS_OF.toString()))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        assertTrue(kpiCard(html, "Inventory Value").contains("EUR 490.00"));
+        String inventoryChart = chartFigure(html, "dashboard-inventory-categories");
+        assertTrue(inventoryChart.contains("Category C") && inventoryChart.contains("Category D")
+                && inventoryChart.contains("Category F") && inventoryChart.contains("Category G")
+                && inventoryChart.contains("Category B"));
+        assertFalse(inventoryChart.contains("Category A"));
+        assertFalse(inventoryChart.contains("Category E"));
+        assertFalse(inventoryChart.contains("Foreign category A"));
+        assertTrue(inventoryChart.contains("<th scope=\"row\">Other</th>"));
+        assertTrue(inventoryChart.contains("<td class=\"ks-chart-number\">EUR 90.00</td>"));
+        assertTrue(inventoryChart.contains("<td class=\"ks-chart-number\">EUR 490.00</td>"));
+        assertTrue(inventoryChart.contains("18.4%"));
+        assertTrue(inventoryChart.contains("View exact category values"));
+    }
+
     private LegalEntity createEntity() {
         String code = "DASHBOARD-METRICS-" + ENTITY_SEQUENCE.incrementAndGet();
         platform.createLegalEntity(ADMIN, code, "Dashboard metrics " + code, "EUR");
         return platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals(code))
                 .findFirst().orElseThrow();
+    }
+
+    private void createInventoryStock(LegalEntity entity, String categoryPrefix, List<BigDecimal> values) {
+        String suffix = Long.toString(entity.id());
+        String familyCode = "DASHFAM" + suffix;
+        catalog.createUnit(ADMIN, entity.id(), "EA", "Each", "COUNT", BigDecimal.ONE);
+        catalog.createFamily(ADMIN, entity.id(), familyCode, "Dashboard inventory family");
+        List<StockItemRequest> lines = new ArrayList<>();
+        for (int index = 0; index < values.size(); index++) {
+            String categoryCode = "DASHCAT" + suffix + index;
+            String categoryName = categoryPrefix + " " + (char) ('A' + index);
+            catalog.createCategory(ADMIN, entity.id(), categoryCode, categoryName, null);
+            long skuId = catalog.createProduct(ADMIN, entity.id(), "DASHSKU" + suffix + index,
+                    categoryName + " item", familyCode, categoryCode, "EA", TrackingPolicy.BULK,
+                    null, null, null, null, null, Map.of());
+            catalog.changeLifecycle(ADMIN, entity.id(), skuId, CatalogLifecycle.ACTIVE);
+            lines.add(new StockItemRequest(skuId, BigDecimal.ONE, "EA", values.get(index), null, null,
+                    List.of(), "Dashboard category valuation"));
+        }
+        long warehouseId = inventory.createWarehouse(ADMIN, entity.id(), "DASHWH" + suffix,
+                "Dashboard inventory warehouse", null);
+        long binId = inventory.createBin(ADMIN, entity.id(), warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, entity.id(), "DASHRCV" + suffix, binId, AS_OF,
+                "Dashboard category valuation", lines);
+        inventory.postReceipt(ADMIN, entity.id(), receiptId);
     }
 
     private Ledger createLedger(LegalEntity entity) {
@@ -230,6 +476,24 @@ class DashboardMetricsWebTest {
         int end = html.indexOf("</article>", titleIndex);
         assertTrue(start >= 0 && end > titleIndex, title + " KPI article is complete");
         return html.substring(start, end);
+    }
+
+    private static String trendFigure(String html) {
+        int heading = html.indexOf("id=\"dashboard-sales-trend-heading\"");
+        assertTrue(heading >= 0, "sales trend chart heading is rendered");
+        int start = html.lastIndexOf("<figure", heading);
+        int end = html.indexOf("</figure>", heading);
+        assertTrue(start >= 0 && end > heading, "sales trend chart figure is complete");    
+        return html.substring(start, end + "</figure>".length());
+    }
+
+    private static String chartFigure(String html, String chartId) {
+        int heading = html.indexOf("id=\"" + chartId + "-heading\"");
+        assertTrue(heading >= 0, chartId + " chart heading is rendered");
+        int start = html.lastIndexOf("<figure", heading);
+        int end = html.indexOf("</figure>", heading);
+        assertTrue(start >= 0 && end > heading, chartId + " figure is complete");
+        return html.substring(start, end + "</figure>".length());
     }
 
     private record Ledger(long cash, long revenue) {

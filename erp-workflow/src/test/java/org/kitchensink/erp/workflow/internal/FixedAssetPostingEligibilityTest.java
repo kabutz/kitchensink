@@ -26,6 +26,7 @@ import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -42,6 +43,7 @@ import static org.mockito.Mockito.when;
 /** Source and asset eligibility rules of decision #29 that are rejected before any owner write. */
 class FixedAssetPostingEligibilityTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
+    private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
     private static final long ENTITY = 7;
     private static final long INVOICE = 41;
     private static final long ASSET = 51;
@@ -53,8 +55,10 @@ class FixedAssetPostingEligibilityTest {
     private final PayablesService payables = mock(PayablesService.class);
     private final AccountingService accounting = mock(AccountingService.class);
     private final AssetService assets = mock(AssetService.class);
+    private final ReceivablesService receivables = mock(ReceivablesService.class);
     private final FixedAssetPostingWorkflowServiceImpl service = new FixedAssetPostingWorkflowServiceImpl(jdbc,
-            platform, payables, accounting, assets, Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC));
+            platform, payables, accounting, assets, receivables,
+            Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC));
 
     @BeforeEach
     void ownerDefaults() {
@@ -104,6 +108,13 @@ class FixedAssetPostingEligibilityTest {
         assertRejectedWithoutWrites();
         when(assets.asset(ADMIN, ENTITY, ASSET)).thenReturn(asset(AssetStatus.IN_SERVICE, "GBP", NET));
         assertRejectedWithoutWrites();
+    }
+
+    @Test
+    void rejectsViewerDisposalBeforeAnyOwnerReadOrWrite() {
+        assertThrows(SecurityException.class, () -> service.postDisposal(VIEWER, ENTITY, ASSET, 61));
+
+        verifyNoInteractions(jdbc, platform, payables, accounting, assets, receivables);
     }
 
     private void rejects(PayableInvoice invoice) {

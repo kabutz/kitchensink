@@ -36,6 +36,7 @@ public class TreasuryConfiguration {
         return () -> List.of(new NavigationEntry("treasury", "treasury", NavigationGroup.FINANCE, 4,
                 "Treasury", "/treasury", "treasury",
                 List.of("/treasury", "/treasury/accounts/{id}", "/treasury/statements/{id}",
+                        "/treasury/statements/preview",
                         "/treasury/charges", "/treasury/charges/{id}", "/treasury/batches",
                         "/treasury/batches/{id}", "/treasury/transfers", "/treasury/fx-differences",
                         "/treasury/transfers/{id}", "/treasury/forecast", "/treasury/reconcile"),

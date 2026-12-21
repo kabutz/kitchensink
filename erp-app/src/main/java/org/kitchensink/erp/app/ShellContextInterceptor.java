@@ -6,6 +6,7 @@ import jakarta.servlet.DispatcherType;
 import jakarta.servlet.RequestDispatcher;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import java.util.Set;
 import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.springframework.core.annotation.AnnotatedElementUtils;
@@ -28,7 +29,8 @@ final class ShellContextInterceptor implements HandlerInterceptor {
     }
 
     @Override
-    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
+    public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler)
+            throws IOException {
         boolean errorDispatch = isErrorDispatch(request);
         if (!errorDispatch && request.getAttribute(ORIGINAL_PATTERN_ATTRIBUTE) == null) {
             Object routePattern = request.getAttribute(HandlerMapping.BEST_MATCHING_PATTERN_ATTRIBUTE);
@@ -52,6 +54,11 @@ final class ShellContextInterceptor implements HandlerInterceptor {
         }
         if (!isShellPage(method, request)) {
             return true;
+        }
+        if ("POST".equals(request.getMethod())
+                && !assembler.hasResolvableEntitySelection(request.getSession())) {
+            response.sendRedirect(request.getRequestURI());
+            return false;
         }
         assembler.prepare(request);
         return true;
