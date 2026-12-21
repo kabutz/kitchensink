@@ -71,6 +71,7 @@ import org.kitchensink.erp.receivables.api.ReceivablePayment;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentAllocation;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePostingPreviewLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
 import org.kitchensink.erp.receivables.api.ReceivableWriteOff;
 import org.kitchensink.erp.receivables.api.ReceivablesPage;
@@ -168,7 +169,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
                                    long salesOrderId, LocalDate invoiceDate,
                                    List<ReceivableInvoiceLineRequest> requestedLines) {
         return createSalesInvoice(actor, entityId, reference, sourceKey, salesOrderId,
-                invoiceDate, requestedLines, null, false);
+                invoiceDate, requestedLines, null, null, false, false);
     }
 
     @Override
@@ -178,14 +179,26 @@ public final class JdbcReceivablesService implements ReceivablesService {
                                                List<ReceivableInvoiceLineRequest> requestedLines,
                                                ReceivableSalesShippingCharge requestedShipping) {
         return createSalesInvoice(actor, entityId, reference, sourceKey, salesOrderId,
-                invoiceDate, requestedLines, requestedShipping, true);
+                invoiceDate, requestedLines, null, requestedShipping, true, false);
+    }
+
+    @Override
+    @Transactional
+    public long createSalesInvoiceWithCapturedLineAmounts(Actor actor, long entityId, String reference,
+                                                          String sourceKey, long salesOrderId,
+                                                          LocalDate invoiceDate,
+                                                          List<ReceivableSalesInvoiceLine> requestedLines,
+                                                          ReceivableSalesShippingCharge requestedShipping) {
+        return createSalesInvoice(actor, entityId, reference, sourceKey, salesOrderId,
+                invoiceDate, null, requestedLines, requestedShipping, true, true);
     }
 
     private long createSalesInvoice(Actor actor, long entityId, String reference, String sourceKey,
                                     long salesOrderId, LocalDate invoiceDate,
                                     List<ReceivableInvoiceLineRequest> requestedLines,
+                                    List<ReceivableSalesInvoiceLine> requestedCapturedLines,
                                     ReceivableSalesShippingCharge requestedShipping,
-                                    boolean shippingRequired) {
+                                    boolean shippingRequired, boolean capturedLineAmounts) {
         authorizeWrite(actor, entityId);
         lockEntity(entityId);
         if (shippingRequired && requestedShipping == null) {
@@ -194,11 +207,15 @@ public final class JdbcReceivablesService implements ReceivablesService {
         String ref = code(reference, 40, "invoice reference");
         String key = code(sourceKey, 60, "invoice source key");
         LocalDate date = requiredDate(invoiceDate, "invoice date");
-        List<ReceivableInvoiceLineRequest> lines = salesLines(requestedLines);
+        List<SalesInvoiceLineInput> lines = capturedLineAmounts
+                ? capturedSalesLines(requestedCapturedLines) : salesLines(requestedLines);
         CapturedShipping shipping = requestedShipping == null ? null : capturedShipping(requestedShipping);
-        String payload = "SALES|" + salesOrderId + "|" + date + "|"
+        String payload = "SALES" + (capturedLineAmounts ? "-CAPTURED" : "") + "|"
+                + salesOrderId + "|" + date + "|"
                 + lines.stream().map(line -> line.salesOrderLineNumber() + ":"
-                + decimal(line.quantity()) + ":" + nullSafe(line.shipmentId())).toList();
+                + decimal(line.quantity()) + ":" + nullSafe(line.shipmentId())
+                + (line.amounts() == null ? "" : ":" + decimal(line.amounts().net()) + ":"
+                + decimal(line.amounts().tax()) + ":" + decimal(line.amounts().gross()))).toList();
         if (shipping != null) {
             payload += "|SHIPPING|" + shipping.currency() + "|" + decimal(shipping.netAmount()) + "|"
                     + decimal(shipping.taxAmount()) + "|" + decimal(shipping.grossAmount()) + "|"
@@ -221,7 +238,7 @@ public final class JdbcReceivablesService implements ReceivablesService {
         List<BuiltLine> built = new ArrayList<>();
         Set<Integer> seen = new HashSet<>();
         int lineNumber = 0;
-        for (ReceivableInvoiceLineRequest request : lines) {
+        for (SalesInvoiceLineInput request : lines) {
             if (!seen.add(request.salesOrderLineNumber())) {
                 throw new IllegalArgumentException("Duplicate sales order line number on invoice.");
             }
@@ -244,8 +261,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
                             "Shipment does not belong to the invoice sales order.");
                 }
             }
-            LineAmounts amounts = taxAmounts(quantity, orderLine.unitPrice(), orderLine.taxRate(),
-                    orderLine.taxInclusive());
+            LineAmounts amounts = request.amounts() == null
+                    ? taxAmounts(quantity, orderLine.unitPrice(), orderLine.taxRate(), orderLine.taxInclusive())
+                    : request.amounts();
             built.add(new BuiltLine(++lineNumber, request.salesOrderLineNumber(), request.shipmentId(),
                     orderLine.skuId(), orderLine.skuCode(), orderLine.description(), quantity,
                     orderLine.unitPrice(), orderLine.taxCategory(), null, orderLine.taxRate(),
@@ -257,6 +275,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     moneyPrice(baseAmount, "shipping amount"), shipping.taxCategory(), shipping.taxRuleId(),
                     shipping.taxRatePercent(), shipping.taxInclusive(), new LineAmounts(shipping.netAmount(),
                     shipping.taxAmount(), shipping.grossAmount())));
+        }
+        if (capturedLineAmounts) {
+            requireBalancedCapturedInvoice(built);
         }
         return insertInvoice(actor, entityId, ref, key, hash, account,
                 ReceivableInvoiceSourceType.SALES, salesOrderId, order.currency(), date,
@@ -2472,6 +2493,20 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 rate, request.taxInclusive());
     }
 
+    private void requireBalancedCapturedInvoice(List<BuiltLine> lines) {
+        BigDecimal net = ZERO;
+        BigDecimal tax = ZERO;
+        BigDecimal gross = ZERO;
+        for (BuiltLine line : lines) {
+            net = net.add(line.amounts().net());
+            tax = tax.add(line.amounts().tax());
+            gross = gross.add(line.amounts().gross());
+        }
+        if (net.add(tax).compareTo(gross) != 0) {
+            throw new IllegalArgumentException("Captured invoice net, tax and gross totals must balance.");
+        }
+    }
+
     private LineAmounts cumulativeCreditAmounts(ReceivableInvoiceLine invoiceLine, BigDecimal quantity) {
         if (invoiceLine.netAmount().add(invoiceLine.taxAmount()).compareTo(invoiceLine.grossAmount()) != 0) {
             throw new IllegalArgumentException("Invoice line net, tax and gross snapshots do not balance.");
@@ -2557,11 +2592,27 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 rs.getTimestamp("changed_at").toInstant());
     }
 
-    private List<ReceivableInvoiceLineRequest> salesLines(List<ReceivableInvoiceLineRequest> lines) {
+    private List<SalesInvoiceLineInput> salesLines(List<ReceivableInvoiceLineRequest> lines) {
         if (lines == null || lines.isEmpty() || lines.size() > 40) {
             throw new IllegalArgumentException("An invoice must contain 1–40 lines.");
         }
-        return List.copyOf(lines);
+        return List.copyOf(lines).stream()
+                .map(line -> new SalesInvoiceLineInput(line.salesOrderLineNumber(), line.quantity(),
+                        line.shipmentId(), null))
+                .toList();
+    }
+
+    private List<SalesInvoiceLineInput> capturedSalesLines(List<ReceivableSalesInvoiceLine> lines) {
+        if (lines == null || lines.isEmpty() || lines.size() > 40) {
+            throw new IllegalArgumentException("An invoice must contain 1–40 lines.");
+        }
+        return List.copyOf(lines).stream()
+                .map(line -> new SalesInvoiceLineInput(line.salesOrderLineNumber(), line.quantity(),
+                        line.shipmentId(), new LineAmounts(
+                        capturedMoney(line.netAmount(), "Sales line net amount"),
+                        capturedMoney(line.taxAmount(), "Sales line tax amount"),
+                        capturedMoney(line.grossAmount(), "Sales line gross amount"))))
+                .toList();
     }
 
     private List<ManualInvoiceLineRequest> manualLines(List<ManualInvoiceLineRequest> lines) {
@@ -2817,6 +2868,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
     }
 
     private record LineAmounts(BigDecimal net, BigDecimal tax, BigDecimal gross) {}
+
+    private record SalesInvoiceLineInput(int salesOrderLineNumber, BigDecimal quantity, Long shipmentId,
+                                          LineAmounts amounts) {}
 
     private record CapturedShipping(String currency, BigDecimal netAmount, BigDecimal taxAmount,
                                     BigDecimal grossAmount, String taxCategory, long taxRuleId,

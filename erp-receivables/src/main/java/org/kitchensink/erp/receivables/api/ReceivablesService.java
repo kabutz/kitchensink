@@ -50,6 +50,31 @@ public interface ReceivablesService {
                                         ReceivableSalesShippingCharge shippingCharge);
 
     /**
+     * Creates a Sales invoice with caller-captured net, tax and gross amounts for each billable order line,
+     * plus one captured shipping line. The line amounts are retained as supplied rather than recalculated
+     * from Sales prices or Pricing rules. Sales still supplies line identity, tax snapshots and billable
+     * quantities. The source key is shared with the other Sales invoice methods and includes every captured
+     * line and shipping amount; the combined invoice totals must balance for posting.
+     *
+     * @param actor administrator creating the invoice draft
+     * @param entityId owning legal entity
+     * @param reference stable invoice reference
+     * @param sourceKey entity-scoped idempotency key shared with Sales invoice creation
+     * @param salesOrderId Sales order whose billable quantities are invoiced
+     * @param invoiceDate explicit invoice date
+     * @param lines billable Sales order lines and their captured transaction-currency amounts
+     * @param shippingCharge captured shipping amounts, currency and tax evidence
+     * @return existing or newly created invoice ID for an identical source payload
+     * @throws IllegalArgumentException if the order, currency, captured amounts or tax evidence are invalid,
+     *         or the source key is reused with a different payload
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createSalesInvoiceWithCapturedLineAmounts(Actor actor, long entityId, String reference, String sourceKey,
+                                                   long salesOrderId, LocalDate invoiceDate,
+                                                   List<ReceivableSalesInvoiceLine> lines,
+                                                   ReceivableSalesShippingCharge shippingCharge);
+
+    /**
      * Creates a draft manual invoice for a CRM customer with Pricing tax resolution.
      * A foreign-currency draft may be retained, but posting requires the entity's functional
      * currency. Idempotent on entity + sourceKey for an identical payload, including the reference.
