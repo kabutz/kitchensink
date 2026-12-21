@@ -33,11 +33,11 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
 import org.kitchensink.erp.platform.api.NavigationAvailability;
 import org.kitchensink.erp.platform.api.NavigationEntry;
+import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.NavigationRegistry;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.platform.api.ShellContext;
 import org.kitchensink.erp.platform.api.StandalonePrintView;
-import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -508,11 +508,14 @@ class ModuleNavigationContributorRouteTest {
     /** Validates shell-enabled contributors, complete route registration and role filtering. */
     @Test
     void contributorsRegisterOnlyMappedPageRoutes() {
+        Set<String> pageModules = pageModules();
+        Set<String> navigationModules = navigationModules(pageModules);
+        boolean workflowScreensAvailable = pageModules.contains("workflow");
         List<ModuleNavigationContributor> shellContributors = contributors.stream()
                 .filter(contributor -> contributor.navigationEntries().stream()
-                        .anyMatch(entry -> MODULES.contains(entry.moduleId())))
+                        .anyMatch(entry -> pageModules.contains(entry.moduleId())))
                 .toList();
-        assertEquals(MODULES.size(), shellContributors.size());
+        assertEquals(pageModules.size(), shellContributors.size());
         Set<String> discoveredPostPages = postPageHandlerKeys();
         Set<String> unexpectedPostPages = new HashSet<>(discoveredPostPages);
         unexpectedPostPages.removeAll(POST_PAGE_HANDLERS);
@@ -528,15 +531,24 @@ class ModuleNavigationContributorRouteTest {
         assertEquals(allDeclaredRoutes, new HashSet<>(assembler.registeredPageRoutePatterns()));
         List<NavigationEntry> administratorEntries = registry.navigationEntries(
                 new Actor("admin", Actor.Role.ADMIN));
-        List<String> originalShellAdministratorIds = administratorEntries.stream()
-                .filter(entry -> NAVIGATION_MODULES.contains(entry.moduleId()))
+        List<String> administratorIds = administratorEntries.stream()
+                .filter(entry -> navigationModules.contains(entry.moduleId()))
                 .map(NavigationEntry::id).toList();
-        assertEquals(List.of("dashboard", "crm", "catalog", "pricing", "quotations", "sales", "storefront",
-                "subscriptions", "inventory", "procurement", "fulfillment", "manufacturing", "quality", "service",
-                "receivables", "payables", "accounting", "reports", "treasury", "assets", "workforce", "projects",
-                "risk", "reporting", "demo-data", "settings", "entities", "personas", "audit",
-                "attachments", "about"),
-                originalShellAdministratorIds);
+        List<String> expectedAdministratorIds = new ArrayList<>(List.of("dashboard", "crm", "catalog", "pricing",
+                "quotations", "sales", "storefront", "subscriptions", "inventory", "procurement", "fulfillment",
+                "manufacturing", "quality", "service", "receivables", "payables", "accounting", "reports",
+                "treasury", "assets", "workforce", "projects", "risk", "reporting", "demo-data", "settings",
+                "entities", "personas", "audit", "attachments", "about"));
+        if (workflowScreensAvailable) {
+            expectedAdministratorIds.add(expectedAdministratorIds.indexOf("reporting"), "workflow-jobs");
+            NavigationEntry workflow = administratorEntries.stream()
+                    .filter(entry -> entry.id().equals("workflow-jobs")).findFirst().orElseThrow();
+            assertEquals("workflow", workflow.moduleId());
+            assertEquals(NavigationGroup.MANAGEMENT, workflow.group());
+            assertEquals(List.of("/workflow/jobs", "/workflow/jobs/{family}",
+                    "/workflow/jobs/{family}/{jobId}"), workflow.pageRoutePatterns());
+        }
+        assertEquals(expectedAdministratorIds, administratorIds);
         List<NavigationEntry> viewerEntries = registry.navigationEntries(new Actor("viewer", Actor.Role.VIEWER));
         assertEquals(administratorEntries.stream().filter(entry -> entry.minimumRole() == Actor.Role.VIEWER)
                         .map(NavigationEntry::id).toList(),
@@ -545,9 +557,9 @@ class ModuleNavigationContributorRouteTest {
                 "subscriptions", "inventory", "procurement", "fulfillment", "manufacturing", "quality", "service",
                 "receivables", "payables", "accounting", "reports", "treasury", "assets", "workforce", "projects",
                 "risk", "settings", "attachments", "about"),
-                viewerEntries.stream().filter(entry -> NAVIGATION_MODULES.contains(entry.moduleId()))
+                viewerEntries.stream().filter(entry -> navigationModules.contains(entry.moduleId()))
                         .map(NavigationEntry::id).toList());
-        assertEquals(NAVIGATION_MODULES,
+        assertEquals(navigationModules,
                 administratorEntries.stream().map(NavigationEntry::moduleId).collect(Collectors.toSet()));
         NavigationEntry quality = administratorEntries.stream().filter(entry -> entry.id().equals("quality"))
                 .findFirst().orElseThrow();
@@ -830,6 +842,25 @@ class ModuleNavigationContributorRouteTest {
         return handler.getBeanType().getSimpleName() + "#" + handler.getMethod().getName();
     }
 
+    private Set<String> pageModules() {
+        Set<String> modules = new HashSet<>(MODULES);
+        boolean workflowScreensAvailable = contributors.stream()
+                .flatMap(contributor -> contributor.navigationEntries().stream())
+                .anyMatch(entry -> entry.id().equals("workflow-jobs") && entry.moduleId().equals("workflow"));
+        if (workflowScreensAvailable) {
+            modules.add("workflow");
+        }
+        return modules;
+    }
+
+    private Set<String> navigationModules(Set<String> pageModules) {
+        Set<String> modules = new HashSet<>(NAVIGATION_MODULES);
+        if (pageModules.contains("workflow")) {
+            modules.add("workflow");
+        }
+        return modules;
+    }
+
     private String moduleId(String packageName) {
         if (packageName.equals("org.kitchensink.erp.app")) {
             return "platform";
@@ -837,7 +868,9 @@ class ModuleNavigationContributorRouteTest {
         if (packageName.startsWith("org.kitchensink.erp.demodata.")) {
             return "demo-data";
         }
-        return MODULES.stream()
+        Set<String> moduleIds = new HashSet<>(MODULES);
+        moduleIds.add("workflow");
+        return moduleIds.stream()
                 .filter(module -> packageName.startsWith("org.kitchensink.erp." + module + "."))
                 .findFirst()
                 .orElse(null);
