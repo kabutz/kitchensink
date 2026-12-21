@@ -94,6 +94,30 @@ public interface PayablesService {
                           long invoiceId, LocalDate creditDate,
                           List<PayableCreditLineRequest> lines);
 
+    /**
+     * Creates a draft credit note explicitly linked to recorded supplier returns. Each return must match an
+     * allocation on the posted PO invoice line; receipt-time source accrual is snapshotted from that allocation,
+     * not the mutable PO price. Each valued receipt line resolves its journal by exact Accounting source identity
+     * and guards it through Accounting. Existing generic credit notes remain available through
+     * {@link #createCreditNote(Actor, long, String, String, long, LocalDate, List)}. The request payload, including
+     * every return ID, participates in entity/source-key idempotency.
+     *
+     * @param actor administrator creating the draft
+     * @param entityId owning legal entity
+     * @param reference stable credit-note reference
+     * @param sourceKey entity-scoped idempotency key
+     * @param invoiceId posted PO invoice being credited
+     * @param creditDate explicit credit document date
+     * @param lines return-linked invoice lines and quantities in the invoice unit
+     * @return existing or newly created credit-note ID for an identical request
+     * @throws IllegalArgumentException if a return is reversed, already financially posted, mismatched, already
+     *         linked, not covered by the invoice receipt allocation, or missing a current receipt/AP source journal
+     * @throws SecurityException if the actor is not an administrator
+     */
+    long createReturnCreditNote(Actor actor, long entityId, String reference, String sourceKey,
+                                long invoiceId, LocalDate creditDate,
+                                List<PayableReturnCreditLineRequest> lines);
+
     /** Reads one credit note with lines. */
     PayableCreditNote creditNote(Actor actor, long entityId, long creditId);
 
@@ -104,7 +128,9 @@ public interface PayablesService {
     /**
      * Posts a draft credit note through Accounting as {@code SUPPLIER-CREDIT}, using the credit
      * reference as source reference (Dr AP / Cr RECEIPT_ACCRUAL / Cr INPUT_VAT / variance), and
-     * reduces the linked invoice's open balance and credited quantities.
+     * reduces the linked invoice's open balance and credited quantities. Return-linked credits revalidate the
+     * supplier return, lock the posted AP-invoice source journal against reversal, and use the persisted receipt
+     * source accrual amount to calculate the invoice variance reversal.
      */
     void postCreditNote(Actor actor, long entityId, long creditId);
 

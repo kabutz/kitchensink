@@ -40,6 +40,7 @@ import org.kitchensink.erp.payables.api.PayableInvoiceReceiptAllocationRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePaymentStatus;
+import org.kitchensink.erp.payables.api.PayableReturnCreditLineRequest;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
 import org.kitchensink.erp.payables.api.PaymentProposalStatus;
@@ -1801,6 +1802,83 @@ class PayablesServiceTest {
                 .filter(row -> row.accountId() == payable.id()).findFirst().orElseThrow();
         assertEquals(new BigDecimal("48.00"), payableBalance.debitTotal());
         assertEquals(new BigDecimal("48.00"), payableBalance.creditTotal());
+    }
+
+    /** A return credit must reverse receipt-time accrual, not the amended PO price. */
+    @Test
+    void returnCreditReversesExactReceiptAllocationAndInvoiceVariance() {
+        long orderId = acknowledgedOrder(new BigDecimal("10"), new BigDecimal("10.00"));
+        long receiptId = procurement.recordReceipt(ADMIN, 1, orderId, "AP-RETURN-RECEIPT-" + suffix,
+                "AP-RETURN-RECEIPT-KEY-" + suffix, DATE,
+                List.of(new PurchaseReceiptLineRequest(1, new BigDecimal("4"), "EA", null, null)));
+        procurement.amendPurchaseOrderLine(ADMIN, 1, orderId, 1, new BigDecimal("10"),
+                new BigDecimal("12.00"), "Amend outstanding PO price after the receipt");
+        var inventoryAccount = accounting.requireMappedAccount(ADMIN, 1, AccountRole.INVENTORY);
+        var receiptAccrualAccount = accounting.requireMappedAccount(ADMIN, 1, AccountRole.RECEIPT_ACCRUAL);
+        long receiptJournalId = accounting.postBalanced(ADMIN, 1, "AP-RETURN-ACC-" + suffix,
+                "PROCUREMENT-RECEIPT", "RECEIPT:" + receiptId + ":LINE:1", DATE,
+                "Supplier receipt inventory accrual",
+                List.of(new JournalLineRequest(inventoryAccount.id(), new BigDecimal("40.00"), BigDecimal.ZERO,
+                                null, "Procurement receipt line 1"),
+                        new JournalLineRequest(receiptAccrualAccount.id(), BigDecimal.ZERO,
+                                new BigDecimal("40.00"), null, "Procurement receipt line 1")));
+        long invoiceId = payables.createSupplierInvoice(ADMIN, 1, "AP-RETURN-INVOICE-" + suffix,
+                "AP-RETURN-INVOICE-KEY-" + suffix, supplierId, orderId, DATE,
+                "AP-RETURN-SUPPLIER-INVOICE-" + suffix,
+                List.of(new PayableInvoiceLineRequest(1, new BigDecimal("4"), new BigDecimal("12.00"),
+                        taxCategory, receiptId, 1)));
+        payables.matchInvoice(ADMIN, 1, invoiceId);
+        payables.postInvoice(ADMIN, 1, invoiceId);
+        long supplierReturnId = procurement.returnToSupplier(ADMIN, 1, receiptId, 1,
+                "AP-RETURN-" + suffix, new BigDecimal("2"), DATE.plusDays(1), "Return two received units");
+
+        String creditReference = "AP-RETURN-CREDIT-" + suffix;
+        String creditSourceKey = "AP-RETURN-CREDIT-KEY-" + suffix;
+        var returnCreditLines = List.of(new PayableReturnCreditLineRequest(supplierReturnId, 1,
+                new BigDecimal("2")));
+        long creditId = payables.createReturnCreditNote(ADMIN, 1, creditReference,
+                creditSourceKey, invoiceId, DATE.plusDays(1), returnCreditLines);
+        assertEquals(creditId, payables.createReturnCreditNote(ADMIN, 1, creditReference,
+                creditSourceKey, invoiceId, DATE.plusDays(1), returnCreditLines));
+        assertThrows(IllegalArgumentException.class, () -> payables.createReturnCreditNote(ADMIN, 1,
+                creditReference, creditSourceKey, invoiceId, DATE.plusDays(1),
+                List.of(new PayableReturnCreditLineRequest(supplierReturnId + 9999, 1, new BigDecimal("2")))));
+        long genericCreditId = payables.createCreditNote(ADMIN, 1,
+                "AP-RETURN-GENERIC-CREDIT-" + suffix, "AP-RETURN-GENERIC-CREDIT-KEY-" + suffix,
+                invoiceId, DATE.plusDays(1), List.of(new PayableCreditLineRequest(1, BigDecimal.ONE)));
+        assertEquals(PayableCreditStatus.DRAFT, payables.creditNote(VIEWER, 1, genericCreditId).status());
+        payables.cancelCreditDraft(ADMIN, 1, genericCreditId, "Keep generic credit separate from return credit");
+        payables.postCreditNote(ADMIN, 1, creditId);
+
+        var credit = payables.creditNote(VIEWER, 1, creditId);
+        var journal = accounting.journal(VIEWER, 1, credit.journalId());
+        var accounts = accounting.trialBalance(VIEWER, 1, DATE.plusDays(1));
+        var accrual = accounting.requireMappedAccount(VIEWER, 1, AccountRole.RECEIPT_ACCRUAL);
+        var expense = accounting.requireMappedAccount(VIEWER, 1, AccountRole.EXPENSE);
+        var inputVat = accounting.requireMappedAccount(VIEWER, 1, AccountRole.INPUT_VAT);
+        var payable = accounting.requireMappedAccount(VIEWER, 1, AccountRole.ACCOUNTS_PAYABLE);
+
+        assertTrue(supplierReturnId > 0);
+        assertEquals(new BigDecimal("24.00"), credit.netAmount());
+        assertEquals(new BigDecimal("4.80"), credit.taxAmount());
+        assertEquals(new BigDecimal("28.80"), credit.grossAmount());
+        assertEquals(supplierReturnId, credit.lines().getFirst().supplierReturnId());
+        assertEquals(receiptId, credit.lines().getFirst().procurementReceiptId());
+        assertEquals(1, credit.lines().getFirst().receiptLineNumber());
+        assertEquals(receiptJournalId, credit.lines().getFirst().receiptAccrualJournalId());
+        assertEquals(new BigDecimal("2.000000"), credit.lines().getFirst().returnBaseQuantity());
+        assertEquals(new BigDecimal("20.00"), credit.lines().getFirst().receiptSourceAccrualAmount());
+        assertEquals(accrual.id(), journal.lines().get(1).accountId());
+        assertEquals(new BigDecimal("20.00"), journal.lines().get(1).credit());
+        assertEquals(inputVat.id(), journal.lines().get(2).accountId());
+        assertEquals(new BigDecimal("4.80"), journal.lines().get(2).credit());
+        assertEquals(expense.id(), journal.lines().get(3).accountId());
+        assertEquals(new BigDecimal("4.00"), journal.lines().get(3).credit());
+        assertEquals(payable.id(), journal.lines().getFirst().accountId());
+        assertEquals(new BigDecimal("28.80"), journal.lines().getFirst().debit());
+        assertEquals(new BigDecimal("28.80"), payables.invoice(VIEWER, 1, invoiceId).openBalance());
+        assertEquals(new BigDecimal("4.00"), accounts.stream()
+                .filter(row -> row.accountId() == expense.id()).findFirst().orElseThrow().creditTotal());
     }
 
     @Test
