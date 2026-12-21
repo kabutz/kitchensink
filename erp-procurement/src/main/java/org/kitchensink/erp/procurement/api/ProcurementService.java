@@ -105,6 +105,17 @@ public interface ProcurementService {
     ProcurementPage<PurchaseOrder> searchPurchaseOrders(Actor actor, long entityId, String text,
                                                         String status, int page, int size);
     /**
+     * Reads outstanding net value for approved, acknowledged and partially received orders,
+     * grouped by currency. Only positive outstanding line quantities contribute; tax and
+     * landed-cost estimates are excluded, and currencies are never converted or combined.
+     *
+     * @param actor actor with read access to the entity
+     * @param entityId owning legal entity
+     * @return immutable currency rows with distinct order counts and remaining net values
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    List<PurchasePipelineLine> purchasePipeline(Actor actor, long entityId);
+    /**
      * Submits an order and captures the approval amount using the latest explicit FX
      * observation on or before its order date across Pricing's supported pages.
      * Missing dated FX rejects without changing the draft. Approval uses the captured

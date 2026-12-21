@@ -4,7 +4,9 @@ package org.kitchensink.erp.app;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.stream.IntStream;
 import org.junit.jupiter.api.Test;
+import org.kitchensink.erp.inventory.api.InventoryCategoryValue;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -31,6 +33,43 @@ class ChartPresentationTest {
         assertEquals("EUR 14,800.00", charts.aging().totalText());
         assertEquals("14.8k", charts.aging().centerValue());
         assertEquals(5, charts.aging().segments().size());
+    }
+
+    @Test
+    void denseTrendKeepsEveryTablePeriodAndUsesSparseAxisLabels() {
+        List<String> periods = IntStream.range(0, 30).mapToObj(index -> "Day " + index).toList();
+        List<BigDecimal> values = IntStream.range(0, 30).mapToObj(BigDecimal::valueOf).toList();
+        ChartPresentation.TrendChart chart = ChartPresentation.trend("dense-trend", "Dense trend",
+                "Daily example values.", periods, List.of(
+                        new ChartPresentation.TrendSeriesInput("Revenue", "EUR", "blue", values),
+                        new ChartPresentation.TrendSeriesInput("Orders", "orders", "teal", values)));
+
+        assertEquals(periods, chart.rows().stream().map(ChartPresentation.TrendRow::period).toList());
+        assertEquals(30, chart.series().getFirst().points().size());
+        assertEquals(7, chart.series().getFirst().points().stream()
+                .filter(point -> !point.period().isEmpty()).count());
+    }
+  
+    @Test
+    void inventoryCategoriesRankExactValuesAndGroupTheRemainder() {
+        ChartPresentation.CategoryBars chart = ChartPresentation.inventoryCategories(
+                "inventory-categories", "Inventory by category", "EUR", List.of(
+                        new InventoryCategoryValue("A", "Category A", new BigDecimal("40.00"), new BigDecimal("0.0816")),
+                        new InventoryCategoryValue("B", "Category B", new BigDecimal("60.00"), new BigDecimal("0.1224")),
+                        new InventoryCategoryValue("C", "Category C", new BigDecimal("100.00"), new BigDecimal("0.2041")),
+                        new InventoryCategoryValue("D", "Category D", new BigDecimal("90.00"), new BigDecimal("0.1837")),
+                        new InventoryCategoryValue("E", "Category E", new BigDecimal("50.00"), new BigDecimal("0.1020")),
+                        new InventoryCategoryValue("F", "Category F", new BigDecimal("80.00"), new BigDecimal("0.1633")),
+                        new InventoryCategoryValue("G", "Category G", new BigDecimal("70.00"), new BigDecimal("0.1429"))));
+
+        assertEquals(List.of("Category C", "Category D", "Category F", "Category G", "Category B", "Other"),
+                chart.rows().stream().map(ChartPresentation.CategoryBar::label).toList());
+        assertEquals("EUR 90.00", chart.rows().getLast().valueText());
+        assertEquals("18.4%", chart.rows().getLast().shareText());
+        assertEquals("EUR 490.00", chart.totalText());
+        assertEquals(new BigDecimal("490.00"), chart.rows().stream().map(ChartPresentation.CategoryBar::valueText)
+                .map(value -> new BigDecimal(value.replace("EUR ", "").replace(",", "")))
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
     }
 
     @Test

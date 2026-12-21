@@ -296,3 +296,179 @@ selected line set, or source-to-receipt association conflicts before receipt
 creation even if destination/item fields are identical. These checks remain
 **PROPOSED** and do not make an output event, receipt workflow, or API
 `AVAILABLE`.
+
+## 9. Accepted-output evidence read for Workflow (#1112; PROPOSED, append-only)
+
+This addendum defines the Manufacturing-owned value and tracking evidence
+required by the Logistics boundary in
+[`finished-receipt-valuation.md`](../logistics/finished-receipt-valuation.md#proposed-trusted-workflow-boundary).
+It records integrated state at `origin/master`
+`02f3a224c4677c31151a9fd20f6661a1ecbf8d25`. It supersedes earlier integrated-
+state and migration-candidate statements above only where this section says so;
+the remaining proposal history is retained.
+
+### Integrated output-report capability and gap
+
+- PR #1061 (`e13fb310cf5b6eb495b0d9505e37a9d0e014f6c8`) integrated immutable
+  output reports. `WorkOrderProductionService.outputReport(Actor actor,
+  long entityId, long reportId)` returns the entity-scoped report. Migration
+  `V14010__manufacturing_output_reports.sql` stores immutable report lines with
+  primary key `(output_report_id, line_number)`, input genealogy and optional
+  links to already-posted Inventory receipt lines. Therefore, for the proposal
+  below, `outputEventId` is the report ID and `outputLineId` is the pair
+  `(outputEventId, lineNumber)`; a line number alone is not globally unique.
+- The existing report records output SKU, base unit, quantity, disposition,
+  input movement-line quantities, report-level operation-allocation IDs and,
+  when supplied by Workflow, facts from an already-posted receipt. It does not
+  record a trusted accepted value or value availability per good line, nor
+  pre-receipt lot, expiry or serial evidence. A receipt link is an Inventory
+  result, not evidence from which Workflow may infer the identity to create.
+- Thus the report read and its current schema are integrated; the accepted
+  value/tracking projection and the Workflow finished-receipt operation remain
+  **PROPOSED**, not available. Sections 7–8's `V14010` migration candidate and
+  old baseline are historical; `V14010` is already integrated. Core must
+  coordinate any next Manufacturing migration (candidate `V14011`, not a
+  reservation) and global ordering.
+
+### Proposed immutable read and identity
+
+Reuse the existing report read and module boundary; do not make Manufacturing
+depend on Workflow or add a competing report API. The read signature remains
+`OutputReport outputReport(Actor actor, long entityId, long reportId)` on
+`WorkOrderProductionService`; Workflow names `reportId` as `outputEventId` at
+its boundary. Extend the immutable line result with the following proposed
+value/tracking evidence:
+
+```java
+public enum OutputValueAvailability { AVAILABLE, UNAVAILABLE }
+
+public record AcceptedOutputValue(String functionalCurrency, BigDecimal amount) {}
+
+public record OutputTrackingEvidence(TrackingPolicy policy, Optional<String> lotCode,
+                                     Optional<LocalDate> expiryDate, List<String> serialCodes) {}
+```
+
+This is a proposed typed shape, not an implemented contract. `outputEventId`
+equals the existing immutable output-report ID. `outputLineId` is the existing
+one-based `OutputReportLine.lineNumber` and is unique only together with
+`outputEventId` (and the entity scope); Workflow fingerprints that tuple and
+never treats a line number alone as globally unique. The read retains all
+report dispositions; Workflow may select only `GOOD` lines for receipts, never
+`SCRAP` or `REWORK`. Preserve each line's captured SKU, base unit and exact
+base quantity. Every accepted amount's currency is the owning entity's
+functional currency, not a caller-selected currency.
+
+Add `OutputValueAvailability valueAvailability`,
+`Optional<AcceptedOutputValue> acceptedValue` and
+`OutputTrackingEvidence trackingEvidence` to the immutable `OutputReportLine`.
+The tracking evidence must be present and valid before a good line is
+receiptable; absence is a failed preflight, not a default identity.
+
+For `AVAILABLE`, `acceptedValue` is present and is the complete, non-negative,
+exact-cent **total** attributed to that output line, including an explicit
+`0.00` only when authoritative source evidence proves zero. For `UNAVAILABLE`,
+`acceptedValue` is empty; never substitute zero, standard/BOM cost, current
+valuation, planned minutes or a caller-provided amount. A reported value on a
+`SCRAP` or `REWORK` line records only its explicit cost disposition and does
+not make it receiptable. Availability is per line, so a good line need not be
+hidden solely because a different line or residual remains in WIP. Workflow
+must reject a `GOOD` line whose value is `UNAVAILABLE` before creating an
+Inventory draft.
+
+The tracking snapshot is recorded by Manufacturing as part of the immutable
+output-report line (columns or a child evidence row keyed by the same
+event/line identity) **before** Workflow calls Inventory. Capture the effective
+Catalog `TrackingPolicy` and the actual produced identity: `BULK` has no
+lot or serial identity; `LOT` carries the lot code and its expiry date when
+required by the tracked item; `SERIAL` carries the complete normalized serial
+list for the base quantity. Do not accept these identities from Workflow as a
+replacement for Manufacturing evidence. Inventory's returned receipt movement
+must be checked against this snapshot; Manufacturing may retain the existing
+`OutputReportReceiptLink` only as the post-receipt result. Missing or
+contradictory tracking evidence is not a successful receiptable projection.
+
+### Value source and allocation semantics
+
+Issue #742's owner decision selects **explicit allocation**, not a deterministic
+quantity or operation driver: material allocations identify the quantity taken
+from each issued source line and Inventory computes its cents from the shared
+source-line stream; labor and overhead are allocated explicitly by
+`ProductionCostAllocation` ID; any residual remains WIP. The read must expose
+the already-accepted outcome of those allocations, not calculate a second cost
+policy:
+
+1. For materials, each output-line allocation identifies the exact Inventory
+   movement/line and quantity. Obtain its allocated amount from Inventory's
+   authoritative shared cumulative stream; Manufacturing must not recalculate
+   source-line cents. The required Inventory public contract and implementation
+   must be integrated first. If unavailable, keep value `UNAVAILABLE` and block
+   the producer slice rather than importing internals or adding a competing
+   cost stream.
+2. For labor and overhead, use the authoritative exact-cent amounts identified
+   by the report's operation-allocation IDs (the IDs are marked/consumed by the
+   existing Workflow contract). Their shares among good, scrap, rework and WIP
+   must be explicitly evidenced; never prorate them by quantity, minutes,
+   output count or a BOM ratio.
+3. A good line's accepted total is the sum of the exact source amounts
+   explicitly assigned to that line. The source amounts assigned across good,
+   scrap, rework and residual WIP must reconcile without lost or duplicated
+   cents. Unassigned cost stays in WIP; the read must not silently spread it to
+   good output. If any amount assigned to a good line is missing, unverified,
+   in another currency or not representable in exact cents, report
+   `UNAVAILABLE` for that line.
+
+The explicit-allocation policy and no-driver choice are settled by the owner in
+#742; this addendum does not reopen them. One lifecycle decision remains
+owner-only before implementation: whether an output report whose value is
+`UNAVAILABLE` is terminal, or may later be valued. Alternatives are (A) keep
+that event permanently unavailable and require a separately authorized
+corrective business event, or (B) publish a new immutable valuation event ID
+that references the report and explicitly supersedes the earlier event. The
+base signature above uses the report ID as the event ID, so option B would
+require a separately versioned event identity and a revised contract. Until the
+owner selects an option, do not mutate a report or make an unavailable event
+receiptable later.
+
+### Errors, authorization and consumer behavior
+
+- The read requires entity access, matching existing `outputReport`; a missing
+  or foreign-entity report / invalid ID raises `IllegalArgumentException`, and
+  lack of entity access raises `SecurityException`.
+- Missing cost evidence is represented by `UNAVAILABLE`, not an exception
+  interpreted as zero. Inconsistent persisted identity/source links or an
+  unavailable required evidence provider fail closed (for example,
+  `IllegalStateException`); the read performs no stock or financial effects.
+- A good line with incomplete tracking evidence is not receiptable. Workflow
+  validates the event, value state, currency, quantities and tracking before
+  drafting; then it verifies the posted movement and persists the actual
+  receipt/movement-line links in its own boundary. A repeated or changed
+  Workflow request remains governed by the event/hash rules in the Logistics
+  proposal; Manufacturing does not write Workflow mappings.
+
+### Proposed implementation slices and estimates
+
+These are planning estimates, not authorization to implement beyond an assigned
+issue; Core coordinates migration order and registration.
+
+1. **Manufacturing allocation and evidence persistence:** append the
+   per-good-line accepted-value availability/value and pre-receipt tracking
+   evidence to the report contract and schema, preserving source IDs and exact
+   allocation conservation. Approximately **300–450 production / 350–500 test
+   lines**. Depends on the integrated Inventory source-cost contract; use the
+   next free Manufacturing migration after Core confirms it.
+2. **Manufacturing public read and regression coverage:** expose the immutable
+   event/line projection with entity isolation, unavailable/zero distinction,
+   reload stability, missing-source and invalid-tracking cases. Approximately
+   **100–200 production / 150–250 test lines**; may be combined with slice 1 if
+   it remains bounded.
+3. **Workflow finished receipt:** consume the accepted event, preflight
+   value/tracking and limits, post and verify Inventory within one transaction,
+   and persist source-to-result links. This is the separate #1053 slice (about
+   **500 production / 500 test lines** per its issue); dispatch only after the
+   Manufacturing and Inventory contracts are integrated and Core coordinates
+   Workflow migration ordering.
+
+This documentation issue adds no code, migration, test or available service;
+the proposed API, value fields, tracking evidence and receipt remain
+**PROPOSED** pending the listed work, the owner-only lifecycle decision and
+the required upstream contract.

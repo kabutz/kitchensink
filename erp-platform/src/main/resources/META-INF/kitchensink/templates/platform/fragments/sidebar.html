@@ -137,13 +137,18 @@
         </a>
       </details>
 
-      <details class="ks-nav-group" th:open="${activeNav == 'risk'}">
+      <details class="ks-nav-group" th:open="${activeNav == 'risk' or activeNav == 'demo-data'}">
         <summary><svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg>
           <span class="ks-nav-label">Management</span></summary>
         <a class="ks-nav-link" th:href="@{/risk}" title="Risk"
            th:classappend="${activeNav == 'risk' ? ' is-active' : ''}"
            th:attr="aria-current=${activeNav == 'risk' ? 'page' : null}">
           <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg><span class="ks-nav-label">Risk</span>
+        </a>
+        <a th:if="${actor.role().name() == 'ADMIN'}" class="ks-nav-link" th:href="@{/demo-data}" title="Demo data"
+           th:classappend="${activeNav == 'demo-data' ? ' is-active' : ''}"
+           th:attr="aria-current=${activeNav == 'demo-data' ? 'page' : null}">
+          <svg aria-hidden="true"><use href="/kitchensink/icons/sprite.svg#reports"></use></svg><span class="ks-nav-label">Demo data</span>
         </a>
       </details>
 

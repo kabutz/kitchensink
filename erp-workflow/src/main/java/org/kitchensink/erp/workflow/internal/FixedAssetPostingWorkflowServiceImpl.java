@@ -6,18 +6,25 @@ import java.math.BigDecimal;
 import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Set;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.assets.api.Asset;
+import org.kitchensink.erp.assets.api.AssetDisposalLedgerFacts;
 import org.kitchensink.erp.assets.api.AssetLedgerPosting;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingEventType;
 import org.kitchensink.erp.assets.api.AssetLedgerPostingRequest;
+import org.kitchensink.erp.assets.api.AssetLedgerStatus;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.assets.api.AssetPostingSource;
 import org.kitchensink.erp.assets.api.AssetPostingSourceStatus;
@@ -33,6 +40,10 @@ import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivable;
+import org.kitchensink.erp.receivables.api.AssetDisposalReceivableStatus;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.workflow.api.AssetDisposalProceedsRequest;
 import org.kitchensink.erp.workflow.api.FixedAssetChargeResult;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingResult;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
@@ -42,15 +53,16 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Capitalizes Payables expense-line allocations into registered assets (decision #29, KS-19-010).
- * <p>Lock order: the shared {@code legal_entity} row, then the Workflow AP-line capacity row, then (inside the
- * owners) Payables, Accounting and Assets. The entity lock is the same first lock that a direct
- * {@code PayablesService.postInvoice} takes, so a direct post either commits before this command reads the invoice
- * (and the command reclassifies only) or waits until this command has committed. The entity lock therefore also
- * serves as the decision's invoice-posting gate; the persisted capacity row bounds the line aggregate.
+ * Coordinates fixed-asset capitalization, charges, and confirmed disposal postings (decision #29).
+ * <p>Every command locks the shared {@code legal_entity} row first. Capitalization then locks its Workflow AP-line
+ * capacity row before consulting Payables and Accounting; the entity lock is also the gate shared with direct
+ * {@code PayablesService.postInvoice} calls. Disposal verifies its source through Assets, creates and posts positive
+ * proceeds through Receivables when needed, then posts its Accounting journal and Assets evidence, all under the same
+ * entity lock. The AP-line capacity row bounds capitalization allocations only.
  */
 public class FixedAssetPostingWorkflowServiceImpl implements FixedAssetPostingWorkflowService {
     static final String SOURCE_TYPE = "FA-CAPITALIZATION";
+    private static final String DISPOSAL_SOURCE_TYPE = "FA-DISPOSAL";
     private static final int MAX_REASON = 240;
 
     private final JdbcTemplate jdbc;
@@ -58,24 +70,27 @@ public class FixedAssetPostingWorkflowServiceImpl implements FixedAssetPostingWo
     private final PayablesService payables;
     private final AccountingService accounting;
     private final AssetService assets;
+    private final ReceivablesService receivables;
     private final Clock clock;
 
-    /** Creates the fixed-asset capitalization coordinator.
+    /** Creates the fixed-asset posting coordinator.
      * @param jdbc shared transaction-aware JDBC access for the entity lock and Workflow-owned rows
      * @param platform entity authorization, functional currency and audit trail
      * @param payables owner of the source invoice and its single AP/tax posting
      * @param accounting sole journal writer and owner of account-role mappings
      * @param assets owner of the asset register and its ledger-posting evidence
+     * @param receivables owner of disposal-proceeds invoices and their posting
      * @param clock source of the commit timestamp
      */
     public FixedAssetPostingWorkflowServiceImpl(JdbcTemplate jdbc, PlatformService platform,
                                                 PayablesService payables, AccountingService accounting,
-                                                AssetService assets, Clock clock) {
+                                                AssetService assets, ReceivablesService receivables, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
         this.payables = Objects.requireNonNull(payables);
         this.accounting = Objects.requireNonNull(accounting);
         this.assets = Objects.requireNonNull(assets);
+        this.receivables = Objects.requireNonNull(receivables);
         this.clock = Objects.requireNonNull(clock);
     }
 
@@ -232,6 +247,355 @@ public class FixedAssetPostingWorkflowServiceImpl implements FixedAssetPostingWo
             throw new IllegalArgumentException("Fixed-asset charge does not exist in the selected legal entity.");
         }
         return result;
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public FixedAssetPostingResult postDisposal(Actor actor, long entityId, long assetId,
+                                                long confirmedDisposalId) {
+        return postDisposalInternal(actor, entityId, assetId, confirmedDisposalId, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public FixedAssetPostingResult postDisposal(Actor actor, long entityId, long assetId,
+                                                long confirmedDisposalId,
+                                                AssetDisposalProceedsRequest proceedsRequest) {
+        return postDisposalInternal(actor, entityId, assetId, confirmedDisposalId, proceedsRequest);
+    }
+
+    private FixedAssetPostingResult postDisposalInternal(Actor actor, long entityId, long assetId,
+                                                         long confirmedDisposalId,
+                                                         AssetDisposalProceedsRequest proceedsRequest) {
+        requireAdministrator(actor);
+        requirePositive(entityId, "Legal entity");
+        requirePositive(assetId, "Asset");
+        requirePositive(confirmedDisposalId, "Confirmed disposal");
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        jdbc.queryForObject("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE", Long.class, entityId);
+
+        AssetPostingSource source = assets.postingSource(actor, entityId, assetId,
+                AssetPostingSourceType.DISPOSAL, confirmedDisposalId);
+        Asset asset = assets.asset(actor, entityId, assetId);
+        validateDisposalSource(entity, asset, source, assetId, confirmedDisposalId);
+        boolean positiveProceeds = source.proceeds().signum() > 0;
+        if (positiveProceeds != (proceedsRequest != null)) {
+            throw new IllegalArgumentException(positiveProceeds
+                    ? "Positive disposal proceeds require a Receivables assertion request."
+                    : "A zero-proceeds disposal must not include a Receivables request.");
+        }
+
+        List<AssetLedgerPosting> history = assets.ledgerPostings(actor, entityId, assetId);
+        DisposalVector vector = disposalVector(entity, asset, source, history);
+        List<AssetLedgerPosting> priorDisposals = history.stream()
+                .filter(posting -> posting.eventType() == AssetLedgerPostingEventType.DISPOSAL).toList();
+        if (priorDisposals.size() > 1) {
+            throw new IllegalStateException("Assets contains multiple disposal postings for one asset.");
+        }
+        if (!priorDisposals.isEmpty()) {
+            AssetLedgerPosting prior = priorDisposals.getFirst();
+            if (!source.accountingSourceType().equals(prior.eventSourceType())
+                    || !source.accountingSourceReference().equals(prior.eventSourceReference())) {
+                throw new IllegalArgumentException("The asset already has disposal evidence for another source.");
+            }
+            return replayDisposal(actor, entity, asset, source, vector, prior, confirmedDisposalId, proceedsRequest);
+        }
+
+        List<JournalLineRequest> journalLines = disposalJournalLines(actor, entity, source, vector);
+        AssetDisposalReceivable receivable = positiveProceeds
+                ? createAndPostDisposalReceivable(actor, entity, source, confirmedDisposalId, proceedsRequest)
+                : null;
+        Long receivableId = receivable == null ? null : receivable.invoiceId();
+        AssetDisposalLedgerFacts facts = vector.ledgerFacts(receivableId);
+
+        long postingId = jdbc.queryForObject("SELECT NEXT VALUE FOR workflow_fa_charge_seq", Long.class);
+        String journalReference = "FAD" + Long.toString(postingId, 36).toUpperCase(Locale.ROOT);
+        long journalId = accounting.postBalanced(actor, entityId, journalReference,
+                source.accountingSourceType(), source.accountingSourceReference(), source.effectiveOn(),
+                "Fixed-asset disposal of asset " + assetId + " from confirmed event " + confirmedDisposalId,
+                journalLines);
+        JournalEntry journal = verifyDisposalJournal(actor, entity, source, journalId);
+
+        AssetLedgerPosting evidence = assets.recordLedgerPosting(actor, entityId, assetId,
+                new AssetLedgerPostingRequest(AssetLedgerPostingEventType.DISPOSAL,
+                        source.accountingSourceType(), source.accountingSourceReference(), postingId, journalId,
+                        receivableId));
+        if (!matchesDisposalEvidence(evidence, entity, asset, source, vector, facts, postingId, journalId)) {
+            throw new IllegalStateException("Assets evidence does not match the confirmed disposal.");
+        }
+        platform.recordAuditEvent(actor, "Workflow posted disposal of asset " + assetId + " for net book value "
+                + vector.netBookValue().toPlainString() + " " + entity.currency() + " with journal " + journalId
+                + (receivable == null ? "." : " and Receivables invoice " + receivable.invoiceId() + "."));
+        return disposalResult(evidence, journal, receivable);
+    }
+
+    private FixedAssetPostingResult replayDisposal(Actor actor, LegalEntity entity, Asset asset,
+                                                   AssetPostingSource source,
+                                                   DisposalVector vector, AssetLedgerPosting prior,
+                                                   long confirmedDisposalId,
+                                                   AssetDisposalProceedsRequest proceedsRequest) {
+        AssetDisposalLedgerFacts priorFacts = prior.disposalFacts();
+        Long receivableId = priorFacts == null ? null : priorFacts.proceedsReceivableId();
+        if (vector.proceeds().signum() > 0 && (receivableId == null || receivableId <= 0)
+                || vector.proceeds().signum() == 0 && receivableId != null) {
+            throw new IllegalStateException("Stored disposal evidence has an invalid Receivables identity.");
+        }
+        AssetDisposalLedgerFacts expectedFacts = vector.ledgerFacts(receivableId);
+        if (!matchesDisposalEvidence(prior, entity, asset, source, vector, expectedFacts,
+                prior.workflowPostingId(), prior.journalId())) {
+            throw new IllegalArgumentException("The confirmed disposal was already posted with different data.");
+        }
+
+        AssetDisposalReceivable receivable = null;
+        if (receivableId == null) {
+            if (proceedsRequest != null) {
+                throw new IllegalArgumentException("A zero-proceeds disposal must not include a Receivables request.");
+            }
+        } else {
+            receivable = receivables.assetDisposalReceivableForDisposal(actor, entity.id(), confirmedDisposalId);
+            if (receivable.invoiceId() != receivableId) {
+                throw new IllegalStateException("Assets disposal evidence identifies a different Receivables invoice.");
+            }
+            verifyDisposalReceivable(entity, source, confirmedDisposalId, proceedsRequest, receivable, true);
+        }
+        JournalEntry journal = verifyDisposalJournal(actor, entity, source, prior.journalId());
+        return disposalResult(prior, journal, receivable);
+    }
+
+    private AssetDisposalReceivable createAndPostDisposalReceivable(Actor actor, LegalEntity entity,
+                                                                    AssetPostingSource source,
+                                                                    long confirmedDisposalId,
+                                                                    AssetDisposalProceedsRequest request) {
+        String reference = disposalReceivableReference(entity.id(), confirmedDisposalId);
+        String sourceKey = disposalReceivableSourceKey(entity.id(), confirmedDisposalId);
+        long invoiceId = receivables.createAssetDisposalReceivable(actor, entity.id(), reference, sourceKey,
+                confirmedDisposalId, request.buyerObligationReference(), request.crmAccountId(), source.proceeds(),
+                source.currency(), source.effectiveOn(), request.taxCategoryCode());
+        AssetDisposalReceivable draft = receivables.assetDisposalReceivableForDisposal(actor, entity.id(),
+                confirmedDisposalId);
+        if (draft.invoiceId() != invoiceId) {
+            throw new IllegalStateException("Receivables returned a different invoice for the confirmed disposal.");
+        }
+        verifyDisposalReceivable(entity, source, confirmedDisposalId, request, draft, false);
+        if (draft.status() != AssetDisposalReceivableStatus.DRAFT) {
+            throw new IllegalStateException("A disposal receivable without matching Assets evidence must be a draft.");
+        }
+
+        receivables.postAssetDisposalReceivable(actor, entity.id(), invoiceId);
+        AssetDisposalReceivable posted = receivables.assetDisposalReceivableForDisposal(actor, entity.id(),
+                confirmedDisposalId);
+        verifyDisposalReceivable(entity, source, confirmedDisposalId, request, posted, true);
+        if (posted.invoiceId() != invoiceId || posted.status() != AssetDisposalReceivableStatus.POSTED) {
+            throw new IllegalStateException("Receivables did not post the confirmed disposal invoice.");
+        }
+        return posted;
+    }
+
+    private void verifyDisposalReceivable(LegalEntity entity, AssetPostingSource source, long confirmedDisposalId,
+                                          AssetDisposalProceedsRequest request, AssetDisposalReceivable receivable,
+                                          boolean posted) {
+        if (request == null || receivable == null || receivable.invoiceId() <= 0
+                || receivable.entityId() != entity.id() || receivable.confirmedDisposalId() != confirmedDisposalId
+                || !disposalReceivableReference(entity.id(), confirmedDisposalId).equals(receivable.reference())
+                || !disposalReceivableSourceKey(entity.id(), confirmedDisposalId).equals(receivable.sourceKey())
+                || receivable.crmAccountId() != request.crmAccountId()
+                || !request.buyerObligationReference().equals(receivable.buyerObligationReference())
+                || !request.taxCategoryCode().equals(receivable.taxCategory())
+                || !entity.currency().equals(receivable.currency())
+                || !source.effectiveOn().equals(receivable.effectiveDate())
+                || !sameAmount(source.proceeds(), receivable.netProceeds())) {
+            throw new IllegalArgumentException("Receivables evidence does not match the confirmed disposal request.");
+        }
+        if (posted) {
+            if (receivable.status() != AssetDisposalReceivableStatus.POSTED
+                    && receivable.status() != AssetDisposalReceivableStatus.PARTIALLY_SETTLED
+                    && receivable.status() != AssetDisposalReceivableStatus.SETTLED) {
+                throw new IllegalStateException("Disposal proceeds require a posted Receivables invoice.");
+            }
+            if (receivable.journalId() == null || receivable.journalId() <= 0) {
+                throw new IllegalStateException("Posted disposal proceeds have no Receivables journal.");
+            }
+        } else if (receivable.status() != AssetDisposalReceivableStatus.DRAFT || receivable.journalId() != null) {
+            throw new IllegalStateException("A new disposal receivable must remain draft until Workflow posts it.");
+        }
+    }
+
+
+    private List<JournalLineRequest> disposalJournalLines(Actor actor, LegalEntity entity, AssetPostingSource source,
+                                                          DisposalVector vector) {
+        List<JournalLineRequest> lines = new ArrayList<>();
+        Set<Long> accountIds = new HashSet<>();
+        String memo = "Asset disposal " + source.accountingSourceReference();
+        addDisposalJournalLine(actor, entity, AccountRole.ACCUMULATED_DEPRECIATION,
+                vector.accumulatedDepreciation(), true, source.costCenterId(), memo, accountIds, lines);
+        addDisposalJournalLine(actor, entity, AccountRole.ACCUMULATED_IMPAIRMENT,
+                vector.accumulatedImpairment(), true, source.costCenterId(), memo, accountIds, lines);
+        addDisposalJournalLine(actor, entity, AccountRole.ASSET_DISPOSAL_CLEARING,
+                vector.proceeds(), true, source.costCenterId(), memo, accountIds, lines);
+        addDisposalJournalLine(actor, entity, AccountRole.ASSET_DISPOSAL_LOSS,
+                vector.loss(), true, source.costCenterId(), memo, accountIds, lines);
+        addDisposalJournalLine(actor, entity, AccountRole.FIXED_ASSET_COST,
+                vector.costAmount(), false, source.costCenterId(), memo, accountIds, lines);
+        addDisposalJournalLine(actor, entity, AccountRole.ASSET_DISPOSAL_GAIN,
+                vector.gain(), false, source.costCenterId(), memo, accountIds, lines);
+        return List.copyOf(lines);
+    }
+
+    private void addDisposalJournalLine(Actor actor, LegalEntity entity, AccountRole role, BigDecimal amount,
+                                        boolean debit, Long costCenterId, String memo, Set<Long> accountIds,
+                                        List<JournalLineRequest> lines) {
+        if (amount.signum() == 0) {
+            return;
+        }
+        AccountingAccount account = accounting.requireMappedAccount(actor, entity.id(), role);
+        if (account.entityId() != entity.id() || !accountIds.add(account.id())) {
+            throw new IllegalStateException("Disposal journal roles require distinct active same-entity accounts.");
+        }
+        lines.add(new JournalLineRequest(account.id(), debit ? amount : BigDecimal.ZERO,
+                debit ? BigDecimal.ZERO : amount, costCenterId, memo));
+    }
+
+    private JournalEntry verifyDisposalJournal(Actor actor, LegalEntity entity, AssetPostingSource source,
+                                               long journalId) {
+        JournalEntry journal = accounting.journal(actor, entity.id(), journalId);
+        BigDecimal debits = journal.lines().stream().map(line -> line.debit()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal credits = journal.lines().stream().map(line -> line.credit()).reduce(BigDecimal.ZERO, BigDecimal::add);
+        if (journal.id() != journalId || journal.entityId() != entity.id() || journal.status() != JournalStatus.POSTED
+                || !entity.currency().equals(journal.currency()) || !source.effectiveOn().equals(journal.journalDate())
+                || !source.accountingSourceType().equals(journal.sourceType())
+                || !source.accountingSourceReference().equals(journal.sourceReference())
+                || journal.reference() == null || journal.reference().isBlank() || journal.lines().isEmpty()
+                || debits.compareTo(credits) != 0) {
+            throw new IllegalStateException("Accounting journal does not match the confirmed disposal.");
+        }
+        return journal;
+    }
+
+    private boolean matchesDisposalEvidence(AssetLedgerPosting evidence, LegalEntity entity, Asset asset,
+                                            AssetPostingSource source, DisposalVector vector,
+                                            AssetDisposalLedgerFacts facts, long postingId, long journalId) {
+        return evidence != null && evidence.entityId() == entity.id() && evidence.assetId() == asset.id()
+                && evidence.eventType() == AssetLedgerPostingEventType.DISPOSAL
+                && DISPOSAL_SOURCE_TYPE.equals(evidence.eventSourceType())
+                && source.accountingSourceReference().equals(evidence.eventSourceReference())
+                && evidence.workflowPostingId() == postingId && evidence.journalId() == journalId
+                && sameAmount(evidence.eventAmount(), vector.netBookValue())
+                && entity.currency().equals(evidence.currency())
+                && source.effectiveOn().equals(evidence.effectiveOn())
+                && source.accountingSourceType().equals(evidence.accountingSourceType())
+                && source.accountingSourceReference().equals(evidence.accountingSourceReference())
+                && vector.matches(evidence.disposalFacts(), facts.proceedsReceivableId());
+    }
+
+    private static FixedAssetPostingResult disposalResult(AssetLedgerPosting evidence, JournalEntry journal,
+                                                           AssetDisposalReceivable receivable) {
+        return new FixedAssetPostingResult(evidence.workflowPostingId(), evidence.entityId(), evidence.assetId(),
+                receivable == null ? 0 : receivable.invoiceId(), 0, evidence.eventAmount(), evidence.currency(),
+                evidence.effectiveOn(), receivable == null ? null : receivable.buyerObligationReference(),
+                evidence.accountingSourceType(), evidence.accountingSourceReference(),
+                receivable == null ? 0 : receivable.journalId(), receivable != null, evidence.journalId(),
+                journal.reference(), evidence.id(), evidence.recordedBy(), evidence.recordedAt());
+    }
+
+    private DisposalVector disposalVector(LegalEntity entity, Asset asset, AssetPostingSource source,
+                                          List<AssetLedgerPosting> history) {
+        BigDecimal depreciation = new BigDecimal("0.00");
+        BigDecimal impairment = new BigDecimal("0.00");
+        for (AssetLedgerPosting posting : history) {
+            if (posting.eventType() != AssetLedgerPostingEventType.DEPRECIATION
+                    && posting.eventType() != AssetLedgerPostingEventType.IMPAIRMENT) {
+                continue;
+            }
+            if (posting.effectiveOn() == null) {
+                throw new IllegalStateException("Asset contra evidence has no effective date.");
+            }
+            if (posting.effectiveOn().isAfter(source.effectiveOn())) {
+                continue;
+            }
+            String expectedSourceType = posting.eventType() == AssetLedgerPostingEventType.DEPRECIATION
+                    ? "FA-DEPRECIATION" : "FA-IMPAIRMENT";
+            if (posting.entityId() != entity.id() || posting.assetId() != asset.id()
+                    || posting.eventAmount() == null || posting.eventAmount().signum() <= 0
+                    || !entity.currency().equals(posting.currency())
+                    || !expectedSourceType.equals(posting.eventSourceType())
+                    || !expectedSourceType.equals(posting.accountingSourceType())
+                    || !posting.eventSourceReference().equals(posting.accountingSourceReference())) {
+                throw new IllegalStateException("Asset contra evidence is inconsistent with its owner or source.");
+            }
+            if (posting.eventType() == AssetLedgerPostingEventType.DEPRECIATION) {
+                depreciation = depreciation.add(posting.eventAmount());
+            } else {
+                impairment = impairment.add(posting.eventAmount());
+            }
+        }
+        BigDecimal cost = asset.costAmount();
+        BigDecimal netBookValue = cost.subtract(depreciation).subtract(impairment);
+        BigDecimal difference = source.proceeds().subtract(netBookValue);
+        if (cost.signum() <= 0 || depreciation.signum() < 0 || impairment.signum() < 0
+                || netBookValue.signum() < 0 || !sameAmount(source.carryingValue(), netBookValue)
+                || !sameAmount(source.estimatedGainLoss(), difference)) {
+            throw new IllegalStateException("Confirmed disposal facts do not match posted asset evidence.");
+        }
+        BigDecimal gain = difference.signum() > 0 ? difference : new BigDecimal("0.00");
+        BigDecimal loss = difference.signum() < 0 ? difference.negate() : new BigDecimal("0.00");
+        return new DisposalVector(cost, depreciation, impairment, source.proceeds(), gain, loss, netBookValue);
+    }
+
+    private static void validateDisposalSource(LegalEntity entity, Asset asset, AssetPostingSource source,
+                                               long assetId, long confirmedDisposalId) {
+        String expectedReference = "ASSET:" + assetId + ":DISPOSAL:" + confirmedDisposalId;
+        if (source == null || asset.entityId() != entity.id() || asset.id() != assetId
+                || asset.status() != AssetStatus.DISPOSED
+                || (asset.ledgerStatus() != AssetLedgerStatus.POSTED
+                    && asset.ledgerStatus() != AssetLedgerStatus.DISPOSAL_POSTED)
+                || !entity.currency().equals(asset.currency()) || !entity.currency().equals(source.currency())
+                || source.entityId() != entity.id()
+                || source.assetId() != assetId || source.eventType() != AssetPostingSourceType.DISPOSAL
+                || source.eventId() != confirmedDisposalId
+                || source.status() != AssetPostingSourceStatus.CONFIRMED_NOT_POSTED
+                || !DISPOSAL_SOURCE_TYPE.equals(source.accountingSourceType())
+                || !expectedReference.equals(source.accountingSourceReference())
+                || source.effectiveOn() == null || !source.effectiveOn().equals(asset.disposedOn())
+                || source.carryingValue() == null || source.proceeds() == null || source.proceeds().signum() < 0
+                || source.estimatedGainLoss() == null || asset.disposalProceeds() == null
+                || !sameAmount(source.proceeds(), asset.disposalProceeds())) {
+            throw new IllegalArgumentException("Confirmed disposal source does not match the selected entity and asset.");
+        }
+    }
+
+    private static String disposalReceivableReference(long entityId, long confirmedDisposalId) {
+        return "D" + entityId + "-" + confirmedDisposalId;
+    }
+
+    private static String disposalReceivableSourceKey(long entityId, long confirmedDisposalId) {
+        return "AD-" + entityId + "-" + confirmedDisposalId;
+    }
+
+    private static boolean sameAmount(BigDecimal first, BigDecimal second) {
+        return first != null && second != null && first.compareTo(second) == 0;
+    }
+
+    private record DisposalVector(BigDecimal costAmount, BigDecimal accumulatedDepreciation,
+                                  BigDecimal accumulatedImpairment, BigDecimal proceeds, BigDecimal gain,
+                                  BigDecimal loss, BigDecimal netBookValue) {
+        private AssetDisposalLedgerFacts ledgerFacts(Long receivableId) {
+            if ((proceeds.signum() > 0 && (receivableId == null || receivableId <= 0))
+                    || (proceeds.signum() == 0 && receivableId != null)) {
+                throw new IllegalArgumentException("Positive proceeds require a Receivables ID; zero proceeds require none.");
+            }
+            return new AssetDisposalLedgerFacts(costAmount, accumulatedDepreciation, accumulatedImpairment,
+                    proceeds, gain, loss, receivableId);
+        }
+
+        private boolean matches(AssetDisposalLedgerFacts facts, Long receivableId) {
+            return facts != null && sameAmount(costAmount, facts.costAmount())
+                    && sameAmount(accumulatedDepreciation, facts.accumulatedDepreciation())
+                    && sameAmount(accumulatedImpairment, facts.accumulatedImpairment())
+                    && sameAmount(proceeds, facts.proceeds()) && sameAmount(gain, facts.gain())
+                    && sameAmount(loss, facts.loss()) && Objects.equals(receivableId, facts.proceedsReceivableId());
+        }
     }
 
     /**
