@@ -7,9 +7,11 @@ import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.text.DecimalFormatSymbols;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import org.kitchensink.erp.inventory.api.InventoryCategoryValue;
 
 /** Builds immutable, server-scaled presentation data for the local SVG chart fragments. */
 public final class ChartPresentation {
@@ -21,6 +23,8 @@ public final class ChartPresentation {
     private static final double TREND_ROW_HEIGHT = 105;
     private static final double BAR_TRACK_X = 185;
     private static final double BAR_TRACK_WIDTH = 330;
+    private static final int MAX_INVENTORY_CATEGORIES = 5;
+    private static final List<String> INVENTORY_CATEGORY_TONES = List.of("blue", "teal", "green", "amber", "purple");
     private static final double DONUT_RADIUS = 70;
     private static final double DONUT_CIRCUMFERENCE = 2 * Math.PI * DONUT_RADIUS;
 
@@ -216,6 +220,35 @@ public final class ChartPresentation {
         int height = (int) Math.ceil(TREND_TOP + (source.size() - 1) * TREND_ROW_HEIGHT
                 + TREND_PLOT_HEIGHT + 48);
         return new TrendChart(id, title, description, height, false, "", labels, List.copyOf(series), List.copyOf(rows));
+    }
+
+    /**
+     * Selects the five largest exact inventory categories and groups the remainder for dashboard display.
+     * @param id safe unique HTML id prefix
+     * @param title accessible chart title
+     * @param unit value unit shown by the chart and table
+     * @param exactValues complete FIFO category values from Inventory
+     * @return ranked category bars with an exact Other total when more than five categories exist
+     */
+    public static CategoryBars inventoryCategories(String id, String title, String unit,
+                                                   List<InventoryCategoryValue> exactValues) {
+        List<InventoryCategoryValue> ranked = exactValues.stream()
+                .sorted(Comparator.comparing(InventoryCategoryValue::value).reversed()
+                        .thenComparing(InventoryCategoryValue::categoryCode))
+                .toList();
+        int visibleCount = Math.min(MAX_INVENTORY_CATEGORIES, ranked.size());
+        List<CategoryInput> inputs = new ArrayList<>();
+        for (int index = 0; index < visibleCount; index++) {
+            InventoryCategoryValue category = ranked.get(index);
+            inputs.add(new CategoryInput(category.categoryName(), category.value(),
+                    INVENTORY_CATEGORY_TONES.get(index)));
+        }
+        if (ranked.size() > visibleCount) {
+            BigDecimal otherValue = ranked.stream().skip(visibleCount).map(InventoryCategoryValue::value)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            inputs.add(new CategoryInput("Other", otherValue, "neutral"));
+        }
+        return categories(id, title, unit, inputs);
     }
 
     /**
