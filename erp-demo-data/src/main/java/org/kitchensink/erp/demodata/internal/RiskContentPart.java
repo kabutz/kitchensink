@@ -173,11 +173,17 @@ public final class RiskContentPart implements DemoPart {
     }
 
     private CrmAccount account(Actor actor, long entityId, String reference, boolean supplier) {
-        return crm.searchAccounts(actor, entityId, reference, 0, 100).entries().stream()
-                .filter(candidate -> candidate.reference().equals(reference))
-                .filter(candidate -> supplier ? candidate.supplierIdentifier() != null
-                        : candidate.customerIdentifier() != null)
-                .findFirst().orElseThrow(() -> new IllegalStateException("Demo account is missing: " + reference));
+        for (int pageNumber = 0; ; pageNumber++) {
+            var page = crm.searchAccounts(actor, entityId, reference, pageNumber, 100);
+            var matches = page.entries().stream()
+                    .filter(candidate -> candidate.reference().equals(reference))
+                    .filter(candidate -> supplier ? candidate.supplierIdentifier() != null
+                            : candidate.customerIdentifier() != null)
+                    .findFirst();
+            if (matches.isPresent()) return matches.get();
+            if (!page.hasNext()) break;
+        }
+        throw new IllegalStateException("Demo account is missing: " + reference);
     }
 
     private SupplierCatalogItem supplierItem(Actor actor, long entityId, long supplierId) {
