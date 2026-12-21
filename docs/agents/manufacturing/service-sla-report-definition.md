@@ -4,7 +4,7 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REC-373 / issue #1223, under #218.
-- **Status:** **PROPOSED, documentation only.** This defines a report contract; no source query, Reporting API, route, or persisted report is added here.
+- **Status:** **PROPOSED** for the end-to-end report. Issue #1297 adds the Service-owned SLA population query; the Reporting API, route, and persisted report remain unimplemented.
 - **Evidence baseline:** `origin/master` `34e884c63fdd4d64c9818bea6ba155b4c587ae9a`.
 - **Scope:** One entity-scoped Service SLA report, using public owner-module APIs only. It does not change Service ticket lifecycle or SLA agreements.
 
@@ -31,7 +31,7 @@ resolution. `slaStatus` also has no ticket-state or stop-time input: evaluating
 a completed ticket at a later time continues to count business time after its
 completion.
 
-The existing population reads are insufficient for a report:
+The earlier population reads were insufficient for a report:
 
 - `searchTickets` supports literal text and current-state filters with bounded
   pages; it has no opening-date filter or aggregate result.
@@ -41,14 +41,18 @@ The existing population reads are insufficient for a report:
   `searchTickets` pages and calling it per ticket would make Reporting
   responsible for pagination, a large N+1 read, and a potentially inconsistent
   population.
+- `ServiceTicketService.slaBacklog` supplies the Service-owned aggregate read
+  for an entity, half-open opening-instant interval, and one measurement
+  instant. It returns eligible and breached counts with the interval,
+  measurement instant, and source snapshot time; it exposes no ticket details.
 - `ReportingService` currently has no Service-backed SLA query. Its module
   descriptor and POM do not depend on `erp-service`.
 
 Service owns the ticket, history, target and calendar evidence. Platform owns
 the legal entity and its reporting time zone. The architecture permits
 Reporting to depend directly on Service; Service must not depend on Reporting.
-The root application already includes the Service module, but no SLA report
-population or aggregate is currently exposed. Do not query `service_*` tables
+The root application already includes the Service module. The new aggregate is
+source evidence only, not a finished report. Do not query `service_*` tables
 from Reporting or infer SLA values from CRM, Inventory, billable-work, or
 financial data.
 
@@ -86,11 +90,12 @@ resolution performance score.
    calendar snapshot. A missing or inconsistent required ticket snapshot is a
    source-integrity error, not a reason to silently omit that ticket.
 
-Service must read membership, current states, and SLA evidence as one consistent
-source snapshot and return its snapshot time with the source result. Reporting
-must not join separate ticket-page and status calls and label them as one
-instant. This is a Service-owned consistency boundary; the proposal does not
-claim an atomic snapshot spanning separate owner APIs.
+`ServiceTicketService.slaBacklog` reads membership, current states, and SLA
+evidence in one repeatable-read Service transaction and returns its
+`sourceSnapshotAt` with the aggregate. Reporting must not join separate
+ticket-page and status calls and label them as one instant. This remains a
+Service-owned consistency boundary; the proposal does not claim an atomic
+snapshot spanning separate owner APIs.
 
 ### Measures, denominator, and zero data
 
@@ -137,19 +142,17 @@ breached; the existing `ServiceSlaCalculatorTest` covers that boundary.
 
 ## Required owner-module reads
 
-| Owner | Existing public source | Missing read for this report |
+| Owner | Existing public source | Contract or remaining work |
 | --- | --- | --- |
-| Service | `ServiceTicketService.ticket`, `searchTickets`, `ticketCountsByState`, and `slaStatus`; immutable ticket, SLA/calendar snapshots, and history | One entity-authorized, date-filtered SLA population snapshot at a single `generatedAt`, with the active-state eligibility and per-ticket evaluation applied by Service. Return only aggregate counts (or a bounded minimal row contract if a future drilldown is explicitly accepted), plus the interval, measurement instant, and consistent source snapshot time. It must not expose customer/work-note fields or require one public call per ticket. No new schema is implied. |
+| Service | `ServiceTicketService.ticket`, `searchTickets`, `ticketCountsByState`, `slaStatus`, and `slaBacklog`; immutable ticket, SLA/calendar snapshots, and history | Issue #1297 provides the entity-authorized, date-filtered aggregate at one measurement instant. It returns eligible/breached counts, interval, measurement instant, and source snapshot time only; it exposes no customer/work-note fields and requires no new schema. |
 | Platform | `PlatformService.legalEntity(actor, entityId)` | Already supplies entity access and the time zone used to interpret inclusive report dates. Resolve it once and include the resolved zone in the result. No new producer read is currently missing. |
 | Reporting | `ReportingService` and existing entity-scoped report patterns | Add a read-only report API that validates dates, obtains the entity zone and Service snapshot through public APIs, and returns the definition above. Add the direct Service Maven/JPMS edge and wiring in Reporting; do not add a reverse edge or query foreign tables. |
 
-Prefer one Service-owned aggregate source operation over a Reporting loop over
-ticket pages. Its contract should accept exact opening instants and the common
-measurement instant (or accept local dates plus the resolved zone), enforce
-entity authorization, and read the complete qualifying population in one
-Service-owned read operation. The aggregate should include the denominator and
-breach count so the returned result can be checked for `0 <= B <= N`; Reporting
-owns report presentation, not Service tables. A small illustrative shape is:
+The Service-owned aggregate operation accepts exact opening instants and the
+common measurement instant, enforces entity authorization, and reads the
+complete qualifying population in one transaction. It includes the denominator
+and breach count so the returned result can be checked for `0 <= B <= N`;
+Reporting owns report presentation, not Service tables. Its public contract is:
 
 ```java
 ServiceSlaBacklogSnapshot slaBacklog(
@@ -157,10 +160,10 @@ ServiceSlaBacklogSnapshot slaBacklog(
     Instant openedAtBeforeExclusive, Instant measuredAt);
 ```
 
-This name and signature are proposals only. Service remains authoritative for
-the source read and SLA evaluation; Reporting remains the report-facing
-consumer. No Catalog, CRM, Inventory, Workforce, Finance, or Workflow producer
-is needed for the defined measure.
+Service exposes this signature through `ServiceTicketService.slaBacklog`.
+Service remains authoritative for the source read and SLA evaluation;
+Reporting remains the report-facing consumer. No Catalog, CRM, Inventory,
+Workforce, Finance, or Workflow producer is needed for the defined measure.
 
 ## Owner decisions required before implementation
 
@@ -181,13 +184,13 @@ reinterpret this open-backlog measure.
 
 ## Bounded implementation slices and estimates
 
-Estimates are for a later implementation assignment, not work authorized by
-this proposal. Production and test lines are estimated separately; no
-migration is expected for a read-only snapshot.
+The remaining estimates are for later implementation slices; issue #1297 has
+completed the Service producer read. Production and test lines are estimated
+separately; no migration is expected for a read-only snapshot.
 
 | Slice | Owning module / boundary | Estimated production LOC | Estimated test LOC | Required evidence |
 | --- | --- | ---: | ---: | --- |
-| 1. Service SLA population snapshot | Service API and implementation; entity/date-filtered source read, common measurement instant, minimal aggregate and source validation | 110–170 | 170–260 | Active/terminal state inclusion, inclusive/exclusive instant boundaries, entity denial, same-instant evaluation, boundary/holiday/DST preservation, zero population, malformed source evidence and persistence reload. |
+| 1. **Implemented by #1297 — Service SLA population snapshot** | Service API and implementation; entity/date-filtered source read, common measurement instant, minimal aggregate and source validation | 110–170 | 170–260 | Database-backed coverage includes active/terminal states, exact interval/measurement boundaries, entity isolation, saved timezone/holiday evidence, zero population, malformed source evidence and persistence reload. Existing calculator tests retain boundary/holiday/DST coverage. |
 | 2. Reporting contract and calculation | Reporting API, DTO, service implementation, POM/JPMS edge and Spring wiring | 130–210 | 190–300 | Exact numerator/denominator, percentage rounding, `NO_ELIGIBLE_TICKETS`, date-zone conversion, source error propagation, entity isolation, no customer data and JPMS wiring. |
 | 3. Read-only report experience | Reporting route/template, printable output and safe CSV export | 120–200 | 160–260 | Date validation, administrator authorization, empty state, table/print/CSV agreement, CSV escaping, and no ticket-level detail or state-changing action. |
 
@@ -202,11 +205,12 @@ or cross-module write effect is involved.
 
 ## Verification boundary
 
-This is a documentation-only proposal. The existing per-ticket SLA calculator
-and Service APIs are source evidence, not an implemented report. The focused
-SLA calculator tests already cover strict target equality, holidays, weekends,
-calendar-zone daylight-saving changes, and invalid intervals. No tests or
-application checks are claimed for a population query or Reporting integration
-until those are implemented. Parent issue #218 remains blocked for its other
-unscoped departmental reports; this proposal alone does not complete or unblock
-that broader issue.
+This remains a proposal for the end-to-end report; it does not add the Reporting
+API, route, or persisted report. Issue #1297 implements and tests the Service
+population query. The focused SLA calculator tests cover strict target
+equality, holidays, weekends, calendar-zone daylight-saving changes, and
+invalid intervals; the new database-backed population tests cover the producer
+read. No tests or application checks are claimed for Reporting integration
+until that slice is implemented. Parent issue #218 remains blocked for its
+other unscoped departmental reports; this proposal alone does not complete or
+unblock that broader issue.
