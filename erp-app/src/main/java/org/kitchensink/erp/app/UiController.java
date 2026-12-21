@@ -32,6 +32,9 @@ import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketStateCount;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.Resource;
@@ -62,10 +65,15 @@ public class UiController {
             SalesOrderStatus.PARTIALLY_RESERVED,
             SalesOrderStatus.READY_TO_FULFILL,
             SalesOrderStatus.PARTIALLY_FULFILLED);
+    private static final Set<ServiceTicketState> OPEN_SERVICE_TICKET_STATES = Set.of(
+            ServiceTicketState.OPEN,
+            ServiceTicketState.IN_PROGRESS,
+            ServiceTicketState.WAITING_FOR_PARTS);
 
     private final PlatformService platform;
     private final AccountingService accounting;
     private final SalesService sales;
+    private final ServiceTicketService serviceTickets;
     private final InventoryService inventory;
     private final ReceivablesService receivables;
     private final ReportingService reporting;
@@ -76,17 +84,19 @@ public class UiController {
      * @param platform public platform services for the active local persona and entity
      * @param accounting public entity-scoped ledger queries
      * @param sales public entity-scoped sales-order queries
+     * @param serviceTickets public entity-scoped service ticket counts
      * @param inventory public entity-scoped inventory valuation query
      * @param receivables public entity-scoped aging query
      * @param reporting public entity-scoped financial reporting query
      * @param correspondingSourceUrl URL to the source corresponding to this deployment, or blank
      */
     public UiController(PlatformService platform, AccountingService accounting, SalesService sales,
-            InventoryService inventory, ReceivablesService receivables, ReportingService reporting,
-            @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
+            ServiceTicketService serviceTickets, InventoryService inventory, ReceivablesService receivables,
+            ReportingService reporting, @Value("${erp.license.corresponding-source-url:}") String correspondingSourceUrl) {
         this.platform = platform;
         this.accounting = accounting;
         this.sales = sales;
+        this.serviceTickets = serviceTickets;
         this.inventory = inventory;
         this.receivables = receivables;
         this.reporting = reporting;
@@ -159,11 +169,12 @@ public class UiController {
         List<String> notAuthorized = new ArrayList<>();
         addRevenueYtd(context, asOf, kpis, notReported, notAuthorized);
         addOpenOrders(context, kpis, notAuthorized);
+        addServiceTickets(context, kpis, notAuthorized);
         addInventoryValue(context, kpis, notAuthorized);
         ChartPresentation.CategoryBars inventoryCategories = addInventoryCategories(context, notAuthorized);
         ChartPresentation.AgingDonut agingChart = addAgingReceivables(context, asOf, kpis, notAuthorized);
         ChartPresentation.TrendChart salesTrend = addSalesTrend(context, asOf, trendPeriod, notAuthorized);
-        notReported.addAll(List.of("Purchase Pipeline", "Service Tickets", "Risk Alerts"));
+        notReported.addAll(List.of("Purchase Pipeline", "Risk Alerts"));
         return new DashboardMetrics(List.copyOf(kpis), String.join(", ", notReported),
                 String.join(", ", notAuthorized), agingChart, salesTrend, inventoryCategories);
     }
@@ -218,6 +229,19 @@ public class UiController {
                     "Includes orders on credit hold · No comparison available", "/sales", null));
         } catch (SecurityException ex) {
             notAuthorized.add("Open Orders");
+        }
+    }
+
+    private void addServiceTickets(ShellContext context, List<DashboardKpi> kpis, List<String> notAuthorized) {
+        try {
+            long total = serviceTickets.ticketCountsByState(context.actor(), context.selectedEntity().id()).stream()
+                    .filter(stateCount -> OPEN_SERVICE_TICKET_STATES.contains(stateCount.state()))
+                    .mapToLong(ServiceTicketStateCount::count)
+                    .sum();
+            kpis.add(new DashboardKpi("Service Tickets", "service", "teal", Long.toString(total), null, null,
+                    null, "/service/tickets", null));
+        } catch (SecurityException ex) {
+            notAuthorized.add("Service Tickets");
         }
     }
 
