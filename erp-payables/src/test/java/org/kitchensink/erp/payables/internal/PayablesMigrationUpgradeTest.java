@@ -19,7 +19,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 
-/** Verifies legacy proposal rows and constraints survive the additive V12005 upgrade. */
+/** Verifies legacy proposal rows and constraints survive additive V12005 and V12006 upgrades. */
 class PayablesMigrationUpgradeTest {
     private static final String[] MIGRATION_LOCATIONS = {
             "classpath:META-INF/kitchensink/db/migration",
@@ -36,7 +36,7 @@ class PayablesMigrationUpgradeTest {
     Path directory;
 
     @Test
-    void v12005PreservesLegacyProposalDataAndStatusConstraints() {
+    void v12005AndV12006PreserveLegacyProposalDataAndStatusConstraints() {
         String databasePath = directory.resolve("payables-upgrade").toAbsolutePath().toString();
         String databaseUrl = "jdbc:h2:file:" + databasePath;
         DriverManagerDataSource dataSource = new DriverManagerDataSource(databaseUrl, "sa", "");
@@ -54,12 +54,15 @@ class PayablesMigrationUpgradeTest {
         int sourceMigrationCount = source.info().applied().length;
 
         Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
-        assertEquals(1, upgrade.info().pending().length);
+        var pending = upgrade.info().pending();
+        assertEquals(2, pending.length);
+        assertEquals("12005", pending[0].getVersion().getVersion());
+        assertEquals("12006", pending[1].getVersion().getVersion());
         upgrade.migrate();
         upgrade.validate();
 
         assertEquals(0, upgrade.info().pending().length);
-        assertEquals(sourceMigrationCount + 1, upgrade.info().applied().length);
+        assertEquals(sourceMigrationCount + pending.length, upgrade.info().applied().length);
         assertTrue(upgrade.info().applied().length > sourceMigrationCount);
         assertEquals(legacyRows, legacyProposals(jdbc, entityId));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
@@ -68,6 +71,9 @@ class PayablesMigrationUpgradeTest {
                 + "WHERE table_name = 'PAYABLES_PAYMENT_PROPOSAL_REVERSAL'", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.tables "
                 + "WHERE table_name = 'PAYABLES_INVOICE_RECEIPT_ALLOCATION'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM information_schema.columns "
+                + "WHERE table_name = 'PAYABLES_CREDIT_LINE' AND column_name = 'SUPPLIER_RETURN_ID'",
+                Integer.class));
 
         assertThrows(DataIntegrityViolationException.class,
                 () -> jdbc.update("UPDATE payables_payment_proposal SET status = 'REVERSED' "
