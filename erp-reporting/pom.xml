@@ -21,6 +21,7 @@
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-sales</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-workforce</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-service</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-manufacturing</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-procurement</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-payables</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.springframework.boot</groupId><artifactId>spring-boot-autoconfigure</artifactId></dependency>

@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
 import org.kitchensink.erp.platform.api.NavigationAvailability;
@@ -37,6 +38,7 @@ public class ReportingAutoConfiguration {
      * @param risk inventory owner queries
      * @param projects project owner queries
      * @param workforce entity-wide utilization source and employee detail pages
+     * @param manufacturing Manufacturing output-yield source snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
      * @param serviceTickets Service-owned aggregate SLA source
@@ -48,9 +50,10 @@ public class ReportingAutoConfiguration {
     @Bean
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
             RiskService risk, ProjectsService projects, WorkforceService workforce,
+            WorkOrderProductionService manufacturing,
             QuotationService quotations, SalesService sales, ServiceTicketService serviceTickets,
             ProcurementService procurement, PayablesService payables, @Qualifier("reportingClock") Clock clock) {
-        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, serviceTickets,
+        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, serviceTickets,
                 quotations, sales, procurement, payables, clock);
     }
 

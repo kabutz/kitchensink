@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -39,6 +40,11 @@ class ReportingTestSupportConfiguration {
     @Primary
     ServiceTicketService reportingTestServiceTicketService() {
         return mock(ServiceTicketService.class);
+    }
+
+    @Bean
+    WorkOrderProductionService reportingTestWorkOrderProductionService() {
+        return mock(WorkOrderProductionService.class);
     }
 
     @Bean
