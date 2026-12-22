@@ -357,6 +357,41 @@ public interface FulfillmentService {
     FulfillmentPage<FulfillmentReturn> searchReturns(Actor actor, long entityId, String text,
                                                      String status, int page, int size);
 
+    /** Opens an entity-scoped snapshot of physical return receipts in a received-time interval.
+     * The opaque token binds the interval, cutoff and receipt/history high-water marks so later receipts
+     * and lifecycle changes cannot shift or rewrite its pages.
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity
+     * @param startsAtInclusive inclusive lower bound for physical receipt time
+     * @param endsAtExclusive exclusive upper bound for physical receipt time
+     * @param asOf inclusive cutoff for receipt and lifecycle evidence visible in the snapshot
+     * @return immutable snapshot metadata and opaque paging token
+     * @throws IllegalArgumentException if the bounds are invalid
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    FulfillmentReceivedReturnSnapshot openReceivedReturnCohortSnapshot(Actor actor, long entityId,
+                                                                        Instant startsAtInclusive,
+                                                                        Instant endsAtExclusive,
+                                                                        Instant asOf);
+
+    /** Reads one deterministic page of physically received returns from an opened cohort snapshot.
+     * Lines carry only physical quantities and their exact Sales order, authorization and Sales-line
+     * identities; this read does not imply a financial credit or revenue reversal.
+     * @param actor persona with read access to the entity
+     * @param entityId owning legal entity, equal to the snapshot token's entity
+     * @param snapshotToken token returned by {@link #openReceivedReturnCohortSnapshot(Actor, long, Instant,
+     *        Instant, Instant)}
+     * @param page zero-based page from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return immutable page with receipt count, snapshot metadata and completeness
+     * @throws IllegalArgumentException for invalid page bounds or malformed/foreign token
+     * @throws SecurityException if the actor cannot read this entity
+     * @throws IllegalStateException if a receipt has inconsistent persisted history or lines
+     */
+    FulfillmentReceivedReturnCohortPage searchReceivedReturnCohort(Actor actor, long entityId,
+                                                                    String snapshotToken,
+                                                                    int page, int size);
+
     /** Records a one-time inspection; DAMAGED goods remain unavailable in quarantine.
      * @param actor current persona
      * @param entityId owning legal entity

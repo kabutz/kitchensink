@@ -10,12 +10,12 @@ content comes from #831; receipt-matched supplier invoices and payments come fro
 
 ## Sizes and end date
 
-| Size | Loadable | Products | Customers | Suppliers | Employees |
-| --- | --- | ---: | ---: | ---: | ---: |
-| Small (default) | yes | 1,200 | 800 | 60 | 30 |
-| Medium | yes | 4,000 | 2,500 | 200 | 100 |
-| Big | configured only | 12,000 | 8,000 | 600 | 300 |
-| Huge | configured only | 60,000 | 40,000 | 3,000 | 1,500 |
+| Size | Loadable | Products | Customers | Suppliers | Employees | Fixed assets |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Small (default) | yes | 1,200 | 800 | 60 | 30 | 50 |
+| Medium | yes | 4,000 | 2,500 | 200 | 100 | 250 |
+| Big | configured only | 12,000 | 8,000 | 600 | 300 | 1,000 |
+| Huge | configured only | 60,000 | 40,000 | 3,000 | 1,500 | 5,000 |
 
 `DemoProfile.targets()` holds all target counts of the REQ-0002 table (totals over the
 three companies; `DemoTargets.share` splits them). Standard and Large no longer exist.
@@ -123,6 +123,25 @@ receipt per entity and settles that one invoice; Small and Medium leave half
 their purchase invoices open. The part adds actual invoice and payment counts
 to the manifest and progress summary.
 
+`FixedAssetHistoryPart` runs at orders 460–462, after supplier settlement and
+before Risk content. Each company receives its deterministic share of the
+profile's fixed-asset target. The part registers and activates fictional assets
+against the existing Catalog equipment SKU; each asset's approved Payables
+expense invoice is capitalized by `FixedAssetPostingWorkflowService`, which
+posts both the AP invoice and fixed-asset reclassification atomically. No
+Inventory movement or stock cost is created by an asset acquisition.
+
+Acquisition dates are spread over complete calendar months in the selected
+24-month history window. Each asset uses straight-line depreciation over 60
+months with a 10% residual value. Every complete in-service month through the
+last complete month at or before `endDate` receives an approved Assets preview
+and a Workflow journal posting. The first asset per entity also receives one
+mid-history impairment preview/posting. The part checks zero variance between
+posted asset evidence and the mapped cost, accumulated depreciation, impairment,
+and net carrying-value accounts before committing. Its acquisition, depreciation
+and impairment operations use stable entity-scoped references and are replayed
+only as one transactionally committed part.
+
 `RiskContentPart` runs at orders 500–502 after transaction history. Per company it
 creates two open risk items, two OPEN incidents with severity values 2 and 4, two
 PENDING_APPROVAL unposted Payables expense invoices, two SUBMITTED purchase orders,
@@ -138,6 +157,7 @@ are additional to the profile's purchase-history target and are included in tota
 | Allocated customer payments | 37 | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 3 | 60 | 300 |
 | Executed supplier payments | 3 | 3 | 3 |
+| Registered/capitalized fixed assets | 3 | 50 | 250 |
 | Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
 | Purchase orders (all statuses) | 15 | 306 | 1,506 |
 | Physical inventory movement rows | 106 | 1,599 | 7,743 |
@@ -145,10 +165,12 @@ are additional to the profile's purchase-history target and are included in tota
 Small/Medium customer-payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; the recipe is deterministic for
 each end date. Supplier invoices are deterministic per receipt, with half paid
-through one or more batch payments per company. Recipe `loader-engine-v19` adds
-dated opening balances for demo stock receipts and Workflow-posted shipment COGS to the receipt-matched supplier invoices and
-Treasury-reconciled payments; earlier recipe rows are not upgraded in place. Use a
-fresh database for the current recipe.
+through one or more batch payments per company. Recipe `loader-engine-v20` adds
+registered and capitalized fixed assets with Workflow-posted monthly depreciation
+and impairment to the dated stock opening balances, receipt-matched supplier
+invoices, shipment COGS and Treasury-reconciled payments. Migration `V25005`
+adds the fixed-asset count to the run and part manifests; earlier recipe rows are
+not upgraded or reseeded in place. Use a fresh database for the current recipe.
 
 ## Determinism
 

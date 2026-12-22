@@ -47,6 +47,9 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentPage;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentType;
 import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
 import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
@@ -1237,6 +1240,158 @@ class ReceivablesServiceTest {
                 VIEWER, 1, fromDate, toDate, 0, 101));
         assertThrows(IllegalArgumentException.class, () -> receivables.searchPostedSubscriptionInvoiceAdjustments(
                 ADMIN, Long.MAX_VALUE, fromDate, toDate, 0, 10));
+    }
+
+    /** Sales documents use their own dates, preserve source-line attribution and expose linked reversals. */
+    @Test
+    void postedSalesDocumentsFilterBySourceAndDocumentDateWithStablePaging() {
+        LocalDate fromDate = LocalDate.of(2030, 7, 1);
+        LocalDate toDate = LocalDate.of(2030, 7, 31);
+        ShippedOrder shipped = shippedOrder(new BigDecimal("2"), new BigDecimal("44.00"));
+        long taxRuleId = pricing.taxRule(ADMIN, 1, "VAT20-" + suffix, DATE).id();
+        var shipping = new ReceivableSalesShippingCharge("EUR", new BigDecimal("2.80"),
+                new BigDecimal("0.56"), new BigDecimal("3.36"), "VAT20-" + suffix,
+                taxRuleId, new BigDecimal("20.0000"), false);
+        String invoiceReference = "AR-SALES-DOC-INVOICE-" + suffix;
+        long invoiceId = receivables.createSalesInvoiceWithCapturedLineAmounts(ADMIN, 1,
+                invoiceReference, invoiceReference + "-KEY", shipped.orderId(), fromDate,
+                List.of(new ReceivableSalesInvoiceLine(1, new BigDecimal("2"), shipped.shipmentId(),
+                        new BigDecimal("70.00"), new BigDecimal("14.00"), new BigDecimal("84.00"))), shipping);
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+
+        LocalDate creditDate = toDate;
+        String creditReference = "AR-SALES-DOC-CREDIT-" + suffix;
+        long creditId = receivables.createCreditNote(ADMIN, 1, creditReference, creditReference + "-KEY",
+                invoiceId, creditDate, List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        receivables.postCreditNote(ADMIN, 1, creditId);
+        long creditJournalId = receivables.creditNote(VIEWER, 1, creditId).journalId();
+        long reversalId = accounting.reverseJournal(ADMIN, 1, creditJournalId,
+                "AR-SALES-DOC-REV-" + suffix, creditDate.plusDays(1), "Reverse Sales credit posting");
+
+        LocalDate debitDate = fromDate.plusDays(14);
+        String debitReference = "AR-SALES-DOC-DEBIT-" + suffix;
+        long debitId = receivables.createDebitNote(ADMIN, 1, debitReference, debitReference + "-KEY",
+                invoiceId, debitDate, List.of(new ReceivableDebitLineRequest(1, BigDecimal.ONE)));
+        receivables.postDebitNote(ADMIN, 1, debitId);
+
+        long olderOrderId = shipOrder(BigDecimal.ONE);
+        long olderInvoiceId = receivables.createSalesInvoice(ADMIN, 1, "AR-SALES-DOC-OLDER-" + suffix,
+                "AR-SALES-DOC-OLDER-KEY-" + suffix, olderOrderId, fromDate.minusDays(1),
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, olderInvoiceId);
+        long inRangeCreditId = createPostedCreditNote(1, olderInvoiceId, fromDate.plusDays(9),
+                "AR-SALES-DOC-OLDER-CREDIT-" + suffix);
+
+        String taxCategory = "VAT20-" + suffix;
+        long subscriptionInvoiceId = postedSubscriptionInvoice(1, accountId, "EUR", taxCategory,
+                "AR-SALES-DOC-SUBSCRIPTION-" + suffix);
+        createPostedCreditNote(1, subscriptionInvoiceId, fromDate.plusDays(5),
+                "AR-SALES-DOC-SUBSCRIPTION-CREDIT-" + suffix);
+        long manualInvoiceId = receivables.createManualInvoice(ADMIN, 1, "AR-SALES-DOC-MANUAL-" + suffix,
+                "AR-SALES-DOC-MANUAL-KEY-" + suffix, accountId, "EUR", fromDate, "DE",
+                List.of(new ManualInvoiceLineRequest(null, "Manual service", BigDecimal.ONE,
+                        new BigDecimal("10.00"), taxCategory)));
+        receivables.postInvoice(ADMIN, 1, manualInvoiceId);
+        createPostedCreditNote(1, manualInvoiceId, fromDate.plusDays(6),
+                "AR-SALES-DOC-MANUAL-CREDIT-" + suffix);
+        receivables.createCreditNote(ADMIN, 1, "AR-SALES-DOC-DRAFT-CREDIT-" + suffix,
+                "AR-SALES-DOC-DRAFT-CREDIT-KEY-" + suffix, invoiceId, fromDate.plusDays(7),
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+
+        var firstPage = receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 0, 2);
+        assertEquals(4, firstPage.total());
+        assertEquals(2, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertEquals(ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, firstPage.evidenceAvailability());
+        assertEquals(ReceivableSalesDocumentType.CREDIT_NOTE, firstPage.entries().getFirst().documentType());
+        assertEquals(creditId, firstPage.entries().getFirst().id());
+        assertEquals(creditJournalId, firstPage.entries().getFirst().accountingEvidence().journalId());
+        assertEquals(reversalId, firstPage.entries().getFirst().accountingEvidence().reversalJournalId());
+        assertEquals(creditDate.plusDays(1), firstPage.entries().getFirst().accountingEvidence().reversalJournalDate());
+        assertEquals(ReceivableSalesDocumentType.DEBIT_NOTE, firstPage.entries().getLast().documentType());
+        assertEquals(debitId, firstPage.entries().getLast().id());
+
+        var secondPage = receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 1, 2);
+        assertEquals(4, secondPage.total());
+        assertEquals(2, secondPage.entries().size());
+        assertFalse(secondPage.hasNext());
+        assertEquals(inRangeCreditId, secondPage.entries().getFirst().id());
+        assertEquals(olderInvoiceId, secondPage.entries().getFirst().invoiceId());
+        assertEquals(ReceivableSalesDocumentType.INVOICE, secondPage.entries().getLast().documentType());
+        var invoice = secondPage.entries().getLast();
+        assertEquals(invoiceId, invoice.id());
+        assertEquals(shipped.orderId(), invoice.salesOrderId());
+        assertEquals(accountId, invoice.customerAccountId());
+        assertEquals(new BigDecimal("72.80"), invoice.netAmount());
+        assertEquals(new BigDecimal("14.56"), invoice.taxAmount());
+        assertEquals(new BigDecimal("87.36"), invoice.grossAmount());
+        assertEquals(ReceivableSalesDocumentLine.Bucket.PRODUCT, invoice.lines().getFirst().bucket());
+        assertEquals(skuId, invoice.lines().getFirst().skuId());
+        assertEquals(1, invoice.lines().getFirst().salesOrderLineNumber());
+        assertEquals(shipped.shipmentId(), invoice.lines().getFirst().shipmentId());
+        assertEquals(ReceivableSalesDocumentLine.Bucket.NON_PRODUCT, invoice.lines().getLast().bucket());
+        assertNull(invoice.lines().getLast().skuId());
+        assertEquals(1, firstPage.entries().getFirst().lines().getFirst().invoiceLineNumber());
+        assertEquals(1, firstPage.entries().getFirst().lines().getFirst().salesOrderLineNumber());
+
+        var inclusiveBoundary = receivables.searchPostedSalesDocuments(VIEWER, 1,
+                fromDate, fromDate, 0, 10);
+        assertEquals(1, inclusiveBoundary.total());
+        assertEquals(invoiceId, inclusiveBoundary.entries().getFirst().id());
+        var empty = receivables.searchPostedSalesDocuments(VIEWER, 1,
+                toDate.plusDays(2), toDate.plusDays(3), 0, 10);
+        assertEquals(0, empty.total());
+        assertTrue(empty.entries().isEmpty());
+        assertEquals(ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, empty.evidenceAvailability());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPostedSalesDocuments(VIEWER, 1, toDate, fromDate, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPostedSalesDocuments(VIEWER, 1, null, toDate, 0, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, -1, 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 0, 101));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPostedSalesDocuments(ADMIN, Long.MAX_VALUE, fromDate, toDate, 0, 10));
+    }
+
+    /** Mismatched source identities and broken reciprocal reversal links make a page explicitly unavailable. */
+    @Test
+    void postedSalesDocumentsMarkIncompleteAccountingEvidenceUnavailable() {
+        LocalDate fromDate = LocalDate.of(2030, 7, 5);
+        long missingJournalOrder = shipOrder(BigDecimal.ONE);
+        long missingJournalInvoice = receivables.createSalesInvoice(ADMIN, 1,
+                "AR-SALES-DOC-MISSING-JOURNAL-" + suffix, "AR-SALES-DOC-MISSING-JOURNAL-KEY-" + suffix,
+                missingJournalOrder, fromDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, missingJournalInvoice);
+        long missingJournalId = receivables.invoice(VIEWER, 1, missingJournalInvoice).journalId();
+        jdbc.update("UPDATE accounting_journal SET source_reference = ? WHERE entity_id = ? AND id = ?",
+                "BROKEN-SALES-DOC-REFERENCE-" + suffix, 1, missingJournalId);
+
+        var missing = receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, fromDate, 0, 10);
+        assertEquals(ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE, missing.evidenceAvailability());
+        assertTrue(missing.limitationNote().contains("Accounting evidence"));
+        assertTrue(missing.entries().getFirst().postingJournalId() != null);
+        assertNull(missing.entries().getFirst().accountingEvidence());
+
+        LocalDate reversedDate = fromDate.plusDays(1);
+        long reversedOrder = shipOrder(BigDecimal.ONE);
+        long reversedInvoice = receivables.createSalesInvoice(ADMIN, 1,
+                "AR-SALES-DOC-BROKEN-REVERSAL-" + suffix, "AR-SALES-DOC-BROKEN-REVERSAL-KEY-" + suffix,
+                reversedOrder, reversedDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, reversedInvoice);
+        long originalJournalId = receivables.invoice(VIEWER, 1, reversedInvoice).journalId();
+        accounting.reverseJournal(ADMIN, 1, originalJournalId, "AR-DOC-BROKEN-REV-" + suffix,
+                reversedDate.plusDays(1), "Sales source reversal evidence test");
+        jdbc.update("UPDATE accounting_journal SET reversed_by_id = NULL WHERE entity_id = ? AND id = ?",
+                1, originalJournalId);
+
+        var brokenReversal = receivables.searchPostedSalesDocuments(VIEWER, 1,
+                reversedDate, reversedDate, 0, 10);
+        assertEquals(ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE,
+                brokenReversal.evidenceAvailability());
+        assertTrue(brokenReversal.entries().getFirst().postingJournalId() != null);
+        assertNull(brokenReversal.entries().getFirst().accountingEvidence());
     }
 
     /** Draft credits reserve remaining capacity; credit and debit drafts cancel with history. */

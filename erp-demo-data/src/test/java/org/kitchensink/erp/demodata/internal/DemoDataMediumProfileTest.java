@@ -10,6 +10,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
@@ -32,6 +33,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.datasource.url=jdbc:h2:mem:demo-data-medium-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
+                + "classpath:META-INF/kitchensink/assets/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
                 + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
                 + "classpath:META-INF/kitchensink/storefront/db/migration,"
@@ -53,6 +55,7 @@ class DemoDataMediumProfileTest {
     @Autowired DemoDataService demo;
     @Autowired CrmService crm;
     @Autowired PlatformService platform;
+    @Autowired AssetService assets;
     @Autowired CatalogService catalog;
     @Autowired InventoryService inventory;
     @Autowired ProcurementService procurement;
@@ -76,6 +79,7 @@ class DemoDataMediumProfileTest {
                 procurement, receivables, payables, accounting);
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
                 payables, treasury, accounting);
+        FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
@@ -84,7 +88,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
 
-        assertEquals("loader-engine-v19", run.version());
+        assertEquals("loader-engine-v20", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -95,6 +99,7 @@ class DemoDataMediumProfileTest {
         assertEquals(7_375, run.receivableInvoices());
         assertEquals(300, run.payableInvoices());
         assertEquals(3, run.payablePayments());
+        assertEquals(250, run.fixedAssets());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertEquals(7_743, run.movements());

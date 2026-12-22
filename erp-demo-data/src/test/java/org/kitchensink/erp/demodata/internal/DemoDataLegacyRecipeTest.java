@@ -50,7 +50,8 @@ class DemoDataLegacyRecipeTest {
             "FISCAL-OPEN-DEMO-MFG", "FISCAL-OPEN-DEMO-WHOLESALE", "FISCAL-OPEN-DEMO-RETAIL",
             "B2B-HISTORY-DEMO-MFG", "B2B-HISTORY-DEMO-WHOLESALE");
     private static final String FLYWAY_LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/assets/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
