@@ -149,7 +149,7 @@ class DemoDataTinyTest {
         assertEquals(first.retailCatalog(), second.retailCatalog());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
-        assertEquals("loader-engine-v18", first.run().version());
+        assertEquals("loader-engine-v19", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -158,13 +158,13 @@ class DemoDataTinyTest {
         assertEquals(37, first.run().receivablePayments());
         assertEquals(3, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
-        assertEquals(109, first.run().movements());
+        assertEquals(106, first.run().movements());
         assertEquals(15, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices(), first.counts().get("receivables_invoice"));
         assertEquals(first.run().receivablePayments(), first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
-        assertEquals(26, first.run().scenarios().size());
+        assertEquals(25, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
         assertEquals(36, first.counts().get("crm_account"));
         assertEquals(END, first.run().endDate());

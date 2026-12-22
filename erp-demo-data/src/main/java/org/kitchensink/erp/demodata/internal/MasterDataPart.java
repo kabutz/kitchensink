@@ -26,7 +26,7 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 
 /**
- * Master data and the 26 guided scenarios of one demo company, created through the owning modules' public
+ * Master data and the 25 guided scenarios of one demo company, created through the owning modules' public
  * operations only. One instance per company; the three instances are consecutive parts of every load.
  */
 public class MasterDataPart implements DemoPart {
@@ -97,7 +97,7 @@ public class MasterDataPart implements DemoPart {
                 context.scenarioSink(), context);
     }
 
-    /** Creates correlated master records and physical-only examples in this part's company. */
+    /** Creates correlated master records and physical Inventory examples in this part's company. */
     private DemoCounts populateEntity(Actor actor, Actor procurementApprover, int index, DemoTargets targets,
                                       boolean small, LocalDate date, LocalDate minimumQuoteValidity,
                                       Consumer<DemoScenario> scenarios, DemoLoadContext context) {
@@ -255,9 +255,6 @@ public class MasterDataPart implements DemoPart {
                 "Fictional branch replenishment", List.of(new StockItemRequest(skus.get(3),
                         BigDecimal.valueOf(4), "EA", BigDecimal.ZERO, null, null, List.of(), "Transfer fixture")));
         inventory.dispatchTransfer(actor, entity, transfer);
-        inventory.issue(actor, entity, "DEMO-PARTIAL-FIFO", bin, date, "Physical-only demonstration issue",
-                List.of(new StockItemRequest(skus.get(4), BigDecimal.valueOf(3), "EA", BigDecimal.ZERO,
-                        null, null, List.of(), "Pending accounting")));
         inventory.setReorderPoint(actor, entity, bin, skus.get(20), BigDecimal.TEN);
         long count = inventory.createCount(actor, entity, "DEMO-COUNT-OPEN", bin, date);
         procurement.configure(actor, entity, new BigDecimal("10000"), BigDecimal.ZERO);
@@ -290,7 +287,6 @@ public class MasterDataPart implements DemoPart {
                     "/workforce");
             scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
-            scenario(scenarios, entity, "Partial FIFO consumption", "Seal kit: 17 remaining at 14 each, value 238.00; physical only.", "/inventory/movements?text=DEMO-PARTIAL-FIFO");
             scenario(scenarios, entity, "Never-stocked reorder shortage", "SKU 21 has zero on hand against threshold 10.", "/inventory?text=DEMO-SKU-00021");
             scenario(scenarios, entity, "Online kitchen shop", "Active B2C catalog and retail quotes; curated web orders are recorded through Sales while checkout simulations remain pending Workflow.", "/storefront");
             scenario(scenarios, entity, "Trade and showroom price comparison", "Two active price books; illustrative 20% tax, no accounting entries.", "/pricing");
@@ -299,14 +295,14 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
             scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; no fabricated BOM or production order.", "/catalog/sku/" + skus.get(sampleAssembly));
             scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
-            scenario(scenarios, entity, "Physical FIFO valuation", "The master-data part leaves 579.00 on hand and 52.00 in transit; later sales and purchase-history receipts add separate stock. No journal reconciliation claim.", "/inventory/valuation");
-            scenario(scenarios, entity, "Opening receipt audit", "Twenty historical receipts remain immutable, each with a real source document.", "/inventory/movements?text=DEMO-OPEN");
+            scenario(scenarios, entity, "Physical FIFO valuation", "Opening stock is posted to Inventory; four dispatched valve cartridges remain owned in transit. Later Sales and purchase-history receipts add separately valued stock.", "/inventory/valuation");
+            scenario(scenarios, entity, "Opening receipt audit", "Twenty immutable opening receipts each have a separate date-matched Inventory balance.", "/inventory/movements?text=DEMO-OPEN");
             scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
             scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");
             scenario(scenarios, entity, "Unstocked online product", "Published SKU 21 has a reorder shortage; catalog publication does not invent availability.", "/catalog/sku/" + skus.get(20));
         }
         return new DemoCounts(1, productCount, customers, supplierCount, 2, index < 2 ? 2 : 0,
-                22, 1, 2, 0, 0, 0);
+                21, 1, 2, 0, 0, 0);
     }
 
     private Actor demoApprover(Actor actor) {

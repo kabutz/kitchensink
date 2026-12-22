@@ -88,10 +88,10 @@ abstract class AbstractSeedSafetyTest {
             DemoRun run = demo.seed(ADMIN, profile(), DATE);
             assertEquals(profile(), run.profile());
             assertEquals(skus(), run.skus());
-            assertEquals(26, run.scenarios().size());
+            assertEquals(25, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(26, count(jdbc, "demo_seed_scenario"));
+            assertEquals(25, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                     context.getBean(AccountingService.class));
@@ -121,14 +121,14 @@ abstract class AbstractSeedSafetyTest {
             assertSalesHistory(run, platform, initial.getBean(SalesService.class),
                     initial.getBean(ReceivablesService.class), accounting, initial.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(26, count(jdbc, "demo_seed_scenario"));
+            assertEquals(25, count(jdbc, "demo_seed_scenario"));
 
             assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, conflicting(), DATE));
             assertThrows(IllegalArgumentException.class,
                     () -> demo.seed(ADMIN, profile(), DATE.plusDays(1)));
             assertEquals(run, demo.current(ADMIN).orElseThrow());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(26, count(jdbc, "demo_seed_scenario"));
+            assertEquals(25, count(jdbc, "demo_seed_scenario"));
         }
 
         try (var restarted = application(database).run()) {
@@ -142,7 +142,7 @@ abstract class AbstractSeedSafetyTest {
                     restarted.getBean(ReceivablesService.class), restarted.getBean(AccountingService.class),
                     restarted.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(26, count(jdbc, "demo_seed_scenario"));
+            assertEquals(25, count(jdbc, "demo_seed_scenario"));
         }
     }
 
@@ -181,7 +181,7 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run.movements(), count(jdbc, "inventory_movement"));
                 assertEquals(6, count(jdbc, "quotation_quote"));
                 assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
-                assertEquals(26, count(jdbc, "demo_seed_scenario"));
+                assertEquals(25, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));
             }
         }

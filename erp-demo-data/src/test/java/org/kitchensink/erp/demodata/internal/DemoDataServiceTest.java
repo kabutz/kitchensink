@@ -114,7 +114,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(26, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(25, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1503, run.salesOrders());
         assertEquals(1471, run.receivableInvoices());
@@ -182,7 +182,7 @@ class DemoDataServiceTest {
         assertEquals(new BigDecimal("5.000000"), balance.reserved());
         assertEquals(new BigDecimal("15.000000"), balance.available());
         assertTrue(inventory.valuation(ADMIN, entity, null).totalValue().compareTo(new BigDecimal("579.00")) > 0,
-                "B2B trade stock is valued separately from master-data stock; no COGS journal is posted.");
+                "B2B trade stock remains valued after shipment COGS is posted.");
         assertEquals(100, catalog.searchChannelSkus(ADMIN, entity,
                 org.kitchensink.erp.catalog.api.CatalogChannel.B2C, "", 0, 100).entries().size());
         var quotes = quotations.searchQuotes(ADMIN, entity, "DEMO-QUOTE-001", null, 0, 10);

@@ -80,6 +80,32 @@ credit, customer-payment or legacy-return recovery operation.
 | `WF-CUSTOMER-RETURN-04/05` missing, reversed, zero-value and legacy physical-only sources fail closed | `ShipmentPostingWorkflowServiceTest.missingOrReversedShipmentCogsEvidenceFailsClosed`; `noValueShipmentReturnKeepsNoJournalOutcome`; `legacyPhysicalReturnCannotBeAdoptedByWorkflow` |
 | `WF-CUSTOMER-RETURN-06/07` period/audit rollback, source-lock serialization, concurrent exact retries and file-H2 reload | `ShipmentPostingWorkflowServiceTest.closedPeriodAndAuditFailureRollBackDispositionAndJournal`; `sourceJournalReversalSerializesWithReturnDisposition`; `concurrentExactCustomerReturnDispositionsConverge`; `customerReturnResultSurvivesFileDatabaseReload` |
 
+## Storefront checkout settlement
+
+`CheckoutWorkflowService.settleApprovedCheckout` is a separate approved-source path. It consumes the immutable
+Storefront checkout into Sales, picks and packs one shipment through Fulfillment, then asks
+`ShipmentPostingWorkflowService` to confirm it and post movement-line COGS. Workflow creates the posted Sales invoice
+through `ReceivablesService.createSalesInvoiceWithCapturedLineAmounts`, passing each target-currency merchandise
+line's captured net, tax and gross alongside the captured shipping amounts. It does not reconstruct the checkout from
+Sales unit prices or re-run Pricing. Receivables records a local simulated payment and allocates its full amount to
+that invoice; no external payment gateway or carrier is contacted.
+
+The Workflow-owned `workflow_checkout_settlement` row durably links the checkout, Sales order, confirmed shipment,
+shipment COGS run, invoice, payment and allocation reference. Owner APIs, Workflow evidence and the audit event share
+one `REQUIRED` transaction. Exact retries return the saved identity; changed references or settlement dates reject.
+Only the original administrator may settle an approved, complete, same-entity checkout in the entity's functional
+currency. Declined checkouts have no effects, and closed-period or later posting/audit failures roll back every owner.
+Returns, credit notes and refunds remain outside this operation. Migration
+`V23012__checkout_settlement.sql` owns the durable settlement identity.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-CHECKOUT-SETTLE-01/02` captured merchandise/shipping invoice, shipment linkage, fully allocated payment and exact retry | `CheckoutWorkflowServiceTest.settlesApprovedCheckoutThroughShipmentInvoiceAndPaymentExactlyOnce` |
+| `WF-CHECKOUT-SETTLE-03/04` declined and unauthorized attempts have no downstream effects | `CheckoutWorkflowServiceTest.declinedOrUnauthorizedCheckoutSettlementHasNoEffects` |
+| `WF-CHECKOUT-SETTLE-05` closed period rolls back the complete settlement | `CheckoutWorkflowServiceTest.closedPeriodRejectsSettlementWithoutPartialEffects` |
+| `WF-CHECKOUT-SETTLE-06` audit failure rolls back all owners and permits an exact retry | `CheckoutWorkflowServiceTest.settlementAuditFailureRollsBackAllParticipantsThenRetries` |
+| `WF-CHECKOUT-SETTLE-07/08` file-H2 reload and concurrent exact retries preserve one settlement | `CheckoutWorkflowServiceTest.settlementSurvivesFileDatabaseReload`; `concurrentExactSettlementCallersConverge` |
+
 ## Service invoice handoff
 
 `ServiceBillingWorkflowService.completeAndBillServiceWork` accepts only an

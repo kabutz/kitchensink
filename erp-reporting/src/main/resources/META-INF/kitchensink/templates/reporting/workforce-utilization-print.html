@@ -11,6 +11,17 @@
   <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
   <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
   <style>
+    @media (min-width: 768px) and (max-width: 1199.98px), print {
+      .workforce-utilization-detail {
+        width: 100%;
+        table-layout: fixed;
+      }
+      .workforce-utilization-detail th,
+      .workforce-utilization-detail td {
+        overflow-wrap: anywhere;
+        white-space: normal;
+      }
+    }
     @media print {
       .no-print { display: none !important; }
       body { background: #fff; color: #000; }
@@ -57,29 +68,31 @@
       <h2 id="utilization-detail-title">Employee details · page <span th:text="${utilizationDetailPage.page() + 1}">1</span></h2>
       <p>Detail snapshot generated <time th:text="${utilizationDetailPage.generatedAt()}">instant</time>.
         It is a separate current-state snapshot from the period summary.</p>
-      <table class="table table-sm">
-        <caption class="visually-hidden">Administrator-only employee utilization detail for this page</caption>
-        <thead><tr><th scope="col">Employee reference</th><th scope="col">Employee</th>
-          <th scope="col">Scheduled</th><th scope="col">Approved leave</th><th scope="col">Available</th>
-          <th scope="col">Approved worked</th><th scope="col">Utilization</th><th scope="col">Over plan</th>
-          <th scope="col">Status</th></tr></thead>
-        <tbody>
-          <tr th:if="${#lists.isEmpty(utilizationDetailPage.rows())}"><td colspan="9">No employees are available for this entity.</td></tr>
-          <tr th:each="row : ${utilizationDetailPage.rows()}">
-            <td th:text="${row.reference()}">EMP-001</td>
-            <td th:text="${row.displayName()}">Employee</td>
-            <td th:text="${row.scheduledHours().toPlainString()}">0.0000</td>
-            <td th:text="${row.approvedLeaveScheduledHours().toPlainString()}">0.0000</td>
-            <td th:text="${row.availableHours().toPlainString()}">0.0000</td>
-            <td th:text="${row.approvedWorkedHours().toPlainString()}">0.0000</td>
-            <td th:if="${row.utilizationPercent() != null}"
-                th:text="${row.utilizationPercent().toPlainString() + '%'}">0.00%</td>
-            <td th:if="${row.utilizationPercent() == null}">Not available</td>
-            <td th:text="${row.overPlanHours().toPlainString()}">0.0000</td>
-            <td th:text="${row.status().name()}">CALCULATED</td>
-          </tr>
-        </tbody>
-      </table>
+      <div class="table-responsive">
+        <table class="table table-sm workforce-utilization-detail">
+          <caption class="visually-hidden">Administrator-only employee utilization detail for this page</caption>
+          <thead><tr><th scope="col">Employee reference</th><th scope="col">Employee</th>
+            <th scope="col">Scheduled</th><th scope="col">Approved leave</th><th scope="col">Available</th>
+            <th scope="col">Approved worked</th><th scope="col">Utilization</th><th scope="col">Over plan</th>
+            <th scope="col">Status</th></tr></thead>
+          <tbody>
+            <tr th:if="${#lists.isEmpty(utilizationDetailPage.rows())}"><td colspan="9">No employees are available for this entity.</td></tr>
+            <tr th:each="row : ${utilizationDetailPage.rows()}">
+              <td th:text="${row.reference()}">EMP-001</td>
+              <td th:text="${row.displayName()}">Employee</td>
+              <td th:text="${row.scheduledHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.approvedLeaveScheduledHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.availableHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.approvedWorkedHours().toPlainString()}">0.0000</td>
+              <td th:if="${row.utilizationPercent() != null}"
+                  th:text="${row.utilizationPercent().toPlainString() + '%'}">0.00%</td>
+              <td th:if="${row.utilizationPercent() == null}">Not available</td>
+              <td th:text="${row.overPlanHours().toPlainString()}">0.0000</td>
+              <td th:text="${row.status().name()}">CALCULATED</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
     </section>
   </main>
 </body>

@@ -143,6 +143,8 @@ class ReportingWorkforceUtilizationTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         assertTrue(print.contains("106.25%"), print);
         assertTrue(print.contains("=SUM(1,1)"), print);
+        assertTrue(print.contains("class=\"table-responsive\""), print);
+        assertTrue(print.contains("workforce-utilization-detail"), print);
 
         var csvResponse = mockMvc.perform(get("/reporting/workforce-utilization.csv").session(adminSession)
                         .param("startsOn", MONDAY.toString()).param("endsOn", TUESDAY.toString()))

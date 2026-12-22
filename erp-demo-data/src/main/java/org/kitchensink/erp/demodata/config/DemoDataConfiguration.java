@@ -99,22 +99,25 @@ public class DemoDataConfiguration {
     /** Registers the Manufacturing fiscal periods and opening balances after its master-data part. */
     @Bean
     @Order(200)
-    public DemoPart manufacturingFiscalOpening(PlatformService platform, AccountingService accounting) {
-        return new FiscalOpeningPart(platform, accounting, "DEMO-MFG");
+    public DemoPart manufacturingFiscalOpening(PlatformService platform, AccountingService accounting,
+                                               InventoryService inventory) {
+        return new FiscalOpeningPart(platform, accounting, inventory, "DEMO-MFG");
     }
 
     /** Registers the Wholesale fiscal periods and opening balances after its master-data part. */
     @Bean
     @Order(201)
-    public DemoPart wholesaleFiscalOpening(PlatformService platform, AccountingService accounting) {
-        return new FiscalOpeningPart(platform, accounting, "DEMO-WHOLESALE");
+    public DemoPart wholesaleFiscalOpening(PlatformService platform, AccountingService accounting,
+                                          InventoryService inventory) {
+        return new FiscalOpeningPart(platform, accounting, inventory, "DEMO-WHOLESALE");
     }
 
     /** Registers the Retail fiscal periods and opening balances after its master-data part. */
     @Bean
     @Order(202)
-    public DemoPart retailFiscalOpening(PlatformService platform, AccountingService accounting) {
-        return new FiscalOpeningPart(platform, accounting, "DEMO-RETAIL");
+    public DemoPart retailFiscalOpening(PlatformService platform, AccountingService accounting,
+                                       InventoryService inventory) {
+        return new FiscalOpeningPart(platform, accounting, inventory, "DEMO-RETAIL");
     }
 
     /** Registers Manufacturing's date-bounded B2B Sales and Receivables history after its opening balances. */
