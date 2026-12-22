@@ -58,6 +58,25 @@ public interface AccountingService {
     List<JournalEntry> journalsWithReversals(Actor actor, long entityId, List<Long> sourceJournalIds);
 
     /**
+     * Searches entity-owned reversal links by the reversal journal's inclusive date and source type.
+     * Each row exposes both sides of the link so consumers can detect incomplete or inconsistent linkage.
+     * Results are ordered by reversal date and journal ID, newest first.
+     *
+     * @param actor persona allowed to read the entity's accounting records
+     * @param entityId owning legal entity
+     * @param fromDate inclusive first reversal journal date
+     * @param toDate inclusive last reversal journal date
+     * @param sourceTypes one through ten exact source types to match on either linked source journal
+     * @param page zero-based page index
+     * @param size page size from 1 through 100
+     * @return bounded page of reversal links
+     * @throws IllegalArgumentException if the range, source types or paging bounds are invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    AccountingPage<JournalReversalLink> searchReversalLinks(Actor actor, long entityId,
+            LocalDate fromDate, LocalDate toDate, List<String> sourceTypes, int page, int size);
+
+    /**
      * Within an existing caller transaction, locks and returns an entity-owned source journal that is still
      * {@code POSTED} and has neither a reversal origin nor a reversal link. The lock order is legal-entity row
      * followed by journal row, matching {@link #reverseJournal(Actor, long, long, String, LocalDate, String)}.

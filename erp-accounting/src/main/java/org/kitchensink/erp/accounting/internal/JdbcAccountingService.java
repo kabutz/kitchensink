@@ -39,6 +39,7 @@ import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLine;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
 import org.kitchensink.erp.accounting.api.JournalPostingRequest;
+import org.kitchensink.erp.accounting.api.JournalReversalLink;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.JournalStatusEvent;
 import org.kitchensink.erp.accounting.api.PeriodAmount;
@@ -276,6 +277,48 @@ public class JdbcAccountingService implements AccountingService {
                 header.sourceType(), header.sourceReference(), header.date(), header.description(), header.status(),
                 header.reversalOf(), header.reversedBy(), header.currency(), header.createdBy(), header.createdAt(),
                 header.postedBy(), header.postedAt(), linesByJournal.getOrDefault(header.id(), List.of()))).toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public AccountingPage<JournalReversalLink> searchReversalLinks(Actor actor, long entityId,
+            LocalDate fromDate, LocalDate toDate, List<String> sourceTypes, int page, int size) {
+        authorizeRead(actor, entityId);
+        LocalDate from = validateDate(fromDate, "reversal start date");
+        LocalDate to = validateDate(toDate, "reversal end date");
+        if (from.isAfter(to) || sourceTypes == null || sourceTypes.isEmpty() || sourceTypes.size() > 10
+                || page < 0 || size < 1 || size > 100) {
+            throw new IllegalArgumentException("Invalid Accounting reversal search filters.");
+        }
+        List<String> normalizedTypes = sourceTypes.stream().map(type -> code(type, "source type")).toList();
+        if (new HashSet<>(normalizedTypes).size() != normalizedTypes.size()) {
+            throw new IllegalArgumentException("Accounting reversal source types must be unique.");
+        }
+        String typePlaceholders = String.join(",", normalizedTypes.stream().map(type -> "?").toList());
+        List<Object> arguments = new ArrayList<>(List.of(entityId, from, to));
+        arguments.addAll(normalizedTypes);
+        arguments.addAll(normalizedTypes);
+        arguments.add(size + 1);
+        arguments.add((long) page * size);
+        List<JournalReversalLink> links = jdbc.query("SELECT reversal.id AS reversal_journal_id, "
+                        + "reversal.journal_date AS reversal_date, reversal.reversal_of_id AS reversal_of_id, "
+                        + "reciprocal_source.id AS reversed_by_source_id "
+                        + "FROM accounting_journal reversal "
+                        + "LEFT JOIN accounting_journal reversal_source ON reversal_source.entity_id = reversal.entity_id "
+                        + "AND reversal_source.id = reversal.reversal_of_id "
+                        + "LEFT JOIN accounting_journal reciprocal_source ON reciprocal_source.entity_id = reversal.entity_id "
+                        + "AND reciprocal_source.reversed_by_id = reversal.id "
+                        + "WHERE reversal.entity_id = ? AND reversal.journal_date >= ? AND reversal.journal_date <= ? "
+                        + "AND (reversal_source.source_type IN (" + typePlaceholders + ") "
+                        + "OR reciprocal_source.source_type IN (" + typePlaceholders + ")) "
+                        + "ORDER BY reversal.journal_date DESC, reversal.id DESC, reciprocal_source.id DESC "
+                        + "LIMIT ? OFFSET ?",
+                (rs, row) -> new JournalReversalLink(rs.getLong("reversal_journal_id"),
+                        rs.getDate("reversal_date").toLocalDate(),
+                        rs.getObject("reversal_of_id", Long.class),
+                        rs.getObject("reversed_by_source_id", Long.class)), arguments.toArray());
+        boolean hasNext = links.size() > size;
+        return new AccountingPage<>(hasNext ? links.subList(0, size) : links, hasNext);
     }
 
     @Override

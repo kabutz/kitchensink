@@ -1352,7 +1352,65 @@ class ReceivablesServiceTest {
         assertThrows(IllegalArgumentException.class,
                 () -> receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 0, 101));
         assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 1001, 10));
+        assertThrows(IllegalArgumentException.class,
                 () -> receivables.searchPostedSalesDocuments(ADMIN, Long.MAX_VALUE, fromDate, toDate, 0, 10));
+    }
+
+    /** A reversal inside the cohort brings its earlier posted Sales document into the bounded page. */
+    @Test
+    void postedSalesDocumentsIncludeEarlierDocumentsReversedInsideTheDateWindow() {
+        LocalDate invoiceDate = LocalDate.of(2030, 7, 1);
+        LocalDate fromDate = LocalDate.of(2030, 7, 10);
+        LocalDate toDate = LocalDate.of(2030, 7, 20);
+        LocalDate reversalDate = LocalDate.of(2030, 7, 15);
+        long orderId = shipOrder(BigDecimal.ONE);
+        String reference = "AR-SALES-REV-" + suffix;
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, reference, reference + "-KEY",
+                orderId, invoiceDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long sourceJournalId = receivables.invoice(VIEWER, 1, invoiceId).journalId();
+        accounting.reverseJournal(ADMIN, 1, sourceJournalId, "AR-REV-WINDOW-" + suffix,
+                reversalDate, "Reverse earlier Sales invoice");
+
+        LocalDate insideDocumentDate = LocalDate.of(2030, 7, 12);
+        long insideOrderId = shipOrder(BigDecimal.ONE);
+        String insideReference = "AR-SALES-BOTH-" + suffix;
+        long insideInvoiceId = receivables.createSalesInvoice(ADMIN, 1, insideReference,
+                insideReference + "-KEY", insideOrderId, insideDocumentDate,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, insideInvoiceId);
+        long insideSourceJournalId = receivables.invoice(VIEWER, 1, insideInvoiceId).journalId();
+        accounting.reverseJournal(ADMIN, 1, insideSourceJournalId, "AR-REV-BOTH-" + suffix,
+                reversalDate, "Reverse Sales invoice inside both windows");
+
+        LocalDate outsideReversalDate = toDate.plusDays(1);
+        LocalDate latestDocumentDate = LocalDate.of(2030, 7, 18);
+        long latestOrderId = shipOrder(BigDecimal.ONE);
+        String latestReference = "AR-SALES-OUT-" + suffix;
+        long latestInvoiceId = receivables.createSalesInvoice(ADMIN, 1, latestReference,
+                latestReference + "-KEY", latestOrderId, latestDocumentDate,
+                List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, latestInvoiceId);
+        long latestSourceJournalId = receivables.invoice(VIEWER, 1, latestInvoiceId).journalId();
+        accounting.reverseJournal(ADMIN, 1, latestSourceJournalId, "AR-REV-OUT-" + suffix,
+                outsideReversalDate, "Reverse Sales invoice after the window");
+
+        var firstPage = receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 0, 1);
+        var secondPage = receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 1, 1);
+        var thirdPage = receivables.searchPostedSalesDocuments(VIEWER, 1, fromDate, toDate, 2, 1);
+
+        assertEquals(3, firstPage.total());
+        assertEquals(1, firstPage.entries().size());
+        assertEquals(latestInvoiceId, firstPage.entries().getFirst().id());
+        assertEquals(outsideReversalDate, firstPage.entries().getFirst().accountingEvidence().reversalJournalDate());
+        assertTrue(firstPage.hasNext());
+        assertEquals(insideInvoiceId, secondPage.entries().getFirst().id());
+        assertEquals(reversalDate, secondPage.entries().getFirst().accountingEvidence().reversalJournalDate());
+        assertTrue(secondPage.hasNext());
+        assertEquals(invoiceId, thirdPage.entries().getFirst().id());
+        assertEquals(reversalDate, thirdPage.entries().getFirst().accountingEvidence().reversalJournalDate());
+        assertFalse(thirdPage.hasNext());
     }
 
     /** Mismatched source identities and broken reciprocal reversal links make a page explicitly unavailable. */
@@ -1374,24 +1432,45 @@ class ReceivablesServiceTest {
         assertTrue(missing.entries().getFirst().postingJournalId() != null);
         assertNull(missing.entries().getFirst().accountingEvidence());
 
-        LocalDate reversedDate = fromDate.plusDays(1);
+        LocalDate reversalDate = fromDate.plusDays(1);
+        LocalDate sourceDate = fromDate.minusDays(1);
         long reversedOrder = shipOrder(BigDecimal.ONE);
         long reversedInvoice = receivables.createSalesInvoice(ADMIN, 1,
                 "AR-SALES-DOC-BROKEN-REVERSAL-" + suffix, "AR-SALES-DOC-BROKEN-REVERSAL-KEY-" + suffix,
-                reversedOrder, reversedDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+                reversedOrder, sourceDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
         receivables.postInvoice(ADMIN, 1, reversedInvoice);
         long originalJournalId = receivables.invoice(VIEWER, 1, reversedInvoice).journalId();
         accounting.reverseJournal(ADMIN, 1, originalJournalId, "AR-DOC-BROKEN-REV-" + suffix,
-                reversedDate.plusDays(1), "Sales source reversal evidence test");
+                reversalDate, "Sales source reversal evidence test");
         jdbc.update("UPDATE accounting_journal SET reversed_by_id = NULL WHERE entity_id = ? AND id = ?",
                 1, originalJournalId);
 
         var brokenReversal = receivables.searchPostedSalesDocuments(VIEWER, 1,
-                reversedDate, reversedDate, 0, 10);
+                reversalDate, reversalDate, 0, 10);
         assertEquals(ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE,
                 brokenReversal.evidenceAvailability());
         assertTrue(brokenReversal.entries().getFirst().postingJournalId() != null);
         assertNull(brokenReversal.entries().getFirst().accountingEvidence());
+
+        LocalDate reciprocalOnlyReversalDate = reversalDate.plusDays(1);
+        long reciprocalOnlyOrder = shipOrder(BigDecimal.ONE);
+        long reciprocalOnlyInvoice = receivables.createSalesInvoice(ADMIN, 1,
+                "AR-SALES-DOC-RECIPROCAL-" + suffix, "AR-SALES-DOC-RECIPROCAL-KEY-" + suffix,
+                reciprocalOnlyOrder, sourceDate, List.of(new ReceivableInvoiceLineRequest(1, BigDecimal.ONE, null)));
+        receivables.postInvoice(ADMIN, 1, reciprocalOnlyInvoice);
+        long reciprocalOnlySourceId = receivables.invoice(VIEWER, 1, reciprocalOnlyInvoice).journalId();
+        long reciprocalOnlyReversalId = accounting.reverseJournal(ADMIN, 1, reciprocalOnlySourceId,
+                "AR-DOC-RECIP-REV-" + suffix, reciprocalOnlyReversalDate,
+                "Sales source with one-sided reversal evidence");
+        jdbc.update("UPDATE accounting_journal SET reversal_of_id = NULL WHERE entity_id = ? AND id = ?",
+                1, reciprocalOnlyReversalId);
+
+        var reciprocalOnly = receivables.searchPostedSalesDocuments(VIEWER, 1,
+                reciprocalOnlyReversalDate, reciprocalOnlyReversalDate, 0, 10);
+        assertEquals(ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE,
+                reciprocalOnly.evidenceAvailability());
+        assertEquals(reciprocalOnlyInvoice, reciprocalOnly.entries().getFirst().id());
+        assertNull(reciprocalOnly.entries().getFirst().accountingEvidence());
     }
 
     /** Draft credits reserve remaining capacity; credit and debit drafts cancel with history. */
