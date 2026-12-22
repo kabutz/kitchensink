@@ -6,7 +6,8 @@ AI-generated educational example. Not production software.
 - **Work package:** KS-REC-420 / issue #1336.
 - **Status:** **PROPOSED, documentation only.** This defines a quantity-based report; no Manufacturing aggregate, Reporting API, route, or persisted report is implemented here.
 - **Issue baseline:** `origin/master` `aa6795a5`.
-- **Reviewed baseline:** current `origin/master` `c32a509cc65d5f88277b461308c1b6ad9f13a7e1`.
+- **Core/Finance review baseline:** `origin/master` `34d92f4d4616b97c6ccb48b560ea27b567ad039c` (reviewed target blob `c84a5005b403c9d5297e390e920250141b55594f`).
+- **Current evidence baseline (rechecked for #1405):** `origin/master` `73b775fba3d07227c037bafb31ddd46fcb5efa57`.
 - **Specification anchors:** [Prompt 24 — Reporting](../../../specs/24-reporting.md#functional-requirements), [Prompt 14 — Manufacturing](../../../specs/14-manufacturing.md#functional-requirements), and [architecture dependency map](../../../specs/00-architecture.md#dependency-map).
 - **Related definition:** [Service SLA report definition](service-sla-report-definition.md) (#1223), followed for owner-module sources, date and snapshot semantics, zero states, worked example, and bounded implementation slices.
 - **Scope:** Report recorded manufacturing output quantities by finished SKU and captured base unit. Do not claim Quality acceptance, whole-lot performance, or production cost.
