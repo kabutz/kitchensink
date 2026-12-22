@@ -53,7 +53,8 @@ class SalesCustomerCommitmentMigrationTest {
         LegacyOrder original = legacyOrder(jdbc, reference);
         int appliedBeforeUpgrade = beforeUpgrade.info().applied().length;
 
-        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("09005")).load();
         assertEquals(3, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
@@ -110,7 +111,8 @@ class SalesCustomerCommitmentMigrationTest {
                 orderId, eventId);
         int appliedBeforeUpgrade = beforeUpgrade.info().applied().length;
 
-        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("09005")).load();
         assertEquals(2, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();

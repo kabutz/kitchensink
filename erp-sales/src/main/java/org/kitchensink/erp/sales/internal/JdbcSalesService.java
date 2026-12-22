@@ -62,6 +62,7 @@ import org.kitchensink.erp.sales.api.SalesCommission;
 import org.kitchensink.erp.sales.api.SalesHistory;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
+import org.kitchensink.erp.sales.api.SalesOrderChannelOrigin;
 import org.kitchensink.erp.sales.api.SalesOrderCustomerCancellationLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
@@ -82,6 +83,11 @@ import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustment;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentType;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohort;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortLine;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortPage;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
@@ -639,6 +645,180 @@ public final class JdbcSalesService implements SalesService {
                 page, size, matching, (long) (page + 1) * size < matching);
     }
 
+    @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public SalesSubmittedOrderCohortPage searchSubmittedOrderCohort(Actor actor, long entityId,
+                                                                     LocalDate startsOn, LocalDate endsOn,
+                                                                     Instant generatedAt, String snapshotToken,
+                                                                     int page, int size) {
+        authorizeRead(actor, entityId);
+        if (actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may read submitted Sales order cohorts.");
+        }
+        LocalDate firstDate = requiredDate(startsOn, "submitted-order cohort start date");
+        LocalDate lastDate = requiredDate(endsOn, "submitted-order cohort end date");
+        if (lastDate.isBefore(firstDate)) {
+            throw new IllegalArgumentException("Submitted-order cohort end date must not precede its start date.");
+        }
+        validateSearch(null, page, size);
+        if (snapshotToken == null && page != 0) {
+            throw new IllegalArgumentException("The first submitted-order cohort page must be page zero.");
+        }
+        OffsetDateTime cutoff = submittedCohortCutoff(generatedAt);
+        if (generatedAt.isAfter(clock.instant())) {
+            throw new IllegalArgumentException("Submitted-order cohort cutoff cannot be in the future.");
+        }
+        String entityTimeZone = platform.entityTimeZone(actor, entityId);
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(entityTimeZone);
+            if (lastDate.isAfter(generatedAt.atZone(zone).toLocalDate())) {
+                throw new IllegalArgumentException("Submitted-order cohort end date cannot be after its cutoff date.");
+            }
+            if (ChronoUnit.DAYS.between(firstDate, lastDate) >= MAX_ORDER_COUNT_RANGE_DAYS) {
+                throw new IllegalArgumentException("Submitted-order cohort range cannot exceed 366 days.");
+            }
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Submitted-order cohort dates or entity time zone are invalid.", ex);
+        }
+        OffsetDateTime fromInclusive;
+        OffsetDateTime toExclusive;
+        try {
+            fromInclusive = firstDate.atStartOfDay(zone).toInstant().atOffset(ZoneOffset.UTC);
+            toExclusive = lastDate.plusDays(1).atStartOfDay(zone).toInstant().atOffset(ZoneOffset.UTC);
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Submitted-order cohort date range is out of bounds.", ex);
+        }
+        SubmittedOrderCohortSnapshot snapshot = submittedOrderCohortSnapshot(actor, entityId, firstDate, lastDate,
+                entityTimeZone, cutoff, snapshotToken);
+        String matchingOrders = " FROM sales_order o WHERE o.entity_id = ? AND o.first_submitted_at >= ? "
+                + "AND o.first_submitted_at < ? AND o.first_submitted_at <= ? "
+                + "AND o.first_submission_watermark <= ?";
+        Object[] filterArguments = {entityId, fromInclusive, toExclusive, cutoff, snapshot.watermark()};
+        Long total = jdbc.queryForObject("SELECT COUNT(*)" + matchingOrders, Long.class, filterArguments);
+        List<Object> pageArguments = new ArrayList<>(List.of(snapshot.watermark(), cutoff, entityId, fromInclusive,
+                toExclusive, cutoff, snapshot.watermark()));
+        pageArguments.add(size + 1);
+        pageArguments.add((long) page * size);
+        List<SubmittedOrderCohortHeader> headers = jdbc.query("SELECT o.id, o.reference, o.account_id, "
+                        + "o.account_reference, o.account_name, o.currency, o.order_date, o.first_submitted_at, "
+                        + "o.channel_origin, COALESCE((SELECT h.to_status FROM sales_order_history h "
+                        + "WHERE h.entity_id = o.entity_id AND h.order_id = o.id "
+                        + "AND h.cohort_watermark <= ? AND h.cohort_event_at <= ? "
+                        + "ORDER BY h.cohort_watermark DESC, h.id DESC LIMIT 1), o.status) AS cohort_status "
+                        + matchingOrders + " ORDER BY o.first_submitted_at, o.id LIMIT ? OFFSET ?",
+                (rs, row) -> new SubmittedOrderCohortHeader(rs.getLong("id"), rs.getString("reference"),
+                        rs.getLong("account_id"), rs.getString("account_reference"), rs.getString("account_name"),
+                        rs.getString("currency"), rs.getDate("order_date").toLocalDate(),
+                        rs.getTimestamp("first_submitted_at").toInstant(),
+                        SalesOrderChannelOrigin.valueOf(rs.getString("channel_origin")),
+                        SalesOrderStatus.valueOf(rs.getString("cohort_status"))), pageArguments.toArray());
+        List<SubmittedOrderCohortHeader> pageHeaders = headers.subList(0, Math.min(size, headers.size()));
+        List<SalesSubmittedOrderCohort> entries = submittedOrderCohortEntries(entityId, pageHeaders, cutoff, snapshot);
+        long matching = total == null ? 0 : total;
+        return new SalesSubmittedOrderCohortPage(entries, firstDate, lastDate, entityTimeZone, generatedAt,
+                snapshot.watermark(), snapshot.token(), page, size, matching,
+                page < MAX_PAGE && (long) (page + 1) * size < matching);
+    }
+
+    private List<SalesSubmittedOrderCohort> submittedOrderCohortEntries(long entityId,
+                                                                         List<SubmittedOrderCohortHeader> headers,
+                                                                         OffsetDateTime cutoff,
+                                                                         SubmittedOrderCohortSnapshot snapshot) {
+        if (headers.isEmpty()) {
+            return List.of();
+        }
+        List<Long> orderIds = headers.stream().map(SubmittedOrderCohortHeader::id).toList();
+        String orderIdParameters = placeholders(orderIds.size());
+        List<Object> lineArguments = new ArrayList<>();
+        lineArguments.add(entityId);
+        lineArguments.addAll(orderIds);
+        Map<Long, List<SalesSubmittedOrderCohortLine>> linesByOrder = new HashMap<>();
+        orderIds.forEach(orderId -> linesByOrder.put(orderId, new ArrayList<>()));
+        List<SubmittedOrderCohortLineRow> lineRows = jdbc.query("SELECT order_id, line_number, sku_id, sku_code, "
+                        + "description, unit_code, quantity, net_amount FROM sales_order_submission_line "
+                        + "WHERE entity_id = ? AND order_id IN (" + orderIdParameters + ") "
+                        + "ORDER BY order_id, line_number",
+                (rs, row) -> new SubmittedOrderCohortLineRow(rs.getLong("order_id"),
+                        new SalesSubmittedOrderCohortLine(rs.getInt("line_number"), rs.getLong("sku_id"),
+                                rs.getString("sku_code"), rs.getString("description"), rs.getString("unit_code"),
+                                rs.getBigDecimal("quantity"), rs.getBigDecimal("net_amount"))), lineArguments.toArray());
+        lineRows.forEach(row -> linesByOrder.get(row.orderId()).add(row.line()));
+
+        String adjustmentsSql = ("""
+                SELECT order_id, event_id, event_type, occurred_at, line_number, quantity_delta, net_amount_delta
+                FROM (
+                    SELECT a.order_id, a.id AS event_id, 'AMENDMENT' AS event_type,
+                        a.cohort_event_at AS occurred_at, a.line_number,
+                        a.new_quantity - a.prior_quantity AS quantity_delta,
+                        a.new_net - a.prior_net AS net_amount_delta
+                    FROM sales_order_amendment a
+                    JOIN sales_order o ON o.entity_id = a.entity_id AND o.id = a.order_id
+                    WHERE a.entity_id = ? AND a.order_id IN (%1$s)
+                        AND a.cohort_watermark <= ? AND a.cohort_event_at <= ?
+                        AND ((o.first_submission_watermark = 0 AND a.cohort_event_at > o.first_submitted_at)
+                            OR (o.first_submission_watermark > 0
+                                AND a.cohort_watermark > o.first_submission_watermark))
+                    UNION ALL
+                    SELECT e.order_id, e.id AS event_id, 'CUSTOMER_CANCELLATION' AS event_type,
+                        e.recorded_at AS occurred_at, l.line_number, -l.cancelled_quantity AS quantity_delta,
+                        l.net_amount_delta
+                    FROM sales_order_commitment_event e
+                    JOIN sales_order_customer_cancellation_line l
+                        ON l.entity_id = e.entity_id AND l.order_id = e.order_id AND l.event_id = e.id
+                    JOIN sales_order o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                    WHERE e.entity_id = ? AND e.order_id IN (%1$s) AND e.event_type = 'CUSTOMER_CANCELLATION'
+                        AND e.cohort_watermark <= ? AND e.recorded_at <= ? AND e.customer_accepted_at <= ?
+                        AND ((o.first_submission_watermark = 0 AND e.recorded_at > o.first_submitted_at)
+                            OR (o.first_submission_watermark > 0
+                                AND e.cohort_watermark > o.first_submission_watermark))
+                    UNION ALL
+                    SELECT e.order_id, e.id AS event_id, 'ORDER_CANCELLATION' AS event_type,
+                        e.occurred_at, l.line_number, -l.cancelled_quantity AS quantity_delta,
+                        l.net_amount_delta
+                    FROM sales_order_cancellation_event e
+                    JOIN sales_order_cancellation_line l
+                        ON l.entity_id = e.entity_id AND l.order_id = e.order_id AND l.event_id = e.id
+                    JOIN sales_order o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                    WHERE e.entity_id = ? AND e.order_id IN (%1$s)
+                        AND e.cohort_watermark <= ? AND e.occurred_at <= ?
+                        AND ((o.first_submission_watermark = 0 AND e.occurred_at > o.first_submitted_at)
+                            OR (o.first_submission_watermark > 0
+                                AND e.cohort_watermark > o.first_submission_watermark))
+                ) submitted_adjustments
+                ORDER BY occurred_at, event_id, line_number, event_type
+                """).formatted(orderIdParameters);
+        List<Object> adjustmentArguments = new ArrayList<>();
+        adjustmentArguments.add(entityId);
+        adjustmentArguments.addAll(orderIds);
+        adjustmentArguments.add(snapshot.watermark());
+        adjustmentArguments.add(cutoff);
+        adjustmentArguments.add(entityId);
+        adjustmentArguments.addAll(orderIds);
+        adjustmentArguments.add(snapshot.watermark());
+        adjustmentArguments.add(cutoff);
+        adjustmentArguments.add(cutoff);
+        adjustmentArguments.add(entityId);
+        adjustmentArguments.addAll(orderIds);
+        adjustmentArguments.add(snapshot.watermark());
+        adjustmentArguments.add(cutoff);
+        List<SubmittedOrderCohortAdjustmentRow> adjustmentRows = jdbc.query(adjustmentsSql,
+                (rs, row) -> new SubmittedOrderCohortAdjustmentRow(rs.getLong("order_id"),
+                        new SalesSubmittedOrderAdjustment(rs.getLong("event_id"),
+                                SalesSubmittedOrderAdjustmentType.valueOf(rs.getString("event_type")),
+                                rs.getTimestamp("occurred_at").toInstant(), rs.getInt("line_number"),
+                                rs.getBigDecimal("quantity_delta"), rs.getBigDecimal("net_amount_delta"))),
+                adjustmentArguments.toArray());
+        Map<Long, List<SalesSubmittedOrderAdjustment>> adjustmentsByOrder = new HashMap<>();
+        orderIds.forEach(orderId -> adjustmentsByOrder.put(orderId, new ArrayList<>()));
+        adjustmentRows.forEach(row -> adjustmentsByOrder.get(row.orderId()).add(row.adjustment()));
+
+        return headers.stream().map(header -> new SalesSubmittedOrderCohort(header.id(), header.reference(),
+                header.accountId(), header.accountReference(), header.accountName(), header.currency(),
+                header.orderDate(), header.firstSubmittedAt(), header.status(), header.channelOrigin(),
+                linesByOrder.get(header.id()), adjustmentsByOrder.get(header.id()))).toList();
+    }
+
     private SalesOrderPromiseEvidence promiseEvidenceRow(java.sql.ResultSet rs, int row) throws SQLException {
         java.sql.Timestamp customerAcceptedAt = rs.getTimestamp("customer_accepted_at");
         java.sql.Timestamp recordedAt = rs.getTimestamp("recorded_at");
@@ -699,11 +879,30 @@ public final class JdbcSalesService implements SalesService {
                 ? SalesOrderStatus.OPEN : SalesOrderStatus.ON_HOLD;
         String reason = next == SalesOrderStatus.ON_HOLD
                 ? "CRM credit status is " + account.creditStatus() + "." : null;
-        jdbc.update("UPDATE sales_order SET status = ?, credit_status = ?, hold_reason = ?, version = version + 1 "
-                        + "WHERE entity_id = ? AND id = ?",
-                next.name(), account.creditStatus().name(), reason, entityId, orderId);
+        SalesOrder submittedOrder = order(actor, entityId, orderId);
+        Instant submittedAt = clock.instant();
+        long submissionWatermark = nextSubmittedOrderCohortWatermark();
+        int updated = jdbc.update("UPDATE sales_order SET status = ?, credit_status = ?, hold_reason = ?, "
+                        + "first_submitted_at = ?, first_submission_watermark = ?, version = version + 1 "
+                        + "WHERE entity_id = ? AND id = ? AND first_submitted_at IS NULL",
+                next.name(), account.creditStatus().name(), reason, submittedAt.atOffset(ZoneOffset.UTC),
+                submissionWatermark, entityId, orderId);
+        if (updated != 1) {
+            throw new IllegalStateException("Sales order first-submission snapshot could not be recorded.");
+        }
+        int snapshots = 0;
+        for (SalesOrderLine line : submittedOrder.lines()) {
+            snapshots += jdbc.update("INSERT INTO sales_order_submission_line (entity_id, order_id, line_number, "
+                            + "sku_id, sku_code, description, unit_code, quantity, net_amount) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    entityId, orderId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                    line.unitCode(), line.orderedQuantity(), line.netAmount());
+        }
+        if (snapshots != submittedOrder.lines().size()) {
+            throw new IllegalStateException("Sales order first-submission lines were not completely recorded.");
+        }
         appendOrderHistory(actor, entityId, orderId, SalesOrderStatus.DRAFT, next,
-                reason == null ? "Order submitted; CRM credit approved." : reason);
+                reason == null ? "Order submitted; CRM credit approved." : reason, submittedAt);
         audit(actor, "Sales order submitted: " + order.reference() + " (" + next + ")");
     }
 
@@ -778,11 +977,15 @@ public final class JdbcSalesService implements SalesService {
             BigDecimal tax = money(line.taxAmount().multiply(factor));
             amounts = new LineAmounts(subtotal, discount, net, tax, net.add(tax).setScale(2));
         }
+        Instant changedAt = clock.instant();
+        long cohortWatermark = nextSubmittedOrderCohortWatermark();
         jdbc.update("INSERT INTO sales_order_amendment (entity_id, order_id, line_number, prior_quantity, "
                         + "new_quantity, prior_unit_price, new_unit_price, prior_net, new_net, prior_tax, new_tax, "
-                        + "reason, changed_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "reason, changed_by, cohort_event_at, cohort_watermark) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, orderId, lineNumber, line.orderedQuantity(), quantity, line.unitPrice(), price,
-                line.netAmount(), amounts.net(), line.taxAmount(), amounts.tax(), note, actor.id());
+                line.netAmount(), amounts.net(), line.taxAmount(), amounts.tax(), note, actor.id(),
+                changedAt.atOffset(ZoneOffset.UTC), cohortWatermark);
         jdbc.update("UPDATE sales_order_line SET ordered_quantity = ?, unit_price = ?, subtotal = ?, discount = ?, "
                         + "net_amount = ?, tax_amount = ?, gross_amount = ?, price_source = ?, "
                         + "negotiation_reason = ? WHERE entity_id = ? AND order_id = ? AND line_number = ?",
@@ -919,11 +1122,13 @@ public final class JdbcSalesService implements SalesService {
         Instant priorDue = promiseDateStart(prior.promisedDate(), prior.zone());
         boolean effective = acceptedAt.isBefore(priorDue) && recordedAt.isBefore(priorDue);
         long evidenceWatermark = nextPromiseEvidenceWatermark();
+        long cohortWatermark = nextSubmittedOrderCohortWatermark();
         long eventId = insertId("INSERT INTO sales_order_commitment_event (entity_id, order_id, "
-                        + "promise_evidence_watermark, event_type, previous_revision_id, request_key, request_hash, "
+                        + "promise_evidence_watermark, cohort_watermark, event_type, previous_revision_id, "
+                        + "request_key, request_hash, "
                         + "customer_accepted_at, recorded_at, promised_date, entity_time_zone, effective, recorded_by) "
-                        + "VALUES (?, ?, ?, 'CUSTOMER_CANCELLATION', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                entityId, orderId, evidenceWatermark, prior.id(), key, hash,
+                        + "VALUES (?, ?, ?, ?, 'CUSTOMER_CANCELLATION', ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, evidenceWatermark, cohortWatermark, prior.id(), key, hash,
                 acceptedAt.atOffset(ZoneOffset.UTC),
                 recordedAt.atOffset(ZoneOffset.UTC), prior.promisedDate(), prior.zone().getId(), effective, actor.id());
         for (SalesOrderCustomerCancellationLineRequest requested : requestedLines) {
@@ -1101,14 +1306,31 @@ public final class JdbcSalesService implements SalesService {
             releaseReservationLocked(actor, entityId, reservation, note);
         }
         List<SalesOrderLine> lines = order(actor, entityId, orderId).lines();
+        List<OrderCancellationLine> cancelledLines = new ArrayList<>();
         for (SalesOrderLine line : lines) {
             BigDecimal remaining = line.orderedQuantity().subtract(line.shippedQuantity())
                     .subtract(line.cancelledQuantity());
             if (remaining.signum() > 0) {
-                jdbc.update("UPDATE sales_order_line SET reserved_quantity = 0, cancelled_quantity = "
-                                + "cancelled_quantity + ? WHERE entity_id = ? AND order_id = ? AND line_number = ?",
-                        remaining, entityId, orderId, line.lineNumber());
+                cancelledLines.add(new OrderCancellationLine(line, remaining,
+                        cancellationNetAmountDelta(line, remaining)));
             }
+        }
+        if (cancelledLines.isEmpty()) {
+            throw new IllegalArgumentException("The order has no remaining quantity to cancel.");
+        }
+        Instant occurredAt = clock.instant();
+        long cohortWatermark = nextSubmittedOrderCohortWatermark();
+        long eventId = insertId("INSERT INTO sales_order_cancellation_event (entity_id, order_id, "
+                        + "cohort_watermark, occurred_at, reason, recorded_by) VALUES (?, ?, ?, ?, ?, ?)",
+                entityId, orderId, cohortWatermark, occurredAt.atOffset(ZoneOffset.UTC), note, actor.id());
+        for (OrderCancellationLine cancelled : cancelledLines) {
+            SalesOrderLine line = cancelled.line();
+            BigDecimal remaining = cancelled.quantity();
+            jdbc.update("UPDATE sales_order_line SET reserved_quantity = 0, cancelled_quantity = "
+                            + "cancelled_quantity + ? WHERE entity_id = ? AND order_id = ? AND line_number = ?",
+                    remaining, entityId, orderId, line.lineNumber());
+            insertOrderCancellationLine(entityId, orderId, eventId, line, remaining,
+                    cancelled.netAmountDelta());
         }
         recalculateCommission(entityId, orderId);
         SalesOrderStatus next = refreshStatus(actor, entityId, orderId);
@@ -1383,12 +1605,22 @@ public final class JdbcSalesService implements SalesService {
         return insertId("INSERT INTO sales_order (entity_id, reference, payload_hash, account_id, "
                         + "promise_evidence_watermark, account_reference, account_name, status, currency, "
                         + "order_date, price_book_id, "
-                        + "source_type, quotation_id, quotation_revision, quotation_conversion_id, "
+                        + "source_type, channel_origin, quotation_id, quotation_revision, quotation_conversion_id, "
                         + "credit_status, sales_rep_id, commission_rate, commission_estimate, created_by) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, 'DRAFT', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
                 entityId, reference, hash, account.id(), evidenceWatermark, accountReference, accountName, currency,
-                orderDate, priceBookId, sourceType, quotationId, quotationRevision, conversionId,
+                orderDate, priceBookId, sourceType, channelOrigin(sourceType).name(), quotationId,
+                quotationRevision, conversionId,
                 account.creditStatus().name(), actor.id(), rate, actor.id());
+    }
+
+    private SalesOrderChannelOrigin channelOrigin(String sourceType) {
+        return switch (sourceType) {
+            case "DIRECT" -> SalesOrderChannelOrigin.DIRECT;
+            case "QUOTE" -> SalesOrderChannelOrigin.QUOTATION;
+            case "CHECKOUT" -> SalesOrderChannelOrigin.STOREFRONT_CHECKOUT;
+            default -> SalesOrderChannelOrigin.UNCLASSIFIED;
+        };
     }
 
     private void insertLine(long entityId, long orderId, int lineNumber, CatalogSku sku,
@@ -1678,9 +1910,16 @@ public final class JdbcSalesService implements SalesService {
 
     private void appendOrderHistory(Actor actor, long entityId, long orderId,
                                     SalesOrderStatus from, SalesOrderStatus to, String note) {
-        jdbc.update("INSERT INTO sales_order_history (entity_id, order_id, from_status, to_status, note, changed_by) "
-                        + "VALUES (?, ?, ?, ?, ?, ?)",
-                entityId, orderId, from == null ? null : from.name(), to.name(), note, actor.id());
+        appendOrderHistory(actor, entityId, orderId, from, to, note, clock.instant());
+    }
+
+    private void appendOrderHistory(Actor actor, long entityId, long orderId,
+                                    SalesOrderStatus from, SalesOrderStatus to, String note, Instant eventAt) {
+        long cohortWatermark = nextSubmittedOrderCohortWatermark();
+        jdbc.update("INSERT INTO sales_order_history (entity_id, order_id, from_status, to_status, note, changed_by, "
+                        + "cohort_event_at, cohort_watermark) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, from == null ? null : from.name(), to.name(), note, actor.id(),
+                eventAt.atOffset(ZoneOffset.UTC), cohortWatermark);
     }
 
     private void appendReturnHistory(Actor actor, long entityId, long returnId,
@@ -1747,6 +1986,98 @@ public final class JdbcSalesService implements SalesService {
             throw new IllegalStateException("Sales promise-evidence watermark is unavailable.");
         }
         return watermark;
+    }
+
+    private long nextSubmittedOrderCohortWatermark() {
+        int updated = jdbc.update("UPDATE sales_order_submission_watermark "
+                + "SET sequence_value = sequence_value + 1 WHERE id = 1");
+        if (updated != 1) {
+            throw new IllegalStateException("Sales submitted-order watermark is unavailable.");
+        }
+        Long watermark = jdbc.queryForObject("SELECT sequence_value FROM sales_order_submission_watermark "
+                + "WHERE id = 1", Long.class);
+        if (watermark == null) {
+            throw new IllegalStateException("Sales submitted-order watermark is unavailable.");
+        }
+        return watermark;
+    }
+
+    private SubmittedOrderCohortSnapshot submittedOrderCohortSnapshot(Actor actor, long entityId,
+                                                                        LocalDate startsOn, LocalDate endsOn,
+                                                                        String entityTimeZone, OffsetDateTime cutoff,
+                                                                        String snapshotToken) {
+        if (snapshotToken == null) {
+            Instant issuedAt = clock.instant();
+            Instant expiresAt;
+            try {
+                expiresAt = issuedAt.plus(PROMISE_EVIDENCE_TOKEN_TTL);
+            } catch (DateTimeException | ArithmeticException ex) {
+                throw new IllegalArgumentException("Submitted-order cohort snapshot time is out of range.", ex);
+            }
+            Long watermark = jdbc.queryForObject("SELECT sequence_value FROM sales_order_submission_watermark "
+                    + "WHERE id = 1", Long.class);
+            if (watermark == null) {
+                throw new IllegalStateException("Sales submitted-order watermark is unavailable.");
+            }
+            String token = UUID.randomUUID().toString();
+            jdbc.update("DELETE FROM sales_order_submission_cohort_snapshot WHERE expires_at <= ?",
+                    issuedAt.atOffset(ZoneOffset.UTC));
+            int inserted = jdbc.update("INSERT INTO sales_order_submission_cohort_snapshot (token, entity_id, "
+                            + "actor_id, actor_role, starts_on, ends_on, entity_time_zone, generated_at, "
+                            + "cohort_watermark, issued_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                    token, entityId, actor.id(), actor.role().name(), startsOn, endsOn, entityTimeZone, cutoff,
+                    watermark, issuedAt.atOffset(ZoneOffset.UTC), expiresAt.atOffset(ZoneOffset.UTC));
+            if (inserted != 1) {
+                throw new IllegalStateException("Submitted-order cohort snapshot was not persisted.");
+            }
+            return new SubmittedOrderCohortSnapshot(token, entityId, actor.id(), actor.role().name(), startsOn,
+                    endsOn, entityTimeZone, cutoff.toInstant(), watermark, expiresAt);
+        }
+
+        String token;
+        try {
+            UUID parsed = UUID.fromString(snapshotToken);
+            token = parsed.toString();
+            if (!token.equals(snapshotToken)) {
+                throw new IllegalArgumentException("Submitted-order cohort snapshot token is invalid.");
+            }
+        } catch (IllegalArgumentException ex) {
+            throw new IllegalArgumentException("Submitted-order cohort snapshot token is invalid.", ex);
+        }
+        List<SubmittedOrderCohortSnapshot> snapshots = jdbc.query("SELECT token, entity_id, actor_id, actor_role, "
+                        + "starts_on, ends_on, entity_time_zone, generated_at, cohort_watermark, expires_at "
+                        + "FROM sales_order_submission_cohort_snapshot WHERE token = ?",
+                (rs, row) -> new SubmittedOrderCohortSnapshot(rs.getString("token"), rs.getLong("entity_id"),
+                        rs.getString("actor_id"), rs.getString("actor_role"),
+                        rs.getDate("starts_on").toLocalDate(), rs.getDate("ends_on").toLocalDate(),
+                        rs.getString("entity_time_zone"), rs.getObject("generated_at", OffsetDateTime.class).toInstant(),
+                        rs.getLong("cohort_watermark"),
+                        rs.getObject("expires_at", OffsetDateTime.class).toInstant()), token);
+        if (snapshots.isEmpty()) {
+            throw new IllegalArgumentException("Submitted-order cohort snapshot token is unknown or expired.");
+        }
+        SubmittedOrderCohortSnapshot snapshot = snapshots.getFirst();
+        if (!snapshot.expiresAt().isAfter(clock.instant())) {
+            throw new IllegalArgumentException("Submitted-order cohort snapshot token is unknown or expired.");
+        }
+        if (snapshot.entityId() != entityId || !snapshot.actorId().equals(actor.id())
+                || !snapshot.actorRole().equals(actor.role().name()) || !snapshot.startsOn().equals(startsOn)
+                || !snapshot.endsOn().equals(endsOn) || !snapshot.entityTimeZone().equals(entityTimeZone)
+                || !snapshot.generatedAt().equals(cutoff.toInstant())) {
+            throw new IllegalArgumentException("Submitted-order cohort snapshot token does not match this request.");
+        }
+        return snapshot;
+    }
+
+    private static OffsetDateTime submittedCohortCutoff(Instant generatedAt) {
+        if (generatedAt == null) {
+            throw new IllegalArgumentException("Submitted-order cohort cutoff is required.");
+        }
+        try {
+            return generatedAt.atOffset(ZoneOffset.UTC);
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Submitted-order cohort cutoff is out of range.", ex);
+        }
     }
 
     private PromiseEvidenceSnapshot promiseEvidenceSnapshot(Actor actor, long entityId, OffsetDateTime cutoff,
@@ -1953,10 +2284,20 @@ public final class JdbcSalesService implements SalesService {
                                                  SalesOrderLine line, BigDecimal cancelledQuantity) {
         BaseUnitSnapshot base = baseUnitSnapshot(actor, entityId, line, cancelledQuantity);
         jdbc.update("INSERT INTO sales_order_customer_cancellation_line (entity_id, order_id, event_id, line_number, "
-                        + "sku_id, sku_code, description, cancelled_quantity, unit_code, base_quantity, base_unit_code) "
-                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + "sku_id, sku_code, description, cancelled_quantity, net_amount_delta, unit_code, "
+                        + "base_quantity, base_unit_code) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
-                cancelledQuantity, line.unitCode(), base.quantity(), base.unitCode());
+                cancelledQuantity, cancellationNetAmountDelta(line, cancelledQuantity), line.unitCode(),
+                base.quantity(), base.unitCode());
+    }
+
+    private void insertOrderCancellationLine(long entityId, long orderId, long eventId, SalesOrderLine line,
+                                             BigDecimal cancelledQuantity, BigDecimal netAmountDelta) {
+        jdbc.update("INSERT INTO sales_order_cancellation_line (entity_id, order_id, event_id, line_number, "
+                        + "sku_id, sku_code, description, unit_code, cancelled_quantity, net_amount_delta) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, orderId, eventId, line.lineNumber(), line.skuId(), line.skuCode(), line.description(),
+                line.unitCode(), cancelledQuantity, netAmountDelta);
     }
 
     /** Converts an order-line quantity to its Catalog-owned product base unit when that public lookup is available.
@@ -2519,6 +2860,12 @@ public final class JdbcSalesService implements SalesService {
         return value.setScale(2, RoundingMode.HALF_UP);
     }
 
+    private BigDecimal cancellationNetAmountDelta(SalesOrderLine line, BigDecimal cancelledQuantity) {
+        // Use the active-quantity ratio already applied by commissionNet, rounded once to Sales' amount scale.
+        return money(line.netAmount().multiply(cancelledQuantity)
+                .divide(line.orderedQuantity(), MathContext.DECIMAL128)).negate();
+    }
+
     private String decimal(BigDecimal value) {
         return value == null ? "" : value.stripTrailingZeros().toPlainString();
     }
@@ -2577,6 +2924,23 @@ public final class JdbcSalesService implements SalesService {
     /** Persisted token scope and transaction-ordered Sales evidence watermark. */
     private record PromiseEvidenceSnapshot(String token, long entityId, String actorId, String actorRole,
                                            Instant asOf, long watermark, Instant expiresAt) {}
+
+    /** Persisted token scope and transaction-ordered submitted-order cohort watermark. */
+    private record SubmittedOrderCohortSnapshot(String token, long entityId, String actorId, String actorRole,
+                                                LocalDate startsOn, LocalDate endsOn, String entityTimeZone,
+                                                Instant generatedAt, long watermark, Instant expiresAt) {}
+
+    private record SubmittedOrderCohortHeader(long id, String reference, long accountId, String accountReference,
+                                              String accountName, String currency, LocalDate orderDate,
+                                              Instant firstSubmittedAt, SalesOrderChannelOrigin channelOrigin,
+                                              SalesOrderStatus status) {}
+
+    private record SubmittedOrderCohortLineRow(long orderId, SalesSubmittedOrderCohortLine line) {}
+
+    private record SubmittedOrderCohortAdjustmentRow(long orderId,
+                                                     SalesSubmittedOrderAdjustment adjustment) {}
+
+    private record OrderCancellationLine(SalesOrderLine line, BigDecimal quantity, BigDecimal netAmountDelta) {}
 
     /** Catalog conversion captured with a commitment line, or both null when no conversion is available. */
     private record BaseUnitSnapshot(BigDecimal quantity, String unitCode) {
