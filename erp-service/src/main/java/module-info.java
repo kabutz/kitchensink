@@ -22,6 +22,7 @@ module org.kitchensink.erp.service {
 
     exports org.kitchensink.erp.service.api;
     exports org.kitchensink.erp.service.config;
+    exports org.kitchensink.erp.service.loader to org.kitchensink.erp.demodata;
     opens org.kitchensink.erp.service.internal to spring.core, spring.beans, spring.context;
     opens org.kitchensink.erp.service.web to spring.core, spring.beans, spring.context, spring.expression,
             spring.web, spring.webmvc;

@@ -38,7 +38,8 @@ import org.springframework.jdbc.support.KeyHolder;
 import org.springframework.transaction.annotation.Transactional;
 
 /** Persists Service-to-Inventory issue links while Inventory remains the physical stock owner. */
-public class JdbcServicePartConsumptionService implements ServicePartConsumptionService {
+public class JdbcServicePartConsumptionService
+        implements ServicePartConsumptionService, ServicePartConsumptionAsOfOperations {
     private static final RowMapper<ConsumptionRow> ROW = (rs, row) -> new ConsumptionRow(
             rs.getLong("id"), rs.getLong("entity_id"), rs.getLong("ticket_id"), rs.getString("request_key"),
             rs.getString("payload_fingerprint"), rs.getString("inventory_reference"),
@@ -51,6 +52,7 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
     private final CatalogService catalog;
     private final InventoryService inventory;
     private final ServiceTicketService tickets;
+    private final ServiceTicketAsOfOperations ticketAsOfOperations;
     private final Clock clock;
 
     /** Creates the Service parts coordinator over existing public Catalog, Inventory and ticket contracts.
@@ -61,17 +63,20 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
      * @param catalog public active SKU and unit validation
      * @param inventory sole physical issue and FIFO valuation owner
      * @param tickets public ticket state/history commands
+     * @param ticketAsOfOperations internal dated ticket commands
      * @param clock deterministic creation timestamp source
      */
     public JdbcServicePartConsumptionService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
                                              PlatformService platform, CatalogService catalog,
-                                             InventoryService inventory, ServiceTicketService tickets, Clock clock) {
+                                             InventoryService inventory, ServiceTicketService tickets,
+                                             ServiceTicketAsOfOperations ticketAsOfOperations, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.entityWriteLock = Objects.requireNonNull(entityWriteLock, "entityWriteLock");
         this.platform = Objects.requireNonNull(platform, "platform");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.inventory = Objects.requireNonNull(inventory, "inventory");
         this.tickets = Objects.requireNonNull(tickets, "tickets");
+        this.ticketAsOfOperations = Objects.requireNonNull(ticketAsOfOperations, "ticketAsOfOperations");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
 
@@ -80,6 +85,19 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
     @Transactional
     public ServicePartConsumption consumeParts(Actor actor, long entityId, long ticketId,
                                                ServicePartConsumptionRequest request) {
+        return consumeParts(actor, entityId, ticketId, request, false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional
+    public ServicePartConsumption consumePartsAsOf(Actor actor, long entityId, long ticketId,
+                                                   ServicePartConsumptionRequest request) {
+        return consumeParts(actor, entityId, ticketId, request, true);
+    }
+
+    private ServicePartConsumption consumeParts(Actor actor, long entityId, long ticketId,
+                                                ServicePartConsumptionRequest request, boolean asOf) {
         Objects.requireNonNull(request, "request");
         authorizeWrite(actor, entityId);
         validateTicketId(ticketId);
@@ -103,6 +121,9 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
                 || ticket.state() == ServiceTicketState.COMPLETED_WITH_PARTS) {
             throw new IllegalArgumentException("Parts cannot be issued against a cancelled or completed ticket.");
         }
+        if (asOf) {
+            ticketAsOfOperations.validateAsOfBusinessDate(actor, entityId, ticketId, request.consumedOn());
+        }
         validateParts(actor, entityId, request.lines());
         Long referenceSequence = jdbc.queryForObject("SELECT NEXT VALUE FOR service_part_inventory_reference_seq",
                 Long.class);
@@ -117,8 +138,14 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
         if (ticket.state() == ServiceTicketState.OPEN || ticket.state() == ServiceTicketState.WAITING_FOR_PARTS) {
             ServiceTicketCommand command = ticket.state() == ServiceTicketState.OPEN
                     ? ServiceTicketCommand.START_WORK : ServiceTicketCommand.RESUME_WORK;
-            tickets.transition(actor, entityId, ticketId, new ServiceTicketTransitionRequest(
-                    "parts-" + request.requestKey(), command, "Inventory parts issued: " + inventoryReference));
+            ServiceTicketTransitionRequest transitionRequest = new ServiceTicketTransitionRequest(
+                    "parts-" + request.requestKey(), command, "Inventory parts issued: " + inventoryReference);
+            if (asOf) {
+                ticketAsOfOperations.transitionAsOf(actor, entityId, ticketId, transitionRequest,
+                        request.consumedOn());
+            } else {
+                tickets.transition(actor, entityId, ticketId, transitionRequest);
+            }
         }
 
         Instant recordedAt = clock.instant();
@@ -126,6 +153,7 @@ public class JdbcServicePartConsumptionService implements ServicePartConsumption
         platform.recordAuditEvent(actor, "Issued Inventory parts for Service ticket " + ticket.reference());
         return consumption(actor, entityId, ticketId, id);
     }
+
 
     /** {@inheritDoc} */
     @Override

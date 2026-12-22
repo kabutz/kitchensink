@@ -61,7 +61,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC persistence adapter for Service tickets, immutable history and SLA monitoring. */
-public class JdbcServiceTicketService implements ServiceTicketService {
+public class JdbcServiceTicketService implements ServiceTicketService, ServiceTicketAsOfOperations {
     private static final String HEADER_COLUMNS = "entity_id, id, request_key, asset_id, customer_account_id, "
             + "customer_reference, customer_name, sku_id, sku_code, sku_name, serial_code, source_sales_order_id, "
             + "source_sales_order_reference, source_shipment_id, source_shipment_reference, issue_code, description, "
@@ -128,6 +128,19 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ServiceTicket openTicket(Actor actor, long entityId, ServiceTicketOpenRequest request) {
+        return openTicket(actor, entityId, request, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket openTicketAsOf(Actor actor, long entityId, ServiceTicketOpenRequest request,
+                                        LocalDate openedOn) {
+        return openTicket(actor, entityId, request, Objects.requireNonNull(openedOn, "openedOn"));
+    }
+
+    private ServiceTicket openTicket(Actor actor, long entityId, ServiceTicketOpenRequest request,
+                                     LocalDate requestedOpenedOn) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         Objects.requireNonNull(request, "request");
@@ -136,7 +149,8 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         TicketHeader existing = findByRequestKey(entityId, request.requestKey());
         if (existing != null) {
             ServiceTicket ticket = loadTicket(entityId, existing.id());
-            if (!matches(ticket, request)) {
+            if (!matches(ticket, request)
+                    || (requestedOpenedOn != null && !ticket.openedOn().equals(requestedOpenedOn))) {
                 throw new IllegalArgumentException("Ticket request key was already used with different content");
             }
             return ticket;
@@ -145,7 +159,11 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         ServiceTicketSkillSnapshot skillSnapshot = resolveSkillSnapshot(actor, entityId, request.issueCode());
         InstalledAsset asset = installedAssets.installedAsset(actor, entityId, request.assetId());
         Instant openedAt = clock.instant();
-        LocalDate openedOn = openedAt.atZone(request.businessHoursCalendar().zoneId()).toLocalDate();
+        LocalDate openedOn = requestedOpenedOn == null
+                ? openedAt.atZone(request.businessHoursCalendar().zoneId()).toLocalDate() : requestedOpenedOn;
+        if (openedOn.isAfter(openedAt.atZone(request.businessHoursCalendar().zoneId()).toLocalDate())) {
+            throw new IllegalArgumentException("Service ticket opening date cannot be in the future.");
+        }
         WarrantyEvaluationRequest coverageRequest = new WarrantyEvaluationRequest(entityId,
                 asset.snapshot().customerAccountId(), asset.snapshot().skuId(), asset.snapshot().serialCode(),
                 openedOn, request.issueCode());
@@ -154,7 +172,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         insertSkillSnapshot(entityId, ticketId, skillSnapshot);
         insertCalendar(entityId, ticketId, request.businessHoursCalendar());
         insertEvent(entityId, ticketId, 1, request.requestKey(), "OPENED", null, ServiceTicketState.OPEN,
-                "Ticket opened", actor.id(), openedAt);
+                "Ticket opened", actor.id(), openedAt, openedOn);
         platform.recordAuditEvent(actor, "Service ticket opened: " + reference(ticketId));
         return loadTicket(entityId, ticketId);
     }
@@ -233,7 +251,21 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ServiceTicket transition(Actor actor, long entityId, long ticketId,
-                                    ServiceTicketTransitionRequest request) {
+                                   ServiceTicketTransitionRequest request) {
+        return transition(actor, entityId, ticketId, request, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket transitionAsOf(Actor actor, long entityId, long ticketId,
+                                        ServiceTicketTransitionRequest request, LocalDate businessDate) {
+        return transition(actor, entityId, ticketId, request,
+                Objects.requireNonNull(businessDate, "businessDate"));
+    }
+
+    private ServiceTicket transition(Actor actor, long entityId, long ticketId,
+                                     ServiceTicketTransitionRequest request, LocalDate requestedBusinessDate) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         Objects.requireNonNull(request, "request");
@@ -246,11 +278,17 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         TicketHeader header = findHeader(entityId, ticketId, true);
         TicketEvent existing = findEventByRequestKey(entityId, ticketId, request.requestKey());
         if (existing != null) {
-            if (existing.eventType().equals(request.command().name()) && existing.detail().equals(request.detail())) {
+            if (existing.eventType().equals(request.command().name()) && existing.detail().equals(request.detail())
+                    && (requestedBusinessDate == null
+                    || existing.businessDate().filter(requestedBusinessDate::equals).isPresent())) {
                 return loadTicket(entityId, ticketId);
             }
             throw new IllegalArgumentException("Ticket event request key was already used with different content");
         }
+        Instant occurredAt = clock.instant();
+        LocalDate businessDate = requestedBusinessDate == null
+                ? businessDate(header, occurredAt) : requestedBusinessDate;
+        validateBusinessDate(entityId, ticketId, header, businessDate, occurredAt);
         ServiceTicketState next = lifecycle.transition(header.state(), request.command());
         int changed = jdbc.update("UPDATE service_ticket SET state = ? WHERE entity_id = ? AND id = ? AND state = ?",
                 next.name(), entityId, ticketId, header.state().name());
@@ -258,7 +296,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
             throw new IllegalStateException("Service ticket state changed while applying the command");
         }
         insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), request.requestKey(),
-                request.command().name(), header.state(), next, request.detail(), actor.id(), clock.instant());
+                request.command().name(), header.state(), next, request.detail(), actor.id(), occurredAt, businessDate);
         platform.recordAuditEvent(actor, "Service ticket " + reference(ticketId) + " transitioned to " + next);
         return loadTicket(entityId, ticketId);
     }
@@ -267,6 +305,20 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ServiceTicket completeWithParts(Actor actor, long entityId, long ticketId, long billableWorkId) {
+        return completeWithParts(actor, entityId, ticketId, billableWorkId, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket completeWithPartsAsOf(Actor actor, long entityId, long ticketId, long billableWorkId,
+                                               LocalDate businessDate) {
+        return completeWithParts(actor, entityId, ticketId, billableWorkId,
+                Objects.requireNonNull(businessDate, "businessDate"));
+    }
+
+    private ServiceTicket completeWithParts(Actor actor, long entityId, long ticketId, long billableWorkId,
+                                            LocalDate requestedBusinessDate) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         requirePositiveTicketId(ticketId);
@@ -289,11 +341,17 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         TicketEvent existing = findEventByRequestKey(entityId, ticketId, requestKey);
         if (existing != null) {
             if (existing.eventType().equals(ServiceTicketCommand.COMPLETE_WITH_PARTS.name())
-                    && existing.detail().equals(detail)) {
+                    && existing.detail().equals(detail)
+                    && (requestedBusinessDate == null
+                    || existing.businessDate().filter(requestedBusinessDate::equals).isPresent())) {
                 return loadTicket(entityId, ticketId);
             }
             throw new IllegalArgumentException("Billable completion event key was already used differently.");
         }
+        Instant occurredAt = clock.instant();
+        LocalDate businessDate = requestedBusinessDate == null
+                ? businessDate(header, occurredAt) : requestedBusinessDate;
+        validateBusinessDate(entityId, ticketId, header, businessDate, occurredAt);
         ServiceTicketState next = lifecycle.transition(header.state(), ServiceTicketCommand.COMPLETE_WITH_PARTS);
         int changed = jdbc.update("UPDATE service_ticket SET state = ? WHERE entity_id = ? AND id = ? AND state = ?",
                 next.name(), entityId, ticketId, header.state().name());
@@ -302,7 +360,7 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         }
         insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), requestKey,
                 ServiceTicketCommand.COMPLETE_WITH_PARTS.name(), header.state(), next, detail, actor.id(),
-                clock.instant());
+                occurredAt, businessDate);
         platform.recordAuditEvent(actor, "Service ticket " + reference(ticketId)
                 + " completed with billable work " + billableWorkId);
         return loadTicket(entityId, ticketId);
@@ -324,6 +382,20 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public ServiceTicket addWorkNote(Actor actor, long entityId, long ticketId, ServiceTicketWorkNoteRequest request) {
+        return addWorkNote(actor, entityId, ticketId, request, null);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public ServiceTicket addWorkNoteAsOf(Actor actor, long entityId, long ticketId,
+                                         ServiceTicketWorkNoteRequest request, LocalDate businessDate) {
+        return addWorkNote(actor, entityId, ticketId, request,
+                Objects.requireNonNull(businessDate, "businessDate"));
+    }
+
+    private ServiceTicket addWorkNote(Actor actor, long entityId, long ticketId,
+                                      ServiceTicketWorkNoteRequest request, LocalDate requestedBusinessDate) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         Objects.requireNonNull(request, "request");
@@ -332,7 +404,9 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         TicketHeader header = findHeader(entityId, ticketId, true);
         TicketEvent existing = findEventByRequestKey(entityId, ticketId, request.requestKey());
         if (existing != null) {
-            if (existing.eventType().equals("WORK_NOTE") && existing.detail().equals(request.note())) {
+            if (existing.eventType().equals("WORK_NOTE") && existing.detail().equals(request.note())
+                    && (requestedBusinessDate == null
+                    || existing.businessDate().filter(requestedBusinessDate::equals).isPresent())) {
                 return loadTicket(entityId, ticketId);
             }
             throw new IllegalArgumentException("Ticket event request key was already used with different content");
@@ -340,8 +414,12 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         if (header.state() == ServiceTicketState.CANCELLED) {
             throw new IllegalArgumentException("Cancelled service tickets cannot receive new work notes");
         }
+        Instant occurredAt = clock.instant();
+        LocalDate businessDate = requestedBusinessDate == null
+                ? businessDate(header, occurredAt) : requestedBusinessDate;
+        validateBusinessDate(entityId, ticketId, header, businessDate, occurredAt);
         insertEvent(entityId, ticketId, nextEventNumber(entityId, ticketId), request.requestKey(), "WORK_NOTE",
-                header.state(), header.state(), request.note(), actor.id(), clock.instant());
+                header.state(), header.state(), request.note(), actor.id(), occurredAt, businessDate);
         platform.recordAuditEvent(actor, "Service ticket work note added: " + reference(ticketId));
         return loadTicket(entityId, ticketId);
     }
@@ -418,6 +496,43 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         if (ticketId < 1) {
             throw new IllegalArgumentException("Service ticket identifier must be positive");
         }
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true)
+    public void validateAsOfBusinessDate(Actor actor, long entityId, long ticketId, LocalDate businessDate) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveTicketId(ticketId);
+        Objects.requireNonNull(businessDate, "businessDate");
+        TicketHeader header = findHeader(entityId, ticketId, false);
+        validateBusinessDate(entityId, ticketId, header, businessDate, clock.instant());
+    }
+
+    private void validateBusinessDate(long entityId, long ticketId, TicketHeader header,
+                                      LocalDate businessDate, Instant recordedAt) {
+        if (businessDate.isBefore(header.openedOn())) {
+            throw new IllegalArgumentException("Service ticket business date cannot precede its opening date.");
+        }
+        ZoneId zone = ZoneId.of(header.slaZoneId());
+        if (businessDate.isAfter(recordedAt.atZone(zone).toLocalDate())) {
+            throw new IllegalArgumentException("Service ticket business date cannot be in the future.");
+        }
+        Optional<LocalDate> lastBusinessDate = lastBusinessDate(entityId, ticketId);
+        if (lastBusinessDate.isPresent() && businessDate.isBefore(lastBusinessDate.get())) {
+            throw new IllegalArgumentException("Service ticket business dates must not move backwards.");
+        }
+    }
+
+    private Optional<LocalDate> lastBusinessDate(long entityId, long ticketId) {
+        return jdbc.query("SELECT business_date FROM service_ticket_event WHERE entity_id = ? AND ticket_id = ?"
+                        + " AND business_date IS NOT NULL ORDER BY event_number DESC LIMIT 1",
+                (rs, row) -> rs.getDate("business_date").toLocalDate(), entityId, ticketId).stream().findFirst();
+    }
+
+    private static LocalDate businessDate(TicketHeader header, Instant at) {
+        return at.atZone(ZoneId.of(header.slaZoneId())).toLocalDate();
     }
 
     private TicketHeader findByRequestKey(long entityId, String requestKey) {
@@ -545,12 +660,13 @@ public class JdbcServiceTicketService implements ServiceTicketService {
 
     private void insertEvent(long entityId, long ticketId, int eventNumber, String requestKey, String eventType,
                              ServiceTicketState fromState, ServiceTicketState toState, String detail,
-                             String actorId, Instant occurredAt) {
+                             String actorId, Instant occurredAt, LocalDate businessDate) {
         jdbc.update("INSERT INTO service_ticket_event"
                         + " (entity_id, ticket_id, event_number, request_key, event_type, from_state, to_state,"
-                        + " detail, actor_id, occurred_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        + " detail, actor_id, occurred_at, business_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, ticketId, eventNumber, requestKey, eventType,
-                fromState == null ? null : fromState.name(), toState.name(), detail, actorId, occurredAt.toString());
+                fromState == null ? null : fromState.name(), toState.name(), detail, actorId, occurredAt.toString(),
+                Date.valueOf(businessDate));
     }
 
     private TicketHeader findHeader(long entityId, long ticketId, boolean forUpdate) {
@@ -565,14 +681,15 @@ public class JdbcServiceTicketService implements ServiceTicketService {
 
     private TicketEvent findEventByRequestKey(long entityId, long ticketId, String requestKey) {
         List<TicketEvent> events = jdbc.query("SELECT event_number, request_key, event_type, from_state, to_state,"
-                        + " detail, actor_id, occurred_at FROM service_ticket_event"
+                        + " detail, actor_id, occurred_at, business_date FROM service_ticket_event"
                         + " WHERE entity_id = ? AND ticket_id = ? AND request_key = ?",
                 (rs, row) -> {
                     String fromState = rs.getString("from_state");
                     return new TicketEvent(rs.getInt("event_number"), rs.getString("request_key"),
                             rs.getString("event_type"), fromState == null ? null : ServiceTicketState.valueOf(fromState),
                             ServiceTicketState.valueOf(rs.getString("to_state")), rs.getString("detail"),
-                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")));
+                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")),
+                            Optional.ofNullable(rs.getDate("business_date")).map(Date::toLocalDate));
                 }, entityId, ticketId, requestKey);
         return events.isEmpty() ? null : events.getFirst();
     }
@@ -590,14 +707,16 @@ public class JdbcServiceTicketService implements ServiceTicketService {
         TicketHeader header = findHeader(entityId, ticketId, false);
         BusinessHoursCalendar calendar = loadCalendar(entityId, ticketId, header);
         List<ServiceTicketHistoryEntry> history = jdbc.query("SELECT event_number, request_key, event_type,"
-                        + " from_state, to_state, detail, actor_id, occurred_at FROM service_ticket_event"
+                        + " from_state, to_state, detail, actor_id, occurred_at, business_date"
+                        + " FROM service_ticket_event"
                         + " WHERE entity_id = ? AND ticket_id = ? ORDER BY event_number",
                 (rs, row) -> {
                     String fromState = rs.getString("from_state");
                     return new ServiceTicketHistoryEntry(rs.getInt("event_number"), rs.getString("request_key"),
                             rs.getString("event_type"), fromState == null ? null : ServiceTicketState.valueOf(fromState),
                             ServiceTicketState.valueOf(rs.getString("to_state")), rs.getString("detail"),
-                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")));
+                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")),
+                            Optional.ofNullable(rs.getDate("business_date")).map(Date::toLocalDate));
                 }, entityId, ticketId);
         WarrantyCoverageResult coverage = new WarrantyCoverageResult(header.warrantyStatus(),
                 header.sourceSalesOrderId(), header.sourceShipmentId(), header.serialCode(), header.issueCode(),
@@ -650,8 +769,8 @@ public class JdbcServiceTicketService implements ServiceTicketService {
     }
 
     private record TicketEvent(int eventNumber, String requestKey, String eventType,
-                               ServiceTicketState fromState, ServiceTicketState toState,
-                               String detail, String actorId, Instant occurredAt) {}
+                               ServiceTicketState fromState, ServiceTicketState toState, String detail,
+                               String actorId, Instant occurredAt, Optional<LocalDate> businessDate) {}
 
     /** Minimal persisted values needed to evaluate SLA without loading customer, asset, or history details.
      *

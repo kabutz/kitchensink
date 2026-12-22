@@ -7,12 +7,16 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
-/** Immutable completed-work source for a future Workflow-to-Receivables handoff; it creates no invoice. */
+/** Immutable completed-work source for a future Workflow-to-Receivables handoff; it creates no invoice.
+ * @param performedOn historical business date, empty only for legacy sources with no recorded performance date
+ */
 public record ServiceBillableWork(long id, long entityId, long ticketId, String requestKey,
                                  String completionEvidenceReference, LocalDate invoiceDate,
                                  String recordedBy, Instant completedAt, ServiceTicket ticket,
-                                 ServiceChargeAuthorization authorization, List<Line> lines) {
+                                 ServiceChargeAuthorization authorization, List<Line> lines,
+                                 Optional<LocalDate> performedOn) {
     /** Charge disposition of the complete work source. */
     public enum Outcome { CHARGEABLE, MIXED, NO_CHARGE }
 
@@ -46,12 +50,34 @@ public record ServiceBillableWork(long id, long entityId, long ticketId, String 
         Objects.requireNonNull(ticket, "ticket");
         Objects.requireNonNull(authorization, "authorization");
         Objects.requireNonNull(lines, "lines");
+        Objects.requireNonNull(performedOn, "performedOn");
         lines = List.copyOf(lines);
         if (id < 1 || entityId < 1 || ticketId < 1 || lines.isEmpty() || ticket.id() != ticketId
                 || ticket.entityId() != entityId || authorization.ticketId() != ticketId
                 || authorization.entityId() != entityId || recordedBy.isBlank()) {
             throw new IllegalArgumentException("Service billable-work source is incomplete or inconsistent.");
         }
+    }
+
+    /** Creates a legacy-compatible source whose performance date is unknown.
+     * @param id stable source identifier
+     * @param entityId owning legal entity
+     * @param ticketId source ticket
+     * @param requestKey idempotency key
+     * @param completionEvidenceReference immutable completion evidence
+     * @param invoiceDate separate billing date
+     * @param recordedBy local administrator
+     * @param completedAt actual source-recording instant
+     * @param ticket persisted Service ticket snapshot
+     * @param authorization persisted charge authorization
+     * @param lines immutable completed-work lines
+     */
+    public ServiceBillableWork(long id, long entityId, long ticketId, String requestKey,
+                               String completionEvidenceReference, LocalDate invoiceDate,
+                               String recordedBy, Instant completedAt, ServiceTicket ticket,
+                               ServiceChargeAuthorization authorization, List<Line> lines) {
+        this(id, entityId, ticketId, requestKey, completionEvidenceReference, invoiceDate, recordedBy, completedAt,
+                ticket, authorization, lines, Optional.empty());
     }
 
     /** Returns the stable Receivables source-key convention without creating an invoice. */
