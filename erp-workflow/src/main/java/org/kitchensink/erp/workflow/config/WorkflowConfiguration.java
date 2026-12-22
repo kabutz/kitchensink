@@ -33,6 +33,7 @@ import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
@@ -47,6 +48,7 @@ import org.kitchensink.erp.workflow.internal.FixedAssetDepreciationJobServiceImp
 import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CheckoutWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CustomerReturnPostingWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.SupplierReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
 import org.kitchensink.erp.workflow.internal.JdbcInventoryWipSourceVerifier;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
@@ -143,6 +145,28 @@ public class WorkflowConfiguration {
             AccountingService accounting, @Qualifier("subscriptionClock") Clock clock) {
         return new CustomerReturnPostingWorkflowServiceImpl(jdbc, platform, sales, catalog, fulfillment,
                 shipmentPosting, accounting, clock);
+    }
+
+    /** Creates the atomic supplier-return, Inventory value and Payables credit workflow.
+     * @param jdbc transaction-aware access to Workflow-owned return mappings
+     * @param platform entity serialization, period guard and audit trail
+     * @param procurement owner of immutable supplier-return and receipt evidence
+     * @param inventory owner of original-layer supplier-return issues
+     * @param catalog source unit and tracking-policy owner
+     * @param payables owner of posted PO invoice and return-linked credit
+     * @param accounting source-journal guards, mapped roles and posting
+     * @param clock controlled source of the immutable result-recorded instant
+     * @return public atomic supplier-return posting operations
+     */
+    @Bean
+    @ConditionalOnBean({ProcurementService.class, InventoryService.class, CatalogService.class,
+            PayablesService.class, AccountingService.class})
+    public SupplierReturnPostingWorkflowService supplierReturnPostingWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, ProcurementService procurement,
+            InventoryService inventory, CatalogService catalog, PayablesService payables,
+            AccountingService accounting, @Qualifier("subscriptionClock") Clock clock) {
+        return new SupplierReturnPostingWorkflowServiceImpl(jdbc, platform, procurement, inventory,
+                catalog, payables, accounting, clock);
     }
 
     /** Creates the atomic Procurement receipt to Inventory and receipt-accrual posting.
