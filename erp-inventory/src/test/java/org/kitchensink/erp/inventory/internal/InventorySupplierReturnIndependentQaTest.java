@@ -237,6 +237,69 @@ class InventorySupplierReturnIndependentQaTest {
         }
     }
 
+    /** Cumulative source values keep one-EA and mixed-quantity supplier returns cent-conserving on file H2. */
+    @Test
+    void cumulativeSupplierReturnsConserveOriginalReceiptCentsInPersistentH2(@TempDir Path directory) {
+        Path database = directory.resolve("supplier-return-cumulative-cents");
+        Fixture persistedFixture;
+        long oneAtATimeReceipt;
+        BigDecimal oneAtATimeTotal = BigDecimal.ZERO.setScale(2);
+        try (ConfigurableApplicationContext context = openFileDatabase(database)) {
+            InventoryService fileInventory = context.getBean(InventoryService.class);
+            persistedFixture = createFixture(fileInventory, context.getBean(CatalogService.class),
+                    context.getBean(PlatformService.class), "CENT");
+            oneAtATimeReceipt = postedReceipt(fileInventory, persistedFixture, "CENTS-ONE-AT-A-TIME",
+                    persistedFixture.bulkSkuId(), "10", "10.001", DATE, null, null, List.of());
+            for (int returnedUnits = 1; returnedUnits <= 4; returnedUnits++) {
+                InventorySupplierReturnResult returned = fileInventory.issueSupplierReturn(ADMIN,
+                        persistedFixture.entityId(), 9_100_000L + returnedUnits, oneAtATimeReceipt,
+                        1, BigDecimal.ONE, List.of(), DATE.plusDays(returnedUnits), "One-EA supplier return");
+                assertEquals(new BigDecimal("10.00"), returned.extendedCost());
+                oneAtATimeTotal = oneAtATimeTotal.add(returned.extendedCost());
+            }
+        }
+
+        long mixedReceipt;
+        BigDecimal firstMixedAmount;
+        try (ConfigurableApplicationContext context = openFileDatabase(database)) {
+            InventoryService fileInventory = context.getBean(InventoryService.class);
+            for (int returnedUnits = 5; returnedUnits <= 10; returnedUnits++) {
+                InventorySupplierReturnResult returned = fileInventory.issueSupplierReturn(ADMIN,
+                        persistedFixture.entityId(), 9_100_000L + returnedUnits, oneAtATimeReceipt,
+                        1, BigDecimal.ONE, List.of(), DATE.plusDays(returnedUnits), "One-EA supplier return");
+                BigDecimal expected = returnedUnits == 5 ? new BigDecimal("10.01") : new BigDecimal("10.00");
+                assertEquals(expected, returned.extendedCost());
+                oneAtATimeTotal = oneAtATimeTotal.add(returned.extendedCost());
+            }
+            assertEquals(new BigDecimal("100.01"), oneAtATimeTotal);
+
+            mixedReceipt = postedReceipt(fileInventory, persistedFixture, "CENTS-MIXED",
+                    persistedFixture.bulkSkuId(), "10", "10.001", DATE, null, null, List.of());
+            InventorySupplierReturnResult first = fileInventory.issueSupplierReturn(ADMIN,
+                    persistedFixture.entityId(), 9_200_001L, mixedReceipt, 1, new BigDecimal("3"), List.of(),
+                    DATE.plusDays(1), "First mixed-quantity supplier return");
+            assertEquals(new BigDecimal("30.00"), first.extendedCost());
+            firstMixedAmount = first.extendedCost();
+        }
+
+        try (ConfigurableApplicationContext context = openFileDatabase(database)) {
+            InventoryService fileInventory = context.getBean(InventoryService.class);
+            InventorySupplierReturnResult second = fileInventory.issueSupplierReturn(ADMIN,
+                    persistedFixture.entityId(), 9_200_002L, mixedReceipt, 1, new BigDecimal("2"), List.of(),
+                    DATE.plusDays(2), "Second mixed-quantity supplier return");
+            InventorySupplierReturnResult finalReturn = fileInventory.issueSupplierReturn(ADMIN,
+                    persistedFixture.entityId(), 9_200_003L, mixedReceipt, 1, new BigDecimal("5"), List.of(),
+                    DATE.plusDays(3), "Final mixed-quantity supplier return");
+
+            assertEquals(new BigDecimal("20.01"), second.extendedCost());
+            assertEquals(new BigDecimal("50.00"), finalReturn.extendedCost());
+            assertEquals(new BigDecimal("100.01"), firstMixedAmount.add(second.extendedCost())
+                    .add(finalReturn.extendedCost()));
+            assertEquals(new BigDecimal("0.00"), fileInventory.valuation(VIEWER, persistedFixture.entityId(),
+                    persistedFixture.warehouseId()).totalValue());
+        }
+    }
+
     private static ConfigurableApplicationContext openFileDatabase(Path database) {
         return new SpringApplicationBuilder(InventoryTestApplication.class)
                 .web(WebApplicationType.NONE)
