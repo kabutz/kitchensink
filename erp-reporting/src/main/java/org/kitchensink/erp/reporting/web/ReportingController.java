@@ -5,18 +5,24 @@ package org.kitchensink.erp.reporting.web;
 import jakarta.servlet.http.HttpSession;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.kitchensink.erp.projects.api.ProjectStatus;
-import org.kitchensink.erp.reporting.api.ProjectMarginReport;
-import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
+import org.kitchensink.erp.reporting.api.ProjectMarginReport;
+import org.kitchensink.erp.reporting.api.QuoteConversionOrderPage;
+import org.kitchensink.erp.reporting.api.QuoteConversionReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
@@ -25,8 +31,11 @@ import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
+import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
+import org.kitchensink.erp.reporting.internal.QuoteConversionCsv;
 import org.kitchensink.erp.reporting.internal.ServiceSlaExposureCsv;
 import org.kitchensink.erp.reporting.internal.WorkforceUtilizationCsv;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
@@ -42,15 +51,20 @@ import org.springframework.web.server.ResponseStatusException;
 /** Serves entity-authorized views and exports of public Reporting queries. */
 @Controller
 public class ReportingController {
+    private record QuoteConversionQuery(LocalDate acceptedFrom, LocalDate acceptedThrough,
+                                        Instant asOf, LocalDateTime asOfUtc) {}
     private record WorkforceUtilizationView(WorkforceUtilizationReport report,
                                             WorkforceUtilizationDetailPage detailPage) {}
     private final ReportingService reporting;
     private final PlatformService platform;
+    private final Clock reportingClock;
 
     /** Creates the reporting routes. */
-    public ReportingController(ReportingService reporting, PlatformService platform) {
+    public ReportingController(ReportingService reporting, PlatformService platform,
+                               @Qualifier("reportingClock") Clock reportingClock) {
         this.reporting = reporting;
         this.platform = platform;
+        this.reportingClock = reportingClock;
     }
 
     private ProjectMarginReport queryProjectMargin(HttpSession session, ProjectStatus status, int page) {
@@ -159,6 +173,126 @@ public class ReportingController {
         try {
             model.addAttribute("procurementSpendReport", queryProcurementSpend(session, fromDate, toDate, page));
             return "reporting/procurement-spend-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows one bounded page of the accepted-quote conversion cohort. */
+    @GetMapping("/reporting/quote-conversion")
+    public String quoteConversion(@RequestParam(required = false) LocalDate acceptedFrom,
+                                  @RequestParam(required = false) LocalDate acceptedThrough,
+                                  @RequestParam(required = false) LocalDateTime asOf,
+                                  @RequestParam(defaultValue = "0") int page,
+                                  @RequestParam(defaultValue = "25") int size,
+                                  HttpSession session, Model model) {
+        try {
+            requireQuoteConversionAdministrator(actor(session));
+            QuoteConversionQuery query = quoteConversionQuery(acceptedFrom, acceptedThrough, asOf);
+            QuoteConversionReport report = reporting.quoteConversionReport(actor(session), entityId(session),
+                    query.acceptedFrom(), query.acceptedThrough(), query.asOf(), page, size);
+            model.addAttribute("quoteConversionReport", report);
+            model.addAttribute("asOfUtc", query.asOfUtc());
+            return "reporting/quote-conversion";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same whole-cohort summary and accepted-quote page shown by the report. */
+    @GetMapping("/reporting/quote-conversion.csv")
+    public ResponseEntity<String> exportQuoteConversion(@RequestParam(required = false) LocalDate acceptedFrom,
+            @RequestParam(required = false) LocalDate acceptedThrough,
+            @RequestParam(required = false) LocalDateTime asOf,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            HttpSession session) {
+        try {
+            requireQuoteConversionAdministrator(actor(session));
+            QuoteConversionQuery query = quoteConversionQuery(acceptedFrom, acceptedThrough, asOf);
+            QuoteConversionReport report = reporting.quoteConversionReport(actor(session), entityId(session),
+                    query.acceptedFrom(), query.acceptedThrough(), query.asOf(), page, size);
+            return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("quote-conversion.csv").build().toString())
+                    .body(QuoteConversionCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows the print-friendly version of the same accepted-quote summary and page. */
+    @StandalonePrintView
+    @GetMapping("/reporting/quote-conversion/print")
+    public String printQuoteConversion(@RequestParam(required = false) LocalDate acceptedFrom,
+            @RequestParam(required = false) LocalDate acceptedThrough,
+            @RequestParam(required = false) LocalDateTime asOf,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            HttpSession session, Model model) {
+        try {
+            requireQuoteConversionAdministrator(actor(session));
+            QuoteConversionQuery query = quoteConversionQuery(acceptedFrom, acceptedThrough, asOf);
+            QuoteConversionReport report = reporting.quoteConversionReport(actor(session), entityId(session),
+                    query.acceptedFrom(), query.acceptedThrough(), query.asOf(), page, size);
+            model.addAttribute("quoteConversionReport", report);
+            model.addAttribute("asOfUtc", query.asOfUtc());
+            return "reporting/quote-conversion-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a separately paged list of Sales orders for one accepted quote. */
+    @GetMapping("/reporting/quote-conversion/orders")
+    public String quoteConversionOrders(@RequestParam long quoteId,
+            @RequestParam(required = false) LocalDate acceptedFrom,
+            @RequestParam(required = false) LocalDate acceptedThrough,
+            @RequestParam(required = false) LocalDateTime asOf,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            HttpSession session, Model model) {
+        try {
+            requireQuoteConversionAdministrator(actor(session));
+            QuoteConversionQuery query = quoteConversionQuery(acceptedFrom, acceptedThrough, asOf);
+            QuoteConversionOrderPage orderPage = reporting.quoteConversionOrders(actor(session), entityId(session),
+                    quoteId, query.asOf(), page, size);
+            model.addAttribute("quoteConversionOrderPage", orderPage);
+            model.addAttribute("acceptedFrom", query.acceptedFrom());
+            model.addAttribute("acceptedThrough", query.acceptedThrough());
+            model.addAttribute("asOfUtc", query.asOfUtc());
+            return "reporting/quote-conversion-orders";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads one page of orders from the independent quote drilldown snapshot. */
+    @GetMapping("/reporting/quote-conversion/orders.csv")
+    public ResponseEntity<String> exportQuoteConversionOrders(@RequestParam long quoteId,
+            @RequestParam(required = false) LocalDate acceptedFrom,
+            @RequestParam(required = false) LocalDate acceptedThrough,
+            @RequestParam(required = false) LocalDateTime asOf,
+            @RequestParam(defaultValue = "0") int page, @RequestParam(defaultValue = "25") int size,
+            HttpSession session) {
+        try {
+            requireQuoteConversionAdministrator(actor(session));
+            QuoteConversionQuery query = quoteConversionQuery(acceptedFrom, acceptedThrough, asOf);
+            QuoteConversionOrderPage orderPage = reporting.quoteConversionOrders(actor(session), entityId(session),
+                    quoteId, query.asOf(), page, size);
+            return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("quote-conversion-orders.csv").build().toString())
+                    .body(QuoteConversionCsv.renderOrders(orderPage));
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -485,6 +619,26 @@ public class ReportingController {
     private ServiceSlaExposureReport queryServiceSlaExposure(HttpSession session, LocalDate startsOn,
                                                               LocalDate endsOn) {
         return reporting.serviceSlaExposure(actor(session), entityId(session), startsOn, endsOn);
+    }
+
+    private QuoteConversionQuery quoteConversionQuery(LocalDate acceptedFrom, LocalDate acceptedThrough,
+            LocalDateTime asOfUtc) {
+        LocalDate utcToday = LocalDate.now(reportingClock.withZone(ZoneOffset.UTC));
+        LocalDate through = acceptedThrough == null ? utcToday : acceptedThrough;
+        LocalDate from = acceptedFrom == null ? through.withDayOfYear(1) : acceptedFrom;
+        if (from.isAfter(through)) {
+            throw new IllegalArgumentException("Accepted quote date range must be ordered.");
+        }
+        Instant asOf = asOfUtc == null
+                ? reportingClock.instant().truncatedTo(ChronoUnit.SECONDS) : asOfUtc.toInstant(ZoneOffset.UTC);
+        LocalDateTime formValue = asOfUtc == null ? LocalDateTime.ofInstant(asOf, ZoneOffset.UTC) : asOfUtc;
+        return new QuoteConversionQuery(from, through, asOf, formValue);
+    }
+
+    private static void requireQuoteConversionAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view quote conversion reports.");
+        }
     }
 
     private ProcurementSpendReport queryProcurementSpend(HttpSession session, LocalDate fromDate,

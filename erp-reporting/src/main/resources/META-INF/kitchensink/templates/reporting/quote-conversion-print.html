@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print quote conversion | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+      .table-responsive { overflow: visible !important; }
+      table { font-size: 0.78rem; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/quote-conversion(acceptedFrom=${quoteConversionReport.acceptedFrom()},acceptedThrough=${quoteConversionReport.acceptedThrough()},asOf=${asOfUtc},page=${quoteConversionReport.page()},size=${quoteConversionReport.size()})}">Back to report</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Accepted quote conversion</h1>
+    <p><strong>Entity:</strong> <span th:text="${quoteConversionReport.entity().name()}">Legal entity</span>
+      (<span th:text="${quoteConversionReport.entity().code()}">ENTITY</span>) ·
+      <span th:text="${quoteConversionReport.acceptedFrom()}">from</span> through
+      <span th:text="${quoteConversionReport.acceptedThrough()}">through</span> (UTC)</p>
+    <p>Snapshot generated <time th:text="${quoteConversionReport.generatedAt()}">instant</time> ·
+      observation cutoff <time th:text="${quoteConversionReport.asOf()}">instant</time> (UTC).</p>
+    <p>Denominator: accepted quotes whose complete 30-day observation window elapsed by the cutoff.
+      Later cancellation does not erase order creation. Original currencies are displayed separately; no FX
+      conversion or cross-currency amount is calculated.</p>
+    <p th:if="${quoteConversionReport.status().name() == 'NO_DATA'}">
+      NO_DATA — no accepted quote completed its 30-day observation window; rate not available.
+    </p>
+    <p>Accepted <span th:text="${quoteConversionReport.acceptedQuoteCount()}">0</span> ·
+      matured <span th:text="${quoteConversionReport.maturedQuoteCount()}">0</span> ·
+      converted <span th:text="${quoteConversionReport.convertedQuoteCount()}">0</span> ·
+      immature <span th:text="${quoteConversionReport.immatureQuoteCount()}">0</span> ·
+      rate <span th:if="${quoteConversionReport.conversionRatePercent() != null}"
+                th:text="${quoteConversionReport.conversionRatePercent().toPlainString() + '%'}">0.00%</span>
+      <span th:if="${quoteConversionReport.conversionRatePercent() == null}">Not available</span>
+      (<span th:text="${quoteConversionReport.status().name()}">NO_DATA</span>)</p>
+    <h2>Accepted quote details · page <span th:text="${quoteConversionReport.page() + 1}">1</span></h2>
+    <table class="table table-sm">
+      <thead><tr><th scope="col">Quote</th><th scope="col">Revision</th><th scope="col">Accepted at</th>
+        <th scope="col">Matures at</th><th scope="col">Amount (currency)</th><th scope="col">Observation</th>
+        <th scope="col">Order in window</th></tr></thead>
+      <tbody>
+        <tr th:if="${#lists.isEmpty(quoteConversionReport.rows())}"><td colspan="7">No accepted quotes in this date range.</td></tr>
+        <tr th:each="row : ${quoteConversionReport.rows()}">
+          <td th:text="${row.reference() + ' (#' + row.quoteId() + ')'}">Q-001 (#1)</td>
+          <td th:text="${row.revisionNumber()}">1</td>
+          <td th:text="${row.acceptedAt()}">instant</td><td th:text="${row.maturityAt()}">instant</td>
+          <td th:text="${row.acceptedTotal().toPlainString() + ' ' + row.currency()}">0.00 EUR</td>
+          <td th:text="${row.matured() ? 'MATURED' : 'IMMATURE — excluded'}">IMMATURE</td>
+          <td th:text="${row.hasOrderWithin30Days() ? 'YES' : 'NO'}">NO</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>

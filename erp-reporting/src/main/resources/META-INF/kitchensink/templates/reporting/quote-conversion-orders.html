@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Quote conversion orders', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quote conversion orders | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <main id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/quote-conversion(acceptedFrom=${acceptedFrom},acceptedThrough=${acceptedThrough},asOf=${asOfUtc})}">Back to quote conversion</a></nav>
+    <h1>Sales orders for accepted quote</h1>
+    <p><strong>Quote:</strong> <span th:text="${quoteConversionOrderPage.quoteReference()}">Q-001</span>
+      (<span th:text="${quoteConversionOrderPage.quoteId()}">1</span>) · accepted revision
+      <span th:text="${quoteConversionOrderPage.acceptedRevision()}">1</span></p>
+    <p>Accepted at <time th:text="${quoteConversionOrderPage.acceptedAt()}">instant</time> ·
+      observation cutoff <time th:text="${quoteConversionOrderPage.asOf()}">instant</time> (UTC).</p>
+    <p>Detail snapshot generated <time th:text="${quoteConversionOrderPage.generatedAt()}">instant</time>.
+      This order page is a separate current-state snapshot from the whole-cohort summary.</p>
+    <p>Orders created within the 30-day window: <span th:text="${quoteConversionOrderPage.totalOrders()}">0</span>.
+      Each order retains its own original currency; amounts are not combined.</p>
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/quote-conversion/orders.csv(
+          quoteId=${quoteConversionOrderPage.quoteId()},acceptedFrom=${acceptedFrom},acceptedThrough=${acceptedThrough},
+          asOf=${asOfUtc},page=${quoteConversionOrderPage.page()},size=${quoteConversionOrderPage.size()})}">Download this order page as CSV</a>
+      <button class="btn btn-outline-secondary" type="button" onclick="window.print()">Print current page</button>
+    </p>
+    <nav aria-label="Quote order pages" class="d-flex gap-2 mb-3">
+      <a class="btn btn-sm btn-outline-secondary" th:if="${quoteConversionOrderPage.page() > 0}"
+         th:href="@{/reporting/quote-conversion/orders(quoteId=${quoteConversionOrderPage.quoteId()},acceptedFrom=${acceptedFrom},acceptedThrough=${acceptedThrough},asOf=${asOfUtc},page=${quoteConversionOrderPage.page() - 1},size=${quoteConversionOrderPage.size()})}">Previous page</a>
+      <a class="btn btn-sm btn-outline-secondary" th:if="${quoteConversionOrderPage.hasNext()}"
+         th:href="@{/reporting/quote-conversion/orders(quoteId=${quoteConversionOrderPage.quoteId()},acceptedFrom=${acceptedFrom},acceptedThrough=${acceptedThrough},asOf=${asOfUtc},page=${quoteConversionOrderPage.page() + 1},size=${quoteConversionOrderPage.size()})}">Next page</a>
+    </nav>
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <caption class="visually-hidden">Linked Sales orders in the accepted quote's observation window</caption>
+        <thead><tr><th scope="col">Order</th><th scope="col">Created at (UTC)</th><th scope="col">Business date</th>
+          <th scope="col">Current status</th><th scope="col">Conversion ID</th><th scope="col">Original amount</th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(quoteConversionOrderPage.orders())}"><td colspan="6">No linked Sales orders were created in this observation window.</td></tr>
+          <tr th:each="order : ${quoteConversionOrderPage.orders()}">
+            <td><span th:text="${order.reference()}">SO-001</span>
+              (<span th:text="${order.orderId()}">1</span>)</td>
+            <td><time th:text="${order.createdAt()}">instant</time></td>
+            <td th:text="${order.orderDate()}">date</td>
+            <td th:text="${order.currentStatus()}">OPEN</td>
+            <td th:text="${order.conversionId() == null ? '—' : order.conversionId()}">1</td>
+            <td><span th:text="${order.grossAmount().toPlainString()}">0.00</span>
+              <span th:text="${order.currency()}">EUR</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
