@@ -56,6 +56,30 @@ does not query Storefront or Sales tables directly. Migration
 | Concurrent exact consumers create one link, order and reservation | `CheckoutWorkflowServiceTest.concurrentExactConsumersConverge` |
 | File-H2 reload and V23008 upgrade preserve the source/result and create the Workflow tables | `CheckoutWorkflowServiceTest.consumptionSurvivesFileDatabaseReload`; `migrationUpgradesExistingDatabaseAndPreservesSource` |
 
+## Customer-return disposition and COGS reversal
+
+`CustomerReturnPostingWorkflowService.postReturnDispositionAndReverseCogs` accepts only an inspected Fulfillment
+return for an approved, same-entity Sales return. It resolves return effects to original shipment issue lines, reads
+their immutable Workflow shipment-cost outcomes, and locks each effective posted source journal through Accounting
+before Fulfillment commits the physical restock/scrap disposition. Missing, reversed, legacy physical-only, or
+`NO_VALUE` source evidence is never promoted into a new posted COGS source.
+
+Only public Fulfillment effect snapshots determine restored value: restocked lines contribute their cumulative-cent
+`stockValueChange`, while scrap contributes zero and remains outside on-hand inventory. Workflow aggregates positive
+restock value into one dated Dr Inventory / Cr COGS journal, records no zero-amount journal, and persists the exact
+return-movement/source-issue/source-journal links in `workflow_customer_return_posting` and its line table. Exact retries
+return the immutable result; changed bins or disposition dates conflict. Owner writes, the return journal, Workflow
+evidence and the audit event share one `REQUIRED` transaction. Migration
+`V23015__customer_return_disposition_posting.sql` owns the durable mapping. This API adds no route, refund, Receivables
+credit, customer-payment or legacy-return recovery operation.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-CUSTOMER-RETURN-01/02` exact source-line restock value and scrap remains zero-value/out of on-hand stock | `ShipmentPostingWorkflowServiceTest.restockReturnPostsOneCogsReversalAndExactRetry`; `scrappedReturnPersistsNoValueWithoutCogsReversal` |
+| `WF-CUSTOMER-RETURN-03` partial return cents follow Fulfillment's cumulative original-line deltas | `ShipmentPostingWorkflowServiceTest.partialScrapAndRestockConserveCumulativeCents` |
+| `WF-CUSTOMER-RETURN-04/05` missing, reversed, zero-value and legacy physical-only sources fail closed | `ShipmentPostingWorkflowServiceTest.missingOrReversedShipmentCogsEvidenceFailsClosed`; `noValueShipmentReturnKeepsNoJournalOutcome`; `legacyPhysicalReturnCannotBeAdoptedByWorkflow` |
+| `WF-CUSTOMER-RETURN-06/07` period/audit rollback, source-lock serialization, concurrent exact retries and file-H2 reload | `ShipmentPostingWorkflowServiceTest.closedPeriodAndAuditFailureRollBackDispositionAndJournal`; `sourceJournalReversalSerializesWithReturnDisposition`; `concurrentExactCustomerReturnDispositionsConverge`; `customerReturnResultSurvivesFileDatabaseReload` |
+
 ## Storefront checkout settlement
 
 `CheckoutWorkflowService.settleApprovedCheckout` is a separate approved-source path. It consumes the immutable
