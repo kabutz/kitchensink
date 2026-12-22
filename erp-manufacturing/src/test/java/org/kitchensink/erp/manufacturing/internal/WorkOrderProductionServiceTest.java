@@ -44,6 +44,8 @@ import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
 import org.kitchensink.erp.manufacturing.api.CostKind;
+import org.kitchensink.erp.manufacturing.api.ManufacturingYieldRow;
+import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
@@ -93,6 +95,7 @@ import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 /** Verifies work-order release, issue genealogy, operation costs, reversals, consumption and completion. */
@@ -1153,6 +1156,204 @@ class WorkOrderProductionServiceTest {
         assertThrows(IllegalArgumentException.class, () -> production.outputReport(ADMIN, 9999, report.id()));
     }
 
+    /** Aggregates cumulative reports by captured SKU/unit with inclusive dates and one recorded-at cutoff. */
+    @Test
+    void snapshotsYieldByCapturedSkuAndUnitAcrossDateAndGenerationBoundaries() {
+        ReportFixture eachFixture = createReportFixture("4", "4");
+        OutputReportRequest firstRequest = new OutputReportRequest("YIELD-FIRST-" + suffix, REQUIRED_ON,
+                List.of(outputLine(eachFixture.workOrder(), "0.5", OutputDisposition.GOOD,
+                                List.of(inputAllocation(eachFixture.run(), "0.5")), List.of()),
+                        outputLine(eachFixture.workOrder(), "0.25", OutputDisposition.SCRAP,
+                                List.of(inputAllocation(eachFixture.run(), "0.25")), List.of()),
+                        outputLine(eachFixture.workOrder(), "0.25", OutputDisposition.REWORK,
+                                List.of(inputAllocation(eachFixture.run(), "0.25")), List.of())),
+                allocationIds(eachFixture.confirmation()));
+        production.recordOutputReport(ADMIN, ENTITY_ID, eachFixture.workOrder().order().id(), firstRequest);
+
+        long auditsBeforeRead = auditCount();
+        ManufacturingYieldSnapshot firstSnapshot = production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON, REQUIRED_ON,
+                NOW);
+        assertEquals(NOW, firstSnapshot.generatedAt());
+        assertEquals(NOW, firstSnapshot.sourceSnapshotAt());
+        assertEquals(1, firstSnapshot.rows().size());
+        assertEquals(new BigDecimal("0.5"), firstSnapshot.rows().getFirst().goodQuantity());
+        assertEquals(new BigDecimal("0.25"), firstSnapshot.rows().getFirst().scrapQuantity());
+        assertEquals(new BigDecimal("0.25"), firstSnapshot.rows().getFirst().reworkQuantity());
+        assertEquals(auditsBeforeRead, auditCount());
+
+        testClock.setInstant(NOW.plusSeconds(10));
+        OperationConfirmation secondEachConfirmation = confirmReportOperation(eachFixture.workOrder(), 20);
+        OutputReportRequest secondEachRequest = new OutputReportRequest("YIELD-SECOND-" + suffix, REQUIRED_ON,
+                List.of(outputLine(eachFixture.workOrder(), "0.5", OutputDisposition.GOOD,
+                                List.of(inputAllocation(eachFixture.run(), "0.5")), List.of()),
+                        outputLine(eachFixture.workOrder(), "0.25", OutputDisposition.SCRAP,
+                                List.of(inputAllocation(eachFixture.run(), "0.25")), List.of())),
+                allocationIds(secondEachConfirmation));
+        production.recordOutputReport(ADMIN, ENTITY_ID, eachFixture.workOrder().order().id(), secondEachRequest);
+
+        OperationConfirmation afterEndConfirmation = confirmReportOperation(eachFixture.workOrder(), 30);
+        OutputReportRequest afterEndRequest = new OutputReportRequest("YIELD-AFTER-END-" + suffix,
+                REQUIRED_ON.plusDays(1), List.of(outputLine(eachFixture.workOrder(), "0.5", OutputDisposition.GOOD,
+                List.of(inputAllocation(eachFixture.run(), "0.5")), List.of())), allocationIds(afterEndConfirmation));
+        production.recordOutputReport(ADMIN, ENTITY_ID, eachFixture.workOrder().order().id(), afterEndRequest);
+
+        ReportFixture kilogramsFixture = createReportFixture("1", "1", "KG");
+        OutputReportRequest beforeStartRequest = new OutputReportRequest("YIELD-BEFORE-START-" + suffix,
+                REQUIRED_ON.minusDays(1), List.of(outputLine(kilogramsFixture.workOrder(), "0.5",
+                OutputDisposition.GOOD, List.of(inputAllocation(kilogramsFixture.run(), "0.5")), List.of())),
+                allocationIds(kilogramsFixture.confirmation()));
+        production.recordOutputReport(ADMIN, ENTITY_ID, kilogramsFixture.workOrder().order().id(), beforeStartRequest);
+        OperationConfirmation kilogramsConfirmation = confirmReportOperation(kilogramsFixture.workOrder(), 20);
+        OutputReportRequest kilogramsRequest = new OutputReportRequest("YIELD-KILOGRAMS-" + suffix, REQUIRED_ON,
+                List.of(outputLine(kilogramsFixture.workOrder(), "0.5", OutputDisposition.SCRAP,
+                        List.of(inputAllocation(kilogramsFixture.run(), "0.5")), List.of())),
+                allocationIds(kilogramsConfirmation));
+        production.recordOutputReport(ADMIN, ENTITY_ID, kilogramsFixture.workOrder().order().id(), kilogramsRequest);
+
+        Instant betweenRecordedTimes = NOW.plusSeconds(5);
+        ManufacturingYieldSnapshot cutoffSnapshot = production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON,
+                REQUIRED_ON, betweenRecordedTimes);
+        assertEquals(NOW.plusSeconds(10), cutoffSnapshot.sourceSnapshotAt());
+        assertEquals(1, cutoffSnapshot.rows().size());
+        assertEquals(new BigDecimal("0.5"), cutoffSnapshot.rows().getFirst().goodQuantity());
+
+        ManufacturingYieldSnapshot currentSnapshot = production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON,
+                REQUIRED_ON, NOW.plusSeconds(10));
+        assertEquals(2, currentSnapshot.rows().size());
+        ManufacturingYieldRow each = currentSnapshot.rows().stream()
+                .filter(row -> row.unitCode().equals("EA")).findFirst().orElseThrow();
+        ManufacturingYieldRow kilograms = currentSnapshot.rows().stream()
+                .filter(row -> row.unitCode().equals("KG")).findFirst().orElseThrow();
+        assertEquals(eachFixture.workOrder().order().skuId(), each.skuId());
+        assertEquals(eachFixture.workOrder().order().skuCode(), each.skuCode());
+        assertEquals(new BigDecimal("1.0"), each.goodQuantity());
+        assertEquals(new BigDecimal("0.50"), each.scrapQuantity());
+        assertEquals(new BigDecimal("0.25"), each.reworkQuantity());
+        assertEquals(kilogramsFixture.workOrder().order().skuId(), kilograms.skuId());
+        assertEquals(kilogramsFixture.workOrder().order().skuCode(), kilograms.skuCode());
+        assertEquals(BigDecimal.ZERO, kilograms.goodQuantity());
+        assertEquals(new BigDecimal("0.5"), kilograms.scrapQuantity());
+        assertEquals(BigDecimal.ZERO, kilograms.reworkQuantity());
+        assertEquals(1, firstSnapshot.rows().size());
+        assertEquals(new BigDecimal("0.5"), firstSnapshot.rows().getFirst().goodQuantity());
+        assertThrows(UnsupportedOperationException.class, () -> firstSnapshot.rows().clear());
+    }
+
+    /** Keeps two reads in one source transaction stable while another transaction records a report. */
+    @Test
+    void yieldSnapshotKeepsARepeatableReadAcrossConcurrentOutputAndReloadsAfterCommit() throws Exception {
+        ReportFixture fixture = createReportFixture("2", "2");
+        OutputReportRequest firstRequest = new OutputReportRequest("YIELD-CONCURRENT-FIRST-" + suffix, REQUIRED_ON,
+                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1")), List.of())),
+                allocationIds(fixture.confirmation()));
+        production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), firstRequest);
+        OperationConfirmation secondConfirmation = confirmReportOperation(fixture.workOrder(), 20);
+        OutputReportRequest secondRequest = new OutputReportRequest("YIELD-CONCURRENT-SECOND-" + suffix, REQUIRED_ON,
+                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.SCRAP,
+                        List.of(inputAllocation(fixture.run(), "1")), List.of())),
+                allocationIds(secondConfirmation));
+
+        CountDownLatch firstSnapshotRead = new CountDownLatch(1);
+        CountDownLatch allowSecondSnapshotRead = new CountDownLatch(1);
+        TransactionTemplate repeatableRead = new TransactionTemplate(transactionManager);
+        repeatableRead.setIsolationLevel(TransactionDefinition.ISOLATION_REPEATABLE_READ);
+        repeatableRead.setReadOnly(true);
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        List<ManufacturingYieldSnapshot> sourceReadResults;
+        try {
+            Future<List<ManufacturingYieldSnapshot>> sourceReads = executor.submit(() -> repeatableRead.execute(status -> {
+                ManufacturingYieldSnapshot beforeConcurrentReport = production.yieldSnapshot(ADMIN, ENTITY_ID,
+                        REQUIRED_ON, REQUIRED_ON, NOW);
+                firstSnapshotRead.countDown();
+                try {
+                    if (!allowSecondSnapshotRead.await(10, TimeUnit.SECONDS)) {
+                        throw new IllegalStateException("Concurrent yield snapshot test was not released");
+                    }
+                } catch (InterruptedException exception) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException("Concurrent yield snapshot test was interrupted", exception);
+                }
+                ManufacturingYieldSnapshot afterConcurrentReport = production.yieldSnapshot(ADMIN, ENTITY_ID,
+                        REQUIRED_ON, REQUIRED_ON, NOW);
+                return List.of(beforeConcurrentReport, afterConcurrentReport);
+            }));
+            assertTrue(firstSnapshotRead.await(10, TimeUnit.SECONDS));
+            production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), secondRequest);
+            allowSecondSnapshotRead.countDown();
+            sourceReadResults = sourceReads.get(10, TimeUnit.SECONDS);
+        } finally {
+            allowSecondSnapshotRead.countDown();
+            executor.shutdownNow();
+        }
+
+        assertEquals(sourceReadResults.getFirst(), sourceReadResults.get(1));
+        assertEquals(BigDecimal.ONE, sourceReadResults.getFirst().rows().getFirst().goodQuantity());
+        assertEquals(BigDecimal.ZERO, sourceReadResults.getFirst().rows().getFirst().scrapQuantity());
+        ManufacturingYieldSnapshot reloaded = production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON, REQUIRED_ON,
+                NOW);
+        assertEquals(BigDecimal.ONE, reloaded.rows().getFirst().goodQuantity());
+        assertEquals(BigDecimal.ONE, reloaded.rows().getFirst().scrapQuantity());
+    }
+
+    /** Returns an empty snapshot for a valid empty range and rejects invalid, future, or unauthorized reads. */
+    @Test
+    void validatesYieldSnapshotScopeAndReturnsAnEmptyReadWithoutAudit() {
+        long auditsBeforeRead = auditCount();
+        ManufacturingYieldSnapshot empty = production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON, REQUIRED_ON, NOW);
+        assertTrue(empty.rows().isEmpty());
+        assertEquals(auditsBeforeRead, auditCount());
+
+        assertThrows(IllegalArgumentException.class, () -> production.yieldSnapshot(ADMIN, ENTITY_ID,
+                REQUIRED_ON.plusDays(1), REQUIRED_ON, NOW));
+        assertThrows(IllegalArgumentException.class, () -> production.yieldSnapshot(ADMIN, ENTITY_ID,
+                REQUIRED_ON, REQUIRED_ON.plusDays(1), NOW));
+        assertThrows(IllegalArgumentException.class, () -> production.yieldSnapshot(ADMIN, ENTITY_ID,
+                REQUIRED_ON, REQUIRED_ON, NOW.plusNanos(1)));
+        assertThrows(IllegalArgumentException.class, () -> production.yieldSnapshot(ADMIN, 9999,
+                REQUIRED_ON, REQUIRED_ON, NOW));
+        Actor unauthorized = new Actor("yield-no-access-" + suffix, Actor.Role.VIEWER);
+        assertThrows(SecurityException.class, () -> production.yieldSnapshot(unauthorized, ENTITY_ID,
+                REQUIRED_ON, REQUIRED_ON, NOW));
+    }
+
+    /** Fails closed for malformed quantities and persisted report headers without their required output lines. */
+    @Test
+    void failsClosedForInconsistentYieldSourceRows() {
+        ReportFixture fixture = createReportFixture("1", "1");
+        OutputReportRequest request = new OutputReportRequest("YIELD-CORRUPT-" + suffix, REQUIRED_ON,
+                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1")), List.of())),
+                allocationIds(fixture.confirmation()));
+        var report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request);
+
+        jdbc.update("UPDATE manufacturing_output_report SET recorded_at = ? WHERE entity_id = ? AND id = ?",
+                NOW.toString().replace("Z", ".1Z"), ENTITY_ID, report.id());
+        testClock.setInstant(NOW.plusMillis(100));
+        ManufacturingYieldSnapshot variablePrecision = production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON,
+                REQUIRED_ON, NOW.plusMillis(100));
+        assertEquals(1, variablePrecision.rows().size());
+        testClock.setInstant(NOW);
+        jdbc.update("UPDATE manufacturing_output_report SET recorded_at = ? WHERE entity_id = ? AND id = ?",
+                NOW.toString(), ENTITY_ID, report.id());
+
+        jdbc.update("UPDATE manufacturing_output_report_line SET quantity = ? WHERE entity_id = ?"
+                        + " AND output_report_id = ? AND line_number = ?",
+                "invalid", ENTITY_ID, report.id(), 1);
+        assertThrows(IllegalStateException.class, () -> production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON,
+                REQUIRED_ON, NOW));
+
+        jdbc.update("UPDATE manufacturing_output_report_line SET quantity = ? WHERE entity_id = ?"
+                        + " AND output_report_id = ? AND line_number = ?",
+                "1", ENTITY_ID, report.id(), 1);
+        jdbc.update("DELETE FROM manufacturing_output_report_input_allocation WHERE entity_id = ?"
+                + " AND output_report_id = ?", ENTITY_ID, report.id());
+        jdbc.update("DELETE FROM manufacturing_output_report_line WHERE entity_id = ? AND output_report_id = ?",
+                ENTITY_ID, report.id());
+        assertThrows(IllegalStateException.class, () -> production.yieldSnapshot(ADMIN, ENTITY_ID, REQUIRED_ON,
+                REQUIRED_ON, NOW));
+    }
+
     /** Counts rework in the single cumulative output total and rejects unit mismatches and over-reporting. */
     @Test
     void rejectsOutputUnitMismatchAndCountsReworkAgainstCapacity() {
@@ -1352,7 +1553,18 @@ class WorkOrderProductionServiceTest {
 
     /** Creates a work-order snapshot with one base-unit component requirement. */
     private WorkOrderFixture createWorkOrder(String outputQuantity) {
-        long finishedSku = createProduct("FG");
+        return createWorkOrder(outputQuantity, "EA");
+    }
+
+    /** Creates a work-order snapshot for a finished SKU with the selected captured base unit. */
+    private WorkOrderFixture createWorkOrder(String outputQuantity, String finishedUnitCode) {
+        if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = ? AND code = ?",
+                Integer.class, ENTITY_ID, finishedUnitCode) == 0) {
+            String name = finishedUnitCode.equals("KG") ? "Kilogram" : "Each";
+            String dimension = finishedUnitCode.equals("KG") ? "MASS" : "COUNT";
+            catalog.createUnit(ADMIN, ENTITY_ID, finishedUnitCode, name, dimension, BigDecimal.ONE);
+        }
+        long finishedSku = createProduct("FG", finishedUnitCode);
         long componentSku = createProduct("COMP");
         String bomKey = "PROD-BOM-" + suffix + "-" + nextOrder;
         bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest(bomKey, finishedSku, "A", REQUIRED_ON,
@@ -1388,7 +1600,15 @@ class WorkOrderProductionServiceTest {
     private ConfirmationFixture createConfirmableWorkOrder(String outputQuantity, String issueQuantity,
                                                            BigDecimal hourlyRate, BigDecimal overheadPercent,
                                                            boolean createRate) {
-        WorkOrderFixture fixture = createWorkOrder(outputQuantity);
+        return createConfirmableWorkOrder(outputQuantity, issueQuantity, hourlyRate, overheadPercent,
+                createRate, "EA");
+    }
+
+    /** Creates a routed work order with a selected finished-SKU base unit. */
+    private ConfirmationFixture createConfirmableWorkOrder(String outputQuantity, String issueQuantity,
+                                                           BigDecimal hourlyRate, BigDecimal overheadPercent,
+                                                           boolean createRate, String finishedUnitCode) {
+        WorkOrderFixture fixture = createWorkOrder(outputQuantity, finishedUnitCode);
         WorkCenter center = createWorkCenter("CONFIRM-" + nextOrder, "Confirmation center " + nextOrder);
         createRouting("CONFIRM-" + nextOrder, fixture, "A", REQUIRED_ON, null,
                 new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE),
@@ -1411,8 +1631,13 @@ class WorkOrderProductionServiceTest {
 
     /** Creates a routed, in-progress order with one issue run and one confirmed operation. */
     private ReportFixture createReportFixture(String outputQuantity, String issueQuantity) {
+        return createReportFixture(outputQuantity, issueQuantity, "EA");
+    }
+
+    /** Creates a routed, in-progress order with the requested finished-SKU base unit. */
+    private ReportFixture createReportFixture(String outputQuantity, String issueQuantity, String finishedUnitCode) {
         ConfirmationFixture routed = createConfirmableWorkOrder(outputQuantity, issueQuantity,
-                new BigDecimal("48.0000"), new BigDecimal("25.0000"), true);
+                new BigDecimal("48.0000"), new BigDecimal("25.0000"), true, finishedUnitCode);
         WorkOrderFixture fixture = routed.workOrder();
         ProductionRun run = production.searchProductionRuns(ADMIN, ENTITY_ID, fixture.order().id(), 0, 10)
                 .entries().getFirst();
@@ -1423,7 +1648,8 @@ class WorkOrderProductionServiceTest {
     /** Confirms one distinct frozen operation for an output-report test. */
     private OperationConfirmation confirmReportOperation(WorkOrderFixture fixture, int sequence) {
         return production.confirmOperation(ADMIN, ENTITY_ID, fixture.order().id(), confirmationRequest(
-                "OUTPUT-CONF-" + suffix + "-" + sequence, sequence, new BigDecimal("60"), REQUIRED_ON));
+                "OUTPUT-CONF-" + suffix + "-" + fixture.order().id() + "-" + sequence, sequence,
+                new BigDecimal("60"), REQUIRED_ON));
     }
 
     /** Builds a sorted explicit pair of labor and overhead allocation references. */
@@ -1474,8 +1700,13 @@ class WorkOrderProductionServiceTest {
 
     /** Creates one active Catalog SKU in the test entity. */
     private long createProduct(String kind) {
+        return createProduct(kind, "EA");
+    }
+
+    /** Creates one active Catalog SKU in the requested entity base unit. */
+    private long createProduct(String kind, String unitCode) {
         String code = "MFG-PROD-" + suffix + "-" + kind + "-" + ++nextProduct;
-        long skuId = catalog.createProduct(ADMIN, ENTITY_ID, code, code, familyCode, categoryCode, "EA",
+        long skuId = catalog.createProduct(ADMIN, ENTITY_ID, code, code, familyCode, categoryCode, unitCode,
                 TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "", java.util.Map.of());
         catalog.changeLifecycle(ADMIN, ENTITY_ID, skuId, CatalogLifecycle.ACTIVE);
         return skuId;

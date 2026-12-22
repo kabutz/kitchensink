@@ -203,9 +203,14 @@ Reporting-to-Manufacturing Maven/JPMS edge only in a separately assigned
 Reporting slice. Do not query Manufacturing tables from Reporting or depend
 on `#742` for the quantity-only first-pass report.
 
-## Owner decisions required before implementation
+## Owner-approved decisions for the quantity report
 
-| Decision | Recommendation | Reason / consequence |
+The owner approved all seven decisions below as written in the [#218 owner
+decision](https://github.com/kabutz/kitchensink/issues/218#issuecomment-7944776206).
+This approval covers the proposed reported first-pass quantity report only; it
+does not authorize implementation or approve broader measures.
+
+| Decision | Approved decision | Reason / consequence |
 | --- | --- | --- |
 | What does “yield” mean? | Use reported first-pass good quantity divided by all reported `GOOD + SCRAP + REWORK` quantity. | This has a clear same-unit denominator and keeps rework visible instead of calling pending rework good. |
 | How should rework be counted? | Count its original quantity once as non-good in first-pass yield; do not count later reclassification as new output. Defer final yield until the approved rework event exists. | Current reports are immutable and do not expose a reclassification event; counting both would double-count units. |
@@ -216,9 +221,10 @@ on `#742` for the quantity-only first-pass report.
 | Who can view it and what is empty? | Recommend administrator-only aggregate output; no rows means `NO_REPORTED_OUTPUT`, while a positive denominator with zero good output is a real zero rate. | The measure is entity-wide production data; empty source and a zero numerator have different meanings. |
 
 No additional Manufacturing or Reporting write operation is needed for this
-read-only quantity definition. The owner must approve any broader
-quality-accepted yield, final rework yield, planned-attainment KPI, cross-unit
-company total, or cost measure before implementation.
+read-only quantity definition. Separate owner approval is required before
+defining or implementing broader quality-accepted yield, final rework yield,
+planned-attainment KPI, cross-unit totals, or cost measures. Cost measures also
+remain gated by #742 and its integrated dependencies.
 
 ## Bounded implementation slices and estimates
 

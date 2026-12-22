@@ -58,6 +58,8 @@ is not a production security boundary or an ERP feature baseline.
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with an explicit opt-in seed loader. The `loader-engine-v20` recipe adds profile-counted fixed assets, approved Payables expense invoices, Workflow capitalization, monthly depreciation and per-company impairment; `V25005` records fixed-asset counts without rewriting old manifests. Public asset/ledger and AP reconciliation tests pass at TINY, Small and Medium. Other standard-profile performance and larger business histories remain open; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is registered in the root reactor and canonical app, with cross-module shipment, receipt, checkout, customer-return, fixed-asset and subscription posting slices; broader end-to-end coverage remains partial. Reporting is registered as a read-only public-owner consumer. Issue #1328 adds the accepted-quote conversion summary, paged order drilldown, print and safe CSV without new persistence. |
+| demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
+| workflow, reporting | Workflow is registered in the root reactor and canonical app, with public coordination for shipment COGS, checkout settlement, customer returns, fixed-asset charges and approved source handoffs. Issue #1294 adds `SupplierReturnPostingWorkflowService` and additive `V23016` for one posted PO return-linked credit; return reversals remain unsupported. Reporting is registered with read-only public-owner queries; issue #1305 adds administrator-only Procurement document spend with separately labeled current pipeline and receipt evidence. |
 
 ## Verified results
 
@@ -140,6 +142,34 @@ its expected migration set omits `V23012__checkout_settlement.sql` and
 `origin/master`; 167 of 168 app tests passed and `erp-acceptance-tests` was
 skipped. No Workflow test or migration was changed. Distribution smoke and
 coverage measurement could not run after the reactor failure.
+
+### Supplier return and linked Payables credit — issue #1294 — 2026-12-22
+
+Workflow now atomically coordinates one recorded Procurement return with its
+single-line posted PO credit. It requires a same-entity posted invoice, available
+nonzero original receipt valuation, current receipt/AP source journals, and open
+return/credit periods; Inventory removes only the original FIFO layer value,
+Payables retains its own credit date/tax and open-balance rules, and the durable
+Workflow map records the source bin, receipt/invoice, movement, exact layer
+allocations and all journal identities. A source receipt with no accrual journal,
+held/legacy source values, reversed source journals and closed periods fail
+closed. Cent-rounded zero-cost partial returns remain physical/credit events but
+do not manufacture zero-value return journals. Posted-return reversals, FX,
+landed-cost allocation and payment/refund orchestration remain unsupported.
+
+`PurchaseReceiptPostingWorkflowTest` passed 26 tests with 0 failures, errors or
+skips. `WorkflowServiceRegistrationTest` and
+`ModuleRegistrationConsistencyTest` passed 10 tests; the canonical app applies
+`V23016` and registers the service. `scripts/check-licenses.sh` inspected 2,251
+files with 0 errors; `git diff --check` passed.
+
+Root `./mvnw -B verify` remains blocked in `erp-workflow`: 187 tests reported 6
+failures and 6 errors because Spring AOP reflectively invokes
+`ServiceTicketAsOfOperations.validateAsOfBusinessDate` across the unexported
+`org.kitchensink.erp.service.internal` package. All earlier modules passed;
+`erp-demo-data`, `erp-app` and acceptance tests were skipped. The focused app
+registration tests passed separately; full distribution startup and coverage
+measurement remain unverified.
 
 ### Treasury executable payment-batch lifecycle — issue #144 — 2026-12-17
 

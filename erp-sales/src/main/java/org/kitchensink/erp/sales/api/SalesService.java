@@ -140,6 +140,27 @@ public interface SalesService {
     SalesOrderPromiseEvidencePage searchOrderPromiseEvidence(Actor actor, long entityId, Instant asOf,
                                                               String snapshotToken, int page, int size);
 
+    /**
+     * Reads submitted orders by inclusive entity-local submission dates, including their first-submission line
+     * snapshots and typed, signed amendment and cancellation evidence. Status and events are frozen at the token's
+     * Sales watermark so later writes cannot shift a traversal. This data-bearing aggregate source is administrator
+     * only; it does not read other modules' tables.
+     * @param actor authorized administrator
+     * @param entityId owning legal entity
+     * @param startsOn first inclusive entity-local submission date
+     * @param endsOn last inclusive entity-local submission date, no later than the date containing {@code generatedAt}
+     * @param generatedAt inclusive cutoff shared with the consuming report
+     * @param snapshotToken null to start a page-zero snapshot, otherwise the token returned by its first page
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return bounded deterministic order page with its stable watermark and token
+     * @throws IllegalArgumentException if the dates, cutoff, token or paging input is invalid, mismatched or expired
+     * @throws SecurityException if the actor is not an administrator or cannot read this entity
+     */
+    SalesSubmittedOrderCohortPage searchSubmittedOrderCohort(Actor actor, long entityId, LocalDate startsOn,
+                                                              LocalDate endsOn, Instant generatedAt,
+                                                              String snapshotToken, int page, int size);
+
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);
 

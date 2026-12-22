@@ -11,9 +11,12 @@ import java.sql.Date;
 import java.sql.PreparedStatement;
 import java.sql.Statement;
 import java.time.Clock;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -31,6 +34,8 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
 import org.kitchensink.erp.manufacturing.api.CostKind;
+import org.kitchensink.erp.manufacturing.api.ManufacturingYieldRow;
+import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
@@ -111,6 +116,13 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                     rs.getInt("sequence_number"), rs.getString("request_key"),
                     rs.getString("request_fingerprint"), rs.getDate("business_date").toLocalDate(),
                     Instant.parse(rs.getString("recorded_at")), rs.getString("recorded_by"));
+    private static final RowMapper<YieldSourceRow> YIELD_SOURCE_ROW_MAPPER = (rs, row) -> {
+        int lineNumber = rs.getInt("line_number");
+        Integer nullableLineNumber = rs.wasNull() ? null : lineNumber;
+        return new YieldSourceRow(rs.getLong("report_id"), rs.getDate("business_date").toLocalDate(),
+                rs.getString("recorded_at"), nullableLineNumber, rs.getLong("sku_id"), rs.getString("sku_code"),
+                rs.getString("unit_code"), rs.getString("quantity"), rs.getString("disposition"));
+    };
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -291,6 +303,59 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
             throw new IllegalArgumentException("Output-report identifier must be positive");
         }
         return loadOutputReport(entityId, reportId);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public ManufacturingYieldSnapshot yieldSnapshot(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn,
+                                                    Instant generatedAt) {
+        Instant sourceSnapshotAt = clock.instant();
+        if (entityId < 1 || startsOn == null || endsOn == null || startsOn.isAfter(endsOn) || generatedAt == null
+                || generatedAt.isAfter(sourceSnapshotAt)) {
+            throw new IllegalArgumentException("Manufacturing yield snapshot scope or generation time is invalid");
+        }
+        requireEntityAccess(actor, entityId);
+        ZoneId entityZone;
+        try {
+            entityZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException exception) {
+            throw new IllegalStateException("Legal entity time zone is invalid", exception);
+        }
+        if (endsOn.isAfter(LocalDate.ofInstant(generatedAt, entityZone))) {
+            throw new IllegalArgumentException("Manufacturing yield end date cannot be after its generation date");
+        }
+
+        Map<YieldGroupKey, YieldTotals> totals = new TreeMap<>(Comparator.comparingLong(YieldGroupKey::skuId)
+                .thenComparing(YieldGroupKey::skuCode).thenComparing(YieldGroupKey::unitCode));
+        long currentReportId = 0;
+        int expectedLineNumber = 1;
+        for (YieldSourceRow sourceLine : loadYieldSourceRows(entityId, startsOn, endsOn)) {
+            if (sourceLine.reportId() < 1 || sourceLine.businessDate() == null) {
+                throw new IllegalStateException("Persisted output-report header is inconsistent");
+            }
+            Instant recordedAt = parseYieldRecordedAt(sourceLine.recordedAt());
+            if (recordedAt.isAfter(generatedAt)) {
+                continue;
+            }
+            if (sourceLine.reportId() != currentReportId) {
+                currentReportId = sourceLine.reportId();
+                expectedLineNumber = 1;
+            }
+            if (sourceLine.lineNumber() == null || sourceLine.lineNumber() != expectedLineNumber) {
+                throw new IllegalStateException("Persisted output-report lines are missing or out of order");
+            }
+            expectedLineNumber++;
+
+            YieldGroupKey key = yieldGroupKey(sourceLine);
+            BigDecimal quantity = parseYieldQuantity(sourceLine.quantity());
+            OutputDisposition disposition = parseYieldDisposition(sourceLine.disposition());
+            totals.computeIfAbsent(key, ignored -> new YieldTotals()).add(disposition, quantity);
+        }
+
+        List<ManufacturingYieldRow> rows = totals.entrySet().stream()
+                .map(entry -> entry.getValue().toRow(entry.getKey())).toList();
+        return new ManufacturingYieldSnapshot(entityId, startsOn, endsOn, generatedAt, sourceSnapshotAt, rows);
     }
 
     /** {@inheritDoc} */
@@ -1308,6 +1373,71 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         }
     }
 
+    /** Reads one entity/date cohort and each report's lines without exposing source-line details to callers. */
+    private List<YieldSourceRow> loadYieldSourceRows(long entityId, LocalDate startsOn, LocalDate endsOn) {
+        return jdbc.query("SELECT r.id AS report_id, r.business_date, r.recorded_at, l.line_number, l.sku_id,"
+                        + " l.sku_code, l.unit_code, l.quantity, l.disposition FROM manufacturing_output_report r"
+                        + " LEFT JOIN manufacturing_output_report_line l ON l.output_report_id = r.id"
+                        + " AND l.entity_id = r.entity_id AND l.work_order_id = r.work_order_id"
+                        + " WHERE r.entity_id = ? AND r.business_date BETWEEN ? AND ?"
+                        + " ORDER BY r.id, l.line_number",
+                YIELD_SOURCE_ROW_MAPPER, entityId, Date.valueOf(startsOn), Date.valueOf(endsOn));
+    }
+
+    /** Parses the immutable report timestamp, failing closed rather than silently dropping malformed evidence. */
+    private Instant parseYieldRecordedAt(String recordedAt) {
+        if (recordedAt == null) {
+            throw new IllegalStateException("Persisted output report has no recording time");
+        }
+        try {
+            return Instant.parse(recordedAt);
+        } catch (DateTimeParseException exception) {
+            throw new IllegalStateException("Persisted output report has an invalid recording time", exception);
+        }
+    }
+
+    /** Validates and parses one persisted exact quantity. */
+    private BigDecimal parseYieldQuantity(String quantity) {
+        if (quantity == null) {
+            throw new IllegalStateException("Persisted output-report line has no quantity");
+        }
+        BigDecimal value;
+        try {
+            value = new BigDecimal(quantity);
+        } catch (NumberFormatException exception) {
+            throw new IllegalStateException("Persisted output-report line has an invalid quantity", exception);
+        }
+        if (value.signum() <= 0) {
+            throw new IllegalStateException("Persisted output-report line quantity must be positive");
+        }
+        return value;
+    }
+
+    /** Validates a captured finished-SKU grouping key from one persisted output line. */
+    private YieldGroupKey yieldGroupKey(YieldSourceRow sourceLine) {
+        String skuCode = sourceLine.skuCode();
+        if (sourceLine.skuId() < 1 || skuCode == null || skuCode.isBlank() || skuCode.length() > 40) {
+            throw new IllegalStateException("Persisted output-report SKU snapshot is inconsistent");
+        }
+        String unitCode = sourceLine.unitCode();
+        if (unitCode == null || !unitCode.matches("[A-Z0-9][A-Z0-9._-]{0,11}")) {
+            throw new IllegalStateException("Persisted output-report unit snapshot is inconsistent");
+        }
+        return new YieldGroupKey(sourceLine.skuId(), skuCode, unitCode);
+    }
+
+    /** Parses the immutable Manufacturing disposition, failing closed for unknown persisted values. */
+    private OutputDisposition parseYieldDisposition(String disposition) {
+        if (disposition == null) {
+            throw new IllegalStateException("Persisted output-report line has no disposition");
+        }
+        try {
+            return OutputDisposition.valueOf(disposition);
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Persisted output-report line has an invalid disposition", exception);
+        }
+    }
+
     /** Loads the immutable entity-owned report and every persisted genealogy link. */
     private OutputReport loadOutputReport(long entityId, long reportId) {
         OutputReportHeader header;
@@ -1487,6 +1617,32 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     private record OutputReportHeader(long id, long entityId, long workOrderId, int sequenceNumber, String requestKey,
                                       String requestFingerprint, LocalDate businessDate, Instant recordedAt,
                                       String recordedBy) {}
+
+    /** One persisted report line selected for the entity/date yield snapshot. */
+    private record YieldSourceRow(long reportId, LocalDate businessDate, String recordedAt, Integer lineNumber,
+                                  long skuId, String skuCode, String unitCode, String quantity, String disposition) {}
+
+    /** Captured finished-SKU identity used to group exact output totals. */
+    private record YieldGroupKey(long skuId, String skuCode, String unitCode) {}
+
+    /** Mutable quantities used only while aggregating one consistent report read. */
+    private static final class YieldTotals {
+        private BigDecimal good = BigDecimal.ZERO;
+        private BigDecimal scrap = BigDecimal.ZERO;
+        private BigDecimal rework = BigDecimal.ZERO;
+
+        private void add(OutputDisposition disposition, BigDecimal quantity) {
+            switch (disposition) {
+                case GOOD -> good = good.add(quantity);
+                case SCRAP -> scrap = scrap.add(quantity);
+                case REWORK -> rework = rework.add(quantity);
+            }
+        }
+
+        private ManufacturingYieldRow toRow(YieldGroupKey key) {
+            return new ManufacturingYieldRow(key.skuId(), key.skuCode(), key.unitCode(), good, scrap, rework);
+        }
+    }
 
     /** Stable key for one line in a persisted component-issue run. */
     private record SourceLineKey(long productionRunId, int lineNumber) {}

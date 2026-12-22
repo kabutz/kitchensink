@@ -87,6 +87,9 @@ class WorkOrderProductionMigrationTest {
                 + " FROM manufacturing_operation_confirmation").isEmpty());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_production_run_line", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES"
+                + " WHERE TABLE_NAME = 'MANUFACTURING_OUTPUT_REPORT'"
+                + " AND INDEX_NAME = 'IX_MFG_OUTPUT_REPORT_ENTITY_DATE'", Integer.class));
     }
 
     /** Seeds the BOM revision referenced by a legacy work-order material path. */

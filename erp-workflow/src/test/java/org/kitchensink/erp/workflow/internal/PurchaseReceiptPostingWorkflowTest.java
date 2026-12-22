@@ -3,6 +3,7 @@
 package org.kitchensink.erp.workflow.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -30,6 +31,13 @@ import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLine;
+import org.kitchensink.erp.payables.api.PayableCreditNote;
+import org.kitchensink.erp.payables.api.PayableCreditStatus;
+import org.kitchensink.erp.payables.api.PayableInvoice;
+import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
+import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
+import org.kitchensink.erp.payables.api.PayableReturnCreditLineRequest;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -37,13 +45,18 @@ import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventorySupplierReturnResult;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
+import org.kitchensink.erp.procurement.api.SupplierReturn;
+import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingResult;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.SupplierReturnPostingResult;
+import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
@@ -96,7 +109,10 @@ class PurchaseReceiptPostingWorkflowTest {
     @Autowired private ProcurementService procurement;
     @MockitoSpyBean private InventoryService inventory;
     @MockitoSpyBean private AccountingService accounting;
+    @Autowired private PayablesService payables;
+    @Autowired private PricingService pricing;
     @Autowired private PurchaseReceiptPostingWorkflowService workflow;
+    @Autowired private SupplierReturnPostingWorkflowService supplierReturnWorkflow;
     @Autowired private JdbcTemplate jdbc;
 
     private String suffix;
@@ -108,7 +124,17 @@ class PurchaseReceiptPostingWorkflowTest {
     private long alternateBinId;
     private long inventoryAccountId;
     private long accrualAccountId;
+    private long payableAccountId;
+    private long inputVatAccountId;
+    private long varianceAccountId;
+    private String taxCategory;
     private long periodId;
+
+    private record SupplierReturnSource(long skuId, long purchaseOrderId, long receiptId,
+                                        PurchaseReceiptPostingResult receiptPosting, long invoiceId,
+                                        PayableInvoice invoice) {}
+    private record SupplierReturnCase(long supplierReturnId, long creditNoteId, LocalDate returnedOn,
+                                      BigDecimal quantity, String reason, String creditReference) {}
 
     /** Configures an isolated file-H2 database and every owner-module migration location. */
     @DynamicPropertySource
@@ -154,6 +180,21 @@ class PurchaseReceiptPostingWorkflowTest {
                 "Receipt accrual " + suffix, AccountType.LIABILITY, null);
         accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.INVENTORY, inventoryAccountId);
         accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.RECEIPT_ACCRUAL, accrualAccountId);
+        payableAccountId = accounting.createAccount(ADMIN, ENTITY_ID, "PR-AP-" + suffix,
+                "Supplier return AP " + suffix, AccountType.LIABILITY, null);
+        inputVatAccountId = accounting.createAccount(ADMIN, ENTITY_ID, "PR-VAT-" + suffix,
+                "Supplier return input VAT " + suffix, AccountType.ASSET, null);
+        varianceAccountId = accounting.createAccount(ADMIN, ENTITY_ID, "PR-EXP-" + suffix,
+                "Supplier return variance " + suffix, AccountType.EXPENSE, null);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.ACCOUNTS_PAYABLE, payableAccountId);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.INPUT_VAT, inputVatAccountId);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.EXPENSE, varianceAccountId);
+        payables.configure(ADMIN, ENTITY_ID, BigDecimal.ZERO, new BigDecimal("100.00"),
+                new BigDecimal("10000.00"));
+        taxCategory = "PR-ZERO-" + suffix;
+        pricing.createTaxCategory(ADMIN, ENTITY_ID, taxCategory, "Supplier-return zero tax " + suffix);
+        pricing.createTaxRule(ADMIN, ENTITY_ID, taxCategory, BigDecimal.ZERO, false,
+                LocalDate.of(year, 1, 1), LocalDate.of(year, 12, 31));
     }
 
     /** Never leaves the audit fault injector armed for another test. */
@@ -188,6 +229,139 @@ class PurchaseReceiptPostingWorkflowTest {
         assertDecimal(new BigDecimal("112.00"), first.lines().getFirst().sourceExtension()
                 .add(second.lines().getFirst().sourceExtension()));
         assertEquals(2, journalCountForReceipt(firstReceiptId) + journalCountForReceipt(secondReceiptId));
+    }
+
+    /** Return-linked credits follow the original receipt layer's cumulative cent allocation and replay exactly. */
+    @Test
+    void postsPartialReturnsWithCumulativeCentConservation() {
+        SupplierReturnSource source = postedSupplierInvoice("CENT", new BigDecimal("4"), "EA",
+                new BigDecimal("0.0025"), new BigDecimal("0.00625"), TrackingPolicy.BULK, "");
+        assertDecimal(new BigDecimal("0.01"), source.receiptPosting().lines().getFirst().sourceExtension());
+        assertDecimal(new BigDecimal("0.03"), source.invoice().netAmount());
+        List<BigDecimal> expectedLayerValues = List.of(BigDecimal.ZERO, new BigDecimal("0.01"), BigDecimal.ZERO);
+        List<SupplierReturnPostingResult> results = new java.util.ArrayList<>();
+
+        for (int index = 0; index < expectedLayerValues.size(); index++) {
+            SupplierReturnCase returned = returnAndCredit(source, "CENT-" + index, BigDecimal.ONE,
+                    date.plusDays(index + 1), date.plusDays(index + 1));
+            SupplierReturnPostingResult result = supplierReturnWorkflow.postSupplierReturnAndCredit(
+                    ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId());
+            assertEquals(source.receiptPosting().destinationBinId(), result.sourceBinId());
+            assertDecimal(expectedLayerValues.get(index), result.inventoryValueRemoved());
+            assertDecimal(BigDecimal.ONE, result.baseQuantity());
+            assertEquals(1, result.allocations().size());
+            assertTrue(result.allocations().getFirst().sourceLayerId() > 0);
+            assertDecimal(expectedLayerValues.get(index), result.allocations().getFirst().extendedCost());
+            if (expectedLayerValues.get(index).signum() == 0) {
+                assertNull(result.returnJournalId());
+            } else {
+                assertNotNull(result.returnJournalId());
+                JournalEntry returnJournal = accounting.journal(ADMIN, ENTITY_ID, result.returnJournalId());
+                assertEquals("PROC-SUPPLIER-RETURN", returnJournal.sourceType());
+                assertEquals(Long.toString(returned.supplierReturnId()), returnJournal.sourceReference());
+                assertEquals(returned.returnedOn(), returnJournal.journalDate());
+                assertEquals(2, returnJournal.lines().size());
+            }
+            PayableCreditNote postedCredit = payables.creditNote(ADMIN, ENTITY_ID, returned.creditNoteId());
+            assertEquals(PayableCreditStatus.POSTED, postedCredit.status());
+            assertNotNull(postedCredit.journalId());
+            assertDecimal(new BigDecimal("0.01"), postedCredit.netAmount());
+            assertDecimal(expectedLayerValues.get(index), postedCredit.lines().getFirst().receiptSourceAccrualAmount());
+            assertTrue(procurement.supplierReturn(ADMIN, ENTITY_ID, returned.supplierReturnId()).financiallyPosted());
+
+            InventorySupplierReturnResult inventoryResult = inventory.issueSupplierReturn(ADMIN, ENTITY_ID,
+                    returned.supplierReturnId(), source.receiptPosting().inventoryReceiptId(),
+                    source.receiptPosting().lines().getFirst().inventoryReceiptLineNumber(), result.baseQuantity(),
+                    List.of(), returned.returnedOn(), returned.reason());
+            assertEquals(result.inventoryMovementId(), inventoryResult.movementId());
+            assertEquals(result.inventoryValueRemoved(), inventoryResult.extendedCost());
+            assertEquals(1, inventoryResult.allocations().size());
+            assertEquals(result.allocations().getFirst().sourceLayerId(),
+                    inventoryResult.allocations().getFirst().sourceLayerId());
+            assertDecimal(BigDecimal.ONE, result.allocations().getFirst().quantity());
+            assertEquals(result, supplierReturnWorkflow.postSupplierReturnAndCredit(
+                    ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId()));
+            assertEquals(result, supplierReturnWorkflow.supplierReturnPostingResult(
+                    ADMIN, ENTITY_ID, returned.supplierReturnId()));
+            results.add(result);
+        }
+
+        assertDecimal(BigDecimal.ZERO, payables.invoice(ADMIN, ENTITY_ID, source.invoiceId()).openBalance());
+        for (SupplierReturnPostingResult result : results) {
+            assertEquals(1, count(jdbc, "SELECT COUNT(*) FROM workflow_supplier_return_posting "
+                    + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, result.supplierReturnId()));
+            assertEquals(result.allocations().size(), count(jdbc,
+                    "SELECT COUNT(*) FROM workflow_supplier_return_posting_allocation "
+                            + "WHERE entity_id = ? AND supplier_return_id = ?",
+                    ENTITY_ID, result.supplierReturnId()));
+        }
+        assertEquals(1, results.stream().filter(result -> result.returnJournalId() != null).count());
+        assertEquals(3, results.stream().filter(result -> result.creditJournalId() > 0).count());
+        var trialBalance = accounting.trialBalance(ADMIN, ENTITY_ID, date.plusDays(3));
+        BigDecimal debits = trialBalance.stream().map(row -> row.debitTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal credits = trialBalance.stream().map(row -> row.creditTotal())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        assertDecimal(BigDecimal.ZERO, debits.subtract(credits));
+    }
+
+    /** Serialized return movements retain the source serial and consume its exact original FIFO identity. */
+    @Test
+    void postsOneSerialReturnAgainstItsReceiptLayer() {
+        String serial = "PRSERIAL-" + suffix;
+        SupplierReturnSource source = postedSupplierInvoice("SERIAL", BigDecimal.ONE, "EA",
+                new BigDecimal("10.00"), new BigDecimal("10.00"), TrackingPolicy.SERIAL, serial);
+        SupplierReturnCase returned = returnAndCredit(source, "SERIAL", BigDecimal.ONE,
+                date.plusDays(1), date.plusDays(1));
+
+        SupplierReturnPostingResult result = supplierReturnWorkflow.postSupplierReturnAndCredit(
+                ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId());
+        assertEquals(serial, result.allocations().getFirst().serialCode());
+
+        var sourceReceiptLine = inventory.receipt(ADMIN, ENTITY_ID,
+                source.receiptPosting().inventoryReceiptId()).lines().getFirst();
+        InventorySupplierReturnResult inventoryResult = inventory.issueSupplierReturn(ADMIN, ENTITY_ID,
+                returned.supplierReturnId(), source.receiptPosting().inventoryReceiptId(),
+                source.receiptPosting().lines().getFirst().inventoryReceiptLineNumber(), result.baseQuantity(),
+                sourceReceiptLine.serialNumbers(), returned.returnedOn(), returned.reason());
+        assertEquals(serial, inventoryResult.allocations().getFirst().serialCode());
+        var movement = inventory.movement(ADMIN, ENTITY_ID, result.inventoryMovementId());
+        assertEquals(serial, movement.lines().getFirst().serialCode());
+        assertTrue(procurement.supplierReturn(ADMIN, ENTITY_ID, returned.supplierReturnId()).financiallyPosted());
+    }
+
+    /** Concurrent identical requests serialize on the entity and produce one movement, credit and mapping. */
+    @Test
+    void concurrentSupplierReturnRetryPersistsOnePosting() throws Exception {
+        SupplierReturnSource source = postedSupplierInvoice("CONCURRENT", BigDecimal.ONE, "EA",
+                new BigDecimal("10.00"), new BigDecimal("10.00"), TrackingPolicy.BULK, "");
+        SupplierReturnCase returned = returnAndCredit(source, "CONCURRENT", BigDecimal.ONE,
+                date.plusDays(1), date.plusDays(1));
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrent return start timed out.");
+                return supplierReturnWorkflow.postSupplierReturnAndCredit(
+                        ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId());
+            });
+            var second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrent return start timed out.");
+                return supplierReturnWorkflow.postSupplierReturnAndCredit(
+                        ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId());
+            });
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            assertEquals(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
+        }
+        assertEquals(1, count(jdbc, "SELECT COUNT(*) FROM workflow_supplier_return_posting "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, returned.supplierReturnId()));
+        assertEquals(1, count(jdbc, "SELECT COUNT(*) FROM inventory_supplier_return "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, returned.supplierReturnId()));
+        assertEquals(1, count(jdbc, "SELECT COUNT(*) FROM payables_credit_note WHERE entity_id = ? AND id = ? "
+                + "AND status = 'POSTED'", ENTITY_ID, returned.creditNoteId()));
     }
 
     /** PACK source amounts convert to base-unit quantity and per-base-unit Inventory cost without repricing. */
@@ -480,6 +654,111 @@ class PurchaseReceiptPostingWorkflowTest {
         assertEquals(1, journalCountForReceipt(receiptId));
     }
 
+
+    /** Reversed receipt-accrual or AP-invoice journals reject the credit before Inventory can move stock. */
+    @Test
+    void refusesReturnsWhoseReceiptOrInvoiceJournalWasReversed() {
+        SupplierReturnSource receiptReversedSource = postedSupplierInvoice("REVERSE-RECEIPT", BigDecimal.ONE,
+                "EA", new BigDecimal("0.01"), new BigDecimal("0.01"), TrackingPolicy.BULK, "");
+        SupplierReturnCase receiptReversed = returnAndCredit(receiptReversedSource, "REVERSE-RECEIPT",
+                BigDecimal.ONE, date.plusDays(1), date.plusDays(1));
+        accounting.reverseJournal(ADMIN, ENTITY_ID,
+                receiptReversedSource.receiptPosting().lines().getFirst().journalId(),
+                "PR-REV-RCPT-" + suffix, date.plusDays(2), "Fixture receipt accrual reversal");
+
+        assertThrows(IllegalArgumentException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                ADMIN, ENTITY_ID, receiptReversed.supplierReturnId(), receiptReversed.creditNoteId()));
+        assertNoSupplierReturnEffects(receiptReversedSource, receiptReversed);
+
+        SupplierReturnSource invoiceReversedSource = postedSupplierInvoice("REVERSE-INVOICE", BigDecimal.ONE,
+                "EA", new BigDecimal("0.01"), new BigDecimal("0.01"), TrackingPolicy.BULK, "");
+        SupplierReturnCase invoiceReversed = returnAndCredit(invoiceReversedSource, "REVERSE-INVOICE",
+                BigDecimal.ONE, date.plusDays(1), date.plusDays(1));
+        accounting.reverseJournal(ADMIN, ENTITY_ID, invoiceReversedSource.invoice().journalId(),
+                "PR-REV-INV-" + suffix, date.plusDays(2), "Fixture AP invoice reversal");
+
+        assertThrows(IllegalArgumentException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                ADMIN, ENTITY_ID, invoiceReversed.supplierReturnId(), invoiceReversed.creditNoteId()));
+        assertNoSupplierReturnEffects(invoiceReversedSource, invoiceReversed);
+    }
+
+    /** An injected failure after the final audit event rolls back Inventory, both journals, Payables and Procurement. */
+    @Test
+    void auditFailureRollsBackEverySupplierReturnParticipant() {
+        SupplierReturnSource source = postedSupplierInvoice("AUDIT-ROLLBACK", BigDecimal.ONE,
+                "EA", new BigDecimal("0.01"), new BigDecimal("0.01"), TrackingPolicy.BULK, "");
+        SupplierReturnCase returned = returnAndCredit(source, "AUDIT-ROLLBACK", BigDecimal.ONE,
+                date.plusDays(1), date.plusDays(1));
+        String audit = "Workflow posted supplier return "
+                + procurement.supplierReturn(ADMIN, ENTITY_ID, returned.supplierReturnId()).reference()
+                + " and Payables credit " + returned.creditReference() + " with Inventory value 0.01.";
+        CheckoutWorkflowTestApplication.failAfterAudit(audit);
+        try {
+            assertThrows(IllegalStateException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                    ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId()));
+        } finally {
+            CheckoutWorkflowTestApplication.clearFault();
+        }
+
+        assertNoSupplierReturnEffects(source, returned);
+    }
+
+    /** A closed credit fiscal period fails before Inventory, AP or Workflow effects are committed. */
+    @Test
+    void closedCreditPeriodRejectsSupplierReturnBeforePhysicalAndFinancialEffects() {
+        SupplierReturnSource source = postedSupplierInvoice("CLOSED-PERIOD", BigDecimal.ONE,
+                "EA", new BigDecimal("0.01"), new BigDecimal("0.01"), TrackingPolicy.BULK, "");
+        LocalDate closedDate = date.plusDays(1);
+        SupplierReturnCase returned = returnAndCredit(source, "CLOSED-PERIOD", BigDecimal.ONE,
+                closedDate, closedDate);
+        platform.closeFiscalPeriod(ADMIN, ENTITY_ID, periodId);
+
+        assertThrows(IllegalArgumentException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId()));
+        assertNoSupplierReturnEffects(source, returned);
+    }
+
+    /** A zero-cent receipt line has no accrual journal and cannot be returned through the linked-credit workflow. */
+    @Test
+    void zeroValuedReceiptWithoutAccrualJournalFailsClosedBeforeInventory() {
+        SupplierReturnSource source = postedSupplierInvoice("ZERO-SOURCE", BigDecimal.ONE,
+                "EA", new BigDecimal("0.0001"), new BigDecimal("0.01"), TrackingPolicy.BULK, "");
+        assertDecimal(BigDecimal.ZERO, source.receiptPosting().lines().getFirst().sourceExtension());
+        assertNull(source.receiptPosting().lines().getFirst().journalId());
+        SupplierReturnCase returned = returnAndCredit(source, "ZERO-SOURCE", BigDecimal.ONE,
+                date.plusDays(1), date.plusDays(1));
+        assertNull(payables.creditNote(ADMIN, ENTITY_ID, returned.creditNoteId())
+                .lines().getFirst().receiptAccrualJournalId());
+
+        assertThrows(IllegalArgumentException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                ADMIN, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId()));
+
+        assertNoSupplierReturnEffects(source, returned);
+    }
+
+    /** Workflow write/read operations are administrator-only and cannot cross entity boundaries. */
+    @Test
+    void deniesViewerAndForeignEntitySupplierReturnAccess() {
+        SupplierReturnSource source = postedSupplierInvoice("ACCESS", BigDecimal.ONE,
+                "EA", new BigDecimal("0.01"), new BigDecimal("0.01"), TrackingPolicy.BULK, "");
+        SupplierReturnCase returned = returnAndCredit(source, "ACCESS", BigDecimal.ONE,
+                date.plusDays(1), date.plusDays(1));
+        String otherCode = "PR-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other supplier return entity " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherCode)).findFirst().orElseThrow().id();
+
+        assertThrows(SecurityException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                VIEWER, ENTITY_ID, returned.supplierReturnId(), returned.creditNoteId()));
+        assertThrows(SecurityException.class, () -> supplierReturnWorkflow.supplierReturnPostingResult(
+                VIEWER, ENTITY_ID, returned.supplierReturnId()));
+        assertThrows(IllegalArgumentException.class, () -> supplierReturnWorkflow.postSupplierReturnAndCredit(
+                ADMIN, otherEntityId, returned.supplierReturnId(), returned.creditNoteId()));
+        assertThrows(IllegalArgumentException.class, () -> supplierReturnWorkflow.supplierReturnPostingResult(
+                ADMIN, otherEntityId, returned.supplierReturnId()));
+        assertNoSupplierReturnEffects(source, returned);
+    }
+
     /** A changed authoritative source amount conflicts with an existing posting instead of creating new effects. */
     @Test
     void changedSourceAmountConflictsWithPersistedRequestHash() {
@@ -564,6 +843,65 @@ class PurchaseReceiptPostingWorkflowTest {
                 BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, null, java.util.Map.of());
         catalog.changeLifecycle(ADMIN, ENTITY_ID, skuId, CatalogLifecycle.ACTIVE);
         return skuId;
+    }
+
+    private SupplierReturnSource postedSupplierInvoice(String label, BigDecimal quantity, String sourceUnit,
+            BigDecimal poUnitPrice, BigDecimal invoiceUnitPrice, TrackingPolicy trackingPolicy, String serial) {
+        long skuId = createSku(label, "EA", trackingPolicy);
+        long orderId = approvedOrder(label, skuId, quantity, sourceUnit, poUnitPrice, "EUR");
+        long receiptId = recordReceipt(label, orderId, quantity, sourceUnit, "", serial);
+        PurchaseReceiptPostingResult receiptPosting = workflow.postReceipt(ADMIN, ENTITY_ID, receiptId, mainBinId);
+        String invoiceReference = "PRINV" + suffix + label;
+        long invoiceId = payables.createSupplierInvoice(ADMIN, ENTITY_ID, invoiceReference,
+                invoiceReference + "-KEY", supplierId, orderId, date, invoiceReference + "-SUP",
+                List.of(new PayableInvoiceLineRequest(1, quantity, invoiceUnitPrice, taxCategory, receiptId, 1)));
+        payables.matchInvoice(ADMIN, ENTITY_ID, invoiceId);
+        PayableInvoice matched = payables.invoice(ADMIN, ENTITY_ID, invoiceId);
+        if (matched.status() == PayableInvoiceStatus.MATCHED || matched.status() == PayableInvoiceStatus.EXCEPTION) {
+            payables.submitForApproval(ADMIN, ENTITY_ID, invoiceId,
+                    matched.status() == PayableInvoiceStatus.EXCEPTION ? "Approve controlled price variance" : null);
+            matched = payables.invoice(ADMIN, ENTITY_ID, invoiceId);
+        }
+        if (matched.status() == PayableInvoiceStatus.PENDING_APPROVAL) {
+            payables.approve(ADMIN, ENTITY_ID, invoiceId, "Approve supplier return source invoice");
+        }
+        assertEquals(PayableInvoiceStatus.APPROVED, payables.invoice(ADMIN, ENTITY_ID, invoiceId).status());
+        payables.postInvoice(ADMIN, ENTITY_ID, invoiceId);
+        PayableInvoice invoice = payables.invoice(ADMIN, ENTITY_ID, invoiceId);
+        assertEquals(PayableInvoiceStatus.POSTED, invoice.status());
+        return new SupplierReturnSource(skuId, orderId, receiptId, receiptPosting, invoiceId, invoice);
+    }
+
+    private SupplierReturnCase returnAndCredit(SupplierReturnSource source, String label, BigDecimal quantity,
+            LocalDate returnedOn, LocalDate creditDate) {
+        String returnReference = "PRRET" + suffix + label;
+        String reason = "Supplier return test " + label;
+        long supplierReturnId = procurement.returnToSupplier(ADMIN, ENTITY_ID, source.receiptId(), 1,
+                returnReference, quantity, returnedOn, reason);
+        String creditReference = "PRCR" + suffix + label;
+        long creditNoteId = payables.createReturnCreditNote(ADMIN, ENTITY_ID, creditReference,
+                creditReference + "-KEY", source.invoiceId(), creditDate,
+                List.of(new PayableReturnCreditLineRequest(supplierReturnId, 1, quantity)));
+        return new SupplierReturnCase(supplierReturnId, creditNoteId, returnedOn, quantity, reason, creditReference);
+    }
+
+    private void assertNoSupplierReturnEffects(SupplierReturnSource source, SupplierReturnCase returned) {
+        assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM inventory_supplier_return "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, returned.supplierReturnId()));
+        assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM inventory_supplier_return_allocation "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, returned.supplierReturnId()));
+        assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM workflow_supplier_return_posting "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, returned.supplierReturnId()));
+        assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM workflow_supplier_return_posting_allocation "
+                + "WHERE entity_id = ? AND supplier_return_id = ?", ENTITY_ID, returned.supplierReturnId()));
+        assertEquals(0, count(jdbc, "SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                + "AND source_type = 'PROC-SUPPLIER-RETURN' AND source_reference = ?",
+                ENTITY_ID, Long.toString(returned.supplierReturnId())));
+        assertFalse(procurement.supplierReturn(ADMIN, ENTITY_ID, returned.supplierReturnId()).financiallyPosted());
+        PayableCreditNote credit = payables.creditNote(ADMIN, ENTITY_ID, returned.creditNoteId());
+        assertEquals(PayableCreditStatus.DRAFT, credit.status());
+        assertNull(credit.journalId());
+        assertDecimal(source.invoice().openBalance(), payables.invoice(ADMIN, ENTITY_ID, source.invoiceId()).openBalance());
     }
 
     private long approvedOrder(String label, long skuId, BigDecimal quantity, String unitCode,
