@@ -87,18 +87,24 @@ public class WorkflowConfiguration {
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 
-    /** Creates the atomic Storefront checkout-source to Sales order and reservation handoff.
+    /** Creates atomic Storefront checkout consumption and end-to-end sales settlement.
      * @param jdbc transaction-aware access to Workflow-owned consumption state
      * @param platform entity authorization, functional currency and audit trail
      * @param storefront owner of complete immutable checkout source snapshots
      * @param sales owner of Sales order snapshots and Inventory reservations
-     * @return public approved-checkout consumption command
+     * @param fulfillment owner of pick, pack and shipment records
+     * @param shipmentPosting atomic shipment confirmation and COGS posting owner
+     * @param receivables owner of Sales invoices, payments and allocations
+     * @return public approved-checkout consumption and settlement commands
      */
     @Bean
-    @ConditionalOnBean({StorefrontService.class, SalesService.class})
+    @ConditionalOnBean({StorefrontService.class, SalesService.class, FulfillmentService.class,
+            ReceivablesService.class})
     public CheckoutWorkflowService checkoutWorkflowService(JdbcTemplate jdbc, PlatformService platform,
-            StorefrontService storefront, SalesService sales) {
-        return new CheckoutWorkflowServiceImpl(jdbc, platform, storefront, sales, Clock.systemUTC());
+            StorefrontService storefront, SalesService sales, FulfillmentService fulfillment,
+            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables) {
+        return new CheckoutWorkflowServiceImpl(jdbc, platform, storefront, sales, fulfillment, shipmentPosting,
+                receivables, Clock.systemUTC());
     }
 
     /** Creates shipment posting orchestration on the shared transaction-aware JDBC connection.
