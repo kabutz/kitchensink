@@ -16,6 +16,7 @@ import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.Granularity;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalReversalLink;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.PeriodAmount;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -391,6 +392,54 @@ class AccountingServiceTest {
                 () -> accounting.journalsWithReversals(VIEWER, 1, List.of(0L)));
         assertThrows(IllegalArgumentException.class,
                 () -> accounting.journalsWithReversals(VIEWER, 1, java.util.Collections.nCopies(101, 1L)));
+
+        long laterSourceId = accounting.postBalanced(ADMIN, 1, "BULK-SOURCE-3", "CUSTOMER-INVOICE",
+                "BULK-INVOICE-3", DATE, "Later bulk source invoice", lines);
+        long laterReversalId = accounting.reverseJournal(ADMIN, 1, laterSourceId, "BULK-REVERSAL-LATER",
+                DATE.plusDays(3), "Later bulk source reversal");
+        var firstLinkPage = accounting.searchReversalLinks(VIEWER, 1, DATE.plusDays(2), DATE.plusDays(3),
+                List.of("CUSTOMER-INVOICE"), 0, 1);
+        assertEquals(laterReversalId, firstLinkPage.entries().getFirst().reversalJournalId());
+        assertEquals(laterSourceId, firstLinkPage.entries().getFirst().reversalOfJournalId());
+        assertEquals(laterSourceId, firstLinkPage.entries().getFirst().reversedBySourceJournalId());
+        assertTrue(firstLinkPage.hasNext());
+        var secondLinkPage = accounting.searchReversalLinks(VIEWER, 1, DATE.plusDays(2), DATE.plusDays(3),
+                List.of("CUSTOMER-INVOICE"), 1, 1);
+        assertEquals(reversalId, secondLinkPage.entries().getFirst().reversalJournalId());
+        assertFalse(secondLinkPage.hasNext());
+
+        String otherEntityCode = "ACCT-REV-LINK-ISO";
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Reversal link isolation", "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherEntityCode);
+        platform.createFiscalPeriod(ADMIN, otherEntityId, "FY30-REV-LINK",
+                LocalDate.of(2030, 1, 1), LocalDate.of(2030, 12, 31));
+        long otherCash = accounting.createAccount(ADMIN, otherEntityId, "1000", "Cash", AccountType.ASSET, null);
+        long otherRevenue = accounting.createAccount(ADMIN, otherEntityId, "4000", "Revenue",
+                AccountType.REVENUE, null);
+        long otherSourceId = accounting.postBalanced(ADMIN, otherEntityId, "ISO-SOURCE", "CUSTOMER-INVOICE",
+                "ISO-INVOICE", DATE, "Isolated source invoice", List.of(
+                        new JournalLineRequest(otherCash, new BigDecimal("25.00"), BigDecimal.ZERO,
+                                null, "Cash debit"),
+                        new JournalLineRequest(otherRevenue, BigDecimal.ZERO, new BigDecimal("25.00"),
+                                null, "Revenue credit")));
+        long otherReversalId = accounting.reverseJournal(ADMIN, otherEntityId, otherSourceId, "ISO-REVERSAL",
+                DATE.plusDays(1), "Isolated source reversal");
+        var otherEntityLinks = accounting.searchReversalLinks(VIEWER, otherEntityId,
+                DATE.plusDays(1), DATE.plusDays(1), List.of("CUSTOMER-INVOICE"), 0, 10);
+        assertEquals(List.of(otherReversalId), otherEntityLinks.entries().stream()
+                .map(JournalReversalLink::reversalJournalId).toList());
+        assertTrue(accounting.searchReversalLinks(VIEWER, 1, DATE.plusDays(1), DATE.plusDays(1),
+                List.of("CUSTOMER-INVOICE"), 0, 10).entries().isEmpty());
+
+        assertThrows(IllegalArgumentException.class, () -> accounting.searchReversalLinks(VIEWER, 1,
+                DATE.plusDays(3), DATE.plusDays(2), List.of("CUSTOMER-INVOICE"), 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> accounting.searchReversalLinks(VIEWER, 1,
+                DATE, DATE, List.of("CUSTOMER-INVOICE", "CUSTOMER-INVOICE"), 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> accounting.searchReversalLinks(VIEWER, 1,
+                DATE, DATE, List.of("CUSTOMER-INVOICE"), -1, 10));
+        assertThrows(IllegalArgumentException.class, () -> accounting.searchReversalLinks(VIEWER, 1,
+                DATE, DATE, List.of("CUSTOMER-INVOICE"), 0, 101));
     }
 
     /** Accepts the largest DECIMAL(19,2) journal amount and rejects the first overflow atomically. */

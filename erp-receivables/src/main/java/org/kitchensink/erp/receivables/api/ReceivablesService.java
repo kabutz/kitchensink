@@ -272,20 +272,21 @@ public interface ReceivablesService {
             Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size);
 
     /**
-     * Reads posted Sales invoices and their posted credit and debit notes by each document's own inclusive date.
-     * The bounded page preserves customer, Sales order, invoice-line and SKU links, with no-SKU lines classified
-     * as non-product. Accounting posting and reciprocal reversal evidence is fetched in one batch per page;
+     * Reads posted Sales invoices and their posted credit and debit notes when either their own inclusive document
+     * date or a linked Accounting reversal date falls in the range. Each document is returned once, ordered by
+     * document date, type and ID, and retains customer, Sales order, invoice-line and SKU links; no-SKU lines are
+     * classified as non-product. Accounting posting and reciprocal reversal evidence is checked for each page;
      * {@code evidenceAvailability} is {@code UNAVAILABLE} if any selected document has incomplete evidence.
      * {@code generatedAt} identifies this page read only and does not promise a shared snapshot across pages.
      *
      * @param actor persona allowed to read the entity's Receivables records
      * @param entityId owning legal entity
-     * @param fromDate inclusive first invoice, credit-note or debit-note document date
-     * @param toDate inclusive last invoice, credit-note or debit-note document date
-     * @param page zero-based page index
+     * @param fromDate inclusive first document or reversal journal date
+     * @param toDate inclusive last document or reversal journal date
+     * @param page zero-based page index from 0 through 1000
      * @param size page size from 1 through 100
      * @return bounded mixed page with explicit Accounting evidence availability
-     * @throws IllegalArgumentException if the date range, entity, page or size is invalid
+     * @throws IllegalArgumentException if the date range, entity, page (0–1000) or size is invalid
      * @throws SecurityException if the actor cannot read the entity
      */
     ReceivableSalesDocumentPage searchPostedSalesDocuments(

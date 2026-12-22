@@ -24,11 +24,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeSet;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
+import org.kitchensink.erp.accounting.api.AccountingPage;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalReversalLink;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -105,6 +108,8 @@ import org.springframework.transaction.annotation.Transactional;
  */
 public final class JdbcReceivablesService implements ReceivablesService {
     private static final BigDecimal ZERO = BigDecimal.ZERO.setScale(2);
+    private static final List<String> SALES_DOCUMENT_JOURNAL_SOURCE_TYPES =
+            List.of("CUSTOMER-INVOICE", "CUSTOMER-CREDIT", "CUSTOMER-DEBIT");
     /** Educational default country snapshot, as for Sales-sourced invoices; the disposal contract has no country input. */
     private static final String DISPOSAL_COUNTRY = "DE";
     private static final int DEFAULT_NET_DAYS = 30;
@@ -1034,36 +1039,69 @@ public final class JdbcReceivablesService implements ReceivablesService {
         if (from.isAfter(to)) {
             throw new IllegalArgumentException("Sales document start date cannot be after its end date.");
         }
+        if (page > 1000) {
+            throw new IllegalArgumentException("Sales document page index must not exceed 1000.");
+        }
         int pageSize = pageSize(size);
         long offset = offset(page, pageSize);
-        String invoiceRows = "SELECT 'INVOICE' AS document_type, i.id AS document_id, "
-                + "i.invoice_date AS document_date FROM receivables_invoice i "
-                + "WHERE i.entity_id = ? AND i.status = 'POSTED' AND i.source_type = 'SALES' "
-                + "AND i.invoice_date >= ? AND i.invoice_date <= ?";
-        String creditRows = "SELECT 'CREDIT_NOTE' AS document_type, c.id AS document_id, "
-                + "c.credit_date AS document_date FROM receivables_credit_note c "
-                + "JOIN receivables_invoice i ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
-                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.status = 'POSTED' "
-                + "AND i.source_type = 'SALES' AND c.credit_date >= ? AND c.credit_date <= ?";
-        String debitRows = "SELECT 'DEBIT_NOTE' AS document_type, d.id AS document_id, "
-                + "d.debit_date AS document_date FROM receivables_debit_note d "
-                + "JOIN receivables_invoice i ON i.entity_id = d.entity_id AND i.id = d.invoice_id "
-                + "WHERE d.entity_id = ? AND d.status = 'POSTED' AND i.status = 'POSTED' "
-                + "AND i.source_type = 'SALES' AND d.debit_date >= ? AND d.debit_date <= ?";
-        String union = "(" + invoiceRows + " UNION ALL " + creditRows + " UNION ALL " + debitRows
-                + ") AS sales_documents";
-        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM " + union, Long.class,
-                entityId, from, to, entityId, from, to, entityId, from, to);
-        List<SalesDocumentRow> rows = jdbc.query("SELECT document_type, document_id FROM " + union
-                        + " ORDER BY document_date DESC, document_type ASC, document_id DESC "
-                        + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
-                (rs, row) -> new SalesDocumentRow(ReceivableSalesDocumentType.valueOf(
-                        rs.getString("document_type")), rs.getLong("document_id")),
-                entityId, from, to, entityId, from, to, entityId, from, to, offset, pageSize);
+        int retainedRowsLimit = Math.toIntExact(offset + pageSize);
+        long documentDateCount = countSalesDocumentsWithinDocumentDates(entityId, from, to);
+        List<SalesDocumentRow> documentDateRows = salesDocumentsWithinDocumentDates(
+                entityId, from, to, retainedRowsLimit);
+        Comparator<SalesDocumentRow> ordering = Comparator.comparing(SalesDocumentRow::documentDate).reversed()
+                .thenComparing(row -> row.documentType().name())
+                .thenComparing(Comparator.comparingLong(SalesDocumentRow::documentId).reversed());
+        TreeSet<SalesDocumentRow> reversalOnlyRows = new TreeSet<>(ordering);
+        Set<SalesDocumentKey> reversalOnlyKeys = new HashSet<>();
+        long reversalOnlyCount = 0;
+        boolean reversalSearchIncomplete = false;
+        for (int accountingPage = 0; ; accountingPage++) {
+            AccountingPage<JournalReversalLink> reversalLinks = accounting.searchReversalLinks(actor, entityId,
+                    from, to, SALES_DOCUMENT_JOURNAL_SOURCE_TYPES, accountingPage, MAX_SIZE);
+            Set<Long> sourceJournalIds = new HashSet<>();
+            for (JournalReversalLink link : reversalLinks.entries()) {
+                if (link.reversalOfJournalId() != null) {
+                    sourceJournalIds.add(link.reversalOfJournalId());
+                }
+                if (link.reversedBySourceJournalId() != null) {
+                    sourceJournalIds.add(link.reversedBySourceJournalId());
+                }
+            }
+            for (SalesDocumentRow row : salesDocumentsByJournalIds(entityId, sourceJournalIds)) {
+                if (!row.documentDate().isBefore(from) && !row.documentDate().isAfter(to)) {
+                    continue;
+                }
+                SalesDocumentKey key = new SalesDocumentKey(row.documentType(), row.documentId());
+                if (reversalOnlyKeys.add(key)) {
+                    reversalOnlyCount++;
+                    reversalOnlyRows.add(row);
+                    if (reversalOnlyRows.size() > retainedRowsLimit) {
+                        reversalOnlyRows.pollLast();
+                    }
+                }
+            }
+            if (!reversalLinks.hasNext()) {
+                break;
+            }
+            if (accountingPage == 1000) {
+                reversalSearchIncomplete = true;
+                break;
+            }
+        }
+        List<SalesDocumentRow> rows = new ArrayList<>(documentDateRows);
+        rows.addAll(reversalOnlyRows);
+        rows.sort(ordering);
+        if (rows.size() > retainedRowsLimit) {
+            rows = new ArrayList<>(rows.subList(0, retainedRowsLimit));
+        }
+        long count = documentDateCount + reversalOnlyCount;
+        int firstIndex = (int) Math.min(offset, rows.size());
+        int lastIndex = Math.min(firstIndex + pageSize, rows.size());
+        List<SalesDocumentRow> pageRows = rows.subList(firstIndex, lastIndex);
 
         Map<Long, ReceivableInvoice> invoices = new HashMap<>();
         List<PostedSalesDocumentSnapshot> sourceDocuments = new ArrayList<>();
-        for (SalesDocumentRow row : rows) {
+        for (SalesDocumentRow row : pageRows) {
             switch (row.documentType()) {
                 case INVOICE -> {
                     ReceivableInvoice invoice = invoices.computeIfAbsent(row.documentId(),
@@ -1110,6 +1148,9 @@ public final class JdbcReceivablesService implements ReceivablesService {
 
         List<ReceivableSalesDocument> entries = new ArrayList<>();
         List<String> limitations = new ArrayList<>();
+        if (reversalSearchIncomplete) {
+            limitations.add("Accounting reversal evidence exceeded the bounded search depth; the cohort may be incomplete.");
+        }
         for (PostedSalesDocumentSnapshot source : sourceDocuments) {
             if (source.limitationNote() != null) {
                 limitations.add(source.limitationNote());
@@ -1125,13 +1166,82 @@ public final class JdbcReceivablesService implements ReceivablesService {
                     source.salesOrderId(), source.customerAccountId(), source.customerReference(),
                     source.customerName(), source.lines(), source.postingJournalId(), evidence));
         }
-        long count = total == null ? 0 : total;
         String limitationNote = limitations.stream().distinct().collect(java.util.stream.Collectors.joining(" "));
         ReceivableSalesDocumentPage.EvidenceAvailability availability = limitations.isEmpty()
                 ? ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE
                 : ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE;
         return new ReceivableSalesDocumentPage(entityId, from, to, page, pageSize, Instant.now(clock),
                 entries, count, offset + entries.size() < count, availability, limitationNote);
+    }
+
+    private long countSalesDocumentsWithinDocumentDates(long entityId, LocalDate from, LocalDate to) {
+        String union = salesDocumentsWithinDocumentDateUnion();
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM " + union, Long.class,
+                entityId, from, to, entityId, from, to, entityId, from, to);
+        return count == null ? 0 : count;
+    }
+
+    private List<SalesDocumentRow> salesDocumentsWithinDocumentDates(
+            long entityId, LocalDate from, LocalDate to, int limit) {
+        String union = salesDocumentsWithinDocumentDateUnion();
+        return jdbc.query("SELECT document_type, document_id, document_date FROM " + union
+                        + " ORDER BY document_date DESC, document_type ASC, document_id DESC LIMIT ?",
+                (rs, row) -> new SalesDocumentRow(ReceivableSalesDocumentType.valueOf(
+                        rs.getString("document_type")), rs.getLong("document_id"),
+                        rs.getDate("document_date").toLocalDate()),
+                entityId, from, to, entityId, from, to, entityId, from, to, limit);
+    }
+
+    private String salesDocumentsWithinDocumentDateUnion() {
+        String invoiceRows = "SELECT 'INVOICE' AS document_type, i.id AS document_id, "
+                + "i.invoice_date AS document_date FROM receivables_invoice i "
+                + "WHERE i.entity_id = ? AND i.status = 'POSTED' AND i.source_type = 'SALES' "
+                + "AND i.invoice_date >= ? AND i.invoice_date <= ?";
+        String creditRows = "SELECT 'CREDIT_NOTE' AS document_type, c.id AS document_id, "
+                + "c.credit_date AS document_date FROM receivables_credit_note c "
+                + "JOIN receivables_invoice i ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type = 'SALES' AND c.credit_date >= ? AND c.credit_date <= ?";
+        String debitRows = "SELECT 'DEBIT_NOTE' AS document_type, d.id AS document_id, "
+                + "d.debit_date AS document_date FROM receivables_debit_note d "
+                + "JOIN receivables_invoice i ON i.entity_id = d.entity_id AND i.id = d.invoice_id "
+                + "WHERE d.entity_id = ? AND d.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type = 'SALES' AND d.debit_date >= ? AND d.debit_date <= ?";
+        return "(" + invoiceRows + " UNION ALL " + creditRows + " UNION ALL " + debitRows
+                + ") AS sales_documents";
+    }
+
+    private List<SalesDocumentRow> salesDocumentsByJournalIds(long entityId, Set<Long> journalIds) {
+        if (journalIds.isEmpty()) {
+            return List.of();
+        }
+        List<Long> ids = journalIds.stream().sorted().toList();
+        String placeholders = String.join(",", ids.stream().map(id -> "?").toList());
+        String invoiceRows = "SELECT 'INVOICE' AS document_type, i.id AS document_id, "
+                + "i.invoice_date AS document_date FROM receivables_invoice i "
+                + "WHERE i.entity_id = ? AND i.status = 'POSTED' AND i.source_type = 'SALES' "
+                + "AND i.journal_id IN (" + placeholders + ")";
+        String creditRows = "SELECT 'CREDIT_NOTE' AS document_type, c.id AS document_id, "
+                + "c.credit_date AS document_date FROM receivables_credit_note c "
+                + "JOIN receivables_invoice i ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type = 'SALES' AND c.journal_id IN (" + placeholders + ")";
+        String debitRows = "SELECT 'DEBIT_NOTE' AS document_type, d.id AS document_id, "
+                + "d.debit_date AS document_date FROM receivables_debit_note d "
+                + "JOIN receivables_invoice i ON i.entity_id = d.entity_id AND i.id = d.invoice_id "
+                + "WHERE d.entity_id = ? AND d.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type = 'SALES' AND d.journal_id IN (" + placeholders + ")";
+        String union = "(" + invoiceRows + " UNION ALL " + creditRows + " UNION ALL " + debitRows
+                + ") AS sales_documents";
+        List<Object> arguments = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            arguments.add(entityId);
+            arguments.addAll(ids);
+        }
+        return jdbc.query("SELECT document_type, document_id, document_date FROM " + union,
+                (rs, row) -> new SalesDocumentRow(ReceivableSalesDocumentType.valueOf(
+                        rs.getString("document_type")), rs.getLong("document_id"),
+                        rs.getDate("document_date").toLocalDate()), arguments.toArray());
     }
 
     private PostedSalesDocumentSnapshot postedSalesInvoiceSnapshot(ReceivableInvoice invoice, long entityId) {
@@ -3281,7 +3391,10 @@ public final class JdbcReceivablesService implements ReceivablesService {
                                              LocalDate documentDate, String currency, BigDecimal netAmount,
                                              BigDecimal taxAmount, BigDecimal grossAmount, long journalId) {}
 
-    private record SalesDocumentRow(ReceivableSalesDocumentType documentType, long documentId) {}
+    private record SalesDocumentKey(ReceivableSalesDocumentType documentType, long documentId) {}
+
+    private record SalesDocumentRow(ReceivableSalesDocumentType documentType, long documentId,
+                                    LocalDate documentDate) {}
 
     private record PostedSalesDocumentSnapshot(ReceivableSalesDocumentType documentType, long id,
                                                String reference, LocalDate documentDate, String currency,
