@@ -4,7 +4,7 @@
 AI-generated educational example. Not production software.
 
 - **Work package:** KS-REQ0002-09 / issue #832. Parent epic #819; REQ-0002-R12 and R14.
-- **Status:** **PROPOSED, documentation only.** No application code, API, migration, or seed data is added. Request exact-blob reviews from Integration and Operations after merge.
+- **Status:** **PROPOSED, documentation only.** No application code, API, migration, or seed data is added. Request an exact-blob review from Integration after merge.
 - **Evidence baseline:** `origin/master` `8da8e2ab`; requirement and current Quotations and Demo Data contracts were reviewed at this revision.
 
 ## Decision
@@ -34,8 +34,6 @@ public interface QuotationLoaderService {
                              LocalDate businessDate, String note);
     void rejectRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
                             LocalDate businessDate, String reason);
-    void expireRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
-                            LocalDate businessDate);
     void acceptRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
                             LocalDate businessDate, String alternativeCode,
                             List<Integer> selectedOptionalLineNumbers);
@@ -61,7 +59,7 @@ Append a Quotations migration at the next unused version in its `V08001`–`V089
 
 Quotation references are supplied by the caller and unique within an entity; the existing quotation API does not allocate them from a number series. The loader uses its stable fixture references through this same path and does not add another numbering mechanism. Existing reference validation and duplicate-reference rejection remain unchanged.
 
-`DemoDataService.seed` already serializes the whole load, writes the manifest in the same transaction, and returns the completed manifest for an identical version/profile/reference-date retry. Preserve that repeat-load behavior. Do not make a duplicate quotation reference silently succeed or add a competing per-quote retry rule; a failed seed transaction rolls back its quote writes, and a completed exact seed retry returns before recreating them.
+`DemoDataService.seed` serializes the load but runs each named part in its own transaction. A part's data and completion status commit together; the completed manifest is written only after every part has committed. If the quotation part fails, its quotation writes roll back with that part. If a later part fails, already committed quotations remain, and repeating the load with the same version, profile, and reference date resumes by skipping completed parts. Preserve completed-load retry behavior: an identical completed seed retry returns the manifest without recreating data. Do not make a duplicate quotation reference silently succeed or add a competing per-quote retry rule.
 
 ## Module registration and test contract
 
@@ -73,7 +71,7 @@ Required verification when implemented:
 - Service tests prove a non-admin receives `SecurityException` before any quote, revision, history, or audit mutation, and an administrator is still entity-scoped.
 - Fixed-clock tests read back `createdOn`, `validThrough`, and ordered history `businessDate` values for past-dated create, revise, submit, approve/reject, expire, and accept paths. Verify real `createdAt`, `changedAt`, and audit instants equal the actual clock time, not the supplied historical dates.
 - Boundary tests cover valid-through inclusive acceptance, expiration only after validity, nondecreasing history dates, no quote/status business date after the run reference date, existing quote validation, and entity-scoped duplicate references.
-- Demo Data tests prove an identical completed seed retry adds no quotations and a failed transaction leaves no partial quotation history. Existing ordinary API/controller tests continue to pass without date overrides.
+- Demo Data tests prove an identical completed seed retry adds no quotations, a failed quotation-part transaction leaves no partial quotation history, and a later-part failure preserves committed quotations for same-parameter resume. Existing ordinary API/controller tests continue to pass without date overrides.
 
 ## References
 
@@ -131,3 +129,11 @@ This append-only correction resolves the remaining compatibility finding in Inte
 ### Future-expiry cancellation fixture
 
 - The shared expiry upper bound also affects `QuotationServiceTest.cancellationWithdrawsEveryEligibleCurrentStateAndExactRetryIsAtomic`. Its `EXPIRED` fixture creates a revision valid through `TODAY`, then expires it at `TODAY.plusDays(1)` while `TEST_CLOCK` remains fixed at `TODAY`. Advance `TEST_CLOCK` to the expiry date before expiring this fixture, so the date remains after `validThrough` and no later than `LocalDate.now(clock)`; expect cancellation to use the advanced clock date for this iteration. Retain the separate assertion that a future expiry date is rejected when the clock remains at `TODAY`.
+
+## Correction after Integration re-review (KS-REQ0002-33 / issue #1381)
+
+This append-only correction resolves Integration's two findings on issue #1325 for proposal blob `9132ec2fa6f4ec260a462d05e61da52069c30957`, reviewed against `origin/master` `34d92f4d4616b97c6ccb48b560ea27b567ad039c`. The loader remains proposed; no loader API or application behavior is implemented.
+
+- Use the existing `QuotationService.expireRevision(..., businessDate)` as the only expiry operation; `expireRevisionAsOf` is removed from the illustrative loader API.
+- `DemoDataService.seed` runs each part in its own transaction and writes the completed manifest only after every part commits. A failed quotation part rolls back its own writes; if a later part fails, committed quotations remain for same-version/profile/reference-date resume. Verify part rollback and later-part resume rather than whole-seed rollback.
+- Owner decision: an Operations review is not required; the Integration review is the requested gate.
