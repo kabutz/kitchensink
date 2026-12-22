@@ -176,6 +176,27 @@ public interface SalesService {
                                                               LocalDate endsOn, Instant generatedAt,
                                                               String snapshotToken, int page, int size);
 
+    /**
+     * Reads typed amendment and cancellation line events by their inclusive entity-local event dates, independently
+     * of the orders' first-submission dates. Each row retains the order, customer, channel, currency and SKU
+     * snapshots with its signed quantity and net-amount delta. The source watermark freezes pages against later
+     * writes; this data-bearing source is administrator only.
+     * @param actor authorized administrator
+     * @param entityId owning legal entity
+     * @param startsOn first inclusive entity-local event date
+     * @param endsOn last inclusive entity-local event date, no later than the date containing {@code generatedAt}
+     * @param generatedAt inclusive cutoff shared with the consuming report
+     * @param snapshotToken null to start a page-zero snapshot, otherwise the token returned by its first page
+     * @param page zero-based page, from 0 through 1000
+     * @param size page size from 1 through 100
+     * @return bounded deterministic event page with its stable watermark and token
+     * @throws IllegalArgumentException if the dates, cutoff, token or paging input is invalid, mismatched or expired
+     * @throws SecurityException if the actor is not an administrator or cannot read this entity
+     */
+    SalesSubmittedOrderAdjustmentEventPage searchSubmittedOrderAdjustmentEvents(
+            Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn, Instant generatedAt,
+            String snapshotToken, int page, int size);
+
     /** Lists orders awaiting a credit decision. */
     SalesPage<SalesOrder> holdQueue(Actor actor, long entityId, String text, int page, int size);
 
