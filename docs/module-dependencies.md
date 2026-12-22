@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, procurement, payables |
+| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, procurement, payables, manufacturing |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -90,11 +90,12 @@ Supplier settlement consumes Payables' invoice and proposal contracts, Workflow'
 executable payment batch, Treasury's statement matching, and Accounting's mapped
 balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
-Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Procurement and Payables
-APIs. Workforce owns its utilization source aggregate and bounded employee pages;
-Reporting derives and renders administrator-facing summaries and detail without querying Workforce
-tables. Quote conversion reads the complete accepted cohort in bounded owner pages,
-combines it with Sales-owned batch summaries in an independent REPEATABLE_READ
+Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Procurement,
+Payables and Manufacturing APIs. Workforce owns its utilization source aggregate
+and bounded employee pages; Reporting derives and renders administrator-facing
+summaries and detail without querying Workforce tables. Quote conversion reads
+the complete accepted cohort in bounded owner pages, combines it with Sales-owned
+batch summaries in an independent REPEATABLE_READ
 snapshot, and preserves each quote's original currency without aggregating amounts.
 Procurement owns the current open PO pipeline and receipt-date source-value summary;
 Payables owns the bounded posted PO invoice/credit aggregate. Reporting composes
@@ -138,11 +139,14 @@ own plan/results.
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
 from the named module; the financial dashboard, inventory aging, overdue balance,
-project margin, workforce utilization, and procurement spend reports compose
-Platform and owner-module public queries without owning migrations or querying
-owner-module tables. Procurement spend consumes posted PO invoice/credit aggregates
-from Payables and current pipeline/receipt evidence from Procurement in one
-read-only repeatable-read snapshot.
+project margin, workforce utilization, manufacturing yield, and procurement spend
+reports compose Platform and owner-module public queries without owning migrations
+or querying owner-module tables. Manufacturing owns the immutable-output yield
+source snapshot; Reporting derives quantity-only first-pass rates without
+inferring Quality acceptance, Inventory receipts, or production costs.
+Procurement spend consumes posted PO invoice/credit aggregates from Payables and
+current pipeline/receipt evidence from Procurement in one read-only repeatable-read
+snapshot.
 
 ## Registered Workflow module
 

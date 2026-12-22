@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
@@ -20,6 +21,9 @@ import java.util.Set;
 import java.util.TreeMap;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.manufacturing.api.ManufacturingYieldRow;
+import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesPage;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.payables.api.PurchaseOrderSpendAggregate;
@@ -37,6 +41,9 @@ import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.ManufacturingYieldReport;
+import org.kitchensink.erp.reporting.api.ManufacturingYieldReportRow;
+import org.kitchensink.erp.reporting.api.ManufacturingYieldReportStatus;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
@@ -77,6 +84,8 @@ public class ReportingServiceImpl implements ReportingService {
     private static final String WORKFORCE_LIMITATION_NOTE = "Scheduled hours use local wall-clock time in the entity's "
             + "current time zone. Approved work is grouped by work date; this current-state period proxy is not "
             + "shift attendance or payroll, and later reversals or cancellations can change a rerun.";
+    private static final String MANUFACTURING_YIELD_LIMITATION_NOTE = "This is reported first-pass production output, "
+            + "not Quality acceptance or an Inventory receipt. Later-entered backdated output reports may change a rerun.";
     private static final int MAX_DETAIL_PAGE = 1000;
     private static final int MAX_DETAIL_SIZE = 100;
     private static final int PROCUREMENT_SPEND_SOURCE_PAGE_SIZE = 100;
@@ -87,17 +96,21 @@ public class ReportingServiceImpl implements ReportingService {
     private static final Duration QUOTE_OBSERVATION_WINDOW = Duration.ofDays(30);
     private static final int DISPLAY_HOUR_SCALE = 4;
     private static final int DISPLAY_PERCENT_SCALE = 2;
+    private static final int MAX_MANUFACTURING_YIELD_DAYS = 366;
 
     private record UtilizationValues(long availableSeconds, long overPlanSeconds, BigDecimal scheduledHours,
                                      BigDecimal approvedLeaveHours, BigDecimal availableHours,
                                      BigDecimal approvedWorkedHours, BigDecimal utilizationPercent,
                                      BigDecimal overPlanHours, WorkforceUtilizationStatus status) {}
 
+    private record ManufacturingYieldGroup(long skuId, String skuCode, String unitCode) {}
+
     private final PlatformService platform;
     private final AccountingService accounting;
     private final RiskService risk;
     private final ProjectsService projects;
     private final WorkforceService workforce;
+    private final WorkOrderProductionService manufacturing;
     private final ServiceTicketService serviceTickets;
     private final QuotationService quotations;
     private final SalesService sales;
@@ -111,6 +124,7 @@ public class ReportingServiceImpl implements ReportingService {
      * @param risk inventory aging reports
      * @param projects project searches and cost summaries
      * @param workforce workforce utilization source queries
+     * @param manufacturing Manufacturing output-yield source snapshot
      * @param serviceTickets Service-owned SLA population snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
@@ -120,6 +134,7 @@ public class ReportingServiceImpl implements ReportingService {
      */
     public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
                                 RiskService risk, ProjectsService projects, WorkforceService workforce,
+                                WorkOrderProductionService manufacturing,
                                 ServiceTicketService serviceTickets,
                                 QuotationService quotations, SalesService sales,
                                 ProcurementService procurement, PayablesService payables, Clock clock) {
@@ -128,6 +143,7 @@ public class ReportingServiceImpl implements ReportingService {
         this.risk = risk;
         this.projects = projects;
         this.workforce = workforce;
+        this.manufacturing = manufacturing;
         this.serviceTickets = serviceTickets;
         this.quotations = quotations;
         this.sales = sales;
@@ -238,6 +254,44 @@ public class ReportingServiceImpl implements ReportingService {
                 .map(ReportingServiceImpl::utilizationDetailRow).toList();
         return new WorkforceUtilizationDetailPage(entityId, startsOn, endsOn, source.timeZone(),
                 source.generatedAt(), page, size, source.hasNext() && page < MAX_DETAIL_PAGE, rows);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public ManufacturingYieldReport manufacturingYield(Actor actor, long entityId,
+            LocalDate startsOn, LocalDate endsOn) {
+        requireManufacturingYieldAdministrator(actor);
+        if (entityId < 1) {
+            throw new IllegalArgumentException("Choose a legal entity for the manufacturing yield report.");
+        }
+        Instant generatedAt = clock.instant();
+        var entity = platform.legalEntity(actor, entityId);
+        if (entity == null || entity.id() != entityId) {
+            throw new IllegalStateException("Platform returned a missing or out-of-scope legal entity.");
+        }
+        ZoneId timeZone;
+        try {
+            timeZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException | NullPointerException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        LocalDate localDate = LocalDate.ofInstant(generatedAt, timeZone);
+        LocalDate selectedStartsOn = startsOn == null ? LocalDate.of(localDate.getYear(), 1, 1) : startsOn;
+        LocalDate selectedEndsOn = endsOn == null ? localDate : endsOn;
+        validateManufacturingYieldDates(entityId, selectedStartsOn, selectedEndsOn, localDate);
+
+        ManufacturingYieldSnapshot source = manufacturing.yieldSnapshot(actor, entityId,
+                selectedStartsOn, selectedEndsOn, generatedAt);
+        validateManufacturingYieldSnapshot(source, entityId, selectedStartsOn, selectedEndsOn, generatedAt);
+        List<ManufacturingYieldReportRow> rows = source.rows().stream()
+                .map(ReportingServiceImpl::manufacturingYieldRow).toList();
+        ManufacturingYieldReportStatus status = rows.isEmpty()
+                ? ManufacturingYieldReportStatus.NO_REPORTED_OUTPUT : ManufacturingYieldReportStatus.CALCULATED;
+        return new ManufacturingYieldReport(entity.id(), entity.code(), entity.name(), selectedStartsOn,
+                selectedEndsOn, timeZone, generatedAt, source.sourceSnapshotAt(), rows, status,
+                MANUFACTURING_YIELD_LIMITATION_NOTE);
     }
 
     /** {@inheritDoc} */
@@ -756,6 +810,49 @@ public class ReportingServiceImpl implements ReportingService {
                 employee.approvedWorkedSeconds(), values.overPlanSeconds(), values.scheduledHours(),
                 values.approvedLeaveHours(), values.availableHours(), values.approvedWorkedHours(),
                 values.utilizationPercent(), values.overPlanHours(), values.status());
+    }
+
+    private static ManufacturingYieldReportRow manufacturingYieldRow(ManufacturingYieldRow source) {
+        return new ManufacturingYieldReportRow(source.skuId(), source.skuCode(), source.unitCode(),
+                source.goodQuantity(), source.scrapQuantity(), source.reworkQuantity());
+    }
+
+    private static void validateManufacturingYieldSnapshot(ManufacturingYieldSnapshot source, long entityId,
+            LocalDate startsOn, LocalDate endsOn, Instant generatedAt) {
+        if (source == null || source.entityId() != entityId || !startsOn.equals(source.startsOn())
+                || !endsOn.equals(source.endsOn()) || !generatedAt.equals(source.generatedAt())
+                || source.sourceSnapshotAt() == null || source.sourceSnapshotAt().isBefore(generatedAt)
+                || source.rows() == null) {
+            throw new IllegalStateException("Manufacturing returned a missing or out-of-scope yield snapshot.");
+        }
+        Set<ManufacturingYieldGroup> groups = new HashSet<>();
+        for (ManufacturingYieldRow row : source.rows()) {
+            if (row == null || row.skuId() < 1 || row.skuCode() == null || row.skuCode().isBlank()
+                    || row.skuCode().length() > 40 || row.unitCode() == null || row.unitCode().isBlank()
+                    || row.unitCode().length() > 12 || row.goodQuantity() == null || row.scrapQuantity() == null
+                    || row.reworkQuantity() == null || row.goodQuantity().signum() < 0
+                    || row.scrapQuantity().signum() < 0 || row.reworkQuantity().signum() < 0
+                    || row.goodQuantity().add(row.scrapQuantity()).add(row.reworkQuantity()).signum() <= 0
+                    || !groups.add(new ManufacturingYieldGroup(row.skuId(), row.skuCode(), row.unitCode()))) {
+                throw new IllegalStateException("Manufacturing returned invalid or duplicate yield source groups.");
+            }
+        }
+    }
+
+    private static void validateManufacturingYieldDates(long entityId, LocalDate startsOn, LocalDate endsOn,
+            LocalDate localDate) {
+        if (entityId < 1 || startsOn == null || endsOn == null || startsOn.isAfter(endsOn)
+                || endsOn.isAfter(localDate)
+                || ChronoUnit.DAYS.between(startsOn, endsOn) >= MAX_MANUFACTURING_YIELD_DAYS) {
+            throw new IllegalArgumentException("Choose an ordered inclusive date range of at most 366 days "
+                    + "through the entity-local report date.");
+        }
+    }
+
+    private static void requireManufacturingYieldAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view manufacturing yield.");
+        }
     }
 
     private static UtilizationValues utilizationValues(long scheduledSeconds, long approvedLeaveSeconds,

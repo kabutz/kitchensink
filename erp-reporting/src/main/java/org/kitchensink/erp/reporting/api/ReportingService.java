@@ -101,6 +101,24 @@ public interface ReportingService {
     WorkforceUtilizationDetailPage workforceUtilizationEmployeePage(Actor actor, long entityId,
             LocalDate startsOn, LocalDate endsOn, int page, int size);
 
+    /**
+     * Builds an administrator-only, quantity-based reported first-pass yield summary from Manufacturing's public
+     * output snapshot. Null date bounds default to entity-local year-to-date; each populated SKU/base-unit row
+     * retains exact quantities and reports independent good, scrap, and rework percentages. No output is an
+     * explicit {@code NO_REPORTED_OUTPUT} state, not a fabricated zero rate. Reruns may include later backdated
+     * reports because Manufacturing output records are immutable but can be entered after their business date.
+     *
+     * @param actor administrator requesting the entity-wide report
+     * @param entityId accessible legal entity
+     * @param startsOn optional inclusive first Manufacturing business date
+     * @param endsOn optional inclusive last Manufacturing business date
+     * @return quantity-only first-pass yield and source snapshot evidence
+     * @throws IllegalArgumentException for an invalid entity/date range, a future end date, or a range over 366 days
+     * @throws IllegalStateException if Platform or Manufacturing returns missing or inconsistent source evidence
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    ManufacturingYieldReport manufacturingYield(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
+
     /** Reports aggregate-only open-ticket SLA exposure at one captured measurement instant.
      * The inclusive local-date range selects ticket openings using the entity's current zone; Service evaluates
      * the active-ticket population against each ticket's saved calendar and SLA policy. No ticket details or
