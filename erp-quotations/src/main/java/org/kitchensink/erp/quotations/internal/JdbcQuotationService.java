@@ -106,18 +106,36 @@ public class JdbcQuotationService implements QuotationService {
     public long createQuote(Actor actor, long entityId, String reference, long accountId, LocalDate validThrough,
                             long priceBookId, String countryCode, String selectedAlternative,
                             List<QuotationLineRequest> lines) {
+        return createQuoteAt(actor, entityId, reference, accountId, LocalDate.now(clock), validThrough,
+                priceBookId, countryCode, selectedAlternative, lines);
+    }
+
+    long createQuoteAsOf(Actor actor, long entityId, String reference, long accountId,
+                         LocalDate createdOn, LocalDate validThrough, long priceBookId,
+                         String countryCode, String selectedAlternative,
+                         List<QuotationLineRequest> lines) {
+        return createQuoteAt(actor, entityId, reference, accountId, createdOn, validThrough,
+                priceBookId, countryCode, selectedAlternative, lines);
+    }
+
+    private long createQuoteAt(Actor actor, long entityId, String reference, long accountId,
+                               LocalDate businessDate, LocalDate validThrough, long priceBookId,
+                               String countryCode, String selectedAlternative,
+                               List<QuotationLineRequest> lines) {
         authorizeWrite(actor, entityId);
+        requireCurrentOrPastBusinessDate(businessDate);
+        requireValidThrough(businessDate, validThrough);
         String normalizedReference = code(reference, 40, "quotation reference");
         CrmAccount account = customer(actor, entityId, accountId);
         int revision = 1;
         try {
             long quoteId = insertId("INSERT INTO quotation_quote "
-                            + "(entity_id, reference, account_id, account_name, current_revision, created_by) "
-                            + "VALUES (?, ?, ?, ?, ?, ?)",
-                    entityId, normalizedReference, account.id(), account.name(), revision, actor.id());
-            createRevision(actor, entityId, quoteId, revision, validThrough, priceBookId, countryCode,
+                            + "(entity_id, reference, account_id, account_name, current_revision, created_by, created_on) "
+                            + "VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    entityId, normalizedReference, account.id(), account.name(), revision, actor.id(), businessDate);
+            createRevision(actor, entityId, quoteId, revision, businessDate, validThrough, priceBookId, countryCode,
                     selectedAlternative, lines, account);
-            addHistory(actor, entityId, quoteId, revision, QuotationStatus.DRAFT, "Quote created.");
+            addHistory(actor, entityId, quoteId, revision, QuotationStatus.DRAFT, "Quote created.", businessDate);
             audit(actor, "Quotation created: " + normalizedReference);
             return quoteId;
         } catch (DuplicateKeyException ex) {
@@ -129,9 +147,25 @@ public class JdbcQuotationService implements QuotationService {
     @Transactional
     public int reviseQuote(Actor actor, long entityId, long quoteId, LocalDate validThrough, long priceBookId,
                            String countryCode, String selectedAlternative, List<QuotationLineRequest> lines) {
+        return reviseQuoteAt(actor, entityId, quoteId, LocalDate.now(clock), validThrough, priceBookId,
+                countryCode, selectedAlternative, lines);
+    }
+
+    int reviseQuoteAsOf(Actor actor, long entityId, long quoteId, LocalDate businessDate,
+                        LocalDate validThrough, long priceBookId, String countryCode,
+                        String selectedAlternative, List<QuotationLineRequest> lines) {
+        return reviseQuoteAt(actor, entityId, quoteId, businessDate, validThrough, priceBookId,
+                countryCode, selectedAlternative, lines);
+    }
+
+    private int reviseQuoteAt(Actor actor, long entityId, long quoteId, LocalDate businessDate,
+                              LocalDate validThrough, long priceBookId, String countryCode,
+                              String selectedAlternative, List<QuotationLineRequest> lines) {
         authorizeWrite(actor, entityId);
         lockQuote(entityId, quoteId);
         QuoteHeader header = quoteHeader(entityId, quoteId);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
+        requireValidThrough(businessDate, validThrough);
         QuotationRevision previous = revision(actor, entityId, quoteId, header.currentRevision());
         if (previous.status() != QuotationStatus.APPROVED && previous.status() != QuotationStatus.REJECTED
                 && previous.status() != QuotationStatus.EXPIRED) {
@@ -143,12 +177,12 @@ public class JdbcQuotationService implements QuotationService {
                 + "changed_at = CURRENT_TIMESTAMP WHERE entity_id = ? AND quote_id = ? AND revision_number = ?",
                 actor.id(), entityId, quoteId, header.currentRevision());
         addHistory(actor, entityId, quoteId, header.currentRevision(), QuotationStatus.SUPERSEDED,
-                "Superseded by revision " + nextRevision + ".");
+                "Superseded by revision " + nextRevision + ".", businessDate);
         jdbc.update("UPDATE quotation_quote SET current_revision = ? WHERE entity_id = ? AND id = ?",
                 nextRevision, entityId, quoteId);
-        createRevision(actor, entityId, quoteId, nextRevision, validThrough, priceBookId, countryCode,
+        createRevision(actor, entityId, quoteId, nextRevision, businessDate, validThrough, priceBookId, countryCode,
                 selectedAlternative, lines, account);
-        addHistory(actor, entityId, quoteId, nextRevision, QuotationStatus.DRAFT, "Revision created.");
+        addHistory(actor, entityId, quoteId, nextRevision, QuotationStatus.DRAFT, "Revision created.", businessDate);
         audit(actor, "Quotation revised: " + header.reference() + " revision " + nextRevision);
         return nextRevision;
     }
@@ -158,14 +192,15 @@ public class JdbcQuotationService implements QuotationService {
         authorizeRead(actor, entityId);
         return jdbc.query("SELECT q.id, q.entity_id, q.reference, q.account_id, q.account_name, "
                         + "q.current_revision, CASE WHEN c.quote_id IS NULL THEN r.status ELSE 'CANCELLED' END AS status, "
-                        + "q.created_at FROM quotation_quote q JOIN quotation_revision r "
+                        + "q.created_at, q.created_on FROM quotation_quote q JOIN quotation_revision r "
                         + "ON r.entity_id = q.entity_id AND r.quote_id = q.id "
                         + "AND r.revision_number = q.current_revision LEFT JOIN quotation_cancellation c "
                         + "ON c.entity_id = q.entity_id AND c.quote_id = q.id "
                         + "AND c.revision_number = q.current_revision WHERE q.entity_id = ? AND q.id = ?",
                 (rs, row) -> new Quotation(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("reference"),
                         rs.getLong("account_id"), rs.getString("account_name"), rs.getInt("current_revision"),
-                        QuotationStatus.valueOf(rs.getString("status")), rs.getTimestamp("created_at").toInstant()),
+                        QuotationStatus.valueOf(rs.getString("status")), rs.getTimestamp("created_at").toInstant(),
+                        nullableDate(rs, "created_on")),
                 entityId, quoteId).stream().findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Quotation not found."));
     }
@@ -277,45 +312,70 @@ public class JdbcQuotationService implements QuotationService {
     public List<QuotationHistory> history(Actor actor, long entityId, long quoteId) {
         authorizeRead(actor, entityId);
         quote(actor, entityId, quoteId);
-        return List.copyOf(jdbc.query("SELECT revision_number, status, note, changed_by, changed_at "
+        return List.copyOf(jdbc.query("SELECT revision_number, status, note, changed_by, changed_at, business_date "
                         + "FROM quotation_history WHERE entity_id = ? AND quote_id = ? ORDER BY id",
                 (rs, row) -> new QuotationHistory(rs.getInt("revision_number"),
                         QuotationStatus.valueOf(rs.getString("status")), rs.getString("note"),
-                        rs.getString("changed_by"), rs.getTimestamp("changed_at").toInstant()),
+                        rs.getString("changed_by"), rs.getTimestamp("changed_at").toInstant(),
+                        nullableDate(rs, "business_date")),
                 entityId, quoteId));
     }
 
     @Override
     @Transactional
     public void submitRevision(Actor actor, long entityId, long quoteId, int revisionNumber) {
+        submitRevisionAt(actor, entityId, quoteId, revisionNumber, LocalDate.now(clock));
+    }
+
+    void submitRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
+                            LocalDate businessDate) {
+        submitRevisionAt(actor, entityId, quoteId, revisionNumber, businessDate);
+    }
+
+    private void submitRevisionAt(Actor actor, long entityId, long quoteId, int revisionNumber,
+                                  LocalDate businessDate) {
         authorizeWrite(actor, entityId);
         lockQuote(entityId, quoteId);
+        QuoteHeader header = quoteHeader(entityId, quoteId);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
         requireCurrent(entityId, quoteId, revisionNumber);
         QuotationRevision current = revision(actor, entityId, quoteId, revisionNumber);
         if (current.status() != QuotationStatus.DRAFT) {
             throw new IllegalArgumentException("Only a draft quotation revision can be submitted.");
         }
-        if (current.validThrough().isBefore(LocalDate.now(clock))) {
+        if (current.validThrough().isBefore(businessDate)) {
             throw new IllegalArgumentException("Quotation validity must include the submission date.");
         }
         CrmAccount account = customer(actor, entityId, quote(actor, entityId, quoteId).accountId());
         jdbc.update("UPDATE quotation_revision SET credit_status = ? WHERE entity_id = ? AND quote_id = ? "
                         + "AND revision_number = ?",
                 account.creditStatus().name(), entityId, quoteId, revisionNumber);
-        changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.SUBMITTED, "");
+        changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.SUBMITTED, "", businessDate);
     }
 
     @Override
     @Transactional
     public void approveRevision(Actor actor, long entityId, long quoteId, int revisionNumber, String note) {
+        approveRevisionAt(actor, entityId, quoteId, revisionNumber, LocalDate.now(clock), note);
+    }
+
+    void approveRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
+                             LocalDate businessDate, String note) {
+        approveRevisionAt(actor, entityId, quoteId, revisionNumber, businessDate, note);
+    }
+
+    private void approveRevisionAt(Actor actor, long entityId, long quoteId, int revisionNumber,
+                                   LocalDate businessDate, String note) {
         authorizeWrite(actor, entityId);
         lockQuote(entityId, quoteId);
+        QuoteHeader header = quoteHeader(entityId, quoteId);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
         requireCurrent(entityId, quoteId, revisionNumber);
         QuotationRevision current = revision(actor, entityId, quoteId, revisionNumber);
         if (current.status() != QuotationStatus.SUBMITTED) {
             throw new IllegalArgumentException("Only a submitted quotation revision can be approved.");
         }
-        if (current.validThrough().isBefore(LocalDate.now(clock))) {
+        if (current.validThrough().isBefore(businessDate)) {
             throw new IllegalArgumentException("Expired quotations cannot be approved.");
         }
         CrmAccount account = customer(actor, entityId, quote(actor, entityId, quoteId).accountId());
@@ -332,20 +392,32 @@ public class JdbcQuotationService implements QuotationService {
         if (override && reason.isBlank()) {
             throw new IllegalArgumentException("A reason is required to approve a discount or margin exception.");
         }
-        changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.APPROVED, reason);
+        changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.APPROVED, reason, businessDate);
     }
 
     @Override
     @Transactional
     public void rejectRevision(Actor actor, long entityId, long quoteId, int revisionNumber, String reason) {
+        rejectRevisionAt(actor, entityId, quoteId, revisionNumber, LocalDate.now(clock), reason);
+    }
+
+    void rejectRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
+                            LocalDate businessDate, String reason) {
+        rejectRevisionAt(actor, entityId, quoteId, revisionNumber, businessDate, reason);
+    }
+
+    private void rejectRevisionAt(Actor actor, long entityId, long quoteId, int revisionNumber,
+                                  LocalDate businessDate, String reason) {
         authorizeWrite(actor, entityId);
         lockQuote(entityId, quoteId);
+        QuoteHeader header = quoteHeader(entityId, quoteId);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
         requireCurrent(entityId, quoteId, revisionNumber);
         if (revision(actor, entityId, quoteId, revisionNumber).status() != QuotationStatus.SUBMITTED) {
             throw new IllegalArgumentException("Only a submitted quotation revision can be rejected.");
         }
         changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.REJECTED,
-                requiredText(reason, 240, "rejection reason"));
+                requiredText(reason, 240, "rejection reason"), businessDate);
     }
 
     @Override
@@ -353,14 +425,15 @@ public class JdbcQuotationService implements QuotationService {
     public void expireRevision(Actor actor, long entityId, long quoteId, int revisionNumber, LocalDate businessDate) {
         authorizeWrite(actor, entityId);
         lockQuote(entityId, quoteId);
+        QuoteHeader header = quoteHeader(entityId, quoteId);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
         requireCurrent(entityId, quoteId, revisionNumber);
         QuotationRevision current = revision(actor, entityId, quoteId, revisionNumber);
-        if (current.status() != QuotationStatus.APPROVED || businessDate == null
-                || !businessDate.isAfter(current.validThrough())) {
+        if (current.status() != QuotationStatus.APPROVED || !businessDate.isAfter(current.validThrough())) {
             throw new IllegalArgumentException("Only an approved quote past its valid-through date can expire.");
         }
         changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.EXPIRED,
-                "Expired on " + businessDate + ".");
+                "Expired on " + businessDate + ".", businessDate);
     }
 
     @Override
@@ -382,13 +455,14 @@ public class JdbcQuotationService implements QuotationService {
             throw new IllegalArgumentException("Quotation is already cancelled with a different request.");
         }
         QuotationRevision current = revision(actor, entityId, quoteId, header.currentRevision());
+        LocalDate businessDate = LocalDate.now(clock);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
         if (switch (current.status()) {
             case DRAFT, SUBMITTED, APPROVED, REJECTED, EXPIRED -> false;
             case ACCEPTED, CANCELLED, SUPERSEDED -> true;
         }) {
             throw new IllegalArgumentException("Only the current unaccepted quotation revision can be cancelled.");
         }
-        LocalDate businessDate = LocalDate.now(clock);
         if (current.status() == QuotationStatus.APPROVED && businessDate.isAfter(current.validThrough())) {
             throw new IllegalArgumentException("Expire the approved quotation before cancelling it.");
         }
@@ -396,7 +470,7 @@ public class JdbcQuotationService implements QuotationService {
                         + "reason, cancelled_by) VALUES (?, ?, ?, ?, ?, ?)",
                 entityId, quoteId, header.currentRevision(), businessDate, normalizedReason, actor.id());
         String note = "Cancelled on " + businessDate + ": " + normalizedReason;
-        addHistory(actor, entityId, quoteId, header.currentRevision(), QuotationStatus.CANCELLED, note);
+        addHistory(actor, entityId, quoteId, header.currentRevision(), QuotationStatus.CANCELLED, note, businessDate);
         audit(actor, "Quotation cancelled: " + header.reference() + " on " + businessDate
                 + ": " + normalizedReason);
     }
@@ -405,8 +479,24 @@ public class JdbcQuotationService implements QuotationService {
     @Transactional
     public void acceptRevision(Actor actor, long entityId, long quoteId, int revisionNumber,
                                String alternativeCode, List<Integer> selectedOptionalLineNumbers) {
+        acceptRevisionAt(actor, entityId, quoteId, revisionNumber, LocalDate.now(clock), alternativeCode,
+                selectedOptionalLineNumbers);
+    }
+
+    void acceptRevisionAsOf(Actor actor, long entityId, long quoteId, int revisionNumber,
+                            LocalDate businessDate, String alternativeCode,
+                            List<Integer> selectedOptionalLineNumbers) {
+        acceptRevisionAt(actor, entityId, quoteId, revisionNumber, businessDate, alternativeCode,
+                selectedOptionalLineNumbers);
+    }
+
+    private void acceptRevisionAt(Actor actor, long entityId, long quoteId, int revisionNumber,
+                                  LocalDate businessDate, String alternativeCode,
+                                  List<Integer> selectedOptionalLineNumbers) {
         authorizeWrite(actor, entityId);
         lockQuote(entityId, quoteId);
+        QuoteHeader header = quoteHeader(entityId, quoteId);
+        validateBusinessDate(entityId, quoteId, businessDate, header.createdOn());
         requireCurrent(entityId, quoteId, revisionNumber);
         String selectedAlternative = code(alternativeCode, 30, "alternative code");
         Set<Integer> selectedOptional = selectedOptionalLineNumbers == null
@@ -444,7 +534,7 @@ public class JdbcQuotationService implements QuotationService {
         if (revision.status() != QuotationStatus.APPROVED) {
             throw new IllegalArgumentException("Only an approved current revision can be accepted.");
         }
-        if (LocalDate.now(clock).isAfter(revision.validThrough())) {
+        if (businessDate.isAfter(revision.validThrough())) {
             throw new IllegalArgumentException("Expired quotations cannot be accepted.");
         }
         if (!revision.selectedAlternative().equals(selectedAlternative)) {
@@ -469,7 +559,8 @@ public class JdbcQuotationService implements QuotationService {
                     line.quantity(), line.unitCode(), unitPrice, line.grossAmount());
         }
         changeStatus(actor, entityId, quoteId, revisionNumber, QuotationStatus.ACCEPTED,
-                "Accepted alternative " + revision.selectedAlternative() + " for " + total + " " + revision.currency());
+                "Accepted alternative " + revision.selectedAlternative() + " for " + total + " " + revision.currency(),
+                businessDate);
     }
 
     @Override
@@ -563,11 +654,11 @@ public class JdbcQuotationService implements QuotationService {
         return ids.stream().map(id -> conversion(actor, entityId, id)).toList();
     }
 
-    private void createRevision(Actor actor, long entityId, long quoteId, int revisionNumber, LocalDate validThrough,
-                                long priceBookId, String countryCode, String selectedAlternative,
+    private void createRevision(Actor actor, long entityId, long quoteId, int revisionNumber, LocalDate businessDate,
+                                LocalDate validThrough, long priceBookId, String countryCode, String selectedAlternative,
                                 List<QuotationLineRequest> requests, CrmAccount account) {
-        if (validThrough == null || validThrough.isBefore(LocalDate.now(clock))) {
-            throw new IllegalArgumentException("Quotation valid-through date cannot be before today.");
+        if (validThrough == null || validThrough.isBefore(businessDate)) {
+            throw new IllegalArgumentException("Quotation valid-through date cannot be before its business date.");
         }
         List<NormalizedLine> normalized = normalizeLines(actor, entityId, requests);
         String selected = code(selectedAlternative, 30, "selected alternative");
@@ -593,7 +684,7 @@ public class JdbcQuotationService implements QuotationService {
                     .map(line -> new PricingQuoteLineRequest(line.skuId(), line.quantity())).toList();
             PricingQuoteResult priceResult = pricing.simulate(actor, entityId,
                     new PricingQuoteRequest(priceBookId, account.id(), pricingLines, null, book.currency(),
-                            country, LocalDate.now(clock)));
+                            country, businessDate));
             Map<Long, PricingQuoteLine> prices = new HashMap<>();
             priceResult.lines().forEach(line -> prices.put(line.skuId(), line));
             BigDecimal subtotal = BigDecimal.ZERO;
@@ -728,19 +819,19 @@ public class JdbcQuotationService implements QuotationService {
     }
 
     private void changeStatus(Actor actor, long entityId, long quoteId, int revisionNumber,
-                              QuotationStatus status, String note) {
+                              QuotationStatus status, String note, LocalDate businessDate) {
         jdbc.update("UPDATE quotation_revision SET status = ?, decision_note = ?, changed_by = ?, "
                         + "changed_at = CURRENT_TIMESTAMP WHERE entity_id = ? AND quote_id = ? AND revision_number = ?",
                 status.name(), note, actor.id(), entityId, quoteId, revisionNumber);
-        addHistory(actor, entityId, quoteId, revisionNumber, status, note);
+        addHistory(actor, entityId, quoteId, revisionNumber, status, note, businessDate);
         audit(actor, "Quotation revision " + revisionNumber + " " + status + " for " + quoteHeader(entityId, quoteId).reference());
     }
 
     private void addHistory(Actor actor, long entityId, long quoteId, int revision,
-                            QuotationStatus status, String note) {
-        jdbc.update("INSERT INTO quotation_history (entity_id, quote_id, revision_number, status, note, changed_by) "
-                        + "VALUES (?, ?, ?, ?, ?, ?)",
-                entityId, quoteId, revision, status.name(), note, actor.id());
+                            QuotationStatus status, String note, LocalDate businessDate) {
+        jdbc.update("INSERT INTO quotation_history (entity_id, quote_id, revision_number, status, note, changed_by, "
+                        + "business_date) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                entityId, quoteId, revision, status.name(), note, actor.id(), businessDate);
     }
 
     private QuotationRevision revisionRow(ResultSet rs) throws SQLException {
@@ -766,11 +857,42 @@ public class JdbcQuotationService implements QuotationService {
     }
 
     private QuoteHeader quoteHeader(long entityId, long quoteId) {
-        return jdbc.query("SELECT id, reference, account_id, current_revision FROM quotation_quote "
+        return jdbc.query("SELECT id, reference, account_id, current_revision, created_on FROM quotation_quote "
                         + "WHERE entity_id = ? AND id = ?",
                 (rs, row) -> new QuoteHeader(rs.getLong("id"), rs.getString("reference"),
-                        rs.getLong("account_id"), rs.getInt("current_revision")), entityId, quoteId)
+                        rs.getLong("account_id"), rs.getInt("current_revision"), nullableDate(rs, "created_on")),
+                entityId, quoteId)
                 .stream().findFirst().orElseThrow(() -> new IllegalArgumentException("Quotation not found."));
+    }
+
+    private void validateBusinessDate(long entityId, long quoteId, LocalDate businessDate, LocalDate createdOn) {
+        requireCurrentOrPastBusinessDate(businessDate);
+        if (createdOn != null && businessDate.isBefore(createdOn)) {
+            throw new IllegalArgumentException("Quotation business dates cannot precede its creation date.");
+        }
+        List<LocalDate> previous = jdbc.query("SELECT business_date FROM quotation_history "
+                        + "WHERE entity_id = ? AND quote_id = ? ORDER BY id DESC LIMIT 1",
+                (rs, row) -> nullableDate(rs, "business_date"), entityId, quoteId);
+        if (!previous.isEmpty() && previous.getFirst() != null && businessDate.isBefore(previous.getFirst())) {
+            throw new IllegalArgumentException("Quotation business dates cannot move backwards in history.");
+        }
+    }
+
+    private void requireCurrentOrPastBusinessDate(LocalDate businessDate) {
+        if (businessDate == null || businessDate.isAfter(LocalDate.now(clock))) {
+            throw new IllegalArgumentException("Quotation business date cannot be after today.");
+        }
+    }
+
+    private static void requireValidThrough(LocalDate businessDate, LocalDate validThrough) {
+        if (validThrough == null || validThrough.isBefore(businessDate)) {
+            throw new IllegalArgumentException("Quotation valid-through date cannot be before its business date.");
+        }
+    }
+
+    private static LocalDate nullableDate(ResultSet rs, String column) throws SQLException {
+        java.sql.Date value = rs.getDate(column);
+        return value == null ? null : value.toLocalDate();
     }
 
     private QuotationPolicy policy(long entityId) {
@@ -949,7 +1071,7 @@ public class JdbcQuotationService implements QuotationService {
     private record NormalizedConversionLine(int lineNumber, BigDecimal quantity) {}
     private record AcceptedLine(String skuCode, BigDecimal quantity, String unitCode,
                                 BigDecimal unitPrice, BigDecimal grossAmount) {}
-    private record QuoteHeader(long id, String reference, long accountId, int currentRevision) {}
+    private record QuoteHeader(long id, String reference, long accountId, int currentRevision, LocalDate createdOn) {}
 
     private record Cancellation(int revisionNumber, String reason) {}
 

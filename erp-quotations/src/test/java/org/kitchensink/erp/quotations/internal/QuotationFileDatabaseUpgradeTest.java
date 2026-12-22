@@ -56,6 +56,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -75,11 +76,12 @@ class QuotationFileDatabaseUpgradeTest {
     @TempDir
     Path directory;
 
-    /** A licensed V08001 file database preserves quote state through V08002 cancellation migration and restart. */
+    /** A licensed V08001 file database preserves quote state through V08002/V08003 migrations and restart. */
     @Test
     void licensedQuotationBaselineUpgradesWithCancellationTableAndRestart() throws Exception {
         Path database = directory.resolve("quotation-baseline");
         PersistedQuotationState sourceState;
+        PersistedQuotationState persistedSourceState;
         List<MigrationHistory> sourceHistory;
         List<String> sourceSchema;
         List<MigrationHistory> upgradedHistory;
@@ -88,12 +90,13 @@ class QuotationFileDatabaseUpgradeTest {
         List<QuotationHistory> cancellationHistory;
         int cancellationAuditCount;
         try (ConfigurableApplicationContext source = open(database)) {
-            sourceState = persistQuotationState(source.getBean(QuotationService.class),
+            persistedSourceState = persistQuotationState(source.getBean(QuotationService.class),
                     source.getBean(PlatformService.class), source.getBean(CrmService.class),
                     source.getBean(CatalogService.class), source.getBean(PricingService.class),
                     source.getBean(JdbcTemplate.class));
         }
         restoreV08001Baseline(database);
+        sourceState = withoutBusinessDates(persistedSourceState);
         Flyway sourceBaseline = Flyway.configure()
                 .dataSource(databaseUrl(database), "sa", "")
                 .locations(MIGRATION_LOCATIONS.split(","))
@@ -104,8 +107,9 @@ class QuotationFileDatabaseUpgradeTest {
         sourceSchema = schema(database);
         assertEquals("V08001__quotation_revisions_and_acceptance.sql", sourceHistory.getLast().script());
         assertTrue(sourceHistory.stream().allMatch(MigrationHistory::successful));
-        assertEquals(1, sourceBaseline.info().pending().length);
+        assertEquals(2, sourceBaseline.info().pending().length);
         assertEquals("V08002__quotation_cancellation.sql", sourceBaseline.info().pending()[0].getScript());
+        assertEquals("V08003__quotation_loader_business_dates.sql", sourceBaseline.info().pending()[1].getScript());
 
         Flyway currentUpgrade = Flyway.configure()
                 .dataSource(databaseUrl(database), "sa", "")
@@ -113,9 +117,10 @@ class QuotationFileDatabaseUpgradeTest {
                 .validateOnMigrate(true)
                 .outOfOrder(false)
                 .load();
-        assertEquals(1, currentUpgrade.info().pending().length,
-                "V08002 should be the only pending migration over the licensed V08001 baseline");
+        assertEquals(2, currentUpgrade.info().pending().length,
+                "V08002 and V08003 should be pending over the licensed V08001 baseline");
         assertEquals("V08002__quotation_cancellation.sql", currentUpgrade.info().pending()[0].getScript());
+        assertEquals("V08003__quotation_loader_business_dates.sql", currentUpgrade.info().pending()[1].getScript());
         currentUpgrade.migrate();
         currentUpgrade.validate();
         assertEquals(0, currentUpgrade.info().pending().length);
@@ -123,10 +128,15 @@ class QuotationFileDatabaseUpgradeTest {
         upgradedSchema = schema(database);
         assertEquals(sourceHistory, upgradedHistory.subList(0, sourceHistory.size()),
                 "Upgrade changed the licensed migration history");
-        assertEquals("V08002__quotation_cancellation.sql", upgradedHistory.getLast().script());
-        List<String> missingSchema = sourceSchema.stream().filter(statement -> !upgradedSchema.contains(statement)).toList();
+        assertEquals("V08003__quotation_loader_business_dates.sql", upgradedHistory.getLast().script());
+        List<String> normalizedUpgradeSchema = upgradedSchema.stream()
+                .map(QuotationFileDatabaseUpgradeTest::withoutBusinessDateColumns).toList();
+        List<String> missingSchema = sourceSchema.stream()
+                .filter(statement -> !normalizedUpgradeSchema.contains(statement)).toList();
         assertTrue(missingSchema.isEmpty(), "Upgrade changed existing schema DDL: " + missingSchema);
         assertTrue(upgradedSchema.stream().anyMatch(statement -> statement.contains("QUOTATION_CANCELLATION")));
+        assertTrue(upgradedSchema.stream().anyMatch(statement -> statement.contains("\"CREATED_ON\" DATE")));
+        assertTrue(upgradedSchema.stream().anyMatch(statement -> statement.contains("\"BUSINESS_DATE\" DATE")));
 
         try (ConfigurableApplicationContext target = open(database)) {
             QuotationService quotations = target.getBean(QuotationService.class);
@@ -136,6 +146,9 @@ class QuotationFileDatabaseUpgradeTest {
             assertEquals(upgradedHistory, migrationHistory(flyway));
             assertEquals(upgradedSchema, schema(database));
             assertPersistedQuotationState(quotations, platform, jdbc, sourceState, sourceState.auditCount());
+            assertNull(quotations.quote(ADMIN, 1, sourceState.quoteId()).createdOn());
+            assertTrue(quotations.history(ADMIN, 1, sourceState.quoteId()).stream()
+                    .allMatch(event -> event.businessDate() == null));
 
             int auditBeforeRetry = platform.audit(ADMIN).size();
             quotations.acceptRevision(ADMIN, 1, sourceState.quoteId(), 2, "BASE", List.of(2));
@@ -452,6 +465,11 @@ class QuotationFileDatabaseUpgradeTest {
                 .toList();
     }
 
+    private static String withoutBusinessDateColumns(String statement) {
+        return statement.replaceAll(",\\s*\"CREATED_ON\" DATE", "")
+                .replaceAll(",\\s*\"BUSINESS_DATE\" DATE", "");
+    }
+
     /**
      * Builds a file-based H2 URL inside the test-owned temporary directory.
      * @param database H2 database path
@@ -466,11 +484,30 @@ class QuotationFileDatabaseUpgradeTest {
         try (Connection connection = DriverManager.getConnection(databaseUrl(database), "sa", "");
              Statement statement = connection.createStatement()) {
             statement.execute("DROP TABLE quotation_cancellation");
-            int removed = statement.executeUpdate("DELETE FROM \"flyway_schema_history\" WHERE \"version\" = '08002'");
-            if (removed != 1) {
-                throw new IllegalStateException("Expected exactly one V08002 history row to remove");
+            statement.execute("ALTER TABLE quotation_quote DROP COLUMN created_on");
+            statement.execute("ALTER TABLE quotation_history DROP COLUMN business_date");
+            int removed = statement.executeUpdate("DELETE FROM \"flyway_schema_history\" "
+                    + "WHERE \"version\" IN ('08002', '08003')");
+            if (removed != 2) {
+                throw new IllegalStateException("Expected V08002 and V08003 history rows to remove");
             }
         }
+    }
+
+    /** Models the null business dates that an additive migration leaves on pre-existing records. */
+    private static PersistedQuotationState withoutBusinessDates(PersistedQuotationState state) {
+        Quotation quote = state.quote();
+        Quotation legacyQuote = new Quotation(quote.id(), quote.entityId(), quote.reference(), quote.accountId(),
+                quote.accountName(), quote.currentRevision(), quote.status(), quote.createdAt(), null);
+        List<QuotationHistory> legacyHistory = state.history().stream()
+                .map(event -> new QuotationHistory(event.revisionNumber(), event.status(), event.note(),
+                        event.changedBy(), event.changedAt(), null))
+                .toList();
+        return new PersistedQuotationState(state.entityId(), state.deniedEntityId(), state.customerId(),
+                state.requiredSkuId(), state.optionalSkuId(), state.priceBookId(), state.quoteId(), legacyQuote,
+                state.revisions(), state.firstRevisionLines(), state.secondRevisionLines(), state.firstAlternatives(),
+                state.secondAlternatives(), legacyHistory, state.acceptedLines(), state.acceptedTotal(),
+                state.conversion(), state.conversions(), state.auditCount());
     }
 
     /** One applied versioned migration row from Flyway's schema history. */

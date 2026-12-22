@@ -14,7 +14,9 @@ import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.quotations.internal.JdbcQuotationLoaderService;
 import org.kitchensink.erp.quotations.internal.JdbcQuotationService;
+import org.kitchensink.erp.quotations.loader.QuotationLoaderService;
 import org.kitchensink.erp.quotations.web.QuotationController;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -52,6 +54,24 @@ public class QuotationConfiguration {
                                                CatalogService catalog, PricingService pricing,
                                                @Qualifier("quotationClock") Clock clock) {
         return new JdbcQuotationService(jdbc, platform, crm, catalog, pricing, clock);
+    }
+
+    /**
+     * Creates the restricted business-date quotation operations for the Demo Data module.
+     * This service is not injected into quotation web routes.
+     * @param jdbc transaction-aware database access
+     * @param platform entity access and shared audit
+     * @param crm customer identity and credit review
+     * @param catalog SKU master
+     * @param pricing quote simulation
+     * @param clock deterministic validity boundary
+     * @return loader-only quotation operations
+     */
+    @Bean
+    public QuotationLoaderService quotationLoaderService(JdbcTemplate jdbc, PlatformService platform, CrmService crm,
+                                                          CatalogService catalog, PricingService pricing,
+                                                          @Qualifier("quotationClock") Clock clock) {
+        return new JdbcQuotationLoaderService(new JdbcQuotationService(jdbc, platform, crm, catalog, pricing, clock));
     }
 
     /**

@@ -21,6 +21,7 @@ module org.kitchensink.erp.quotations {
 
     exports org.kitchensink.erp.quotations.api;
     exports org.kitchensink.erp.quotations.config;
+    exports org.kitchensink.erp.quotations.loader to org.kitchensink.erp.demodata;
     opens org.kitchensink.erp.quotations.internal to spring.core, spring.beans, spring.context;
     // Thymeleaf SpEL needs access to revision-diff records in this non-exported web package.
     opens org.kitchensink.erp.quotations.web to spring.core, spring.beans, spring.context, spring.expression,
