@@ -88,7 +88,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
 
-        assertEquals("loader-engine-v20", run.version());
+        assertEquals("loader-engine-v21", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());

@@ -167,7 +167,7 @@ class DemoDataTinyTest {
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
-        assertEquals("loader-engine-v20", first.run().version());
+        assertEquals("loader-engine-v21", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -193,13 +193,13 @@ class DemoDataTinyTest {
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,PURCHASE-HISTORY-DEMO-MFG:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
-                        + "RISK-APPROVALS-DEMO-MFG:COMPLETE,"
-                        + "RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,RISK-APPROVALS-DEMO-RETAIL:COMPLETE",
+                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 

@@ -65,7 +65,7 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v20", run.version());
+            assertEquals("loader-engine-v21", run.version());
             assertEquals(3, run.fixedAssets());
             assertTrue(assertShipmentCostsPost(ADMIN, run, context.getBean(PlatformService.class),
                     context.getBean(FulfillmentService.class), context.getBean(AccountingService.class))

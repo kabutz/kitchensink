@@ -248,7 +248,7 @@ public class DemoDataConfiguration {
 
     /** Registers Manufacturing's risks, incidents and items awaiting approval. */
     @Bean
-    @Order(500)
+    @Order(350)
     public DemoPart manufacturingRiskContent(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, ProcurementService procurement, SalesService sales,
             PayablesService payables, RiskService risk) {
@@ -257,7 +257,7 @@ public class DemoDataConfiguration {
 
     /** Registers Wholesale's risks, incidents and items awaiting approval. */
     @Bean
-    @Order(501)
+    @Order(351)
     public DemoPart wholesaleRiskContent(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, ProcurementService procurement, SalesService sales,
             PayablesService payables, RiskService risk) {
@@ -266,7 +266,7 @@ public class DemoDataConfiguration {
 
     /** Registers Retail's risks, incidents and items awaiting approval. */
     @Bean
-    @Order(502)
+    @Order(352)
     public DemoPart retailRiskContent(PlatformService platform, CrmService crm, CatalogService catalog,
             PricingService pricing, ProcurementService procurement, SalesService sales,
             PayablesService payables, RiskService risk) {

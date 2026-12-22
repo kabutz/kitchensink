@@ -105,13 +105,15 @@ journal. Both quote valid-through dates are at least 30 days after the quotation
 service's current UTC date so the quotes remain actionable even when the selected
 historical seed date is in the past; other scenario dates still derive from the
 requested reference date.
-After the transaction histories, each company receives two open risk items and two
-open incidents with severity values 2 and 4. Payables creates two pending, unposted
-expense invoices; Procurement creates two submitted purchase orders; Sales creates
-one additional credit-held order. These approval examples add three Sales orders
-and six purchase orders to each profile. The pending expense invoices remain unposted
-and create no payable journals or payments; submitted purchase orders create no
-receipts or stock reservations.
+After Sales history and before purchase history, each company receives two open risk
+items and two open incidents with severity values 2 and 4. Payables creates two
+pending, unposted expense invoices; Procurement creates two submitted purchase
+orders; Sales creates one additional credit-held order. These approval examples add
+three Sales orders and six purchase orders to each profile. The pending expense
+invoices remain unposted and create no payable journals or payments; submitted
+purchase orders create no receipts or stock reservations. Purchase-history orders
+retain the profile target count, while the six-week outstanding-value target includes
+these submitted approval orders.
 Small seeds 10 and Medium 33 `ACTIVE` customer-linked projects per
 entity (30 / 100 total), each with two `PLANNED` tasks (60 / 200
 total). Project start dates use a deterministic offset of zero to 29 days after the
@@ -124,7 +126,8 @@ labels and illustrative hourly rates contain no real personal, banking, or tax
 details. The directory is available at `/workforce`; no time entries, expenses,
 payroll run, or journal is created.
 The B2B history uses 15% of each profile's order target for Manufacturing and 40%
-for Wholesale. Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
+for Wholesale. Manufacturing plans two months of stock cover; Wholesale plans three.
+Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
 shipment and three months of planned stock; its public Storefront price previews do
 not consume pending checkout simulations. Each B2B company has a two-week open-order
 horizon, a small draft set and one posted invoice per completed shipment. Loadable
@@ -182,7 +185,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v20` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v21` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances

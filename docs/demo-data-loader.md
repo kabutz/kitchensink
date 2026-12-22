@@ -78,7 +78,9 @@ completed shipment. Loadable Small/Medium runs leave posted balances in all five
 20% of open receivables overdue. Tiny pays its invoices in full for the normal-build
 determinism fixture. Workflow confirms each shipment and posts `SHIPMENT_COGS` for
 every nonzero inventory-movement line, using its physical stock-value change and the
-entity's mapped COGS (`5000`) and Inventory (`1200`) accounts.
+entity's mapped COGS (`5000`) and Inventory (`1200`) accounts. Manufacturing's
+supplemental stock target is two months of planned shipments; Wholesale's remains
+three months.
 
 `RetailSalesHistoryPart` runs at order 302. It uses published, priced and stocked
 B2C products through Storefront's public catalog, cart and non-posting quote
@@ -95,7 +97,15 @@ has a separate dated Inventory opening balance. Retail shipment costs are posted
 Workflow movement-line COGS path as B2B. Supplier invoices are recorded later only
 for posted purchase-history receipts.
 
-`PurchaseHistoryPart` runs at orders 400–402 after all Sales history. Per entity it
+`RiskContentPart` runs at orders 350–352 after Sales history and before purchase
+history. Per company it creates two open risk items, two OPEN incidents with severity
+values 2 and 4, two PENDING_APPROVAL unposted Payables expense invoices, two
+SUBMITTED purchase orders, and one ON_HOLD Sales order. These approval-queue examples
+use the public Risk, Payables, Procurement and Sales operations; they create no
+payable journals, purchase receipts or Sales reservations. Their purchase value is
+included in the following purchase-history coverage target.
+
+`PurchaseHistoryPart` runs at orders 400–402 after Sales and risk history. Per entity it
 creates the profile's target count of approved, supplier-acknowledged orders from
 active bulk SKUs in all six categories. The 12-month Sales-invoice history estimates
 cost of sales using the seeded product-cost rates (65% for B2B, 48% for Retail); the
@@ -124,7 +134,7 @@ their purchase invoices open. The part adds actual invoice and payment counts
 to the manifest and progress summary.
 
 `FixedAssetHistoryPart` runs at orders 460–462, after supplier settlement and
-before Risk content. Each company receives its deterministic share of the
+Risk content. Each company receives its deterministic share of the
 profile's fixed-asset target. The part registers and activates fictional assets
 against the existing Catalog equipment SKU; each asset's approved Payables
 expense invoice is capitalized by `FixedAssetPostingWorkflowService`, which
@@ -142,14 +152,6 @@ and net carrying-value accounts before committing. Its acquisition, depreciation
 and impairment operations use stable entity-scoped references and are replayed
 only as one transactionally committed part.
 
-`RiskContentPart` runs at orders 500–502 after transaction history. Per company it
-creates two open risk items, two OPEN incidents with severity values 2 and 4, two
-PENDING_APPROVAL unposted Payables expense invoices, two SUBMITTED purchase orders,
-and one ON_HOLD Sales order. These five approval-queue examples per company use the
-public Risk, Payables, Procurement and Sales operations; they create no payable
-journals, purchase receipts or Sales reservations. The two approval purchase orders
-are additional to the profile's purchase-history target and are included in totals.
-
 | Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
 | Sales orders across all three entities | 48 | 1,503 | 7,503 |
@@ -165,8 +167,10 @@ are additional to the profile's purchase-history target and are included in tota
 Small/Medium customer-payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; the recipe is deterministic for
 each end date. Supplier invoices are deterministic per receipt, with half paid
-through one or more batch payments per company. Recipe `loader-engine-v20` adds
-registered and capitalized fixed assets with Workflow-posted monthly depreciation
+through one or more batch payments per company. Recipe `loader-engine-v21` corrects
+Manufacturing's supplemental stock target and includes pending approval purchase
+orders in the purchase-history coverage target. The recipe includes registered and
+capitalized fixed assets with Workflow-posted monthly depreciation
 and impairment to the dated stock opening balances, receipt-matched supplier
 invoices, shipment COGS and Treasury-reconciled payments. Migration `V25005`
 adds the fixed-asset count to the run and part manifests; earlier recipe rows are

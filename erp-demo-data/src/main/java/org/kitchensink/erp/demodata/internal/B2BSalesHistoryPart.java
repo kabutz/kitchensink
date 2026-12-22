@@ -59,6 +59,8 @@ public final class B2BSalesHistoryPart implements DemoPart {
     private static final int DRAFT_PERCENT = 1;
     private static final int AR_OVERDUE_PERCENT = 20;
     private static final BigDecimal GROSS_MARGIN = new BigDecimal("0.35");
+    private static final BigDecimal MANUFACTURING_STOCK_MONTHS = new BigDecimal("2");
+    private static final BigDecimal WHOLESALE_STOCK_MONTHS = new BigDecimal("3");
     private static final int B2B_CUSTOMER_POOL = 20;
     private static final int FIRST_B2B_CUSTOMER = 2;
     private static final double[] SEASONAL_WEIGHTS = {0.82, 0.88, 0.98, 1.0, 1.05, 1.1,
@@ -555,10 +557,11 @@ public final class B2BSalesHistoryPart implements DemoPart {
         }
 
         List<StockItemRequest> receiptLines = new ArrayList<>();
+        BigDecimal stockMonths = companyIndex == 0 ? MANUFACTURING_STOCK_MONTHS : WHOLESALE_STOCK_MONTHS;
         for (TradeSku product : products) {
             BigDecimal shippedQuantity = shipped.getOrDefault(product.id(), BigDecimal.ZERO);
             BigDecimal targetStock = shippedQuantity.signum() == 0 ? BigDecimal.ZERO
-                    : shippedQuantity.multiply(new BigDecimal("3"))
+                    : shippedQuantity.multiply(stockMonths)
                     .divide(BigDecimal.valueOf(monthCount), 0, RoundingMode.CEILING);
             BigDecimal required = shippedQuantity.add(reservations.getOrDefault(product.id(), BigDecimal.ZERO))
                     .add(targetStock);
