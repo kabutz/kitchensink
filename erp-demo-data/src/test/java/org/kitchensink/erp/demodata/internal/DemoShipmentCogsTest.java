@@ -38,6 +38,7 @@ class DemoShipmentCogsTest {
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
             + "classpath:META-INF/kitchensink/payables/db/migration,classpath:META-INF/kitchensink/treasury/db/migration,"
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
+            + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
             + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,classpath:META-INF/kitchensink/demodata/db/migration";
@@ -65,8 +66,11 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v21", run.version());
+            assertEquals("loader-engine-v22", run.version());
             assertEquals(3, run.fixedAssets());
+            assertEquals(3, run.subscriptions());
+            assertTrue(run.subscriptionInvoices() > 0);
+            assertEquals(0, run.subscriptionPayments());
             assertTrue(assertShipmentCostsPost(ADMIN, run, context.getBean(PlatformService.class),
                     context.getBean(FulfillmentService.class), context.getBean(AccountingService.class))
                     .signum() > 0);

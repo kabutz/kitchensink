@@ -7,6 +7,7 @@ import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.internal.DemoPart;
 import org.kitchensink.erp.demodata.internal.FiscalOpeningPart;
 import org.kitchensink.erp.demodata.internal.FixedAssetHistoryPart;
+import org.kitchensink.erp.demodata.internal.SubscriptionHistoryPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
@@ -38,10 +39,13 @@ import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -188,7 +192,7 @@ public class DemoDataConfiguration {
 
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */
     @Bean
-    @Order(450)
+    @Order(480)
     public DemoPart manufacturingSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
             PayablesService payables, AccountingService accounting, TreasuryService treasury,
             WorkflowService workflow) {
@@ -198,7 +202,7 @@ public class DemoDataConfiguration {
 
     /** Registers Wholesale's receipt-matched supplier invoices and Treasury-settled payments. */
     @Bean
-    @Order(451)
+    @Order(481)
     public DemoPart wholesaleSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
             PayablesService payables, AccountingService accounting, TreasuryService treasury,
             WorkflowService workflow) {
@@ -208,7 +212,7 @@ public class DemoDataConfiguration {
 
     /** Registers Retail's receipt-matched supplier invoices and Treasury-settled payments. */
     @Bean
-    @Order(452)
+    @Order(482)
     public DemoPart retailSupplierPayablesHistory(PlatformService platform, ProcurementService procurement,
             PayablesService payables, AccountingService accounting, TreasuryService treasury,
             WorkflowService workflow) {
@@ -244,6 +248,36 @@ public class DemoDataConfiguration {
             AssetService assets, FixedAssetPostingWorkflowService workflow) {
         return new FixedAssetHistoryPart("DEMO-RETAIL", "RTL", 2, platform, accounting, crm, catalog,
                 payables, assets, workflow);
+    }
+
+    /** Registers Manufacturing's contract, usage, catch-up and posted billing history after fixed assets. */
+    @Bean
+    @Order(470)
+    public DemoPart manufacturingSubscriptionHistory(PlatformService platform, CrmService crm,
+            SubscriptionService subscriptions, SubscriptionBillingWorkflowService billing,
+            ReceivablesService receivables, @Qualifier("subscriptionClock") Clock clock) {
+        return new SubscriptionHistoryPart("DEMO-MFG", "MFG", 0, clock, platform, crm, subscriptions,
+                billing, receivables);
+    }
+
+    /** Registers Wholesale's contract, usage, catch-up and posted billing history after fixed assets. */
+    @Bean
+    @Order(471)
+    public DemoPart wholesaleSubscriptionHistory(PlatformService platform, CrmService crm,
+            SubscriptionService subscriptions, SubscriptionBillingWorkflowService billing,
+            ReceivablesService receivables, @Qualifier("subscriptionClock") Clock clock) {
+        return new SubscriptionHistoryPart("DEMO-WHOLESALE", "WHL", 1, clock, platform, crm, subscriptions,
+                billing, receivables);
+    }
+
+    /** Registers Retail's contract, usage, catch-up and posted billing history after fixed assets. */
+    @Bean
+    @Order(472)
+    public DemoPart retailSubscriptionHistory(PlatformService platform, CrmService crm,
+            SubscriptionService subscriptions, SubscriptionBillingWorkflowService billing,
+            ReceivablesService receivables, @Qualifier("subscriptionClock") Clock clock) {
+        return new SubscriptionHistoryPart("DEMO-RETAIL", "RTL", 2, clock, platform, crm, subscriptions,
+                billing, receivables);
     }
 
     /** Registers Manufacturing's risks, incidents and items awaiting approval. */

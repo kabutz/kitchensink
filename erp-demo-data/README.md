@@ -18,7 +18,7 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 ## Tests: normal build equals TINY, slow tests on demand
 
 The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 48 Sales orders, 37
-Receivables invoices/payments, 3 posted PO-matched supplier invoices, 3 supplier payments and 3 fixed assets). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+Sales Receivables invoices/payments, 3 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets and 3 subscriptions with catch-up billing). TINY keeps subscription invoices open for the normal-build billing example. The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 25 scenarios, rejection without the
 property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
@@ -53,10 +53,13 @@ The first usable spec 25 slice includes:
 | Purchase orders (all statuses) | 306 | 1,506 |
 | Sales orders (all statuses) | 1,503 | 7,503 |
 | Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
-| Allocated customer payments | date-dependent | date-dependent |
+| Allocated Sales customer payments | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 60 | 300 |
 | Executed supplier payments | 3 | 3 |
 | Registered/capitalized fixed assets | 50 | 250 |
+| Subscription contracts | 50 | 250 |
+| Posted Subscription invoices | date-dependent | date-dependent |
+| Allocated Subscription payments | date-dependent | date-dependent |
 | Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
 | Opening cash/equity accounts | 6 | 6 |
@@ -70,7 +73,7 @@ The first usable spec 25 slice includes:
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
 | Discoverable guided scenarios | 25 | 25 |
 
-| Profile | Entity | Sales orders | Posted Sales invoices | Allocated payments |
+| Profile | Entity | Sales orders | Posted Sales invoices | Allocated Sales payments |
 | --- | --- | ---: | ---: | ---: |
 | Tiny | Manufacturing | 8 | 4 | 4 |
 | Tiny | Wholesale | 19 | 15 | 15 |
@@ -87,9 +90,11 @@ calendar-month bucket; the inclusive 24-month date window intersects 24 or 25
 calendar months depending on its boundary dates. Retail has a visible December
 pre-Christmas sales peak, includes weekend order dates, and uses public Storefront
 catalog/quote plus Sales operations. Receivables balances and monthly net revenue
-are checked through the public services. Small/Medium payment totals vary with the
-selected end date because current and overdue invoice balances intentionally remain
-open; the generated totals are deterministic for a given end date.
+are checked through the public services. Small/Medium Sales payment totals vary
+with the selected end date because current and overdue Sales invoices intentionally
+remain open; the generated totals are deterministic for a given end date. Small/Medium
+Subscription invoices are paid through Receivables before supplier settlement; TINY
+leaves its subscription invoices open as a billing example.
 
 Master-data volume follows spec 25; transactional history is curated, not the full
 full-volume history. Medium scales master data while
@@ -131,9 +136,9 @@ Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
 shipment and three months of planned stock; its public Storefront price previews do
 not consume pending checkout simulations. Each B2B company has a two-week open-order
 horizon, a small draft set and one posted invoice per completed shipment. Loadable
-profiles leave posted invoice balances in all five AR aging buckets, with 20% of open
-receivables overdue; TINY pays its invoices in full for the normal-build determinism
-fixture.
+profiles leave posted B2B/Retail invoice balances in all five AR aging buckets,
+with 20% of open Receivables overdue. TINY pays its Sales invoices in full for the
+normal-build determinism fixture; its Subscription invoices remain open.
 Purchase orders extend the original partial supplier-delivery example to the profile
 targets. They use active bulk SKUs across all six categories, date acknowledgments and
 partial deliveries inside the history window. Purchase-history receipts go through
@@ -145,13 +150,16 @@ open-order and two-to-four-month stock coverage. After receipt posting, each pur
 receipt gets a PO-matched supplier invoice with explicit receipt-line allocations. The oldest
 half of those invoices is paid (TINY pays its single invoice per company) through Payables
 payment proposals and Workflow's executable Treasury batch; simulated statement lines are
-matched to those payments. AP aging, the AP control account, the statement and Cash ledger
-reconcile; purchase-receipt Inventory/accrual remains matched. The six approval expense
-invoices remain pending and unposted. B2B and Retail shipments post movement-line COGS
+matched to those payments. Small/Medium Subscription invoices are settled through public
+Receivables payment/allocation commands before this supplier-settlement part; TINY leaves its
+subscription invoices open. The Treasury statement opening balance therefore includes those
+prior customer receipts. AP aging, the account control, statement and Cash ledger reconcile;
+purchase-receipt Inventory/accrual remains matched. The six approval expense invoices remain
+pending and unposted. B2B and Retail shipments post movement-line COGS
 through Workflow, so cost of sales appears in profit. Each opening and Sales stock receipt
 also has a dated, idempotent Inventory opening balance; on-hand plus dispatched in-transit
 value reconciles to the Inventory account.
-`FixedAssetHistoryPart` runs at orders 460–462 after supplier settlement. It creates
+`FixedAssetHistoryPart` runs at orders 460–462 after purchase receipts. It creates
 the profile-defined fixed-asset count (TINY 3, Small 50, Medium 250) as active,
 fictional equipment. Each acquisition is recorded as an approved Payables expense
 invoice, registered in Assets and capitalized only through Workflow; it does not
@@ -160,8 +168,7 @@ complete months in the selected history window. Assets use 60-month straight-lin
 depreciation and a 10% residual value, with each complete in-service month posted
 through Workflow; the first asset in each entity also receives one mid-history
 impairment. Asset ledger evidence reconciles to mapped cost, depreciation and
-impairment accounts at the inclusive end date. No disposal, subscription, production
-order or service-ticket histories are seeded. No pre-history asset value is fabricated;
+impairment accounts at the inclusive end date. No pre-history asset value is fabricated;
 the existing `FiscalOpeningPart` opening journals remain unchanged. This is not
 completion of spec 25.
 
@@ -171,6 +178,31 @@ completion of spec 25.
 | `DEMO-FA-02` | Capitalize approved Payables expense lines through Workflow; do not create Inventory movements. | `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
 | `DEMO-FA-03` | Post every complete in-service month through the date cutoff and one mid-history impairment per entity. | `DemoDataTinyTest`; `DemoDataMediumProfileTest` |
 | `DEMO-FA-04` | Keep each seed part transactional, restartable, and duplicate-free with immutable prior manifests. | `DemoDataSeedSafetyTinyTest`; `DemoDataSeedSafetyTest`; `DemoDataLegacyRecipeTest` |
+
+`SubscriptionHistoryPart` runs at orders 470–472 after fixed assets and before
+supplier settlement at orders 480–482. Each company
+gets three stable fictional plans and its profile share of CRM-backed contracts.
+One contract per company uses a metered plan with a deterministic usage reading;
+`SubscriptionService.previewRenewals` creates missed monthly periods in
+chronological order through `endDate`. Every resulting preview is posted through
+`SubscriptionBillingWorkflowService`, using the existing `DEMO-STANDARD` tax
+category, so posted Receivables invoices and Workflow source results remain linked
+to the originating contract/period. Subscription invoices are left unpaid and
+are counted separately from PO-matched supplier invoices.
+
+The public Subscriptions API forbids retroactive plan changes and cancellations.
+Historical end dates therefore keep the initial plan and active contract state;
+the part records one plan change and one same-day cancellation only when the
+selected `endDate` is the current date. It does not update Subscriptions tables
+directly, rewrite posted periods, or backdate these events.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `DEMO-SUB-01` | Seed the profile target with stable entity-scoped contracts and rate snapshots against active DEMO customers. | `SubscriptionHistoryAssertions`; `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
+| `DEMO-SUB-02` | Record deterministic metered usage and chronological catch-up previews without future-dated invoices. | `SubscriptionHistoryAssertions`; `DemoDataTinyTest`; `DemoDataMediumProfileTest` |
+| `DEMO-SUB-03` | Post every due preview through Workflow, count posted Subscription invoices separately, and retain them in AR. | `SubscriptionHistoryAssertions`; `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
+| `DEMO-SUB-04` | Keep historical plan/cancellation state unchanged when owner APIs reject backdating; apply current-boundary examples only. | `SubscriptionHistoryAssertions`; `DemoDataTinyPageTest` |
+| `DEMO-SUB-05` | Preserve deterministic, transactional, replay-safe part execution and old manifests. | `DemoDataSeedSafetyTinyTest`; `DemoDataSeedSafetyTest`; `DemoDataLegacyRecipeTest` |
 
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
@@ -185,7 +217,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v21` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v22` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances

@@ -22,6 +22,7 @@ requires org.kitchensink.erp.workforce;
 requires org.kitchensink.erp.risk;
 requires org.kitchensink.erp.workflow;
 requires org.kitchensink.erp.assets;
+requires org.kitchensink.erp.subscriptions;
 requires spring.context;
 requires spring.beans;
 requires spring.core;

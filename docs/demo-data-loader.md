@@ -119,8 +119,8 @@ ratios and verify two-to-four months of stock and four-to-eight weeks outstandin
 These receipts are invoiced in the following supplier-payables part; Inventory
 debits and receipt-accrual credits are relieved by the matched invoices.
 
-`SupplierPayablesHistoryPart` runs at orders 450–452, after all purchase-history
-receipts have posted. It invoices only `DEMO-PO-HIST-*` receipts, using each
+`SupplierPayablesHistoryPart` runs at orders 480–482, after purchase-history
+receipts, fixed assets and Subscription billing. It invoices only `DEMO-PO-HIST-*` receipts, using each
 Procurement matching snapshot's immutable receipt-line and base-quantity
 allocations through `PayablesService`. Matched invoices are approved and posted
 through Payables; the oldest half by invoice date is grouped into payment
@@ -130,11 +130,11 @@ entity. The statement opening balance is the Cash ledger balance before the
 payments; its closing balance reconciles to the resulting Cash ledger, and AP
 aging reconciles to the mapped AP control account. TINY has one purchase
 receipt per entity and settles that one invoice; Small and Medium leave half
-their purchase invoices open. The part adds actual invoice and payment counts
+their purchase invoices open. The part adds actual PO-invoice and payment counts
 to the manifest and progress summary.
 
-`FixedAssetHistoryPart` runs at orders 460–462, after supplier settlement and
-Risk content. Each company receives its deterministic share of the
+`FixedAssetHistoryPart` runs at orders 460–462, after purchase receipts and
+Risk content, and before Subscription and supplier settlement. Each company receives its deterministic share of the
 profile's fixed-asset target. The part registers and activates fictional assets
 against the existing Catalog equipment SKU; each asset's approved Payables
 expense invoice is capitalized by `FixedAssetPostingWorkflowService`, which
@@ -152,29 +152,59 @@ and net carrying-value accounts before committing. Its acquisition, depreciation
 and impairment operations use stable entity-scoped references and are replayed
 only as one transactionally committed part.
 
+`SubscriptionHistoryPart` runs at orders 470–472 after fixed assets and before
+supplier settlement at orders 480–482. Each company
+gets three stable fictional plans and its profile share of CRM-backed contracts.
+Contract start dates are spread deterministically across the history window; one
+contract per company uses a metered plan with a stable usage reading. The part
+first creates catch-up renewal previews through `endDate`, then posts every due
+preview through `SubscriptionBillingWorkflowService`, preserving the source key,
+invoice date, tax category and posted Receivables journal. Subscription invoices
+remain in Receivables; Small/Medium settle them through the public Receivables
+payment/allocation APIs before supplier settlement, while TINY leaves them open.
+The run manifest counts Subscription payments separately from Sales payments.
+
+The public Subscriptions API rejects backdated plan changes and cancellations.
+Historical end dates therefore retain the initial active plan/state. When
+`endDate` is the current date, Manufacturing's first contract receives one
+current-boundary rate change and Wholesale's first contract receives a same-day
+cancellation; a second catch-up preview captures that cancellation's partial
+period. The loader does not edit Subscriptions tables or backdate API commands.
+
+`RiskContentPart` runs at orders 350–352 after B2B/Retail Sales history and before
+purchase history. Per company it creates two open risk items, two OPEN incidents
+with severity values 2 and 4, two PENDING_APPROVAL unposted Payables expense
+invoices, two SUBMITTED purchase orders, and one ON_HOLD Sales order. These five
+approval-queue examples use public Risk, Payables, Procurement and Sales operations;
+they create no payable journals, purchase receipts or Sales reservations. The two
+approval purchase orders are additional to the profile's purchase-history target
+and are included in totals.
 | Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
 | Sales orders across all three entities | 48 | 1,503 | 7,503 |
 | Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
-| Allocated customer payments | 37 | date-dependent | date-dependent |
+| Allocated Sales customer payments | 37 | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 3 | 60 | 300 |
 | Executed supplier payments | 3 | 3 | 3 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
+| Subscription contracts | 3 | 50 | 250 |
+| Posted Subscription invoices | date-dependent | date-dependent | date-dependent |
+| Allocated Subscription payments | 0 | date-dependent | date-dependent |
 | Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
 | Purchase orders (all statuses) | 15 | 306 | 1,506 |
 | Physical inventory movement rows | 106 | 1,599 | 7,743 |
 
-Small/Medium customer-payment totals vary with the chosen end date because current
-and overdue balances are intentionally retained; the recipe is deterministic for
-each end date. Supplier invoices are deterministic per receipt, with half paid
-through one or more batch payments per company. Recipe `loader-engine-v21` corrects
-Manufacturing's supplemental stock target and includes pending approval purchase
-orders in the purchase-history coverage target. The recipe includes registered and
-capitalized fixed assets with Workflow-posted monthly depreciation
-and impairment to the dated stock opening balances, receipt-matched supplier
-invoices, shipment COGS and Treasury-reconciled payments. Migration `V25005`
-adds the fixed-asset count to the run and part manifests; earlier recipe rows are
-not upgraded or reseeded in place. Use a fresh database for the current recipe.
+Small/Medium Sales payment totals vary with the chosen end date because current
+and overdue balances are intentionally retained; Subscription invoices are
+separately paid through Receivables. Supplier invoices are deterministic per
+receipt, with half paid through one or more batch payments per company. Recipe `loader-engine-v22` adds
+registered and capitalized fixed assets with Workflow-posted depreciation and
+impairment, plus contract/usage history and Workflow-posted Subscription invoices.
+It also retains #1442's correction to Manufacturing's supplemental stock target
+and inclusion of pending approval purchase orders in purchase-history coverage.
+Migrations `V25005` and `V25006` add fixed-asset and Subscription manifest/payment counts;
+earlier recipe rows are not upgraded or reseeded in place. Use a fresh database
+for the current recipe.
 
 ## Determinism
 

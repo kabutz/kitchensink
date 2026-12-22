@@ -20,7 +20,9 @@ import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,7 +45,8 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
@@ -53,7 +56,9 @@ class DemoDataDeterminismTest {
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
             "fulfillment_document_history", "projects_project", "projects_task",
             "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
-            "assets_ledger_posting_evidence", "assets_history", "demo_seed_scenario", "demo_load_part",
+            "assets_ledger_posting_evidence", "assets_history", "subscription_plan", "subscription_contract",
+            "subscription_contract_rate", "subscription_usage", "subscription_billing_preview",
+            "subscription_history", "workflow_subscription_billing", "demo_seed_scenario", "demo_load_part",
             "fiscal_period", "accounting_account",
             "accounting_journal", "accounting_journal_line", "receivables_invoice", "receivables_invoice_line",
             "receivables_payment", "receivables_payment_allocation", "payables_invoice",
@@ -66,7 +71,7 @@ class DemoDataDeterminismTest {
                             List<String> openingSummary, List<String> salesOrderDateSummary,
                             PurchaseHistoryAssertions.Evidence purchaseHistory,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
-                            List<String> fixedAssetSummary) {}
+                            List<String> fixedAssetSummary, List<String> subscriptionSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -90,6 +95,10 @@ class DemoDataDeterminismTest {
             List<String> fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(AssetService.class),
                     context.getBean(AccountingService.class));
+            List<String> subscriptionSummary = SubscriptionHistoryAssertions.assertHistory(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(SubscriptionService.class),
+                    context.getBean(SubscriptionBillingWorkflowService.class), context.getBean(ReceivablesService.class),
+                    context.getBean(AccountingService.class), false);
             List<String> riskApprovalSummary = RiskContentAssertions.assertContent(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(RiskService.class),
                     context.getBean(PayablesService.class), context.getBean(ProcurementService.class),
@@ -103,7 +112,7 @@ class DemoDataDeterminismTest {
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
             return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory,
-                    riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary);
+                    riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary, subscriptionSummary);
         }
     }
 
@@ -121,10 +130,21 @@ class DemoDataDeterminismTest {
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
+        assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
+        assertEquals("loader-engine-v22", first.run().version());
         assertEquals(60, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
+        assertEquals(50, first.run().subscriptions());
+        assertEquals(first.run().subscriptionInvoices(), first.run().subscriptionPayments());
+        assertTrue(first.run().subscriptionInvoices() > 0);
         assertEquals(1_200, first.counts().get("catalog_sku"));
+        assertEquals(first.run().subscriptions(), first.counts().get("subscription_contract"));
+        assertEquals(first.run().subscriptionInvoices(), first.counts().get("workflow_subscription_billing"));
+        assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
+                first.counts().get("receivables_invoice"));
+        assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
+                first.counts().get("receivables_payment"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
         assertFalse(second.lastMovement().isAfter(END));
@@ -133,12 +153,15 @@ class DemoDataDeterminismTest {
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"
-                        + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,PURCHASE-HISTORY-DEMO-MFG:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE",
+                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "SUBSCRIPTION-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 }

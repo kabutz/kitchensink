@@ -26,6 +26,8 @@ import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
@@ -43,6 +45,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
                 + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+                + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
                 + "classpath:META-INF/kitchensink/workflow/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
@@ -67,6 +70,8 @@ class DemoDataMediumProfileTest {
     @Autowired TreasuryService treasury;
     @Autowired RiskService risk;
     @Autowired StorefrontService storefront;
+    @Autowired SubscriptionService subscriptions;
+    @Autowired SubscriptionBillingWorkflowService subscriptionBilling;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
 
@@ -80,6 +85,8 @@ class DemoDataMediumProfileTest {
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
                 payables, treasury, accounting);
         FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
+        var subscriptionHistory = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
+                subscriptions, subscriptionBilling, receivables, accounting, false);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
@@ -87,8 +94,9 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
+        reporter.publishEntry("medium-subscription-history", String.join("\n", subscriptionHistory));
 
-        assertEquals("loader-engine-v21", run.version());
+        assertEquals("loader-engine-v22", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -100,6 +108,9 @@ class DemoDataMediumProfileTest {
         assertEquals(300, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(250, run.fixedAssets());
+        assertEquals(250, run.subscriptions());
+        assertTrue(run.subscriptionInvoices() > 0);
+        assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertEquals(7_743, run.movements());
@@ -131,8 +142,10 @@ class DemoDataMediumProfileTest {
         assertEquals(java.util.Map.of("DEMO-MFG", 6, "DEMO-WHOLESALE", 6, "DEMO-RETAIL", 6), categoryCounts);
         assertEquals(categoryCounts, populatedCategories);
         assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()), salesOrderCounts);
-        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run), invoiceCounts);
-        assertEquals(run.receivablePayments(), paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(ADMIN, run, platform, receivables),
+                invoiceCounts);
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
         assertEquals(3, supplierPayables.size());
         assertEquals(300, run.payableInvoices());
         assertEquals(3, run.payablePayments());
@@ -161,9 +174,12 @@ class DemoDataMediumProfileTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001' AND status = 'ON_HOLD'", Integer.class));
         assertEquals(7_381, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
         assertEquals(run.receivableInvoices(), jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
-        assertEquals(7_375, jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
-        assertEquals(run.receivablePayments(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
-        assertEquals(run.receivablePayments(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
+        assertEquals(run.receivableInvoices() + run.subscriptionInvoices(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
         assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
         assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
