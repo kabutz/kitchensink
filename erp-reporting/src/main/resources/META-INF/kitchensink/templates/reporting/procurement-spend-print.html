@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print procurement spend | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+      .table-responsive { overflow: visible !important; }
+      table { font-size: 0.72rem; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/procurement-spend(fromDate=${procurementSpendReport.fromDate()},toDate=${procurementSpendReport.toDate()},page=${procurementSpendReport.page()})}">Back to report</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Procurement spend</h1>
+    <p><strong>Entity:</strong> <span th:text="${procurementSpendReport.entity().name()}">Legal entity</span>
+      (<span th:text="${procurementSpendReport.entity().code()}">ENTITY</span>) ·
+      <span th:text="${procurementSpendReport.fromDate()}">start</span> through
+      <span th:text="${procurementSpendReport.toDate()}">end</span></p>
+    <p>Entity-local zone <span th:text="${procurementSpendReport.timeZone().getId()}">UTC</span> ·
+      snapshot generated <time th:text="${procurementSpendReport.generatedAt()}">instant</time></p>
+    <p>Posted PO invoice net less posted PO credit net is a Payables document-date subledger measure, not a
+      ledger-reconciled total. Payments and non-PO expenses are excluded. Current open commitments and receipt
+      source values are separate context and are not added to spend. No FX conversion is applied.</p>
+    <p>Receipt valuation status: <strong th:text="${procurementSpendReport.receiptStatus().name()}">COMPLETE</strong> ·
+      <span th:if="${procurementSpendReport.receiptEvidence() != null}">unavailable legacy receipt lines
+        <span th:text="${procurementSpendReport.receiptEvidence().unavailableLineCount()}">0</span>.</span>
+      <span th:if="${procurementSpendReport.receiptEvidence() == null}">receipt evidence is unavailable; no receipt total is inferred.</span></p>
+    <p>Primary functional-currency net spend:
+      <strong th:text="${procurementSpendReport.functionalCurrencyNetSpend().toPlainString()}">0.00</strong>
+      <strong th:text="${procurementSpendReport.entity().currency()}">EUR</strong></p>
+
+    <section aria-labelledby="procurement-print-totals">
+      <h2 id="procurement-print-totals">Posted Payables document spend</h2>
+      <table class="table table-sm">
+        <thead><tr><th scope="col">Currency</th><th scope="col">Invoices</th><th scope="col">Invoice net</th>
+          <th scope="col">Credits</th><th scope="col">Credit net</th><th scope="col">Net spend</th></tr></thead>
+        <tbody><tr th:each="total : ${procurementSpendReport.currencyTotals()}">
+          <td th:text="${total.currency()}">EUR</td><td th:text="${total.postedInvoiceCount()}">0</td>
+          <td th:text="${total.postedInvoiceNetAmount().toPlainString()}">0.00</td>
+          <td th:text="${total.postedCreditCount()}">0</td><td th:text="${total.postedCreditNetAmount().toPlainString()}">0.00</td>
+          <td th:text="${total.netSpend().toPlainString()}">0.00</td>
+        </tr></tbody>
+      </table>
+    </section>
+    <section aria-labelledby="procurement-print-groups">
+      <h2 id="procurement-print-groups">Posted PO spend groups · page <span th:text="${procurementSpendReport.page() + 1}">1</span></h2>
+      <table class="table table-sm">
+        <thead><tr><th scope="col">Supplier</th><th scope="col">PO</th><th scope="col">Currency</th>
+          <th scope="col">Invoices</th><th scope="col">Invoice net</th><th scope="col">Credits</th>
+          <th scope="col">Credit net</th><th scope="col">Net spend</th><th scope="col">Invoice lines</th>
+          <th scope="col">Allocated / unallocated lines</th><th scope="col">Allocations with / without source amount</th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(procurementSpendReport.postedPoGroups())}"><td colspan="11">No posted PO documents match this period.</td></tr>
+          <tr th:each="group : ${procurementSpendReport.postedPoGroups()}">
+            <td th:text="${group.supplierName()}">Supplier</td><td th:text="${group.purchaseOrderReference()}">PO</td>
+            <td th:text="${group.currency()}">EUR</td><td th:text="${group.postedInvoiceCount()}">0</td>
+            <td th:text="${group.postedInvoiceNetAmount().toPlainString()}">0.00</td><td th:text="${group.postedCreditCount()}">0</td>
+            <td th:text="${group.postedCreditNetAmount().toPlainString()}">0.00</td><td th:text="${group.postedNetSpend().toPlainString()}">0.00</td>
+            <td th:text="${group.invoiceLineCount()}">0</td>
+            <td th:text="${group.invoiceLinesWithReceiptAllocations() + ' / ' + group.invoiceLinesWithoutReceiptAllocations()}">0 / 0</td>
+            <td th:text="${group.receiptAllocationsWithSourceAmount() + ' / ' + group.receiptAllocationsWithoutSourceAmount()}">0 / 0</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <section aria-labelledby="procurement-print-pipeline">
+      <h2 id="procurement-print-pipeline">Current open PO pipeline</h2>
+      <p th:if="${procurementSpendReport.currentOpenPipelineAvailable()}">Current snapshot only; not pipeline as of the selected period end.</p>
+      <p th:if="${!procurementSpendReport.currentOpenPipelineAvailable()}">Current pipeline unavailable; not reported as zero.</p>
+      <table class="table table-sm" th:if="${procurementSpendReport.currentOpenPipelineAvailable()}"><thead><tr><th scope="col">Currency</th><th scope="col">Orders</th><th scope="col">Remaining net</th></tr></thead>
+        <tbody><tr th:each="line : ${procurementSpendReport.currentOpenPipeline()}">
+          <td th:text="${line.currency()}">EUR</td><td th:text="${line.orderCount()}">0</td>
+          <td th:text="${line.remainingNet().toPlainString()}">0.00</td>
+        </tr></tbody>
+      </table>
+    </section>
+    <section aria-labelledby="procurement-print-receipts">
+      <h2 id="procurement-print-receipts">Receipt source-value evidence</h2>
+      <p th:if="${procurementSpendReport.receiptEvidence() == null}">Receipt evidence unavailable; no receipt amount or count is inferred.</p>
+      <div th:if="${procurementSpendReport.receiptEvidence() != null}">
+      <p>Receipt source extensions are not spend and are not netted for return evidence. Held foreign values remain in source currency.</p>
+      <table class="table table-sm">
+        <thead><tr><th scope="col">Supplier</th><th scope="col">PO</th><th scope="col">Currency</th><th scope="col">Status</th>
+          <th scope="col">Receipts</th><th scope="col">Lines</th><th scope="col">Source extension</th><th scope="col">Return evidence</th></tr></thead>
+        <tbody>
+          <tr th:if="${#lists.isEmpty(procurementSpendReport.receiptEvidence().groups())}"><td colspan="8">No receipt evidence in this period.</td></tr>
+          <tr th:each="group : ${procurementSpendReport.receiptEvidence().groups()}">
+            <td th:text="${group.supplierName()}">Supplier</td><td th:text="${group.purchaseOrderReference()}">PO</td>
+            <td th:text="${group.sourceCurrency() == null ? '—' : group.sourceCurrency()}">EUR</td>
+            <td th:text="${group.valuationStatus().name()}">AVAILABLE</td><td th:text="${group.receiptCount()}">0</td>
+            <td th:text="${group.lineCount()}">0</td>
+            <td th:text="${group.sourceExtension() == null ? 'Unavailable' : group.sourceExtension().toPlainString()}">0.00</td>
+            <td th:text="${group.supplierReturns().size()}">0</td>
+          </tr>
+        </tbody>
+      </table>
+      <table class="table table-sm">
+        <thead><tr><th scope="col">Return ID / reference</th><th scope="col">Receipt ID / reference</th><th scope="col">Line</th><th scope="col">Quantity</th>
+          <th scope="col">Date</th><th scope="col">Status</th><th scope="col">Posted</th><th scope="col">Reversal ID</th>
+          <th scope="col">Reversal reference</th><th scope="col">Reversed on</th></tr></thead>
+        <tbody><th:block th:each="group : ${procurementSpendReport.receiptEvidence().groups()}">
+          <tr th:each="returned : ${group.supplierReturns()}">
+            <td th:text="${returned.supplierReturnId() + ' / ' + returned.returnReference()}">1 / RET</td>
+            <td th:text="${returned.receiptId() + ' / ' + returned.receiptReference()}">1 / RCV</td>
+            <td th:text="${returned.receiptLineNumber()}">1</td><td th:text="${returned.quantity().toPlainString()}">1</td>
+            <td th:text="${returned.returnedOn()}">2030-01-01</td><td th:text="${returned.status()}">RECORDED</td>
+            <td th:text="${returned.financiallyPosted()}">false</td>
+            <td th:text="${returned.reversalId() == null ? '—' : returned.reversalId()}">—</td>
+            <td th:text="${returned.reversalReference() == null ? '—' : returned.reversalReference()}">—</td>
+            <td th:text="${returned.reversedOn() == null ? '—' : returned.reversedOn()}">—</td>
+          </tr>
+        </th:block></tbody>
+      </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

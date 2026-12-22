@@ -81,9 +81,10 @@ never accepted from the request.
 Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
 internal service and route configuration through the module's auto-configuration
 metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
-Projects, Workforce and Service; Inventory remains private behind Risk's public API.
-Workforce owns utilization source totals and employee pages; Reporting derives
-and renders API DTOs without querying Workforce tables. No migration is required.
+Projects, Workforce, Service, Quotations, Sales, Procurement, and Payables;
+Inventory remains private behind Risk's public API. Workforce owns utilization
+source totals and employee pages; Reporting derives and renders API DTOs without
+querying Workforce tables. No migration is required.
 
 ## Overdue receivables and payables
 
@@ -192,3 +193,51 @@ use independent read-only `REPEATABLE_READ` transactions and read only through
 the public Quotations and Sales APIs. Reporting stores no conversion data and
 does not query owner tables directly; this feature currently exposes service APIs
 without adding web, print, or CSV routes.
+
+## Procurement spend
+
+`ReportingService.procurementSpend` is an administrator-only, selected-entity
+report over the public Payables and Procurement APIs. It traverses bounded
+100-row Payables aggregate pages (up to 100,100 source groups), excludes
+non-PO expenses, and computes whole-period posted PO invoice net less posted PO
+credit net using each document's own inclusive date. Posted spend is reported
+only in the entity's functional currency; the current pipeline and receipt
+evidence remain separate in their source currencies and are never converted.
+Supplier/order detail is paged at 100 groups per page, with
+whole-period totals repeated on each page. An oversized producer result is
+rejected rather than silently truncated.
+
+Current open PO commitments and Procurement's receipt-date summary are displayed
+as separate context, never added to document-date spend. Receipt extensions
+remain split by snapshotted source currency and valuation status; unavailable
+legacy values are not inferred, held foreign values are not converted, and
+supplier-return/reversal identity is informational rather than netted. The
+report's receipt completeness state does not imply the posted Payables read is
+partial: incomplete pages fail the query, while unavailable receipt valuations
+are explicitly flagged. If Procurement cannot provide either context snapshot,
+that component is marked unavailable rather than shown as zero, while a complete
+Payables spend result remains visible. The measure is not a GL reconciliation; payments,
+tax/gross values, non-PO expenses, cash conversion, and supplier-share metrics
+are excluded. Reads are composed in one read-only `REPEATABLE_READ` transaction
+and no Reporting tables or migrations are added.
+
+`GET /reporting/procurement-spend`, `/reporting/procurement-spend/print`, and
+`/reporting/procurement-spend.csv` render, print, and export the same selected
+page and source context. Optional inclusive `fromDate`/`toDate` filters default
+to year-to-date in the selected entity's time zone; `page` is zero-based and
+bounded from 0 to 1000. No entity ID is accepted from a request. CSV text is
+quoted and formula-protected; HTML uses Thymeleaf escaping.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-PROCUREMENT-01` | Require an administrator and use only the selected session entity and inclusive document/receipt dates. | `ReportingProcurementSpendTest.rejectsInvalidInputsAndViewerRoutes`; `ReportingProcurementSpendTest.composesPostedSpendWithSeparateReceiptAndPipelineEvidenceAcrossAllOutputs` |
+| `REPORT-PROCUREMENT-02` | Aggregate posted PO invoices and credits by their independent document dates; exclude expenses and payments. | `ReportingProcurementSpendTest.composesPostedSpendWithSeparateReceiptAndPipelineEvidenceAcrossAllOutputs`; `ReportingProcurementSpendTest.includesCreditByItsOwnInclusiveDateAndKeepsCreditOnlyPeriodsNegative` |
+| `REPORT-PROCUREMENT-03` | Report posted spend only in functional currency; preserve source currencies for separate pipeline and receipt evidence without conversion. | `ReportingProcurementSpendTest.composesPostedSpendWithSeparateReceiptAndPipelineEvidenceAcrossAllOutputs` |
+| `REPORT-PROCUREMENT-04` | Keep current open pipeline and receipt source values separate from posted spend, preserving unavailable valuation status and return evidence. | `ReportingProcurementSpendTest.composesPostedSpendWithSeparateReceiptAndPipelineEvidenceAcrossAllOutputs`; `ReportingProcurementSpendTest.reportsUnavailableLegacyReceiptValuesWithoutInferringAnAmount`; `ReportingProcurementSpendTest.missingReceiptSummaryDoesNotDiscardPayablesSpend`; `ReportingProcurementSpendTest.missingPipelineSnapshotDoesNotDiscardPayablesSpend` |
+| `REPORT-PROCUREMENT-05` | Bound producer/detail traversal and reject inconsistent pages rather than silently returning partial totals. | `ReportingProcurementSpendTest.rejectsIncompleteAndOversizedPayablesAggregatePages` |
+| `REPORT-PROCUREMENT-06` | Keep HTML, print, CSV, filters, and source context aligned with formula-safe CSV cells. | `ReportingProcurementSpendTest.composesPostedSpendWithSeparateReceiptAndPipelineEvidenceAcrossAllOutputs`; `ReportingNavigationContributorTest` |
+
+An empty complete Payables source reports zero in the entity's functional
+currency. A credit-only period can be negative. Receipt availability and the
+current pipeline have their own completeness/time meanings and do not alter the
+posted-spend numerator.

@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
 import org.kitchensink.erp.platform.api.NavigationAvailability;
 import org.kitchensink.erp.platform.api.NavigationEntry;
@@ -13,12 +14,13 @@ import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.risk.api.RiskService;
-import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.web.ReportingController;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -38,6 +40,8 @@ public class ReportingAutoConfiguration {
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
      * @param serviceTickets Service-owned aggregate SLA source
+     * @param procurement current pipeline and receipt-source evidence
+     * @param payables posted PO invoice and credit aggregates
      * @param clock report generation clock
      * @return the public Reporting service contract
      */
@@ -45,9 +49,9 @@ public class ReportingAutoConfiguration {
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
             RiskService risk, ProjectsService projects, WorkforceService workforce,
             QuotationService quotations, SalesService sales, ServiceTicketService serviceTickets,
-            @Qualifier("reportingClock") Clock clock) {
+            ProcurementService procurement, PayablesService payables, @Qualifier("reportingClock") Clock clock) {
         return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, serviceTickets,
-                quotations, sales, clock);
+                quotations, sales, procurement, payables, clock);
     }
 
     /** Supplies a UTC clock for quote-report snapshot generation.
@@ -68,7 +72,7 @@ public class ReportingAutoConfiguration {
         return () -> List.of(new NavigationEntry("reporting", "reporting", NavigationGroup.MANAGEMENT,
                 2, "Reports", "/reporting/project-margin", "reports",
                 List.of("/reporting/project-margin", "/reporting/financial-dashboard",
-                        "/reporting/inventory-aging", "/reporting/overdue-balances",
+                        "/reporting/inventory-aging", "/reporting/overdue-balances", "/reporting/procurement-spend",
                         "/reporting/workforce-utilization", "/reporting/service-sla"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
