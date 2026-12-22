@@ -3,13 +3,20 @@
 package org.kitchensink.erp.demodata.internal;
 
 import java.sql.Timestamp;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -33,7 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-                + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
+                + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+                + "classpath:META-INF/kitchensink/workflow/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true"})
 @AutoConfigureMockMvc
@@ -42,6 +50,12 @@ class DemoDataTinyPageTest {
     @Autowired MockMvc mvc;
     @Autowired DemoDataService demo;
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformService platform;
+    @Autowired SubscriptionService subscriptions;
+    @Autowired SubscriptionBillingWorkflowService billing;
+    @Autowired ReceivablesService receivables;
+    @Autowired AccountingService accounting;
+    @Autowired @Qualifier("subscriptionClock") Clock subscriptionClock;
 
     /** Exercises date/profile validation, persisted progress, default date and the completed summary. */
     @Test
@@ -101,6 +115,11 @@ class DemoDataTinyPageTest {
         assertEquals(3, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(3, run.fixedAssets());
+        assertTrue(run.subscriptionInvoices() > 0);
+        assertEquals(3, run.subscriptions());
+        assertEquals(0, run.subscriptionPayments());
+        SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform, subscriptions, billing, receivables, accounting,
+                run.endDate().equals(LocalDate.now(subscriptionClock)));
         Instant completedAt = startedAt.plusMillis(123_456);
         jdbc.update("UPDATE demo_load SET started_at = ?, updated_at = ? WHERE id = 1",
                 Timestamp.from(startedAt), Timestamp.from(completedAt));
@@ -122,6 +141,9 @@ class DemoDataTinyPageTest {
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
         assertTrue(done.contains("3 fixed assets"), done);
+        assertTrue(done.contains("3 subscriptions"), done);
+        assertTrue(done.contains(run.subscriptionInvoices() + " posted subscription invoices"), done);
+        assertTrue(done.contains(run.subscriptionPayments() + " allocated Subscription payments"), done);
         assertTrue(done.contains("48 Sales orders") && done.contains("37 posted Sales invoices")
                 && done.contains("37 allocated customer payments")
                 && done.contains("3 posted PO-matched supplier invoices")

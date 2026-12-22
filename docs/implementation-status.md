@@ -56,7 +56,7 @@ is not a production security boundary or an ERP feature baseline.
 | service | PARTIAL: registered in the root reactor and canonical app through V16001–V16007. Includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history, Inventory-backed ticket-part links, and issue #544's entity-scoped RMA workbench. All 82 Service tests pass; canonical app RMA route and CSRF behavior pass focused web tests. Inventory remains the sole physical/FIFO-cost owner; previous-`V25001` upgrade verification remains a Core/Integration gate under the configured out-of-order policy. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
-| demo-data | PARTIAL: registered as `erp-demo-data` with an explicit opt-in seed loader. The `loader-engine-v20` recipe adds profile-counted fixed assets, approved Payables expense invoices, Workflow capitalization, monthly depreciation and per-company impairment; `V25005` records fixed-asset counts without rewriting old manifests. Public asset/ledger and AP reconciliation tests pass at TINY, Small and Medium. Other standard-profile performance and larger business histories remain open; see `docs/agents/demo-data/status.md`. |
+| demo-data | PARTIAL: registered as `erp-demo-data` with an explicit opt-in seed loader. The `loader-engine-v22` recipe adds profile-counted fixed assets plus CRM-backed Subscription plans/contracts/usage, Workflow-posted invoices and separately counted Receivables payments; Small/Medium settle Subscription invoices before Treasury supplier settlement while TINY retains open billing examples. `V25005`/`V25006` add immutable manifest counters without rewriting old runs. Public Asset, AR/AP and Subscription tests cover TINY, Small and Medium. Historical plan changes/cancellations remain unavailable because the owner API forbids backdating; current-end-date seed examples are included. Other standard-profile performance and larger business histories remain open; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is registered in the root reactor and canonical app, with cross-module shipment, receipt, checkout, customer-return, fixed-asset and subscription posting slices; broader end-to-end coverage remains partial. Reporting is registered as a read-only public-owner consumer. Issue #1328 adds the accepted-quote conversion summary, paged order drilldown, print and safe CSV without new persistence. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
 | workflow, reporting | Workflow is registered in the root reactor and canonical app, with public coordination for shipment COGS, checkout settlement, customer returns, fixed-asset charges and approved source handoffs. Issue #1294 adds `SupplierReturnPostingWorkflowService` and additive `V23016` for one posted PO return-linked credit; return reversals remain unsupported. Reporting is registered with read-only public-owner queries; issue #1305 adds administrator-only Procurement document spend with separately labeled current pipeline and receipt evidence. |
@@ -97,8 +97,8 @@ monthly straight-line depreciation, and one impairment per entity. Acquisition
 dates fall inside the selected history window; depreciation ends at the last
 complete month not after `endDate`. The part does not create Inventory movements
 and verifies Assets-to-Accounting control balances before its transaction commits.
-`loader-engine-v20` adds `fixed_assets` to the persisted run/part counts through
-additive migration `V25005`; earlier manifests are not rewritten.
+`loader-engine-v22` records fixed-asset and Subscription contract/invoice/payment
+counts through additive migrations `V25005` and `V25006`; earlier manifests are not rewritten.
 
 `DemoDataTinyTest` passed 3 tests and `DemoDataTinyPageTest` passed 1 after the
 manifest label correction. The selected TINY seed-safety, COGS and purchase-history
@@ -142,6 +142,25 @@ its expected migration set omits `V23012__checkout_settlement.sql` and
 `origin/master`; 167 of 168 app tests passed and `erp-acceptance-tests` was
 skipped. No Workflow test or migration was changed. Distribution smoke and
 coverage measurement could not run after the reactor failure.
+
+### Subscription demo billing history — issue #1331 — 2026-12-22
+
+`SubscriptionHistoryPart` runs after fixed assets and before supplier settlement.
+It uses public CRM/Subscriptions APIs to create three deterministic plans,
+profile-counted customer contracts and metered readings, previews the complete
+due history, and posts each invoice through Workflow. Small/Medium then settle
+these invoices through Receivables before the supplier Treasury statement is
+opened; TINY leaves the Subscription invoices open. `V25006` and
+`loader-engine-v22` persist contract, invoice and payment counters without
+rewriting prior manifests.
+
+The public Subscriptions API rejects backdated plan changes/cancellations.
+Historical end-date runs therefore keep their initial plan and active state;
+when `endDate` is the current Subscription-clock date, the recipe demonstrates
+a current-boundary plan change and same-day cancellation. The focused TINY,
+Small, Medium and seed-replay selection passed 14 tests with 0 failures, errors,
+or skips across the 25-module reactor; the full root verification remains
+blocked by the unrelated Service JPMS reflection failure noted in this checkout.
 
 ### Supplier return and linked Payables credit — issue #1294 — 2026-12-22
 

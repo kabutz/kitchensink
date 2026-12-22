@@ -14,6 +14,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 import org.kitchensink.erp.accounting.api.AccountMapping;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
@@ -110,6 +111,7 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
             throw new IllegalStateException("Posted purchase-history receipts are missing for " + companyCode);
         }
         List<PayableInvoice> invoices = createInvoices(actor, entity, context, receipts);
+        List<PayableInvoice> assetInvoices = assetInvoices(actor, entity.id());
         int paidCount = Math.max(1, invoices.size() / 2);
         List<PayableInvoice> paidInvoices = invoices.stream()
                 .sorted(Comparator.comparing(PayableInvoice::invoiceDate).thenComparing(PayableInvoice::reference))
@@ -119,7 +121,7 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
         BigDecimal openingBalance = cashBalance(actor, entity.id(), context.endDate());
         List<PayablePayment> payments = executeBatches(actor, entity, context.endDate(), proposalIds);
         reconcilePayments(actor, entity, context.endDate(), openingBalance, payments);
-        verifyPayablesBalance(actor, entity.id(), context.endDate(), invoices);
+        verifyPayablesBalance(actor, entity.id(), context.endDate(), invoices, assetInvoices);
 
         int batchCount = (proposalIds.size() + PROPOSALS_PER_BATCH - 1) / PROPOSALS_PER_BATCH;
         int otherRecords = 2 + proposalIds.size() + batchCount;
@@ -338,8 +340,21 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
         return row.debitBalance().subtract(row.creditBalance()).setScale(2, RoundingMode.UNNECESSARY);
     }
 
-    private void verifyPayablesBalance(Actor actor, long entityId, LocalDate asOf, List<PayableInvoice> invoices) {
-        BigDecimal openInvoiceBalance = invoices.stream().map(invoice -> payables.invoice(actor, entityId, invoice.id()))
+    private List<PayableInvoice> assetInvoices(Actor actor, long entityId) {
+        List<PayableInvoice> invoices = new ArrayList<>();
+        String prefix = "DEMO-FA-INV-" + shortCode + "-";
+        for (int page = 0; ; page++) {
+            var result = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED, page, 100);
+            invoices.addAll(result.entries().stream().filter(invoice -> invoice.purchaseOrderId() == null
+                    && invoice.reference().startsWith(prefix)).toList());
+            if (!result.hasNext()) return List.copyOf(invoices);
+        }
+    }
+
+    private void verifyPayablesBalance(Actor actor, long entityId, LocalDate asOf, List<PayableInvoice> invoices,
+                                       List<PayableInvoice> assetInvoices) {
+        BigDecimal openInvoiceBalance = Stream.concat(invoices.stream(), assetInvoices.stream())
+                .map(invoice -> payables.invoice(actor, entityId, invoice.id()))
                 .map(PayableInvoice::openBalance).reduce(ZERO, BigDecimal::add);
         BigDecimal agingBalance = payables.aging(actor, entityId, asOf).stream()
                 .map(bucket -> bucket.amount()).reduce(ZERO, BigDecimal::add);

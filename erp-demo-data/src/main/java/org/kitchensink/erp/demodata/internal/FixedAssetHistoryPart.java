@@ -48,6 +48,7 @@ public final class FixedAssetHistoryPart implements DemoPart {
     private record SeededAsset(int number, int firstPeriodIndex, long assetId, String reference) {}
 
     private static final List<AccountSpec> ASSET_ACCOUNTS = List.of(
+            new AccountSpec(AccountRole.INPUT_VAT, "1400", "Recoverable input VAT", AccountType.ASSET),
             new AccountSpec(AccountRole.FIXED_ASSET_COST, "1600", "Fixed-asset cost", AccountType.ASSET),
             new AccountSpec(AccountRole.ACCUMULATED_DEPRECIATION, "1690", "Accumulated depreciation", AccountType.ASSET),
             new AccountSpec(AccountRole.DEPRECIATION_EXPENSE, "6100", "Depreciation expense", AccountType.EXPENSE),
@@ -55,7 +56,9 @@ public final class FixedAssetHistoryPart implements DemoPart {
             new AccountSpec(AccountRole.IMPAIRMENT_LOSS, "6105", "Impairment loss", AccountType.EXPENSE),
             new AccountSpec(AccountRole.ASSET_DISPOSAL_CLEARING, "1405", "Asset disposal clearing", AccountType.ASSET),
             new AccountSpec(AccountRole.ASSET_DISPOSAL_GAIN, "7400", "Asset disposal gain", AccountType.REVENUE),
-            new AccountSpec(AccountRole.ASSET_DISPOSAL_LOSS, "6106", "Asset disposal loss", AccountType.EXPENSE));
+            new AccountSpec(AccountRole.ASSET_DISPOSAL_LOSS, "6106", "Asset disposal loss", AccountType.EXPENSE),
+            new AccountSpec(AccountRole.ACCOUNTS_PAYABLE, "2100", "Trade payables", AccountType.LIABILITY),
+            new AccountSpec(AccountRole.EXPENSE, "5900", "Purchase price variance expense", AccountType.EXPENSE));
 
     private final String companyCode;
     private final String shortCode;

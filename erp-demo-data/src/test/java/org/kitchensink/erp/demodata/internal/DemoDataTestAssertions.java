@@ -109,6 +109,7 @@ final class DemoDataTestAssertions {
                                               PlatformService platform, ReceivablesService receivables,
                                               AccountingService accounting) {
         List<String> summary = new java.util.ArrayList<>();
+        long subscriptionInvoices = 0;
         for (LegalEntity entity : platform.legalEntities(actor).stream()
                 .filter(row -> row.code().startsWith("DEMO-"))
                 .sorted(java.util.Comparator.comparing(LegalEntity::code)).toList()) {
@@ -126,10 +127,23 @@ final class DemoDataTestAssertions {
                     .map(row -> row.debitTotal().subtract(row.creditTotal()))
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
             assertEquals(0, open.compareTo(ledgerReceivables), entity.code() + " Receivables/ledger reconciliation");
+            List<ReceivableInvoice> subInvoices = invoicesForEntity(actor, receivables, entity.id()).stream()
+                    .filter(invoice -> invoice.sourceType() == ReceivableInvoiceSourceType.SUBSCRIPTION)
+                    .toList();
+            assertTrue(subInvoices.stream().allMatch(invoice -> invoice.status() == ReceivableInvoiceStatus.POSTED
+                    && !invoice.invoiceDate().isBefore(run.historyStartsOn())
+                    && !invoice.invoiceDate().isAfter(run.endDate())), entity.code() + " posted subscription invoice dates");
+            subscriptionInvoices += subInvoices.size();
             if (run.profile().testOnly()) {
-                assertTrue(buckets.values().stream().allMatch(bucket -> bucket.invoiceCount() == 0
-                        && bucket.amount().compareTo(BigDecimal.ZERO) == 0), entity.code() + " has no open receivables");
-                summary.add(entity.code() + ": no open receivables in the Tiny profile");
+                List<ReceivableInvoice> openInvoices = invoicesForEntity(actor, receivables, entity.id()).stream()
+                        .filter(invoice -> invoice.openBalance().signum() > 0).toList();
+                assertEquals(subInvoices.size(), openInvoices.size(), entity.code() + " open subscription invoices");
+                assertTrue(openInvoices.stream().allMatch(invoice -> invoice.sourceType()
+                        == ReceivableInvoiceSourceType.SUBSCRIPTION), entity.code() + " only subscriptions remain open");
+                assertEquals(openInvoices.size(), buckets.values().stream().mapToInt(AgingBucket::invoiceCount).sum(),
+                        entity.code() + " subscription aging invoice count");
+                summary.add(entity.code() + ": " + openInvoices.size() + " open subscription invoices; "
+                        + "receivable control balance " + ledgerReceivables);
                 continue;
             }
 
@@ -145,6 +159,7 @@ final class DemoDataTestAssertions {
             summary.add(entity.code() + ": " + buckets + "; total open " + open + " " + entity.currency()
                     + "; overdue " + overdue);
         }
+        assertEquals(run.subscriptionInvoices(), subscriptionInvoices, "manifest Subscription invoice count");
         return List.copyOf(summary);
     }
 
@@ -401,10 +416,23 @@ final class DemoDataTestAssertions {
                 "DEMO-RETAIL", java.util.Collections.unmodifiableMap(retail));
     }
 
-    /** Expected per-company posted Sales invoice counts for a generated manifest. */
-    static Map<String, Integer> expectedReceivableInvoiceCounts(DemoRun run) {
-        return Map.of("DEMO-MFG", completedB2bOrders(run, 0),
-                "DEMO-WHOLESALE", completedB2bOrders(run, 1), "DEMO-RETAIL", retailOrderTarget(run.profile()) - 2);
+    /** Expected per-company Sales invoice counts plus posted Subscription invoices from the public owner API. */
+    static Map<String, Integer> expectedReceivableInvoiceCounts(Actor actor, DemoRun run,
+            PlatformService platform, ReceivablesService receivables) {
+        Map<String, Integer> result = new TreeMap<>(Map.of("DEMO-MFG", completedB2bOrders(run, 0),
+                "DEMO-WHOLESALE", completedB2bOrders(run, 1),
+                "DEMO-RETAIL", retailOrderTarget(run.profile()) - 2));
+        long subscriptionInvoices = 0;
+        for (LegalEntity entity : platform.legalEntities(actor).stream()
+                .filter(row -> row.code().startsWith("DEMO-")).toList()) {
+            int count = (int) invoicesForEntity(actor, receivables, entity.id()).stream()
+                    .filter(invoice -> invoice.sourceType() == ReceivableInvoiceSourceType.SUBSCRIPTION
+                            && invoice.status() == ReceivableInvoiceStatus.POSTED).count();
+            subscriptionInvoices += count;
+            result.compute(entity.code(), (code, salesInvoices) -> salesInvoices == null ? count : salesInvoices + count);
+        }
+        assertEquals(run.subscriptionInvoices(), subscriptionInvoices, "posted Subscription invoice manifest count");
+        return java.util.Collections.unmodifiableMap(result);
     }
 
 

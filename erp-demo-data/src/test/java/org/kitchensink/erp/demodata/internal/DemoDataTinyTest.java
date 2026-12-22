@@ -22,7 +22,9 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -46,7 +48,8 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
@@ -58,6 +61,8 @@ class DemoDataTinyTest {
             "storefront_checkout_source", "storefront_checkout_source_line", "projects_project", "projects_task",
             "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
             "assets_ledger_posting_evidence", "assets_history", "demo_seed_scenario", "demo_load_part",
+            "subscription_plan", "subscription_contract", "subscription_contract_rate", "subscription_usage",
+            "subscription_billing_preview", "subscription_history", "workflow_subscription_billing",
             "fiscal_period", "accounting_account",
             "accounting_journal", "accounting_journal_line", "receivables_invoice", "receivables_invoice_line",
             "receivables_payment", "receivables_payment_allocation", "payables_invoice",
@@ -70,7 +75,7 @@ class DemoDataTinyTest {
                             List<String> content, List<String> openingSummary, List<String> agingSummary,
                             List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
-                            List<String> fixedAssetSummary) {}
+                            List<String> fixedAssetSummary, List<String> subscriptionSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -95,6 +100,10 @@ class DemoDataTinyTest {
                     context.getBean(TreasuryService.class), accounting);
             List<String> fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(AssetService.class), accounting);
+            List<String> subscriptionSummary = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(SubscriptionService.class),
+                    context.getBean(SubscriptionBillingWorkflowService.class),
+                    context.getBean(ReceivablesService.class), accounting, false);
             PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class), receivables,
                     context.getBean(PayablesService.class), accounting);
@@ -108,16 +117,23 @@ class DemoDataTinyTest {
             List<String> retailCatalog = DemoDataTestAssertions.assertRetailCatalogHasPricesAndStock(ADMIN, run,
                     platform, storefront, pricing);
             DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
-            assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run),
+            assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(ADMIN, run, platform, receivables),
                     DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice"));
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
             }
-            assertEquals(run.receivablePayments(), counts.get("receivables_payment"));
+            assertEquals(run.receivablePayments() + run.subscriptionPayments(), counts.get("receivables_payment"));
             assertEquals(12, counts.get("payables_invoice"));
             assertEquals(3, counts.get("payables_invoice_receipt_allocation"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
+            assertEquals(3, run.subscriptions());
+            assertEquals(0, run.subscriptionPayments());
+            assertEquals(9, counts.get("subscription_plan"));
+            assertEquals(run.subscriptions(), counts.get("subscription_contract"));
+            assertEquals(run.subscriptions(), counts.get("subscription_contract_rate"));
+            assertEquals(run.subscriptionInvoices(), counts.get("subscription_billing_preview"));
+            assertEquals(run.subscriptionInvoices(), counts.get("workflow_subscription_billing"));
             assertEquals(3, counts.get("assets_impairment_preview"));
             assertEquals(run.fixedAssets() + counts.get("assets_depreciation_preview") + 3,
                     counts.get("assets_ledger_posting_evidence"));
@@ -146,7 +162,8 @@ class DemoDataTinyTest {
             content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
             return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth,
-                    retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary);
+                    retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary,
+                    subscriptionSummary);
         }
     }
 
@@ -167,7 +184,8 @@ class DemoDataTinyTest {
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
-        assertEquals("loader-engine-v21", first.run().version());
+        assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
+        assertEquals("loader-engine-v22", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -177,11 +195,16 @@ class DemoDataTinyTest {
         assertEquals(3, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(3, first.run().fixedAssets());
+        assertEquals(3, first.run().subscriptions());
+        assertEquals(first.run().subscriptionInvoices(), second.run().subscriptionInvoices());
+        assertEquals(0, first.run().subscriptionPayments());
         assertEquals(106, first.run().movements());
         assertEquals(15, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
-        assertEquals(first.run().receivableInvoices(), first.counts().get("receivables_invoice"));
-        assertEquals(first.run().receivablePayments(), first.counts().get("receivables_payment"));
+        assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
+                first.counts().get("receivables_invoice"));
+        assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
+                first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
         assertEquals(25, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
@@ -194,12 +217,15 @@ class DemoDataTinyTest {
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"
-                        + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,PURCHASE-HISTORY-DEMO-MFG:COMPLETE,"
-                        + "PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
+                        + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
-                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE",
+                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "SUBSCRIPTION-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
+                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());
     }
 

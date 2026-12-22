@@ -47,7 +47,8 @@ abstract class AbstractSeedSafetyTest {
             + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
-            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     @TempDir
@@ -83,7 +84,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(21, demo.progress(ADMIN).partsCompleted());
+            assertEquals(24, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -91,6 +92,11 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(profile(), run.profile());
             assertEquals(skus(), run.skus());
             assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
+            assertEquals(profile().targets().subscriptions(), run.subscriptions());
+            assertEquals(profile().testOnly() ? 0 : run.subscriptionInvoices(), run.subscriptionPayments());
+            assertEquals(run.subscriptions(), count(jdbc, "subscription_contract"));
+            assertEquals(run.subscriptionInvoices(), count(jdbc, "workflow_subscription_billing"));
+            assertEquals(run.receivablePayments() + run.subscriptionPayments(), count(jdbc, "receivables_payment"));
             assertEquals(25, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
@@ -105,6 +111,10 @@ abstract class AbstractSeedSafetyTest {
             FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(AssetService.class),
                     context.getBean(AccountingService.class));
+            SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(org.kitchensink.erp.subscriptions.api.SubscriptionService.class),
+                    context.getBean(org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService.class),
+                    context.getBean(ReceivablesService.class), context.getBean(AccountingService.class), false);
             assertSalesHistory(run, platform, context.getBean(SalesService.class),
                     context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
                     context.getBean(CrmService.class), jdbc);
@@ -123,7 +133,13 @@ abstract class AbstractSeedSafetyTest {
             AccountingService accounting = initial.getBean(AccountingService.class);
             run = demo.seed(ADMIN, profile(), DATE);
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
+            assertEquals(run.subscriptionPayments(), count(jdbc, "receivables_payment")
+                    - run.receivablePayments());
             assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
+            assertEquals(profile().targets().subscriptions(), run.subscriptions());
+            assertEquals(profile().testOnly() ? 0 : run.subscriptionInvoices(), run.subscriptionPayments());
+            assertEquals(run.subscriptions(), count(jdbc, "subscription_contract"));
+            assertEquals(run.subscriptionInvoices(), count(jdbc, "workflow_subscription_billing"));
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting);
             FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
                     initial.getBean(AssetService.class), accounting);
@@ -183,7 +199,10 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run, second.get(300, TimeUnit.SECONDS));
                 assertEquals(profile(), run.profile());
                 assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
+                assertEquals(profile().testOnly() ? 0 : run.subscriptionInvoices(), run.subscriptionPayments());
                 assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
+                assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                        count(jdbc, "receivables_payment"));
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                         context.getBean(AccountingService.class));
                 FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
@@ -233,9 +252,12 @@ abstract class AbstractSeedSafetyTest {
         assertEquals(run.salesOrders(), total);
         var invoices = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice");
         var payments = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
-        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run), invoices);
-        assertEquals(run.receivableInvoices(), invoices.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(run.receivablePayments(), payments.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(ADMIN, run, platform, receivables),
+                invoices);
+        assertEquals(run.receivableInvoices() + run.subscriptionInvoices(),
+                invoices.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                payments.values().stream().mapToInt(Integer::intValue).sum());
         DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
         DemoDataTestAssertions.assertMonthlyB2bRevenue(ADMIN, run, platform, receivables);
         if (!run.profile().testOnly()) {

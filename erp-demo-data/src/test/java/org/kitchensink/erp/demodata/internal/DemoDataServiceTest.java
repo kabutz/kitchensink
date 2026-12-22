@@ -33,6 +33,8 @@ import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -52,6 +54,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         + "classpath:META-INF/kitchensink/quotations/db/migration,classpath:META-INF/kitchensink/sales/db/migration,"
         + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
         + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
+        + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
         + "classpath:META-INF/kitchensink/workflow/db/migration,"
         + "classpath:META-INF/kitchensink/demodata/db/migration",
  "spring.aop.proxy-target-class=false"
@@ -79,6 +82,8 @@ class DemoDataServiceTest {
     @Autowired ProcurementService procurement;
     @Autowired RiskService risk;
     @Autowired StorefrontService storefront;
+    @Autowired SubscriptionService subscriptions;
+    @Autowired SubscriptionBillingWorkflowService subscriptionBilling;
     @Autowired org.kitchensink.erp.catalog.api.CatalogService catalog;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
@@ -124,14 +129,20 @@ class DemoDataServiceTest {
         assertEquals(60, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(50, run.fixedAssets());
+        assertEquals(50, run.subscriptions());
+        assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
+        assertEquals("loader-engine-v22", run.version());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
         assertEquals(run.movements(), jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
-        assertEquals(run.receivableInvoices(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
-        assertEquals(run.receivablePayments(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
-        assertEquals(run.receivablePayments(), jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
+        assertEquals(run.receivableInvoices() + run.subscriptionInvoices(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
         assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
         assertEquals(60, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
@@ -148,6 +159,9 @@ class DemoDataServiceTest {
                 payables, treasury, accounting);
         var fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
         reporter.publishEntry("small-fixed-asset-history", String.join("\n", fixedAssetSummary));
+        var subscriptionSummary = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
+                subscriptions, subscriptionBilling, receivables, accounting, false);
+        reporter.publishEntry("small-subscription-history", String.join("\n", subscriptionSummary));
         var invoiceCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice");
         var paymentCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
         var agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
@@ -164,9 +178,12 @@ class DemoDataServiceTest {
         assertEquals(java.util.Map.of("DEMO-MFG", 6, "DEMO-WHOLESALE", 6, "DEMO-RETAIL", 6), categoryCounts);
         assertEquals(categoryCounts, DemoDataTestAssertions.populatedCategoriesByCompany(jdbc));
         assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()), salesOrderCounts);
-        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(run), invoiceCounts);
-        assertEquals(run.receivablePayments(), paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
-        assertEquals(run.receivableInvoices(), invoiceCounts.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(ADMIN, run, platform, receivables),
+                invoiceCounts);
+        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+                paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
+        assertEquals(run.receivableInvoices() + run.subscriptionInvoices(),
+                invoiceCounts.values().stream().mapToInt(Integer::intValue).sum());
         reporter.publishEntry("small-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
                 + "; categories " + categoryCounts);
@@ -285,6 +302,8 @@ class DemoDataServiceTest {
         assertTrue(seededText.contains(run.purchaseOrders() + " purchase orders"), seededText);
         assertTrue(seededText.contains(run.salesOrders() + " Sales orders"), seededText);
         assertTrue(seededText.contains(run.receivableInvoices() + " posted Sales invoices"), seededText);
+        assertTrue(seededText.contains(run.subscriptionInvoices() + " posted subscription invoices"), seededText);
+        assertTrue(seededText.contains(run.subscriptionPayments() + " allocated Subscription payments"), seededText);
         assertTrue(seededText.contains(run.receivablePayments() + " allocated customer payments"), seededText);
         assertTrue(seededText.contains(run.scenarios().size() + " guided scenarios"), seededText);
         assertTrue(seededText.contains("scripts/reset-demo.sh --confirm"), seededText);
