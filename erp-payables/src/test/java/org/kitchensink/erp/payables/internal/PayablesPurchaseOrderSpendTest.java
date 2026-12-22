@@ -32,6 +32,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -153,7 +154,8 @@ class PayablesPurchaseOrderSpendTest {
         payables.submitForApproval(ADMIN, 1, expenseInvoice, null);
         payables.approve(ADMIN, 1, expenseInvoice, "Approve expense exclusion fixture");
         payables.postInvoice(ADMIN, 1, expenseInvoice);
-        creditNote(expenseInvoice, "EXPENSE", fromDate.plusDays(6), BigDecimal.ONE, true);
+        creditNote(expenseInvoice, "EXPENSE", fromDate.plusDays(6), new BigDecimal("0.5"), true);
+        creditNote(expenseInvoice, "EXPENSE-DRAFT", fromDate.plusDays(7), new BigDecimal("0.25"), false);
 
         var beforePayment = payables.searchPostedPurchaseOrderSpend(VIEWER, 1, fromDate, toDate, 0, 10);
         long paymentId = payables.recordPayment(ADMIN, 1, "AP-SPEND-PAY-" + suffix,
@@ -163,7 +165,7 @@ class PayablesPurchaseOrderSpendTest {
 
         assertEquals(beforePayment.entries(), payables.searchPostedPurchaseOrderSpend(
                 VIEWER, 1, fromDate, toDate, 0, 10).entries());
-        assertEquals(3, firstPage.total());
+        assertEquals(4, firstPage.total());
         assertEquals(2, firstPage.entries().size());
         assertTrue(firstPage.hasNext());
         assertAggregate(firstPage.entries().get(0), orderA, 2, 1,
@@ -176,14 +178,25 @@ class PayablesPurchaseOrderSpendTest {
                 new BigDecimal("40.00"), 1, 0, 1, 0, 0, 0);
 
         var lastPage = payables.searchPostedPurchaseOrderSpend(VIEWER, 1, fromDate, toDate, 1, 2);
-        assertEquals(3, lastPage.total());
-        assertEquals(1, lastPage.entries().size());
+        assertEquals(4, lastPage.total());
+        assertEquals(2, lastPage.entries().size());
         assertFalse(lastPage.hasNext());
         var creditOnly = lastPage.entries().getFirst();
         assertAggregate(creditOnly, orderC, 0, 1,
                 new BigDecimal("0.00"), new BigDecimal("0.00"), new BigDecimal("0.00"),
                 new BigDecimal("30.00"), new BigDecimal("6.00"), new BigDecimal("36.00"),
                 new BigDecimal("-30.00"), 0, 0, 0, 0, 0, 0);
+        var expenseSpend = lastPage.entries().getLast();
+        assertEquals(PurchaseOrderSpendAggregate.SpendType.NON_PO_EXPENSE, expenseSpend.spendType());
+        assertNull(expenseSpend.purchaseOrderId());
+        assertNull(expenseSpend.purchaseOrderReference());
+        assertEquals(1, expenseSpend.postedInvoiceCount());
+        assertEquals(new BigDecimal("120.00"), expenseSpend.postedInvoiceGrossAmount());
+        assertEquals(1, expenseSpend.postedCreditCount());
+        assertEquals(new BigDecimal("60.00"), expenseSpend.postedCreditGrossAmount());
+        assertEquals(new BigDecimal("50.00"), expenseSpend.postedNetSpend());
+        assertEquals(0, expenseSpend.invoiceLineCount());
+        assertEquals(0, expenseSpend.receiptAllocationCount());
 
         var empty = payables.searchPostedPurchaseOrderSpend(VIEWER, 1,
                 LocalDate.of(2031, 1, 1), LocalDate.of(2031, 1, 31), 0, 10);
@@ -256,6 +269,7 @@ class PayablesPurchaseOrderSpendTest {
                                  long unallocatedLineCount, long allocationCount,
                                  long sourceAmountCount, long missingSourceAmountCount) {
         assertEquals(1, aggregate.entityId());
+        assertEquals(PurchaseOrderSpendAggregate.SpendType.PURCHASE_ORDER, aggregate.spendType());
         assertEquals(supplierId, aggregate.supplierId());
         assertEquals(order.orderId(), aggregate.purchaseOrderId());
         assertEquals(order.reference(), aggregate.purchaseOrderReference());
@@ -268,7 +282,7 @@ class PayablesPurchaseOrderSpendTest {
         assertEquals(creditNet, aggregate.postedCreditNetAmount());
         assertEquals(creditTax, aggregate.postedCreditTaxAmount());
         assertEquals(creditGross, aggregate.postedCreditGrossAmount());
-        assertEquals(netSpend, aggregate.postedPoNetSpend());
+        assertEquals(netSpend, aggregate.postedNetSpend());
         assertEquals(invoiceLineCount, aggregate.invoiceLineCount());
         assertEquals(allocatedLineCount, aggregate.invoiceLinesWithReceiptAllocations());
         assertEquals(unallocatedLineCount, aggregate.invoiceLinesWithoutReceiptAllocations());

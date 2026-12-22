@@ -126,11 +126,11 @@ public interface PayablesService {
                                                       PayableCreditStatus status, int page, int size);
 
     /**
-     * Reads a bounded document-date aggregate of posted PO invoice net/tax/gross and posted credits linked to PO
-     * invoices. Invoice dates and credit dates are filtered independently and inclusively; a credit-only period
-     * may have negative net spend. Results group immutable supplier snapshots, PO and currency, count each document
-     * once, and report receipt-allocation coverage for invoices dated in the range. This is Payables document spend,
-     * not cash paid, receipt value or a ledger-reconciled total; no currency conversion is performed.
+     * Reads bounded supplier spend grouped by PO or non-PO expense type and currency. The historical method name
+     * is retained for compatibility; {@link PurchaseOrderSpendAggregate.SpendType} identifies the two row types,
+     * and non-PO rows have no purchase-order ID or receipt-allocation coverage. Invoice dates and credit dates are
+     * filtered independently and inclusively; a credit-only group may have negative net spend. Counts and amounts
+     * are document snapshots, not cash paid, receipt value or ledger-reconciled totals. No currency conversion occurs.
      *
      * @param actor persona allowed to read the entity's Payables records
      * @param entityId owning legal entity
