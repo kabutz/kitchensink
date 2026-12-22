@@ -12,6 +12,7 @@ import java.sql.PreparedStatement;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -74,7 +75,12 @@ import org.kitchensink.erp.receivables.api.ReceivablePayment;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentAllocation;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePostingPreviewLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocument;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentPage;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentType;
 import org.kitchensink.erp.receivables.api.ReceivableSalesInvoiceLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesJournalEvidence;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
 import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
 import org.kitchensink.erp.receivables.api.ReceivableWriteOff;
@@ -1016,6 +1022,287 @@ public final class JdbcReceivablesService implements ReceivablesService {
                 .map(adjustment -> subscriptionInvoiceAdjustment(actor, adjustment)).toList();
         long count = total == null ? 0 : total;
         return new ReceivablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public ReceivableSalesDocumentPage searchPostedSalesDocuments(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate, int page, int size) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "Sales document start date");
+        LocalDate to = requiredDate(toDate, "Sales document end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Sales document start date cannot be after its end date.");
+        }
+        int pageSize = pageSize(size);
+        long offset = offset(page, pageSize);
+        String invoiceRows = "SELECT 'INVOICE' AS document_type, i.id AS document_id, "
+                + "i.invoice_date AS document_date FROM receivables_invoice i "
+                + "WHERE i.entity_id = ? AND i.status = 'POSTED' AND i.source_type = 'SALES' "
+                + "AND i.invoice_date >= ? AND i.invoice_date <= ?";
+        String creditRows = "SELECT 'CREDIT_NOTE' AS document_type, c.id AS document_id, "
+                + "c.credit_date AS document_date FROM receivables_credit_note c "
+                + "JOIN receivables_invoice i ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type = 'SALES' AND c.credit_date >= ? AND c.credit_date <= ?";
+        String debitRows = "SELECT 'DEBIT_NOTE' AS document_type, d.id AS document_id, "
+                + "d.debit_date AS document_date FROM receivables_debit_note d "
+                + "JOIN receivables_invoice i ON i.entity_id = d.entity_id AND i.id = d.invoice_id "
+                + "WHERE d.entity_id = ? AND d.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type = 'SALES' AND d.debit_date >= ? AND d.debit_date <= ?";
+        String union = "(" + invoiceRows + " UNION ALL " + creditRows + " UNION ALL " + debitRows
+                + ") AS sales_documents";
+        Long total = jdbc.queryForObject("SELECT COUNT(*) FROM " + union, Long.class,
+                entityId, from, to, entityId, from, to, entityId, from, to);
+        List<SalesDocumentRow> rows = jdbc.query("SELECT document_type, document_id FROM " + union
+                        + " ORDER BY document_date DESC, document_type ASC, document_id DESC "
+                        + "OFFSET ? ROWS FETCH NEXT ? ROWS ONLY",
+                (rs, row) -> new SalesDocumentRow(ReceivableSalesDocumentType.valueOf(
+                        rs.getString("document_type")), rs.getLong("document_id")),
+                entityId, from, to, entityId, from, to, entityId, from, to, offset, pageSize);
+
+        Map<Long, ReceivableInvoice> invoices = new HashMap<>();
+        List<PostedSalesDocumentSnapshot> sourceDocuments = new ArrayList<>();
+        for (SalesDocumentRow row : rows) {
+            switch (row.documentType()) {
+                case INVOICE -> {
+                    ReceivableInvoice invoice = invoices.computeIfAbsent(row.documentId(),
+                            id -> loadInvoice(entityId, id));
+                    sourceDocuments.add(postedSalesInvoiceSnapshot(invoice, entityId));
+                }
+                case CREDIT_NOTE -> {
+                    ReceivableCreditNote credit = loadCredit(entityId, row.documentId());
+                    ReceivableInvoice invoice = invoices.computeIfAbsent(credit.invoiceId(),
+                            id -> loadInvoice(entityId, id));
+                    sourceDocuments.add(postedSalesCreditSnapshot(credit, invoice, entityId));
+                }
+                case DEBIT_NOTE -> {
+                    ReceivableDebitNote debit = loadDebit(entityId, row.documentId());
+                    ReceivableInvoice invoice = invoices.computeIfAbsent(debit.invoiceId(),
+                            id -> loadInvoice(entityId, id));
+                    sourceDocuments.add(postedSalesDebitSnapshot(debit, invoice, entityId));
+                }
+            }
+        }
+
+        Set<Long> uniqueJournalIds = new HashSet<>();
+        Map<Long, Integer> journalUseCounts = new HashMap<>();
+        List<Long> journalIds = new ArrayList<>();
+        for (PostedSalesDocumentSnapshot source : sourceDocuments) {
+            if (source.postingJournalId() != null) {
+                journalUseCounts.merge(source.postingJournalId(), 1, Integer::sum);
+                if (uniqueJournalIds.add(source.postingJournalId())) {
+                    journalIds.add(source.postingJournalId());
+                }
+            }
+        }
+        List<JournalEntry> accountingJournals = journalIds.isEmpty()
+                ? List.of() : accounting.journalsWithReversals(actor, entityId, journalIds);
+        Map<Long, JournalEntry> journalById = new HashMap<>();
+        Map<Long, List<JournalEntry>> reversalsBySourceId = new HashMap<>();
+        for (JournalEntry journal : accountingJournals) {
+            journalById.put(journal.id(), journal);
+            if (journal.reversalOfId() != null) {
+                reversalsBySourceId.computeIfAbsent(journal.reversalOfId(), ignored -> new ArrayList<>())
+                        .add(journal);
+            }
+        }
+
+        List<ReceivableSalesDocument> entries = new ArrayList<>();
+        List<String> limitations = new ArrayList<>();
+        for (PostedSalesDocumentSnapshot source : sourceDocuments) {
+            if (source.limitationNote() != null) {
+                limitations.add(source.limitationNote());
+            }
+            ReceivableSalesJournalEvidence evidence = salesJournalEvidence(
+                    entityId, source, journalById, reversalsBySourceId, journalUseCounts);
+            if (evidence == null) {
+                limitations.add("One or more selected Sales documents have missing or inconsistent Accounting evidence.");
+            }
+            entries.add(new ReceivableSalesDocument(source.id(), entityId, source.documentType(),
+                    source.reference(), source.documentDate(), source.currency(), source.netAmount(),
+                    source.taxAmount(), source.grossAmount(), source.invoiceId(), source.invoiceReference(),
+                    source.salesOrderId(), source.customerAccountId(), source.customerReference(),
+                    source.customerName(), source.lines(), source.postingJournalId(), evidence));
+        }
+        long count = total == null ? 0 : total;
+        String limitationNote = limitations.stream().distinct().collect(java.util.stream.Collectors.joining(" "));
+        ReceivableSalesDocumentPage.EvidenceAvailability availability = limitations.isEmpty()
+                ? ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE
+                : ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE;
+        return new ReceivableSalesDocumentPage(entityId, from, to, page, pageSize, Instant.now(clock),
+                entries, count, offset + entries.size() < count, availability, limitationNote);
+    }
+
+    private PostedSalesDocumentSnapshot postedSalesInvoiceSnapshot(ReceivableInvoice invoice, long entityId) {
+        List<ReceivableSalesDocumentLine> lines = salesInvoiceLines(invoice);
+        String limitation = salesInvoiceLimitation(invoice, entityId);
+        if (limitation == null && (lines.isEmpty()
+                || !salesLineAmountsMatch(lines, invoice.netAmount(), invoice.taxAmount(), invoice.grossAmount()))) {
+            limitation = "A posted Sales invoice has incomplete or inconsistent line amount snapshots.";
+        }
+        return new PostedSalesDocumentSnapshot(ReceivableSalesDocumentType.INVOICE, invoice.id(),
+                invoice.reference(), invoice.invoiceDate(), invoice.currency(), invoice.netAmount(),
+                invoice.taxAmount(), invoice.grossAmount(), invoice.id(), invoice.reference(),
+                invoice.salesOrderId(), invoice.accountId(), invoice.accountReference(), invoice.accountName(),
+                lines, invoice.journalId(), "CUSTOMER-INVOICE", limitation);
+    }
+
+    private PostedSalesDocumentSnapshot postedSalesCreditSnapshot(ReceivableCreditNote credit,
+                                                                   ReceivableInvoice invoice, long entityId) {
+        List<AdjustmentLineSnapshot> noteLines = credit.lines().stream().map(line -> new AdjustmentLineSnapshot(
+                line.lineNumber(), line.invoiceLineNumber(), line.skuId(), line.skuCode(), line.description(),
+                line.quantity(), line.netAmount(), line.taxAmount(), line.grossAmount())).toList();
+        SalesDocumentLines lines = salesAdjustmentLines(noteLines, invoice);
+        String limitation = salesInvoiceLimitation(invoice, entityId);
+        if (limitation == null && (credit.entityId() != entityId || credit.status() != ReceivableCreditStatus.POSTED
+                || credit.invoiceId() != invoice.id() || credit.accountId() != invoice.accountId()
+                || !credit.accountReference().equals(invoice.accountReference())
+                || !credit.accountName().equals(invoice.accountName()) || !credit.currency().equals(invoice.currency()))) {
+            limitation = "A posted Sales credit note has an inconsistent customer or invoice link.";
+        }
+        if (limitation == null && !lines.complete()) {
+            limitation = "A posted Sales credit note has a line that does not match its invoice line.";
+        }
+        if (limitation == null && (lines.lines().isEmpty()
+                || !salesLineAmountsMatch(lines.lines(), credit.netAmount(), credit.taxAmount(), credit.grossAmount()))) {
+            limitation = "A posted Sales credit note has incomplete or inconsistent line amount snapshots.";
+        }
+        return new PostedSalesDocumentSnapshot(ReceivableSalesDocumentType.CREDIT_NOTE, credit.id(),
+                credit.reference(), credit.creditDate(), credit.currency(), credit.netAmount(), credit.taxAmount(),
+                credit.grossAmount(), invoice.id(), invoice.reference(), invoice.salesOrderId(), credit.accountId(),
+                credit.accountReference(), credit.accountName(), lines.lines(), credit.journalId(),
+                "CUSTOMER-CREDIT", limitation);
+    }
+
+    private PostedSalesDocumentSnapshot postedSalesDebitSnapshot(ReceivableDebitNote debit,
+                                                                  ReceivableInvoice invoice, long entityId) {
+        List<AdjustmentLineSnapshot> noteLines = debit.lines().stream().map(line -> new AdjustmentLineSnapshot(
+                line.lineNumber(), line.invoiceLineNumber(), line.skuId(), line.skuCode(), line.description(),
+                line.quantity(), line.netAmount(), line.taxAmount(), line.grossAmount())).toList();
+        SalesDocumentLines lines = salesAdjustmentLines(noteLines, invoice);
+        String limitation = salesInvoiceLimitation(invoice, entityId);
+        if (limitation == null && (debit.entityId() != entityId || debit.status() != ReceivableDebitStatus.POSTED
+                || debit.invoiceId() != invoice.id() || debit.accountId() != invoice.accountId()
+                || !debit.accountReference().equals(invoice.accountReference())
+                || !debit.accountName().equals(invoice.accountName()) || !debit.currency().equals(invoice.currency()))) {
+            limitation = "A posted Sales debit note has an inconsistent customer or invoice link.";
+        }
+        if (limitation == null && !lines.complete()) {
+            limitation = "A posted Sales debit note has a line that does not match its invoice line.";
+        }
+        if (limitation == null && (lines.lines().isEmpty()
+                || !salesLineAmountsMatch(lines.lines(), debit.netAmount(), debit.taxAmount(), debit.grossAmount()))) {
+            limitation = "A posted Sales debit note has incomplete or inconsistent line amount snapshots.";
+        }
+        return new PostedSalesDocumentSnapshot(ReceivableSalesDocumentType.DEBIT_NOTE, debit.id(),
+                debit.reference(), debit.debitDate(), debit.currency(), debit.netAmount(), debit.taxAmount(),
+                debit.grossAmount(), invoice.id(), invoice.reference(), invoice.salesOrderId(), debit.accountId(),
+                debit.accountReference(), debit.accountName(), lines.lines(), debit.journalId(),
+                "CUSTOMER-DEBIT", limitation);
+    }
+
+    private String salesInvoiceLimitation(ReceivableInvoice invoice, long entityId) {
+        if (invoice.entityId() != entityId || invoice.status() != ReceivableInvoiceStatus.POSTED
+                || invoice.sourceType() != ReceivableInvoiceSourceType.SALES || invoice.salesOrderId() == null) {
+            return "A posted Sales document has an incomplete or inconsistent source invoice link.";
+        }
+        List<ReceivableSalesDocumentLine> lines = salesInvoiceLines(invoice);
+        if (lines.isEmpty() || !salesLineAmountsMatch(lines, invoice.netAmount(), invoice.taxAmount(), invoice.grossAmount())) {
+            return "A posted Sales invoice has incomplete or inconsistent line amount snapshots.";
+        }
+        return null;
+    }
+
+    private List<ReceivableSalesDocumentLine> salesInvoiceLines(ReceivableInvoice invoice) {
+        return invoice.lines().stream().map(line -> new ReceivableSalesDocumentLine(line.lineNumber(), null,
+                line.salesOrderLineNumber(), line.shipmentId(), line.skuId(), line.skuCode(), line.description(),
+                line.quantity(), line.netAmount(), line.taxAmount(), line.grossAmount(), salesLineBucket(line.skuId())))
+                .toList();
+    }
+
+    private SalesDocumentLines salesAdjustmentLines(List<AdjustmentLineSnapshot> noteLines,
+                                                     ReceivableInvoice invoice) {
+        Map<Integer, ReceivableInvoiceLine> invoiceLines = new HashMap<>();
+        for (ReceivableInvoiceLine line : invoice.lines()) {
+            invoiceLines.put(line.lineNumber(), line);
+        }
+        boolean complete = true;
+        List<ReceivableSalesDocumentLine> lines = new ArrayList<>();
+        for (AdjustmentLineSnapshot noteLine : noteLines) {
+            ReceivableInvoiceLine sourceLine = invoiceLines.get(noteLine.invoiceLineNumber());
+            boolean matchingSource = sourceLine != null
+                    && java.util.Objects.equals(noteLine.skuId(), sourceLine.skuId())
+                    && java.util.Objects.equals(noteLine.skuCode(), sourceLine.skuCode());
+            if (!matchingSource) {
+                complete = false;
+            }
+            lines.add(new ReceivableSalesDocumentLine(noteLine.lineNumber(), noteLine.invoiceLineNumber(),
+                    matchingSource ? sourceLine.salesOrderLineNumber() : null,
+                    matchingSource ? sourceLine.shipmentId() : null, noteLine.skuId(), noteLine.skuCode(),
+                    noteLine.description(), noteLine.quantity(), noteLine.netAmount(), noteLine.taxAmount(),
+                    noteLine.grossAmount(), salesLineBucket(noteLine.skuId())));
+        }
+        return new SalesDocumentLines(lines, complete);
+    }
+
+    private boolean salesLineAmountsMatch(List<ReceivableSalesDocumentLine> lines,
+                                          BigDecimal netAmount, BigDecimal taxAmount, BigDecimal grossAmount) {
+        BigDecimal net = lines.stream().map(ReceivableSalesDocumentLine::netAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal tax = lines.stream().map(ReceivableSalesDocumentLine::taxAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal gross = lines.stream().map(ReceivableSalesDocumentLine::grossAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return net.compareTo(netAmount) == 0 && tax.compareTo(taxAmount) == 0
+                && gross.compareTo(grossAmount) == 0;
+    }
+
+    private static ReceivableSalesDocumentLine.Bucket salesLineBucket(Long skuId) {
+        return skuId == null ? ReceivableSalesDocumentLine.Bucket.NON_PRODUCT
+                : ReceivableSalesDocumentLine.Bucket.PRODUCT;
+    }
+
+    private ReceivableSalesJournalEvidence salesJournalEvidence(
+            long entityId, PostedSalesDocumentSnapshot source, Map<Long, JournalEntry> journalById,
+            Map<Long, List<JournalEntry>> reversalsBySourceId, Map<Long, Integer> journalUseCounts) {
+        Long journalId = source.postingJournalId();
+        if (journalId == null || journalUseCounts.getOrDefault(journalId, 0) != 1) {
+            return null;
+        }
+        JournalEntry journal = journalById.get(journalId);
+        if (journal == null || journal.entityId() != entityId || journal.id() != journalId
+                || !source.expectedSourceType().equals(journal.sourceType())
+                || !source.reference().equals(journal.sourceReference())
+                || !source.documentDate().equals(journal.journalDate())
+                || !source.currency().equals(journal.currency()) || journal.postedAt() == null
+                || journal.reversalOfId() != null || journal.lines().isEmpty()) {
+            return null;
+        }
+        List<JournalEntry> reversals = reversalsBySourceId.getOrDefault(journalId, List.of());
+        if (journal.status() == JournalStatus.POSTED) {
+            if (journal.reversedById() != null || !reversals.isEmpty()) {
+                return null;
+            }
+            return new ReceivableSalesJournalEvidence(journal.id(), journal.reference(), journal.sourceType(),
+                    journal.sourceReference(), journal.journalDate(), journal.currency(), journal.status(),
+                    journal.postedAt(), null, null, null, null, null, null);
+        }
+        if (journal.status() != JournalStatus.REVERSED || journal.reversedById() == null || reversals.size() != 1) {
+            return null;
+        }
+        JournalEntry reversal = reversals.getFirst();
+        if (reversal.id() != journal.reversedById() || reversal.entityId() != entityId
+                || reversal.reversalOfId() == null || reversal.reversalOfId() != journal.id()
+                || reversal.status() != JournalStatus.POSTED || reversal.reversedById() != null
+                || reversal.postedAt() == null || reversal.lines().isEmpty()
+                || !journal.currency().equals(reversal.currency())) {
+            return null;
+        }
+        return new ReceivableSalesJournalEvidence(journal.id(), journal.reference(), journal.sourceType(),
+                journal.sourceReference(), journal.journalDate(), journal.currency(), journal.status(),
+                journal.postedAt(), reversal.id(), reversal.reference(), reversal.journalDate(),
+                reversal.status(), reversal.reversalOfId(), reversal.postedAt());
     }
 
     @Override
@@ -2993,6 +3280,30 @@ public final class JdbcReceivablesService implements ReceivablesService {
                                              String reference, long invoiceId, String invoiceReference,
                                              LocalDate documentDate, String currency, BigDecimal netAmount,
                                              BigDecimal taxAmount, BigDecimal grossAmount, long journalId) {}
+
+    private record SalesDocumentRow(ReceivableSalesDocumentType documentType, long documentId) {}
+
+    private record PostedSalesDocumentSnapshot(ReceivableSalesDocumentType documentType, long id,
+                                               String reference, LocalDate documentDate, String currency,
+                                               BigDecimal netAmount, BigDecimal taxAmount, BigDecimal grossAmount,
+                                               long invoiceId, String invoiceReference, Long salesOrderId,
+                                               long customerAccountId, String customerReference, String customerName,
+                                               List<ReceivableSalesDocumentLine> lines, Long postingJournalId,
+                                               String expectedSourceType, String limitationNote) {
+        private PostedSalesDocumentSnapshot {
+            lines = List.copyOf(lines);
+        }
+    }
+
+    private record SalesDocumentLines(List<ReceivableSalesDocumentLine> lines, boolean complete) {
+        private SalesDocumentLines {
+            lines = List.copyOf(lines);
+        }
+    }
+
+    private record AdjustmentLineSnapshot(int lineNumber, int invoiceLineNumber, Long skuId, String skuCode,
+                                          String description, BigDecimal quantity, BigDecimal netAmount,
+                                          BigDecimal taxAmount, BigDecimal grossAmount) {}
 
     private record LineAmounts(BigDecimal net, BigDecimal tax, BigDecimal gross) {}
 

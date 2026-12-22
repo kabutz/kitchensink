@@ -69,6 +69,7 @@ public class JdbcAccountingService implements AccountingService {
     private static final Pattern CODE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
     private static final Set<String> CURRENCIES = Set.of("EUR", "GBP", "USD");
     private static final int MAX_REVENUE_BUCKETS = 366;
+    private static final int MAX_SOURCE_JOURNAL_IDS = 100;
     private static final String SOURCE_EVIDENCE_NOTE = "Accounting journal entries are shown from this owner only. "
             + "No Workflow close/job evidence adapter is available; this checklist does not attest cross-module completeness.";
     private static final RowMapper<AccountingAccount> ACCOUNT_ROW = (rs, row) ->
@@ -220,6 +221,61 @@ public class JdbcAccountingService implements AccountingService {
     public JournalEntry journal(Actor actor, long entityId, long journalId) {
         authorizeRead(actor, entityId);
         return requireJournal(actor, entityId, journalId);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = org.springframework.transaction.annotation.Isolation.REPEATABLE_READ)
+    public List<JournalEntry> journalsWithReversals(Actor actor, long entityId, List<Long> sourceJournalIds) {
+        authorizeRead(actor, entityId);
+        if (sourceJournalIds == null || sourceJournalIds.size() > MAX_SOURCE_JOURNAL_IDS) {
+            throw new IllegalArgumentException("Provide at most 100 source journal IDs.");
+        }
+        Set<Long> requestedIds = new HashSet<>();
+        for (Long journalId : sourceJournalIds) {
+            if (journalId == null || journalId < 1 || !requestedIds.add(journalId)) {
+                throw new IllegalArgumentException("Source journal IDs must be positive and unique.");
+            }
+        }
+        if (sourceJournalIds.isEmpty()) {
+            return List.of();
+        }
+
+        String placeholders = String.join(",", sourceJournalIds.stream().map(id -> "?").toList());
+        List<Object> headerArguments = new ArrayList<>();
+        headerArguments.add(entityId);
+        headerArguments.addAll(sourceJournalIds);
+        headerArguments.addAll(sourceJournalIds);
+        List<JournalHeader> headers = jdbc.query("SELECT * FROM accounting_journal WHERE entity_id = ? AND "
+                        + "(id IN (" + placeholders + ") OR reversal_of_id IN (" + placeholders + ")) ORDER BY id",
+                (rs, row) -> new JournalHeader(rs.getLong("id"), rs.getString("reference"),
+                        rs.getString("source_type"), rs.getString("source_reference"),
+                        rs.getDate("journal_date").toLocalDate(), rs.getString("description"),
+                        rs.getString("currency"), JournalStatus.valueOf(rs.getString("status")),
+                        rs.getObject("reversal_of_id", Long.class), rs.getObject("reversed_by_id", Long.class),
+                        rs.getString("created_by"), rs.getTimestamp("created_at").toInstant(),
+                        rs.getString("posted_by"), rs.getTimestamp("posted_at") == null
+                                ? null : rs.getTimestamp("posted_at").toInstant()), headerArguments.toArray());
+        if (headers.isEmpty()) {
+            return List.of();
+        }
+
+        List<Long> foundIds = headers.stream().map(JournalHeader::id).toList();
+        String foundPlaceholders = String.join(",", foundIds.stream().map(id -> "?").toList());
+        List<Object> lineArguments = new ArrayList<>();
+        lineArguments.add(entityId);
+        lineArguments.addAll(foundIds);
+        List<JournalLineRead> lineRows = jdbc.query("SELECT * FROM accounting_journal_line WHERE entity_id = ? "
+                        + "AND journal_id IN (" + foundPlaceholders + ") ORDER BY journal_id, line_number",
+                (rs, row) -> new JournalLineRead(rs.getLong("journal_id"), LINE_ROW.mapRow(rs, row)),
+                lineArguments.toArray());
+        Map<Long, List<JournalLine>> linesByJournal = new HashMap<>();
+        for (JournalLineRead lineRow : lineRows) {
+            linesByJournal.computeIfAbsent(lineRow.journalId(), ignored -> new ArrayList<>()).add(lineRow.line());
+        }
+        return headers.stream().map(header -> new JournalEntry(header.id(), entityId, header.reference(),
+                header.sourceType(), header.sourceReference(), header.date(), header.description(), header.status(),
+                header.reversalOf(), header.reversedBy(), header.currency(), header.createdBy(), header.createdAt(),
+                header.postedBy(), header.postedAt(), linesByJournal.getOrDefault(header.id(), List.of()))).toList();
     }
 
     @Override
@@ -1441,6 +1497,7 @@ public class JdbcAccountingService implements AccountingService {
                                  LocalDate date, String description, String currency, JournalStatus status,
                                  Long reversalOf, Long reversedBy, String createdBy, Instant createdAt,
                                  String postedBy, Instant postedAt) {}
+    private record JournalLineRead(long journalId, JournalLine line) {}
     private record WorksheetHeader(String currency, LocalDate asOf) {}
     private record PostingBatchHeader(long id, String reference, String sourceType, String sourceReference,
                                       LocalDate journalDate, String description, String createdBy,
