@@ -16,6 +16,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
@@ -32,10 +33,12 @@ import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.quotations.api.AcceptedQuotation;
+import org.kitchensink.erp.quotations.api.QuotationHistory;
 import org.kitchensink.erp.quotations.api.QuotationLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationConversionLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
+import org.kitchensink.erp.quotations.loader.QuotationLoaderService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -44,6 +47,7 @@ import org.springframework.context.annotation.Primary;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.Rollback;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Tests quote pricing, revision lifecycle, credit review and partial conversion eligibility. */
 @SpringBootTest(classes = {QuotationTestApplication.class, QuotationServiceTest.FixedClockConfiguration.class},
@@ -69,12 +73,14 @@ class QuotationServiceTest {
     private static final MutableTestClock TEST_CLOCK = new MutableTestClock();
 
     @Autowired private QuotationService quotations;
+    @Autowired private QuotationLoaderService quotationLoader;
     @Autowired private PlatformService platform;
     @Autowired private CrmService crm;
     @Autowired private CrmWorkflowService crmWorkflows;
     @Autowired private CatalogService catalog;
     @Autowired private PricingService pricing;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private RequestMappingHandlerMapping handlerMapping;
 
     private long customerId;
     private long firstSku;
@@ -97,6 +103,130 @@ class QuotationServiceTest {
         pricing.setBookItem(ADMIN, 1, priceBookId, firstSku, new BigDecimal("100.00"), "STANDARD");
         pricing.setBookItem(ADMIN, 1, priceBookId, secondSku, new BigDecimal("50.00"), "STANDARD");
         pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+    }
+
+    /** Loader operations remain outside both the public service proxy and quotation HTTP mappings. */
+    @Test
+    void loaderApiIsNotExposedThroughPublicQuotationRoutes() {
+        assertFalse(quotations instanceof QuotationLoaderService);
+        var descriptor = QuotationLoaderService.class.getModule().getDescriptor();
+        assertNotNull(descriptor);
+        var loaderExport = descriptor.exports().stream()
+                .filter(exported -> exported.source().equals("org.kitchensink.erp.quotations.loader"))
+                .findFirst().orElseThrow();
+        assertTrue(loaderExport.isQualified());
+        assertEquals(Set.of("org.kitchensink.erp.demodata"), loaderExport.targets());
+        assertTrue(handlerMapping.getHandlerMethods().keySet().stream()
+                .flatMap(mapping -> mapping.getPatternValues().stream())
+                .noneMatch(path -> path.toLowerCase(java.util.Locale.ROOT).contains("as-of")
+                        || path.toLowerCase(java.util.Locale.ROOT).contains("asof")));
+    }
+
+    /** Historical quotation inputs select dated contract prices and tax rules without backdating real timestamps. */
+    @Test
+    void loaderUsesHistoricalPricingAndKeepsActualAuditTimes() {
+        LocalDate businessDate = TODAY.minusMonths(5);
+        LocalDate effectiveFrom = businessDate.minusDays(10);
+        LocalDate effectiveThrough = businessDate.plusDays(10);
+        String taxCode = "QUOTE-HISTORICAL-TAX";
+        pricing.createTaxCategory(ADMIN, 1, taxCode, "Quotation historical tax");
+        pricing.createTaxRule(ADMIN, 1, taxCode, new BigDecimal("8.00"), false,
+                effectiveFrom, effectiveThrough);
+        pricing.createTaxRule(ADMIN, 1, taxCode, new BigDecimal("20.00"), false,
+                effectiveThrough.plusDays(1), TODAY);
+        long historicalBookId = pricing.createPriceBook(ADMIN, 1, "QUOTE-HISTORICAL-BOOK",
+                "Quotation historical test book", PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, historicalBookId, firstSku, new BigDecimal("100.00"), taxCode);
+        pricing.createContractPrice(ADMIN, 1, customerId, firstSku, new BigDecimal("70.00"),
+                effectiveFrom, effectiveThrough);
+        pricing.changePriceBookStatus(ADMIN, 1, historicalBookId, PricingStatus.ACTIVE);
+
+        Instant startedAt = Instant.now();
+        long historicalQuoteId = quotationLoader.createQuoteAsOf(ADMIN, 1, "QT-HISTORICAL", customerId,
+                businessDate, TODAY.plusDays(20), historicalBookId, "DE", "BASE",
+                List.of(line("BASE", "Historical", firstSku, "1", false, "30")));
+        long currentQuoteId = quotations.createQuote(ADMIN, 1, "QT-CURRENT", customerId, TODAY,
+                historicalBookId, "DE", "BASE", List.of(line("BASE", "Current", firstSku, "1", false, "30")));
+        Instant finishedAt = Instant.now();
+
+        var historicalQuote = quotations.quote(ADMIN, 1, historicalQuoteId);
+        assertEquals(businessDate, historicalQuote.createdOn());
+        assertEquals(TODAY.plusDays(20), quotations.revision(ADMIN, 1, historicalQuoteId, 1).validThrough());
+        assertBetween(historicalQuote.createdAt(), startedAt, finishedAt);
+        var historicalLine = quotations.lines(ADMIN, 1, historicalQuoteId, 1).getFirst();
+        assertEquals(new BigDecimal("70.00"), historicalLine.subtotal());
+        assertEquals(new BigDecimal("5.60"), historicalLine.taxAmount());
+        assertEquals(new BigDecimal("75.60"), historicalLine.grossAmount());
+        assertEquals(businessDate, quotations.history(ADMIN, 1, historicalQuoteId).getFirst().businessDate());
+        assertBetween(quotations.history(ADMIN, 1, historicalQuoteId).getFirst().changedAt(), startedAt, finishedAt);
+        assertEquals(new BigDecimal("20.00"), quotations.lines(ADMIN, 1, currentQuoteId, 1).getFirst().taxAmount());
+        assertBetween(platform.audit(ADMIN).getLast().occurredAt(), startedAt, finishedAt);
+        assertFalse(historicalQuote.createdAt().equals(TEST_CLOCK.instant()));
+    }
+
+    /** Dated loader operations preserve history order, validate boundaries and keep ordinary authorization. */
+    @Test
+    void loaderRecordsOrderedBusinessDatesAcrossQuoteLifecycle() {
+        LocalDate createdOn = TODAY.minusDays(20);
+        LocalDate validThrough = TODAY;
+        Instant startedAt = Instant.now();
+        int auditBefore = platform.audit(ADMIN).size();
+        assertThrows(SecurityException.class, () -> quotationLoader.createQuoteAsOf(VIEWER, 1,
+                "QT-HISTORICAL-DENIED", customerId, createdOn, validThrough, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Denied", firstSku, "1", false, "30"))));
+        assertThrows(IllegalArgumentException.class, () -> quotationLoader.createQuoteAsOf(ADMIN, 1,
+                "QT-HISTORICAL-FUTURE", customerId, TODAY.plusDays(1), validThrough, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Future", firstSku, "1", false, "30"))));
+        assertThrows(IllegalArgumentException.class, () -> quotationLoader.createQuoteAsOf(ADMIN, 1,
+                "QT-HISTORICAL-INVALID", customerId, createdOn, createdOn.minusDays(1), priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Invalid", firstSku, "1", false, "30"))));
+        assertEquals(0, quotations.searchQuotes(ADMIN, 1, "QT-HISTORICAL-DENIED", null, 0, 10).total());
+        assertEquals(0, quotations.searchQuotes(ADMIN, 1, "QT-HISTORICAL-FUTURE", null, 0, 10).total());
+        assertEquals(0, quotations.searchQuotes(ADMIN, 1, "QT-HISTORICAL-INVALID", null, 0, 10).total());
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+
+        long quoteId = quotationLoader.createQuoteAsOf(ADMIN, 1, "QT-HISTORICAL-LIFECYCLE", customerId,
+                createdOn, validThrough, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Historical lifecycle", firstSku, "1", false, "30")));
+        List<QuotationHistory> initialHistory = quotations.history(ADMIN, 1, quoteId);
+        int auditAfterCreate = platform.audit(ADMIN).size();
+        assertThrows(IllegalArgumentException.class,
+                () -> quotationLoader.submitRevisionAsOf(ADMIN, 1, quoteId, 1, createdOn.minusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> quotationLoader.submitRevisionAsOf(ADMIN, 1, quoteId, 1, TODAY.plusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> quotationLoader.submitRevisionAsOf(ADMIN, 999_999, quoteId, 1, createdOn));
+        assertEquals(initialHistory, quotations.history(ADMIN, 1, quoteId));
+        assertEquals(auditAfterCreate, platform.audit(ADMIN).size());
+
+        quotationLoader.submitRevisionAsOf(ADMIN, 1, quoteId, 1, createdOn.plusDays(1));
+        assertThrows(IllegalArgumentException.class,
+                () -> quotationLoader.rejectRevisionAsOf(ADMIN, 1, quoteId, 1, createdOn, "Out of order"));
+        quotationLoader.rejectRevisionAsOf(ADMIN, 1, quoteId, 1, createdOn.plusDays(2), "Customer requested changes.");
+        assertThrows(IllegalArgumentException.class, () -> quotationLoader.reviseQuoteAsOf(ADMIN, 1, quoteId,
+                createdOn.plusDays(1), validThrough, priceBookId, "DE", "BASE",
+                List.of(line("BASE", "Out of order", firstSku, "1", false, "30"))));
+        quotationLoader.reviseQuoteAsOf(ADMIN, 1, quoteId, createdOn.plusDays(3), validThrough, priceBookId,
+                "DE", "BASE", List.of(line("BASE", "Revised historical", firstSku, "1", false, "30")));
+        quotationLoader.submitRevisionAsOf(ADMIN, 1, quoteId, 2, createdOn.plusDays(4));
+        crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
+        quotationLoader.approveRevisionAsOf(ADMIN, 1, quoteId, 2, createdOn.plusDays(5), "");
+        quotationLoader.acceptRevisionAsOf(ADMIN, 1, quoteId, 2, validThrough, "BASE", List.of());
+
+        List<QuotationHistory> history = quotations.history(ADMIN, 1, quoteId);
+        Instant finishedAt = Instant.now();
+        assertEquals(List.of(QuotationStatus.DRAFT, QuotationStatus.SUBMITTED, QuotationStatus.REJECTED,
+                        QuotationStatus.SUPERSEDED, QuotationStatus.DRAFT, QuotationStatus.SUBMITTED,
+                        QuotationStatus.APPROVED, QuotationStatus.ACCEPTED),
+                history.stream().map(QuotationHistory::status).toList());
+        assertEquals(List.of(createdOn, createdOn.plusDays(1), createdOn.plusDays(2), createdOn.plusDays(3),
+                        createdOn.plusDays(3), createdOn.plusDays(4), createdOn.plusDays(5), TODAY),
+                history.stream().map(QuotationHistory::businessDate).toList());
+        assertTrue(history.stream().allMatch(event -> !event.businessDate().isAfter(TODAY)));
+        assertEquals(createdOn, quotations.quote(ADMIN, 1, quoteId).createdOn());
+        history.forEach(event -> assertBetween(event.changedAt(), startedAt, finishedAt));
+        assertBetween(quotations.revision(ADMIN, 1, quoteId, 2).changedAt(), startedAt, finishedAt);
+        assertBetween(platform.audit(ADMIN).getLast().occurredAt(), startedAt, finishedAt);
     }
 
     /** A converted lead becomes eligible for quotations through the public CRM and Quotations APIs. */
@@ -224,8 +354,12 @@ class QuotationServiceTest {
         quotations.approveRevision(ADMIN, 1, quoteId, revision, "Discount and margin reviewed.");
         assertThrows(IllegalArgumentException.class,
                 () -> quotations.expireRevision(ADMIN, 1, quoteId, revision, TODAY));
+        assertThrows(IllegalArgumentException.class,
+                () -> quotations.expireRevision(ADMIN, 1, quoteId, revision, TODAY.plusDays(1)));
+        TEST_CLOCK.setDate(TODAY.plusDays(1));
         quotations.expireRevision(ADMIN, 1, quoteId, revision, TODAY.plusDays(1));
         assertEquals(QuotationStatus.EXPIRED, quotations.quote(ADMIN, 1, quoteId).status());
+        assertEquals(TODAY.plusDays(1), quotations.history(ADMIN, 1, quoteId).getLast().businessDate());
         assertThrows(IllegalArgumentException.class,
                 () -> quotations.acceptRevision(ADMIN, 1, quoteId, revision, "BASE", List.of()));
         assertThrows(IllegalArgumentException.class,
@@ -338,6 +472,7 @@ class QuotationServiceTest {
         crm.setCreditStatus(ADMIN, 1, customerId, CreditStatus.APPROVED);
         for (QuotationStatus initialStatus : List.of(QuotationStatus.DRAFT, QuotationStatus.SUBMITTED,
                 QuotationStatus.APPROVED, QuotationStatus.REJECTED, QuotationStatus.EXPIRED)) {
+            TEST_CLOCK.setDate(TODAY);
             long quoteId = quotations.createQuote(ADMIN, 1, "QT-CANCEL-" + initialStatus, customerId,
                     TODAY, priceBookId, "DE", "BASE",
                     List.of(line("BASE", "Cancellation", firstSku, "1", false, "30")));
@@ -350,6 +485,7 @@ class QuotationServiceTest {
                 quotations.rejectRevision(ADMIN, 1, quoteId, 1, "Customer requested changes.");
             }
             if (initialStatus == QuotationStatus.EXPIRED) {
+                TEST_CLOCK.setDate(TODAY.plusDays(1));
                 quotations.expireRevision(ADMIN, 1, quoteId, 1, TODAY.plusDays(1));
             }
 
@@ -369,7 +505,9 @@ class QuotationServiceTest {
             assertEquals(QuotationStatus.CANCELLED, quotations.revision(ADMIN, 1, quoteId, 1).status());
             assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_cancellation "
                     + "WHERE entity_id = 1 AND quote_id = ?", Integer.class, quoteId));
-            assertEquals(TODAY, jdbc.queryForObject("SELECT cancelled_on FROM quotation_cancellation "
+            LocalDate expectedCancellationDate = initialStatus == QuotationStatus.EXPIRED
+                    ? TODAY.plusDays(1) : TODAY;
+            assertEquals(expectedCancellationDate, jdbc.queryForObject("SELECT cancelled_on FROM quotation_cancellation "
                     + "WHERE entity_id = 1 AND quote_id = ?", LocalDate.class, quoteId));
             assertEquals(historyBefore + 1, quotations.history(ADMIN, 1, quoteId).size());
             assertEquals(auditBefore + 1, platform.audit(ADMIN).size());
@@ -577,6 +715,11 @@ class QuotationServiceTest {
                 BigDecimal.ZERO, BigDecimal.ZERO, null, java.util.Map.of());
         catalog.changeLifecycle(ADMIN, 1, id, CatalogLifecycle.ACTIVE);
         return id;
+    }
+
+    private static void assertBetween(Instant value, Instant startInclusive, Instant endInclusive) {
+        assertFalse(value.isBefore(startInclusive.minusSeconds(5)), "timestamp precedes the real-time operation window");
+        assertFalse(value.isAfter(endInclusive.plusSeconds(5)), "timestamp follows the real-time operation window");
     }
 
     /** Creates an active isolated book for a deterministic price-boundary scenario. */
