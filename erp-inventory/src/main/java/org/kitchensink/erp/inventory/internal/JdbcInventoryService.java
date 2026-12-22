@@ -2874,9 +2874,18 @@ public class JdbcInventoryService implements InventoryService {
         if (layer.quantityRemaining().compareTo(quantity) < 0) {
             throw new IllegalArgumentException("Supplier return exceeds the remaining original FIFO layer.");
         }
-        BigDecimal value = quantity.compareTo(layer.quantityRemaining()) == 0 ? layer.valueRemaining()
-                : money(layer.valueRemaining().multiply(quantity)
-                .divide(layer.quantityRemaining(), 12, RoundingMode.HALF_UP));
+        BigDecimal previousReturnedQuantity = supplierReturnLayerReturnedQuantity(entityId, layer.id());
+        BigDecimal cumulativeReturnedQuantity = previousReturnedQuantity.add(quantity);
+        if (previousReturnedQuantity.signum() < 0
+                || cumulativeReturnedQuantity.compareTo(layer.quantityReceived()) > 0) {
+            throw new IllegalStateException("Supplier-return allocations exceed the original FIFO layer quantity.");
+        }
+        BigDecimal originalValue = money(layer.quantityReceived().multiply(layer.unitCost()));
+        BigDecimal valueBefore = cumulativeSupplierReturnValue(originalValue, previousReturnedQuantity,
+                layer.quantityReceived());
+        BigDecimal valueAfter = cumulativeSupplierReturnValue(originalValue, cumulativeReturnedQuantity,
+                layer.quantityReceived());
+        BigDecimal value = valueAfter.subtract(valueBefore);
         int changed = jdbc.update("UPDATE inventory_fifo_layer SET quantity_remaining = quantity_remaining - ?, "
                         + "value_remaining = value_remaining - ? WHERE entity_id = ? AND id = ? "
                         + "AND quantity_remaining >= ? AND value_remaining >= ?",
@@ -2893,6 +2902,17 @@ public class JdbcInventoryService implements InventoryService {
         }
         BigDecimal unitCost = value.divide(quantity, 6, RoundingMode.HALF_UP);
         return new CostResult(quantity, value, unitCost);
+    }
+
+    private BigDecimal supplierReturnLayerReturnedQuantity(long entityId, long sourceLayerId) {
+        return jdbc.queryForObject("SELECT COALESCE(SUM(quantity), 0) "
+                        + "FROM inventory_supplier_return_allocation WHERE entity_id = ? AND source_layer_id = ?",
+                BigDecimal.class, entityId, sourceLayerId);
+    }
+
+    private BigDecimal cumulativeSupplierReturnValue(BigDecimal originalValue, BigDecimal cumulativeQuantity,
+                                                       BigDecimal originalQuantity) {
+        return originalValue.multiply(cumulativeQuantity).divide(originalQuantity, 2, RoundingMode.HALF_UP);
     }
 
     private CostResult consumeBatch(long entityId, long binId, long skuId, long batchId,
