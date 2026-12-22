@@ -13,8 +13,9 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
-import java.sql.Date;
 import java.nio.file.Path;
+import java.sql.Date;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.DayOfWeek;
 import java.time.Duration;
@@ -68,7 +69,12 @@ import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
 import org.kitchensink.erp.service.api.ServiceTicketSlaStatus;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketState;
+import org.kitchensink.erp.service.api.ServiceTicketHistoryEntry;
+import org.kitchensink.erp.service.api.ServiceTicket;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
+import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
+import org.kitchensink.erp.service.api.WarrantyCoverageStatus;
+import org.kitchensink.erp.service.loader.ServiceTicketLoaderService;
 import org.kitchensink.erp.catalog.config.CatalogConfiguration;
 import org.kitchensink.erp.inventory.config.InventoryConfiguration;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
@@ -112,6 +118,7 @@ class ServicePartConsumptionServiceTest {
     @Autowired CatalogService catalog;
     @Autowired InventoryService inventory;
     @Autowired ServiceTicketService tickets;
+    @Autowired ServiceTicketLoaderService ticketLoader;
     @Autowired ServicePartConsumptionService consumptions;
     @Autowired ServiceChargeAuthorizationService authorizations;
     @Autowired ServiceBillableWorkService billableWork;
@@ -131,6 +138,7 @@ class ServicePartConsumptionServiceTest {
     private long billingAddressId;
     private String suffix;
     private int nextReceiptNumber;
+    private int nextAssetSequence;
 
     /** Creates a fresh Platform/Catalog/Inventory/Service source scope before every regression. */
     @BeforeEach
@@ -141,6 +149,7 @@ class ServicePartConsumptionServiceTest {
         reset(crm);
         suffix = Integer.toString(RUN.incrementAndGet());
         nextReceiptNumber = 0;
+        nextAssetSequence = 0;
         String entityCode = "PARTS-TEST-" + suffix;
         platform.createLegalEntity(ADMIN, entityCode, "Service parts test entity " + suffix, "USD");
         entityId = platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals(entityCode))
@@ -337,6 +346,258 @@ class ServicePartConsumptionServiceTest {
         assertEquals(1, countForEntity("service_part_consumption"));
         assertEquals(1, issueMovementCount());
         assertEquals(new BigDecimal("5.000000"), onHand(bulkSkuId));
+    }
+
+    /** SRV-LOADER-01: historical opening uses the calendar date for warranty and retains actual opening time. */
+    @Test
+    void opensTicketAsOfWithWarrantyBoundaryAndTicketZoneDate() {
+        LocalDate beforeCoverage = LocalDate.of(2028, 12, 31);
+        long beforeCoverageId = createTicketAsOf(beforeCoverage, ZoneId.of("Europe/Amsterdam"));
+        ServiceTicket beforeCoverageTicket = tickets.ticket(ADMIN, entityId, beforeCoverageId);
+        assertEquals(beforeCoverage, beforeCoverageTicket.openedOn());
+        assertEquals(NOW, beforeCoverageTicket.openedAt());
+        assertEquals(WarrantyCoverageStatus.NOT_YET_ACTIVE, beforeCoverageTicket.warrantyCoverage().status());
+        assertEquals(beforeCoverage, beforeCoverageTicket.history().getFirst().businessDate().orElseThrow());
+        assertEquals(NOW, beforeCoverageTicket.history().getFirst().occurredAt());
+
+        long coverageStartId = createTicketAsOf(LocalDate.of(2029, 1, 1), ZoneId.of("UTC"));
+        assertEquals(WarrantyCoverageStatus.COVERED,
+                tickets.ticket(ADMIN, entityId, coverageStartId).warrantyCoverage().status());
+
+        ZoneId dateLineZone = ZoneId.of("Pacific/Kiritimati");
+        LocalDate localToday = LocalDate.ofInstant(NOW, dateLineZone);
+        int dateLineSequence = nextAssetSequence + 1;
+        long dateLineTicketId = createTicketAsOf(localToday, dateLineZone);
+        ServiceTicket dateLineTicket = tickets.ticket(ADMIN, entityId, dateLineTicketId);
+        assertEquals(localToday, dateLineTicket.openedOn());
+        assertEquals(NOW, dateLineTicket.openedAt());
+        ServiceTicketOpenRequest exactOpenRequest = ticketOpenRequest(stableKey("ticket-as-of-" + dateLineSequence),
+                dateLineTicket.assetId(), dateLineZone);
+        long auditCountBeforeOpenRetry = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        assertEquals(dateLineTicket,
+                ticketLoader.openTicketAsOf(ADMIN, entityId, exactOpenRequest, localToday));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.openTicketAsOf(ADMIN, entityId,
+                exactOpenRequest, localToday.minusDays(1)));
+        assertEquals(auditCountBeforeOpenRetry,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+
+        long ticketCount = countForEntity("service_ticket");
+        long eventCount = countForEntity("service_ticket_event");
+        long auditCount = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        assertThrows(IllegalArgumentException.class, () -> createTicketAsOf(localToday.plusDays(1), dateLineZone));
+        assertEquals(ticketCount, countForEntity("service_ticket"));
+        assertEquals(eventCount, countForEntity("service_ticket_event"));
+        assertEquals(auditCount, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+    }
+
+    /** SRV-LOADER-02: historical transitions and notes enforce ordering and include the date in exact retries. */
+    @Test
+    void validatesEventBusinessDateOrderAndRetryContent() {
+        LocalDate openedOn = DATE.minusDays(2);
+        long asOfTicketId = createTicketAsOf(openedOn, ZoneId.of("UTC"));
+        LocalDate startOn = openedOn.plusDays(1);
+        ServiceTicketTransitionRequest start = transition("loader-start", ServiceTicketCommand.START_WORK,
+                "Begin historical diagnosis");
+
+        ServiceTicket started = ticketLoader.transitionAsOf(ADMIN, entityId, asOfTicketId, start, startOn);
+        assertEquals(ServiceTicketState.IN_PROGRESS, started.state());
+        assertEquals(startOn, started.history().getLast().businessDate().orElseThrow());
+        assertEquals(NOW, started.history().getLast().occurredAt());
+        long eventCountAfterStart = countForEntity("service_ticket_event");
+        long auditCountAfterStart = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        assertEquals(started, ticketLoader.transitionAsOf(ADMIN, entityId, asOfTicketId, start, startOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> ticketLoader.transitionAsOf(ADMIN, entityId, asOfTicketId, start, startOn.plusDays(1)));
+        assertEquals(eventCountAfterStart, countForEntity("service_ticket_event"));
+        assertEquals(auditCountAfterStart, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+
+        ServiceTicketWorkNoteRequest note = new ServiceTicketWorkNoteRequest(
+                stableKey("loader-note"), "Recorded during the historical visit");
+        LocalDate noteOn = startOn.plusDays(1);
+        ServiceTicket noted = ticketLoader.addWorkNoteAsOf(ADMIN, entityId, asOfTicketId, note, noteOn);
+        assertEquals(noteOn, noted.history().getLast().businessDate().orElseThrow());
+        assertEquals(NOW, noted.history().getLast().occurredAt());
+        long eventCountAfterNote = countForEntity("service_ticket_event");
+        long auditCountAfterNote = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        assertEquals(noted, ticketLoader.addWorkNoteAsOf(ADMIN, entityId, asOfTicketId, note, noteOn));
+        assertThrows(IllegalArgumentException.class,
+                () -> ticketLoader.addWorkNoteAsOf(ADMIN, entityId, asOfTicketId, note, noteOn.plusDays(1)));
+        assertEquals(eventCountAfterNote, countForEntity("service_ticket_event"));
+        assertEquals(auditCountAfterNote, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+
+        long eventCount = countForEntity("service_ticket_event");
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.transitionAsOf(ADMIN, entityId,
+                asOfTicketId, transition("loader-before-open", ServiceTicketCommand.WAIT_FOR_PARTS,
+                        "Invalid date before opening"), openedOn.minusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.transitionAsOf(ADMIN, entityId,
+                asOfTicketId, transition("loader-reversed", ServiceTicketCommand.WAIT_FOR_PARTS,
+                        "Invalid reversed date"), startOn));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.transitionAsOf(ADMIN, entityId,
+                asOfTicketId, transition("loader-future", ServiceTicketCommand.WAIT_FOR_PARTS,
+                        "Invalid future date"), DATE.plusDays(1)));
+        assertEquals(eventCount, countForEntity("service_ticket_event"));
+    }
+
+    /** SRV-LOADER-03: dated part issue and work completion retain business dates and actual recording times. */
+    @Test
+    void recordsPastPartsAndCompletedWorkWithoutBackdatingAuditTimes() {
+        LocalDate openedOn = DATE.minusDays(4);
+        long asOfTicketId = createTicketAsOf(openedOn, ZoneId.of("UTC"));
+        LocalDate stockReceivedOn = DATE.minusDays(3);
+        LocalDate consumedOn = DATE.minusDays(2);
+        LocalDate performedOn = DATE.minusDays(1);
+        receiveAtDate(bulkSkuId, "3", "4", null, null, List.of(), stockReceivedOn);
+        ServicePartConsumptionRequest consumptionRequest = new ServicePartConsumptionRequest(
+                stableKey("loader-parts"), binId, consumedOn, "Historical service parts",
+                List.of(part(bulkSkuId, "2", null, List.of())));
+
+        auditFailure.failServicePartsAudit = true;
+        assertThrows(IllegalStateException.class,
+                () -> ticketLoader.consumePartsAsOf(ADMIN, entityId, asOfTicketId, consumptionRequest));
+        assertEquals(ServiceTicketState.OPEN, tickets.ticket(ADMIN, entityId, asOfTicketId).state());
+        assertEquals(0, countForEntity("service_part_consumption"));
+        assertEquals(0, issueMovementCount());
+        assertEquals(new BigDecimal("3.000000"), onHand(bulkSkuId));
+
+        auditFailure.failServicePartsAudit = false;
+        Instant partsRecordedWindowStart = databaseNow().minusSeconds(5);
+        ServicePartConsumption consumption = ticketLoader.consumePartsAsOf(ADMIN, entityId, asOfTicketId,
+                consumptionRequest);
+        Instant partsRecordedWindowEnd = databaseNow().plusSeconds(5);
+        assertEquals(consumedOn, consumption.consumedOn());
+        assertEquals(consumedOn, consumption.inventoryMovement().movementDate());
+        assertEquals(NOW, consumption.recordedAt());
+        Instant inventoryRecordedAt = jdbc.queryForObject("SELECT created_at FROM inventory_movement"
+                        + " WHERE entity_id = ? AND id = ?", Timestamp.class,
+                entityId, consumption.inventoryMovement().id()).toInstant();
+        assertTrue(!inventoryRecordedAt.isBefore(partsRecordedWindowStart)
+                && !inventoryRecordedAt.isAfter(partsRecordedWindowEnd));
+        long auditCountAfterConsumption = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        assertEquals(consumption,
+                ticketLoader.consumePartsAsOf(ADMIN, entityId, asOfTicketId, consumptionRequest));
+        ServicePartConsumptionRequest changedConsumptionDate = new ServicePartConsumptionRequest(
+                consumptionRequest.requestKey(), consumptionRequest.binId(), consumedOn.minusDays(1),
+                consumptionRequest.description(), consumptionRequest.lines());
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.consumePartsAsOf(ADMIN, entityId,
+                asOfTicketId, changedConsumptionDate));
+        assertEquals(auditCountAfterConsumption,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+        ServiceTicket inProgress = tickets.ticket(ADMIN, entityId, asOfTicketId);
+        ServiceTicketHistoryEntry startEvent = inProgress.history().getLast();
+        assertEquals("START_WORK", startEvent.eventType());
+        assertEquals(consumedOn, startEvent.businessDate().orElseThrow());
+        assertEquals(NOW, startEvent.occurredAt());
+
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, asOfTicketId,
+                authorizationRequest("loader-approval", "WORK_AUTHORIZATION", 1,
+                        List.of(partRate(1, bulkSkuId, "12.50"))));
+        ServiceBillableWorkRequest completionRequest = workRequest("loader-completion", approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("2"), consumption.id(), 1)));
+        Instant completionRecordedWindowStart = databaseNow().minusSeconds(5);
+        ServiceBillableWork work = ticketLoader.recordCompletionAsOf(ADMIN, entityId, asOfTicketId,
+                completionRequest, performedOn);
+        Instant completionRecordedWindowEnd = databaseNow().plusSeconds(5);
+
+        assertEquals(DATE, work.invoiceDate());
+        assertEquals(performedOn, work.performedOn().orElseThrow());
+        assertEquals(NOW, work.completedAt());
+        assertEquals(NOW, approval.approvedAt());
+        assertEquals(ServiceTicketState.COMPLETED_WITH_PARTS, work.ticket().state());
+        ServiceTicketHistoryEntry completionEvent = work.ticket().history().getLast();
+        assertEquals("COMPLETE_WITH_PARTS", completionEvent.eventType());
+        assertEquals(performedOn, completionEvent.businessDate().orElseThrow());
+        assertEquals(NOW, completionEvent.occurredAt());
+        String completionAuditDescription = "Recorded Service billable work " + work.id()
+                + " for ticket " + work.ticket().reference();
+        Instant auditedAt = jdbc.queryForObject("SELECT occurred_at FROM organization_audit WHERE description = ?"
+                        + " ORDER BY id DESC LIMIT 1", Timestamp.class, completionAuditDescription).toInstant();
+        assertTrue(!auditedAt.isBefore(completionRecordedWindowStart)
+                && !auditedAt.isAfter(completionRecordedWindowEnd));
+        long auditCountAfterCompletion = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        long eventCountAfterCompletion = countForEntity("service_ticket_event");
+        assertEquals(work, ticketLoader.recordCompletionAsOf(ADMIN, entityId, asOfTicketId,
+                completionRequest, performedOn));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.recordCompletionAsOf(ADMIN, entityId,
+                asOfTicketId, completionRequest, performedOn.minusDays(1)));
+        assertEquals(1, countForEntity("service_billable_work"));
+        assertEquals(1, countForEntity("service_part_consumption"));
+        assertEquals(1, issueMovementCount());
+        assertEquals(auditCountAfterCompletion,
+                jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+        assertEquals(eventCountAfterCompletion, countForEntity("service_ticket_event"));
+    }
+
+    /** SRV-LOADER-05: migrated or nullable legacy business dates remain unknown through public read records. */
+    @Test
+    void exposesLegacyMissingBusinessDatesAsUnknown() {
+        jdbc.update("UPDATE service_ticket_event SET business_date = NULL"
+                        + " WHERE entity_id = ? AND ticket_id = ? AND event_number = 1", entityId, ticketId);
+        assertTrue(tickets.ticket(ADMIN, entityId, ticketId).history().getFirst().businessDate().isEmpty());
+        tickets.transition(ADMIN, entityId, ticketId,
+                transition("legacy-null-date-start", ServiceTicketCommand.START_WORK, "Start work"));
+
+        ServiceChargeAuthorization approval = authorizations.authorize(ADMIN, entityId, ticketId,
+                authorizationRequest("legacy-work-date", "WORK_AUTHORIZATION", 1, List.of(laborLine(1, "80.00"))));
+        ServiceBillableWorkRequest request = workRequest("legacy-work-date", approval.id(), List.of(
+                new ServiceBillableWorkRequest.Line(1, 1, new BigDecimal("1.25"), null, null)));
+        ServiceBillableWork work = billableWork.recordCompletion(ADMIN, entityId, ticketId, request);
+        assertEquals(DATE, work.performedOn().orElseThrow());
+        jdbc.update("UPDATE service_billable_work SET performed_on = NULL WHERE entity_id = ? AND id = ?",
+                entityId, work.id());
+        assertTrue(billableWork.billableWork(ADMIN, entityId, work.id()).performedOn().isEmpty());
+    }
+
+    /** SRV-LOADER-04: every loader write checks ADMIN and entity access before business side effects. */
+    @Test
+    void deniesViewerAndForeignEntityLoaderWritesWithoutSideEffects() {
+        ServiceTicket ticket = tickets.ticket(ADMIN, entityId, ticketId);
+        ServiceTicketOpenRequest openRequest = ticketOpenRequest(stableKey("loader-denied-open"), ticket.assetId(),
+                ZoneId.of("UTC"));
+        ServiceTicketTransitionRequest transitionRequest = transition("loader-denied-transition",
+                ServiceTicketCommand.START_WORK, "Denied transition");
+        ServiceTicketWorkNoteRequest noteRequest = new ServiceTicketWorkNoteRequest(
+                stableKey("loader-denied-note"), "Denied note");
+        ServicePartConsumptionRequest consumptionRequest = request("loader-denied-parts",
+                List.of(part(bulkSkuId, "1", null, List.of())));
+        ServiceBillableWorkRequest workRequest = workRequest("loader-denied-work", Long.MAX_VALUE,
+                List.of(new ServiceBillableWorkRequest.Line(1, 1, BigDecimal.ONE, null, null)));
+
+        long ticketCount = countForEntity("service_ticket");
+        long eventCount = countForEntity("service_ticket_event");
+        long partCount = countForEntity("service_part_consumption");
+        long workCount = countForEntity("service_billable_work");
+        long auditCount = jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class);
+        long movementCount = issueMovementCount();
+
+        assertThrows(SecurityException.class,
+                () -> ticketLoader.openTicketAsOf(VIEWER, entityId, openRequest, DATE));
+        assertThrows(SecurityException.class, () -> ticketLoader.transitionAsOf(VIEWER, entityId, ticketId,
+                transitionRequest, DATE));
+        assertThrows(SecurityException.class, () -> ticketLoader.addWorkNoteAsOf(VIEWER, entityId, ticketId,
+                noteRequest, DATE));
+        assertThrows(SecurityException.class,
+                () -> ticketLoader.consumePartsAsOf(VIEWER, entityId, ticketId, consumptionRequest));
+        assertThrows(SecurityException.class, () -> ticketLoader.recordCompletionAsOf(VIEWER, entityId, ticketId,
+                workRequest, DATE));
+
+        long foreignEntityId = entityId + 999;
+        assertThrows(IllegalArgumentException.class,
+                () -> ticketLoader.openTicketAsOf(ADMIN, foreignEntityId, openRequest, DATE));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.transitionAsOf(ADMIN, foreignEntityId,
+                ticketId, transitionRequest, DATE));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.addWorkNoteAsOf(ADMIN, foreignEntityId,
+                ticketId, noteRequest, DATE));
+        assertThrows(IllegalArgumentException.class,
+                () -> ticketLoader.consumePartsAsOf(ADMIN, foreignEntityId, ticketId, consumptionRequest));
+        assertThrows(IllegalArgumentException.class, () -> ticketLoader.recordCompletionAsOf(ADMIN,
+                foreignEntityId, ticketId, workRequest, DATE));
+
+        assertEquals(ticketCount, countForEntity("service_ticket"));
+        assertEquals(eventCount, countForEntity("service_ticket_event"));
+        assertEquals(partCount, countForEntity("service_part_consumption"));
+        assertEquals(workCount, countForEntity("service_billable_work"));
+        assertEquals(auditCount, jdbc.queryForObject("SELECT COUNT(*) FROM organization_audit", Long.class));
+        assertEquals(movementCount, issueMovementCount());
     }
 
     /** SVP-08: a file-backed Service link and Inventory movement remain readable after database shutdown. */
@@ -594,7 +855,21 @@ class ServicePartConsumptionServiceTest {
 
     private long createTicket() {
         long assetId = 70_000L + RUN.get();
-        String serial = "EQUIPMENT-" + suffix;
+        insertInstalledAsset(assetId, "asset-parts-" + suffix, "EQUIPMENT-" + suffix);
+        return tickets.openTicket(ADMIN, entityId,
+                ticketOpenRequest("ticket-" + suffix, assetId, ZoneId.of("UTC"))).id();
+    }
+
+    private long createTicketAsOf(LocalDate openedOn, ZoneId zone) {
+        int sequence = ++nextAssetSequence;
+        long assetId = 70_000L + RUN.get() * 100L + sequence;
+        insertInstalledAsset(assetId, "asset-parts-as-of-" + suffix + "-" + sequence,
+                "EQUIPMENT-AS-OF-" + suffix + "-" + sequence);
+        return ticketLoader.openTicketAsOf(ADMIN, entityId,
+                ticketOpenRequest(stableKey("ticket-as-of-" + sequence), assetId, zone), openedOn).id();
+    }
+
+    private void insertInstalledAsset(long assetId, String requestKey, String serial) {
         LocalDate coverageStarts = LocalDate.of(2029, 1, 1);
         LocalDate coverageEnds = LocalDate.of(2031, 1, 1);
         jdbc.update("INSERT INTO service_installed_asset (entity_id, id, request_key, customer_account_id, "
@@ -603,7 +878,7 @@ class ServicePartConsumptionServiceTest {
                         + "source_shipment_reference, coverage_starts_on, coverage_ends_on_inclusive, "
                         + "warranty_evidence_reference, registered_by, registered_at) "
                         + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                entityId, assetId, "asset-parts-" + suffix, customerAccountId, "CUST-" + suffix, "Service customer",
+                entityId, assetId, requestKey, customerAccountId, "CUST-" + suffix, "Service customer",
                 equipmentSkuId, "SERVICE-EQUIPMENT-" + suffix, "Service equipment", serial,
                 1000L + RUN.get(), "SO-PARTS-" + suffix, 2000L + RUN.get(), "SHIP-PARTS-" + suffix,
                 Date.valueOf(coverageStarts), Date.valueOf(coverageEnds), "WARRANTY-PARTS-" + suffix,
@@ -612,12 +887,15 @@ class ServicePartConsumptionServiceTest {
                         + "(entity_id, asset_id, event_number, event_type, detail, actor_id, occurred_at) "
                         + "VALUES (?, ?, 1, 'REGISTERED', 'Service test fixture', ?, ?)",
                 entityId, assetId, ADMIN.id(), NOW.toString());
+    }
+
+    private ServiceTicketOpenRequest ticketOpenRequest(String requestKey, long assetId, ZoneId zone) {
         Set<DayOfWeek> weekdays = Set.of(DayOfWeek.MONDAY, DayOfWeek.TUESDAY, DayOfWeek.WEDNESDAY,
                 DayOfWeek.THURSDAY, DayOfWeek.FRIDAY);
-        return tickets.openTicket(ADMIN, entityId, new ServiceTicketOpenRequest("ticket-" + suffix, assetId,
+        return new ServiceTicketOpenRequest(requestKey, assetId,
                 "MECHANICAL_FAILURE", "Service ticket for parts tests", new ServiceSlaPolicy(Duration.ofHours(8)),
-                new BusinessHoursCalendar(ZoneId.of("UTC"), weekdays, LocalTime.of(9, 0),
-                        LocalTime.of(17, 0), Set.of()), "SLA-PARTS-" + suffix)).id();
+                new BusinessHoursCalendar(zone, weekdays, LocalTime.of(9, 0),
+                        LocalTime.of(17, 0), Set.of()), "SLA-PARTS-" + suffix);
     }
 
     private ServicePartConsumptionRequest request(String key, List<ServicePartLineRequest> lines) {
@@ -685,12 +963,18 @@ class ServicePartConsumptionServiceTest {
 
     private void receive(long skuId, String quantity, String unitCost, String lotCode, LocalDate expiresOn,
                          List<String> serials) {
+        receiveAtDate(skuId, quantity, unitCost, lotCode, expiresOn, serials, DATE);
+    }
+
+    private void receiveAtDate(long skuId, String quantity, String unitCost, String lotCode, LocalDate expiresOn,
+                               List<String> serials, LocalDate receivedOn) {
         String reference = "RCV-" + suffix + "-" + ++nextReceiptNumber;
-        long receiptId = inventory.createReceipt(ADMIN, entityId, reference, binId, DATE,
+        long receiptId = inventory.createReceipt(ADMIN, entityId, reference, binId, receivedOn,
                 "Service parts fixture", List.of(new StockItemRequest(skuId, new BigDecimal(quantity), "EA",
                         new BigDecimal(unitCost), lotCode, expiresOn, serials, "Opening parts stock")));
         inventory.postReceipt(ADMIN, entityId, receiptId);
     }
+
 
     private BigDecimal onHand(long skuId) {
         return inventory.searchStock(ADMIN, entityId, "", warehouseId, binId, 0, 100).entries().stream()
@@ -710,6 +994,10 @@ class ServicePartConsumptionServiceTest {
 
     private long countForEntity(String table) {
         return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE entity_id = ?", Long.class, entityId);
+    }
+
+    private Instant databaseNow() {
+        return jdbc.queryForObject("SELECT CURRENT_TIMESTAMP", Timestamp.class).toInstant();
     }
 
 
