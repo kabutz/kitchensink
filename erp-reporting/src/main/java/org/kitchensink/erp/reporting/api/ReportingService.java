@@ -101,6 +101,22 @@ public interface ReportingService {
     WorkforceUtilizationDetailPage workforceUtilizationEmployeePage(Actor actor, long entityId,
             LocalDate startsOn, LocalDate endsOn, int page, int size);
 
+    /** Reports aggregate-only open-ticket SLA exposure at one captured measurement instant.
+     * The inclusive local-date range selects ticket openings using the entity's current zone; Service evaluates
+     * the active-ticket population against each ticket's saved calendar and SLA policy. No ticket details or
+     * currency amounts are included.
+     *
+     * @param actor administrator requesting the entity-wide report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first local opening date
+     * @param endsOn inclusive final local opening date, not after the entity-local report date
+     * @return counts, rate state, zone, measurement instant and Service source snapshot time
+     * @throws IllegalArgumentException for an invalid entity/date range or inconsistent Service result
+     * @throws IllegalStateException if the Service source read is missing or internally inconsistent
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    ServiceSlaExposureReport serviceSlaExposure(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
+
     /**
      * Reports whole-cohort accepted-quote conversion, with one bounded page of quote details. Date bounds are
      * inclusive UTC calendar dates. The denominator includes only quotes whose 30 elapsed-day observation window

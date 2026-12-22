@@ -18,6 +18,7 @@ import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.web.ReportingController;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -36,14 +37,17 @@ public class ReportingAutoConfiguration {
      * @param workforce entity-wide utilization source and employee detail pages
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
+     * @param serviceTickets Service-owned aggregate SLA source
      * @param clock report generation clock
      * @return the public Reporting service contract
      */
     @Bean
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
             RiskService risk, ProjectsService projects, WorkforceService workforce,
-            QuotationService quotations, SalesService sales, @Qualifier("reportingClock") Clock clock) {
-        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, quotations, sales, clock);
+            QuotationService quotations, SalesService sales, ServiceTicketService serviceTickets,
+            @Qualifier("reportingClock") Clock clock) {
+        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, serviceTickets,
+                quotations, sales, clock);
     }
 
     /** Supplies a UTC clock for quote-report snapshot generation.
@@ -65,7 +69,7 @@ public class ReportingAutoConfiguration {
                 2, "Reports", "/reporting/project-margin", "reports",
                 List.of("/reporting/project-margin", "/reporting/financial-dashboard",
                         "/reporting/inventory-aging", "/reporting/overdue-balances",
-                        "/reporting/workforce-utilization"),
+                        "/reporting/workforce-utilization", "/reporting/service-sla"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }

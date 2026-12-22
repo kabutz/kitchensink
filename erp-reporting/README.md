@@ -81,7 +81,7 @@ never accepted from the request.
 Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
 internal service and route configuration through the module's auto-configuration
 metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
-Projects, and Workforce; Inventory remains private behind Risk's public API.
+Projects, Workforce and Service; Inventory remains private behind Risk's public API.
 Workforce owns utilization source totals and employee pages; Reporting derives
 and renders API DTOs without querying Workforce tables. No migration is required.
 
@@ -112,6 +112,30 @@ tables or migrations and reads no Receivables or Payables internals.
 `GET /reporting/overdue-balances/print` renders a print-friendly view. All use
 the optional `asOf` date; no entity ID is accepted from a request.
 No DSO/DPO cash-conversion metrics or collections actions are included.
+
+## Service SLA exposure
+
+`ReportingService.serviceSlaExposure` delegates the active-ticket population and
+saved-calendar/SLA evaluation to `ServiceTicketService.slaBacklog`. It converts
+the inclusive local opening-date range through the selected entity's current
+time zone to a half-open instant interval, captures one `generatedAt` measurement
+instant, and preserves Service's source snapshot time. `breachRatePercent` is
+`breached / eligible * 100`, rounded to two decimals with `HALF_UP`; a zero
+denominator returns a null rate and `NO_ELIGIBLE_TICKETS`. The aggregate contains
+no ticket/customer details, currency values, response-time compliance, or
+resolution-time compliance, and Reporting reads no Service tables.
+
+`GET /reporting/service-sla` provides an administrator-only date form and
+aggregate summary; `GET /reporting/service-sla/print` renders the same summary,
+and `GET /reporting/service-sla.csv` exports one formula-safe aggregate row. No
+entity identifier is accepted from the request and no migration is required.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-SLA-01` | Convert DST-boundary local dates to the exact half-open instant interval and use one measurement instant. | `ReportingServiceSlaTest.convertsInclusiveLocalDatesAndKeepsAllRepresentationsAligned` |
+| `REPORT-SLA-02` | Preserve Service counts/snapshot time, calculate the rounded rate, and represent zero eligible tickets without a rate. | `ReportingServiceSlaTest.convertsInclusiveLocalDatesAndKeepsAllRepresentationsAligned`; `reportsEmptyCohortAndRejectsUnauthorizedOrFutureDates` |
+| `REPORT-SLA-03` | Require an administrator and reject invalid ranges or mismatched Service snapshots. | `ReportingServiceSlaTest.reportsEmptyCohortAndRejectsUnauthorizedOrFutureDates`; `rejectsMismatchedServiceSnapshotInsteadOfReinterpretingIt` |
+| `REPORT-SLA-04` | Keep HTML, print, and CSV aggregate-only and formula-safe. | `ReportingServiceSlaTest.convertsInclusiveLocalDatesAndKeepsAllRepresentationsAligned` |
 
 ## Workforce utilization
 

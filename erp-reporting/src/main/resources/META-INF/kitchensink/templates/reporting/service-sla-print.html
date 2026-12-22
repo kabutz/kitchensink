@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Service SLA exposure | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/service-sla(startsOn=${serviceSlaReport.startsOn()},endsOn=${serviceSlaReport.endsOn()})}">Back to report</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Open-ticket SLA exposure</h1>
+    <p><strong>Entity:</strong> <span th:text="${serviceSlaReport.entityName()}">Legal entity</span>
+      (<span th:text="${serviceSlaReport.entityCode()}">ENTITY</span>) ·
+      <span th:text="${serviceSlaReport.startsOn()}">start</span> through
+      <span th:text="${serviceSlaReport.endsOn()}">end</span></p>
+    <p>Entity-local zone <span th:text="${serviceSlaReport.timeZone().getId()}">UTC</span> ·
+      generated <time th:text="${serviceSlaReport.generatedAt()}">instant</time> ·
+      Service source snapshot <time th:text="${serviceSlaReport.sourceSnapshotAt()}">instant</time></p>
+    <p>This current-state aggregate is not response-time or resolution-time compliance. No ticket or customer details are included.</p>
+    <p th:if="${serviceSlaReport.status().name() == 'NO_ELIGIBLE_TICKETS'}" role="status">
+      No eligible open tickets were opened in this period; a breach rate is not applicable.
+    </p>
+    <section aria-labelledby="service-sla-summary-title">
+      <h2 id="service-sla-summary-title">Open-ticket summary</h2>
+      <table class="table table-sm">
+        <caption class="visually-hidden">Aggregate open-ticket Service SLA exposure for the inclusive selected period</caption>
+        <thead><tr><th scope="col">Eligible open tickets</th><th scope="col">Breached</th>
+          <th scope="col">Within target</th><th scope="col">Breach rate</th><th scope="col">State</th></tr></thead>
+        <tbody><tr>
+          <td th:text="${serviceSlaReport.eligibleOpenTicketCount()}">0</td>
+          <td th:text="${serviceSlaReport.breachedOpenTicketCount()}">0</td>
+          <td th:text="${serviceSlaReport.withinTargetOpenTicketCount()}">0</td>
+          <td th:if="${serviceSlaReport.breachRatePercent() != null}"
+              th:text="${serviceSlaReport.breachRatePercent().toPlainString() + '%'}">0.00%</td>
+          <td th:if="${serviceSlaReport.breachRatePercent() == null}">—</td>
+          <td th:text="${serviceSlaReport.status().name()}">NO_ELIGIBLE_TICKETS</td>
+        </tr></tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>

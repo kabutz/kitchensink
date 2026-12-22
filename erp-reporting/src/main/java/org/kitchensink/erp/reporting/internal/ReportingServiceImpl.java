@@ -9,6 +9,7 @@ import java.time.DateTimeException;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -27,6 +28,8 @@ import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
+import org.kitchensink.erp.reporting.api.ServiceSlaExposureStatus;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailRow;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
@@ -45,6 +48,8 @@ import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesPage;
 import org.kitchensink.erp.sales.api.SalesQuoteConversionSummary;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.service.api.ServiceSlaBacklogSnapshot;
+import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.workforce.api.WorkforceUtilizationEmployee;
 import org.kitchensink.erp.workforce.api.WorkforceUtilizationEmployeePage;
@@ -79,6 +84,7 @@ public class ReportingServiceImpl implements ReportingService {
     private final RiskService risk;
     private final ProjectsService projects;
     private final WorkforceService workforce;
+    private final ServiceTicketService serviceTickets;
     private final QuotationService quotations;
     private final SalesService sales;
     private final Clock clock;
@@ -89,18 +95,21 @@ public class ReportingServiceImpl implements ReportingService {
      * @param risk inventory aging reports
      * @param projects project searches and cost summaries
      * @param workforce workforce utilization source queries
+     * @param serviceTickets Service-owned SLA population snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
      * @param clock report snapshot generation time
      */
     public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
                                 RiskService risk, ProjectsService projects, WorkforceService workforce,
+                                ServiceTicketService serviceTickets,
                                 QuotationService quotations, SalesService sales, Clock clock) {
         this.platform = platform;
         this.accounting = accounting;
         this.risk = risk;
         this.projects = projects;
         this.workforce = workforce;
+        this.serviceTickets = serviceTickets;
         this.quotations = quotations;
         this.sales = sales;
         this.clock = clock;
@@ -208,6 +217,57 @@ public class ReportingServiceImpl implements ReportingService {
                 .map(ReportingServiceImpl::utilizationDetailRow).toList();
         return new WorkforceUtilizationDetailPage(entityId, startsOn, endsOn, source.timeZone(),
                 source.generatedAt(), page, size, source.hasNext() && page < MAX_DETAIL_PAGE, rows);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public ServiceSlaExposureReport serviceSlaExposure(Actor actor, long entityId,
+            LocalDate startsOn, LocalDate endsOn) {
+        requireServiceSlaAdministrator(actor);
+        if (entityId < 1 || startsOn == null || endsOn == null || endsOn.isBefore(startsOn)) {
+            throw new IllegalArgumentException("Choose a legal entity and an ordered inclusive opening-date range.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        Instant generatedAt = clock.instant();
+        if (endsOn.isAfter(LocalDate.ofInstant(generatedAt, zone))) {
+            throw new IllegalArgumentException("Service SLA report end date cannot be after the entity-local report date.");
+        }
+        Instant openedAtFromInclusive;
+        Instant openedAtBeforeExclusive;
+        try {
+            openedAtFromInclusive = startsOn.atStartOfDay(zone).toInstant();
+            openedAtBeforeExclusive = endsOn.plusDays(1).atStartOfDay(zone).toInstant();
+        } catch (DateTimeException exception) {
+            throw new IllegalArgumentException("Service SLA report dates are outside the supported range.", exception);
+        }
+        ServiceSlaBacklogSnapshot source = serviceTickets.slaBacklog(actor, entityId,
+                openedAtFromInclusive, openedAtBeforeExclusive, generatedAt);
+        if (source == null || source.entityId() != entityId
+                || !source.openedAtFromInclusive().equals(openedAtFromInclusive)
+                || !source.openedAtBeforeExclusive().equals(openedAtBeforeExclusive)
+                || !source.measuredAt().equals(generatedAt)
+                || source.eligibleTicketCount() < 0 || source.breachedTicketCount() < 0
+                || source.breachedTicketCount() > source.eligibleTicketCount()) {
+            throw new IllegalStateException("Service returned an incomplete or out-of-scope SLA population snapshot.");
+        }
+        long eligible = source.eligibleTicketCount();
+        long breached = source.breachedTicketCount();
+        ServiceSlaExposureStatus status = eligible == 0
+                ? ServiceSlaExposureStatus.NO_ELIGIBLE_TICKETS : ServiceSlaExposureStatus.CALCULATED;
+        BigDecimal rate = eligible == 0 ? null
+                : BigDecimal.valueOf(breached).multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(eligible), DISPLAY_PERCENT_SCALE, RoundingMode.HALF_UP);
+        return new ServiceSlaExposureReport(entity.id(), entity.code(), entity.name(), startsOn, endsOn, zone, generatedAt,
+                openedAtFromInclusive, openedAtBeforeExclusive, source.sourceSnapshotAt(), eligible, breached,
+                eligible - breached, rate, status);
     }
 
     /** {@inheritDoc} */
@@ -523,6 +583,12 @@ public class ReportingServiceImpl implements ReportingService {
     private static void requireWorkforceAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Only administrators may view workforce utilization.");
+        }
+    }
+
+    private static void requireServiceSlaAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view entity-wide Service SLA exposure.");
         }
     }
 

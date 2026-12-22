@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.risk.api.RiskService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -30,6 +31,12 @@ class ReportingTestSupportConfiguration {
     @Bean
     RiskService reportingTestRiskService() {
         return mock(RiskService.class);
+    }
+
+    @Bean
+    @Primary
+    ServiceTicketService reportingTestServiceTicketService() {
+        return mock(ServiceTicketService.class);
     }
 
     @Bean
