@@ -4,6 +4,7 @@ package org.kitchensink.erp.sales.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -19,6 +20,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.LongStream;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
@@ -316,6 +318,73 @@ class SalesSubmittedOrderCohortTest {
         assertThrows(IllegalArgumentException.class,
                 () -> sales.searchSubmittedOrderCohort(ADMIN, 1, day, day, generatedAt,
                         firstPage.snapshotToken(), 0, 10));
+    }
+
+    /** Reads immutable origins in stable ID order without changing existing order or cohort reads. */
+    @Test
+    void orderOriginSnapshotsReturnStableOriginAndSubmissionEvidence() {
+        LocalDate day = entityDay();
+        long firstOrderId = createOrder("SOC-ORIGIN-FIRST-" + suffix, BigDecimal.ONE);
+        sales.submitOrder(ADMIN, 1, firstOrderId);
+        Instant firstSubmittedAt = clock.instant();
+        clock.set(firstSubmittedAt.plusSeconds(5));
+        long secondOrderId = createOrder("SOC-ORIGIN-SECOND-" + suffix, BigDecimal.ONE);
+        sales.submitOrder(ADMIN, 1, secondOrderId);
+        Instant secondSubmittedAt = clock.instant();
+        long draftOrderId = createOrder("SOC-ORIGIN-DRAFT-" + suffix, BigDecimal.ONE);
+        jdbc.update("UPDATE sales_order SET channel_origin = 'UNCLASSIFIED' WHERE entity_id = 1 AND id = ?",
+                secondOrderId);
+
+        var snapshots = sales.orderOriginSnapshots(VIEWER, 1,
+                List.of(draftOrderId, secondOrderId, firstOrderId));
+
+        assertEquals(List.of(firstOrderId, secondOrderId, draftOrderId),
+                snapshots.stream().map(snapshot -> snapshot.orderId()).toList());
+        assertEquals(SalesOrderChannelOrigin.DIRECT, snapshots.getFirst().channelOrigin());
+        assertEquals(firstSubmittedAt, snapshots.getFirst().firstSubmittedAt());
+        assertEquals(SalesOrderChannelOrigin.UNCLASSIFIED, snapshots.get(1).channelOrigin());
+        assertEquals(secondSubmittedAt, snapshots.get(1).firstSubmittedAt());
+        assertNull(snapshots.getLast().firstSubmittedAt());
+        assertTrue(sales.orderOriginSnapshots(VIEWER, 1, List.of()).isEmpty());
+        assertEquals("SOC-ORIGIN-FIRST-" + suffix, sales.order(VIEWER, 1, firstOrderId).reference());
+
+        var existingCohort = sales.searchSubmittedOrderCohort(ADMIN, 1, day, day, clock.instant(), null, 0, 10);
+        assertEquals(List.of(SalesOrderChannelOrigin.DIRECT, SalesOrderChannelOrigin.UNCLASSIFIED),
+                existingCohort.entries().stream().map(entry -> entry.channelOrigin()).toList());
+        assertEquals(firstSubmittedAt, existingCohort.entries().getFirst().firstSubmittedAt());
+        assertEquals(secondSubmittedAt, existingCohort.entries().getLast().firstSubmittedAt());
+    }
+
+    /** Omits unknown and other-entity IDs so their existence cannot be inferred from this read. */
+    @Test
+    void orderOriginSnapshotsAreEntityScopedAndOmitUnknownIds() {
+        long orderId = createOrder("SOC-ORIGIN-SCOPE-" + suffix, BigDecimal.ONE);
+        String otherEntityCode = "SOC-ORIGIN-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Origin other entity " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode)).findFirst().orElseThrow().id();
+
+        assertEquals(List.of(orderId), sales.orderOriginSnapshots(VIEWER, 1,
+                List.of(Long.MAX_VALUE, orderId)).stream().map(snapshot -> snapshot.orderId()).toList());
+        assertTrue(sales.orderOriginSnapshots(VIEWER, 1, List.of(Long.MAX_VALUE)).isEmpty());
+        assertTrue(sales.orderOriginSnapshots(VIEWER, otherEntityId, List.of(orderId)).isEmpty());
+    }
+
+    /** Accepts 100 unique IDs and rejects invalid or over-cap batches before querying. */
+    @Test
+    void orderOriginSnapshotsValidateTheBatchLimitAndIdentifiers() {
+        List<Long> maximumBatch = LongStream.range(1_000_000, 1_000_100).boxed().toList();
+        assertTrue(sales.orderOriginSnapshots(VIEWER, 1, maximumBatch).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderOriginSnapshots(VIEWER, 1, LongStream.range(1_000_000, 1_000_101)
+                        .boxed().toList()));
+        assertThrows(IllegalArgumentException.class, () -> sales.orderOriginSnapshots(VIEWER, 1, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderOriginSnapshots(VIEWER, 1, java.util.Arrays.asList(1L, null)));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderOriginSnapshots(VIEWER, 1, List.of(1L, 1L)));
+        assertThrows(IllegalArgumentException.class,
+                () -> sales.orderOriginSnapshots(VIEWER, 1, List.of(0L)));
     }
 
     private long createOrder(String reference, BigDecimal quantity) {
