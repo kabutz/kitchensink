@@ -84,7 +84,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
 
-        assertEquals("loader-engine-v18", run.version());
+        assertEquals("loader-engine-v19", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -97,9 +97,9 @@ class DemoDataMediumProfileTest {
         assertEquals(3, run.payablePayments());
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
-        assertEquals(7_746, run.movements());
+        assertEquals(7_743, run.movements());
         assertEquals(1_506, run.purchaseOrders());
-        assertEquals(26, run.scenarios().size());
+        assertEquals(25, run.scenarios().size());
         assertEquals(4_000, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(18, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_product WHERE name LIKE '%model %'", Integer.class));
@@ -168,9 +168,9 @@ class DemoDataMediumProfileTest {
         assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
-        assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(25, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
-        assertEquals(26, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(25, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 
     private void assertRiskCustomerLookupRequiresLaterPage() {

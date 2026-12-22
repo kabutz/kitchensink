@@ -93,9 +93,12 @@ final class PurchaseHistoryAssertions {
             BigDecimal invoicedReceiptValue = invoicedReceiptValue(actor, entity.id(), seededPurchaseOrderIds, payables);
             BigDecimal shipmentCogsValue = postedShipmentCogs(actor, entity.id(), run.endDate(), inventory);
             assertTrue(shipmentCogsValue.signum() > 0, entity.code() + " has posted shipment COGS");
-            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, invoicedReceiptValue,
-                    shipmentCogsValue, accounting);
             var valuation = inventory.valuation(actor, entity.id(), null);
+            BigDecimal inTransitValue = inTransitValue(actor, entity.id(), inventory);
+            assertTrue(inTransitValue.signum() > 0, entity.code() + " has owned stock in transit");
+            BigDecimal ownedInventoryValue = valuation.totalValue().add(inTransitValue);
+            assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, invoicedReceiptValue,
+                    shipmentCogsValue, ownedInventoryValue, accounting);
             Set<String> stockedCategories = new HashSet<>();
             valuation.rows().stream().filter(row -> row.quantity().signum() > 0)
                     .forEach(row -> stockedCategories.add(catalog.sku(actor, entity.id(), row.skuId()).categoryCode()));
@@ -127,6 +130,7 @@ final class PurchaseHistoryAssertions {
                     + " receipt categories.");
             documents.addAll(documentEvidence(entity, orders, receipts, valuation.rows()));
             documents.add("PURCHASE-LEDGER|" + entity.code() + "|" + purchaseReceiptValue);
+            documents.add("INVENTORY-LEDGER|" + entity.code() + "|" + ownedInventoryValue);
         }
         assertTrue(ratioFailures.isEmpty(), String.join("\n", ratioFailures));
         return new Evidence(documents, ratios);
@@ -208,18 +212,43 @@ final class PurchaseHistoryAssertions {
         }
     }
 
-    /** Reconciles posted purchase receipts and shipment COGS, receipt accruals and the full trial balance.
+    /** Sums dispatched transfer-out movement values that remain owned in transit. */
+    private static BigDecimal inTransitValue(Actor actor, long entityId, InventoryService inventory) {
+        BigDecimal value = BigDecimal.ZERO;
+        for (int page = 0; ; page++) {
+            var transfers = inventory.searchTransfers(actor, entityId, "", "DISPATCHED", page, 100);
+            for (var transfer : transfers.entries()) {
+                var movements = inventory.searchMovements(actor, entityId, transfer.reference() + "-OUT", 0, 100);
+                var matches = movements.entries().stream().filter(movement ->
+                        "TRANSFER_OUT".equals(movement.sourceType())
+                                && Long.toString(transfer.id()).equals(movement.sourceReference())).toList();
+                assertFalse(movements.hasNext(), entityId + " transfer source movement fits one public page");
+                assertEquals(1, matches.size(), entityId + " dispatched transfer has one source movement");
+                var movement = matches.getFirst();
+                assertEquals(transfer.reference() + "-OUT", movement.reference());
+                assertEquals(transfer.transferDate(), movement.movementDate());
+                assertEquals("POSTED", movement.status());
+                value = value.add(movement.lines().stream().map(line -> line.extendedCost())
+                        .reduce(BigDecimal.ZERO, BigDecimal::add));
+            }
+            if (!transfers.hasNext()) return value;
+        }
+    }
+
+    /** Reconciles posted stock value, receipt accruals, shipment COGS and the full trial balance.
      * @param actor administrator reading the entity's accounting data
      * @param entity demo legal entity
      * @param asOf inclusive accounting date
      * @param purchaseReceiptValue posted purchase-receipt source value
      * @param invoicedReceiptValue receipt value relieved by posted supplier invoices
      * @param shipmentCogsValue posted shipment COGS from public Inventory movement snapshots
+     * @param ownedInventoryValue on-hand FIFO value plus dispatched in-transit movement value
      * @param accounting public source of mapped accounts and the trial balance
      */
     private static void assertReceiptLedger(Actor actor, LegalEntity entity, LocalDate asOf,
                                             BigDecimal purchaseReceiptValue, BigDecimal invoicedReceiptValue,
                                             BigDecimal shipmentCogsValue,
+                                            BigDecimal ownedInventoryValue,
                                             AccountingService accounting) {
         long inventoryId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).id();
         long cogsId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.COGS).id();
@@ -234,10 +263,9 @@ final class PurchaseHistoryAssertions {
         BigDecimal postedCogsBalance = cogs.debitBalance().subtract(cogs.creditBalance());
         assertEquals(0, postedCogsBalance.compareTo(shipmentCogsValue), entity.code()
                 + " Inventory movement costs reconcile to posted shipment COGS");
-        BigDecimal expectedInventoryBalance = purchaseReceiptValue.subtract(shipmentCogsValue);
         BigDecimal ledgerInventoryValue = inventory.debitBalance().subtract(inventory.creditBalance());
-        assertEquals(0, ledgerInventoryValue.compareTo(expectedInventoryBalance), entity.code()
-                + " posted purchase receipts less shipment COGS reconcile to the net Inventory account balance");
+        assertEquals(0, ledgerInventoryValue.compareTo(ownedInventoryValue), entity.code()
+                + " on-hand plus in-transit Inventory value reconciles to the net Inventory account balance");
         BigDecimal outstandingReceiptAccrual = purchaseReceiptValue.subtract(invoicedReceiptValue);
         assertEquals(0, accrual.creditBalance().subtract(accrual.debitBalance()).compareTo(outstandingReceiptAccrual),
                 entity.code() + " uninvoiced purchase receipts reconcile to receipt-accrual credit balance");

@@ -20,7 +20,7 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 48 Sales orders, 37
 Receivables invoices/payments, 3 posted supplier invoices and 3 supplier payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 26 scenarios, rejection without the
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 25 scenarios, rejection without the
 property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -49,7 +49,7 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,602 | 7,746 |
+| Physical inventory movement rows | 1,599 | 7,743 |
 | Purchase orders (all statuses) | 306 | 1,506 |
 | Sales orders (all statuses) | 1,503 | 7,503 |
 | Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
@@ -61,13 +61,13 @@ The first usable spec 25 slice includes:
 | Opening cash/equity accounts | 6 | 6 |
 | Sales receivables/VAT/revenue accounts | 9 | 9 |
 | Payables control/input VAT/variance accounts | 9 | 9 |
-| Opening-balance journals | 3 | 3 |
+| Cash/equity opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 26 | 26 |
+| Discoverable guided scenarios | 25 | 25 |
 
 | Profile | Entity | Sales orders | Posted Sales invoices | Allocated payments |
 | --- | --- | ---: | ---: | ---: |
@@ -144,8 +144,9 @@ payment proposals and Workflow's executable Treasury batch; simulated statement 
 matched to those payments. AP aging, the AP control account, the statement and Cash ledger
 reconcile; purchase-receipt Inventory/accrual remains matched. The six approval expense
 invoices remain pending and unposted. B2B and Retail shipments post movement-line COGS
-through Workflow, so cost of sales appears in profit. Opening and Sales stock receipts
-remain physical-only, so total stock does not fully reconcile to its ledger account.
+through Workflow, so cost of sales appears in profit. Each opening and Sales stock receipt
+also has a dated, idempotent Inventory opening balance; on-hand plus dispatched in-transit
+value reconciles to the Inventory account.
 No assets, subscriptions, production orders or service tickets are seeded. This is not
 completion of spec 25.
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
@@ -161,7 +162,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v18` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v19` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
@@ -177,23 +178,25 @@ balanced, idempotent `OPENING` journal per entity on the first history date. Eac
 100,000.00 in that entity's functional currency and uses
 `AccountingService.postOpeningBalances`. This is a general-ledger opening only,
 for physical cash-in-hand rather than a Treasury bank account or business
-transaction. The Inventory and receipt-accrual accounts have no opening balance; no
-receivable, payable or stock balance is fabricated in this part, and it asserts no bank
-balance.
+transaction. The same part posts each of the 20 posted opening-stock receipts
+separately to Inventory and opening equity, using the public Inventory movement
+value and the original receipt date. B2B/Retail stock receipts use the same
+per-receipt opening operation; no receivable, payable or bank balance is fabricated.
 
 ## Physical and purchasing examples
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
-five reserved sink units, four valve cartridges in transit, a partial FIFO issue,
-an open count and an unstocked reorder shortage. Twenty-six named scenarios link real
+five reserved sink units, four valve cartridges in transit, an open count and an
+unstocked reorder shortage. Twenty-five named scenarios link real
 records, including both quotation states, a Sales draft, a credit-held Sales order,
 a planned customer project, and the fictional employee directory. Their initial-state
 text does not claim that later operator changes are reflected. Follow the scenario's
 entity context before opening the link.
 
-At the end of the master-data part, per entity opening layer value is 673.00. Issue 3 seal kits at 14 = 42.00;
-transfer 4 valve cartridges at 13 = 52.00. Remaining on-hand value = 579.00,
-with 52.00 in transit. Reserved sink stock is 20 on hand / 5 reserved / 15 available.
+At the end of the master-data part, per entity opening layer value is 673.00.
+Four valve cartridges at 13 = 52.00 are in transit; 621.00 remains on hand.
+Together the on-hand and in-transit values equal the Inventory ledger balance.
+Reserved sink stock is 20 on hand / 5 reserved / 15 available.
 The PO has 10 ordered at 40, 4 purchasing-received, 6 outstanding. Its receipt does
 not also receive stock. The separate opening-balance entry is not derived from
 these stock or PO examples. B2B shipments consume separately received trade SKUs;
@@ -201,8 +204,9 @@ Retail receives planned B2C stock and fulfills dated web orders. Purchase histor
 adds Workflow-posted purchase receipts across six categories without changing the
 reserved sink, transfer valve or FIFO seal-kit examples. Sales invoices and payments post
 through Receivables; supplier invoices and payments clear a selected share of those
-receipt accruals through Payables and Treasury. Shipment COGS posts through Workflow,
-while opening and Sales stock receipts remain physical-only.
+receipt accruals through Payables and Treasury. Shipment COGS posts through Workflow;
+opening and supplemental Sales stock receipts each post a separate Inventory opening
+balance from their own movement value and receipt date.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

@@ -56,22 +56,25 @@ The part creates `1000 Cash in hand`, `1200 Inventory`, `2300 Receipt accrual` a
 Workflow postings, then calls `AccountingService.postOpeningBalances` once per
 entity for 100,000.00 in the entity's functional currency, dated on the first day
 of history. This balanced `OPENING` source is idempotent and contributes no revenue
-or expense. It is a ledger-only cash-in-hand opening, not a Treasury bank account,
-transaction, stock-cost, receivable or payable posting; it asserts no bank balance.
-Purchase-history receipts later post their receipt-time Inventory value against
-receipt accrual. Opening and sales-stock receipts remain physical-only; shipment
-movement lines reduce mapped Inventory through COGS journals, but those physical
-receipts are not capitalized, so total on-hand stock does not reconcile to the
-Inventory account.
+or expense. It is a ledger-only cash-in-hand opening, not a Treasury bank account
+or transaction; it asserts no bank balance. The same part posts each of its 20
+posted Inventory opening receipts separately to Inventory and opening equity using
+the public movement value and original receipt date. B2B and Retail supplemental
+stock receipts use the same date-matched opening-balance operation. Purchase-history
+receipts later post their receipt-time Inventory value against receipt accrual.
+Shipment movement lines reduce mapped Inventory through Workflow COGS journals;
+on-hand FIFO value plus dispatched in-transit value reconciles to the Inventory
+account.
 
 `B2BSalesHistoryPart` runs at orders 300–301 for Manufacturing and Wholesale only.
 It uses existing approved B2B customers (excluding the separate master-data held
 customer), the active `DEMO-TRADE` book and public CRM, Inventory, Sales,
 Fulfillment, Workflow, Receivables and Accounting operations.
 It receives planned quantities for up to twelve new active bulk trade SKUs into
-the main warehouse, creates the profile's B2B Sales-order allocation, fulfills
-completed orders and posts one Receivables invoice per completed shipment. Loadable
-Small/Medium runs leave posted balances in all five standard AR aging buckets, with
+the main warehouse, posts each supplemental receipt's Inventory value to opening
+equity through `DemoOpeningStockPosting`, creates the profile's B2B Sales-order
+allocation, fulfills completed orders and posts one Receivables invoice per
+completed shipment. Loadable Small/Medium runs leave posted balances in all five standard AR aging buckets, with
 20% of open receivables overdue. Tiny pays its invoices in full for the normal-build
 determinism fixture. Workflow confirms each shipment and posts `SHIPMENT_COGS` for
 every nonzero inventory-movement line, using its physical stock-value change and the
@@ -87,8 +90,8 @@ history months, includes weekend dates and gives December a visible pre-Christma
 peak. It posts one Receivables invoice per completed shipment, reconciles the
 subledger to account `1100`, and leaves loadable Small/Medium profiles with
 balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
-Stock receipts cover planned Retail demand and a three-month reserve; these physical
-receipts remain physical-only. Retail shipment costs are posted through the same
+Stock receipts cover planned Retail demand and a three-month reserve; each receipt
+has a separate dated Inventory opening balance. Retail shipment costs are posted through the same
 Workflow movement-line COGS path as B2B. Supplier invoices are recorded later only
 for posted purchase-history receipts.
 
@@ -137,21 +140,24 @@ are additional to the profile's purchase-history target and are included in tota
 | Executed supplier payments | 3 | 3 | 3 |
 | Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
 | Purchase orders (all statuses) | 15 | 306 | 1,506 |
-| Physical inventory movement rows | 109 | 1,602 | 7,746 |
+| Physical inventory movement rows | 106 | 1,599 | 7,743 |
 
 Small/Medium customer-payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; the recipe is deterministic for
 each end date. Supplier invoices are deterministic per receipt, with half paid
-through one or more batch payments per company. Recipe `loader-engine-v18` adds
-Workflow-posted shipment COGS to the receipt-matched supplier invoices and
+through one or more batch payments per company. Recipe `loader-engine-v19` adds
+dated opening balances for demo stock receipts and Workflow-posted shipment COGS to the receipt-matched supplier invoices and
 Treasury-reconciled payments; earlier recipe rows are not upgraded in place. Use a
 fresh database for the current recipe.
 
 ## Determinism
 
-`DemoLoadContext.random(partKey)` returns a `SplittableRandom` seeded from version, size,
-end date and part key. Parts must not read the wall clock; they use `endDate` and the
-controlled `Clock`.
+`DemoLoadContext.random(partKey)` returns a `SplittableRandom` seeded from a stable
+content-seed version, size, end date and part key. A loader-recipe version bump for
+accounting or persistence changes does not reshuffle otherwise unchanged fictional
+content; the content-seed version changes only when an approved data-content change
+intentionally alters those deterministic streams. Parts must not read the wall clock;
+they use `endDate` and the controlled `Clock`.
 
 ## Measured load time
 

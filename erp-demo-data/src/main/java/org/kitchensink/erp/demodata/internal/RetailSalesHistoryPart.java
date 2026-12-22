@@ -141,8 +141,9 @@ public final class RetailSalesHistoryPart implements DemoPart {
         List<PlannedOrder> orders = planOrders(orderCount, months, context.historyStartsOn(), context.endDate(),
                 buyers, products, context.random(key() + ":sales-history"));
         InventoryBin bin = mainBin(actor, entity.id());
-        int movementCount = postOpeningStock(actor, entity.id(), bin.id(), products, orders,
+        int openingStockJournals = postOpeningStock(actor, entity.id(), bin.id(), products, orders,
                 context.historyStartsOn(), months.size());
+        int movementCount = openingStockJournals;
 
         List<InvoiceRecord> invoices = new ArrayList<>(orders.size());
         for (PlannedOrder order : orders) {
@@ -169,7 +170,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
         int paymentCount = postCustomerPayments(actor, entity.id(), invoices, openBalances, context.endDate(),
                 entity.currency());
         return new DemoCounts(0, 0, 0, 0, 0, 0, movementCount, 0,
-                orders.size(), invoices.size(), paymentCount, 0);
+                orders.size(), invoices.size(), paymentCount, openingStockJournals);
     }
 
     private PricingPriceBook retailBook(Actor actor, long entityId) {
@@ -379,8 +380,9 @@ public final class RetailSalesHistoryPart implements DemoPart {
         }
         if (receiptLines.isEmpty()) return 0;
         long receipt = inventory.createReceipt(actor, entityId, "RETAIL-HISTORY-STOCK", binId, startsOn,
-                "Physical-only Retail B2C history stock", receiptLines);
+                "Retail B2C opening stock receipt", receiptLines);
         inventory.postReceipt(actor, entityId, receipt);
+        DemoOpeningStockPosting.post(actor, entityId, receipt, inventory, accounting, platform);
         return 1;
     }
 
