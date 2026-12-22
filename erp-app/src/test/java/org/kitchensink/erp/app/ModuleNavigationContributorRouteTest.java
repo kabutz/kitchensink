@@ -103,7 +103,8 @@ class ModuleNavigationContributorRouteTest {
             "quotations/proposal.html", "receivables/invoice-print.html",
             "reporting/project-margin-print.html", "reporting/financial-dashboard-print.html",
             "reporting/inventory-aging-print.html", "reporting/overdue-balances-print.html",
-            "reporting/workforce-utilization-print.html");
+            "reporting/workforce-utilization-print.html", "reporting/service-sla-print.html",
+            "reporting/procurement-spend-print.html");
     private static final Set<String> PARTIAL_TEMPLATES = Set.of("fulfillment/stock-effects.html");
     private static final Set<String> TEST_ONLY_TEMPLATES = Set.of("app/ui-component-rendering-test.html");
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
@@ -601,6 +602,8 @@ class ModuleNavigationContributorRouteTest {
                 "ReportingController#printFinancialDashboard",
                 "ReportingController#printInventoryAging",
                 "ReportingController#printOverdueBalances",
+                "ReportingController#printProcurementSpend",
+                "ReportingController#printServiceSlaExposure",
                 "ReportingController#printWorkforceUtilization",
                 "ReceivablesController#printInvoice",
                 "QuotationController#proposal");

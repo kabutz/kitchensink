@@ -12,17 +12,28 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.payables.api.PayablesPage;
+import org.kitchensink.erp.payables.api.PayablesService;
+import org.kitchensink.erp.payables.api.PurchaseOrderSpendAggregate;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.procurement.api.PurchasePipelineLine;
+import org.kitchensink.erp.procurement.api.PurchaseReceiptSummary;
 import org.kitchensink.erp.projects.api.Project;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginRow;
+import org.kitchensink.erp.reporting.api.ProcurementSpendCurrencyTotal;
+import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
@@ -68,6 +79,9 @@ public class ReportingServiceImpl implements ReportingService {
             + "shift attendance or payroll, and later reversals or cancellations can change a rerun.";
     private static final int MAX_DETAIL_PAGE = 1000;
     private static final int MAX_DETAIL_SIZE = 100;
+    private static final int PROCUREMENT_SPEND_SOURCE_PAGE_SIZE = 100;
+    private static final long MAX_PROCUREMENT_SPEND_SOURCE_GROUPS = (long) (MAX_DETAIL_PAGE + 1)
+            * PROCUREMENT_SPEND_SOURCE_PAGE_SIZE;
     private static final int QUOTE_SOURCE_PAGE_SIZE = 100;
     private static final long MAX_QUOTE_COHORT_SIZE = (long) (MAX_DETAIL_PAGE + 1) * QUOTE_SOURCE_PAGE_SIZE;
     private static final Duration QUOTE_OBSERVATION_WINDOW = Duration.ofDays(30);
@@ -87,6 +101,8 @@ public class ReportingServiceImpl implements ReportingService {
     private final ServiceTicketService serviceTickets;
     private final QuotationService quotations;
     private final SalesService sales;
+    private final ProcurementService procurement;
+    private final PayablesService payables;
     private final Clock clock;
 
     /** Creates the service from the public owning-module contracts.
@@ -98,12 +114,15 @@ public class ReportingServiceImpl implements ReportingService {
      * @param serviceTickets Service-owned SLA population snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
+     * @param procurement current pipeline and historical receipt evidence
+     * @param payables posted PO invoice and credit aggregates
      * @param clock report snapshot generation time
      */
     public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
                                 RiskService risk, ProjectsService projects, WorkforceService workforce,
                                 ServiceTicketService serviceTickets,
-                                QuotationService quotations, SalesService sales, Clock clock) {
+                                QuotationService quotations, SalesService sales,
+                                ProcurementService procurement, PayablesService payables, Clock clock) {
         this.platform = platform;
         this.accounting = accounting;
         this.risk = risk;
@@ -112,6 +131,8 @@ public class ReportingServiceImpl implements ReportingService {
         this.serviceTickets = serviceTickets;
         this.quotations = quotations;
         this.sales = sales;
+        this.procurement = procurement;
+        this.payables = payables;
         this.clock = clock;
     }
 
@@ -268,6 +289,212 @@ public class ReportingServiceImpl implements ReportingService {
         return new ServiceSlaExposureReport(entity.id(), entity.code(), entity.name(), startsOn, endsOn, zone, generatedAt,
                 openedAtFromInclusive, openedAtBeforeExclusive, source.sourceSnapshotAt(), eligible, breached,
                 eligible - breached, rate, status);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public ProcurementSpendReport procurementSpend(Actor actor, long entityId,
+            LocalDate fromDate, LocalDate toDate, int page) {
+        requireProcurementSpendAdministrator(actor);
+        if (entityId < 1 || fromDate == null || toDate == null || fromDate.isAfter(toDate)
+                || page < 0 || page > MAX_DETAIL_PAGE) {
+            throw new IllegalArgumentException("Choose a legal entity, ordered inclusive dates, and a page from 0 to 1000.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        Instant generatedAt = clock.instant();
+        SpendRead spend = postedPurchaseOrderSpend(actor, entityId, entity.currency(), fromDate, toDate, page);
+        List<PurchasePipelineLine> pipeline = List.of();
+        boolean pipelineAvailable = false;
+        try {
+            List<PurchasePipelineLine> sourcePipeline = procurement.purchasePipeline(actor, entityId);
+            if (sourcePipeline != null && sourcePipeline.stream().noneMatch(java.util.Objects::isNull)) {
+                Set<String> pipelineCurrencies = new HashSet<>();
+                boolean validPipeline = true;
+                for (PurchasePipelineLine line : sourcePipeline) {
+                    if (line.currency() == null || !line.currency().matches("[A-Z]{3}") || line.orderCount() < 0
+                            || line.remainingNet() == null || line.remainingNet().signum() < 0
+                            || !pipelineCurrencies.add(line.currency())) {
+                        validPipeline = false;
+                        break;
+                    }
+                }
+                if (validPipeline) {
+                    pipeline = sourcePipeline;
+                    pipelineAvailable = true;
+                }
+            }
+        } catch (RuntimeException ignored) {
+            pipeline = List.of();
+        }
+        PurchaseReceiptSummary receipts = null;
+        try {
+            PurchaseReceiptSummary sourceReceipts = procurement.purchaseReceiptSummary(actor, entityId, fromDate, toDate);
+            if (sourceReceipts != null && sourceReceipts.entityId() == entityId
+                    && fromDate.equals(sourceReceipts.fromDate()) && toDate.equals(sourceReceipts.toDate())) {
+                receipts = sourceReceipts;
+            }
+        } catch (RuntimeException ignored) {
+            receipts = null;
+        }
+        return new ProcurementSpendReport(entity, fromDate, toDate, zone, generatedAt, page,
+                MAX_DETAIL_SIZE, spend.groupCount(), spend.hasNext(), spend.pageGroups(), spend.currencyTotals(),
+                pipelineAvailable, pipeline, receipts, PROCUREMENT_SPEND_LIMITATION_NOTE);
+    }
+
+    private static final String PROCUREMENT_SPEND_LIMITATION_NOTE = "Posted PO invoice and credit document-date "
+            + "net amounts are a Payables subledger measure, not a ledger-reconciled total. Current open PO "
+            + "commitments and receipt-time source values are separate lifecycle evidence and are not added to spend. "
+            + "Payments, non-PO expenses, tax, gross amounts, and FX conversion are excluded.";
+
+    private record SpendRead(long groupCount, boolean hasNext, List<PurchaseOrderSpendAggregate> pageGroups,
+                             List<ProcurementSpendCurrencyTotal> currencyTotals) {}
+
+    private record SpendGroupKey(long supplierId, String supplierReference, String supplierName,
+                                 long purchaseOrderId, String purchaseOrderReference, String currency) {}
+
+    private static final Comparator<PurchaseOrderSpendAggregate> PROCUREMENT_SPEND_GROUP_ORDER =
+            Comparator.comparing(PurchaseOrderSpendAggregate::supplierName)
+                    .thenComparing(group -> group.supplierReference() == null ? "" : group.supplierReference())
+                    .thenComparing(PurchaseOrderSpendAggregate::purchaseOrderReference)
+                    .thenComparing(PurchaseOrderSpendAggregate::currency)
+                    .thenComparingLong(PurchaseOrderSpendAggregate::supplierId)
+                    .thenComparingLong(group -> group.purchaseOrderId());
+
+    private SpendRead postedPurchaseOrderSpend(Actor actor, long entityId, String functionalCurrency, LocalDate fromDate,
+            LocalDate toDate, int requestedPage) {
+        List<PurchaseOrderSpendAggregate> allGroups = new ArrayList<>();
+        Map<String, SpendCurrencyAccumulator> totalsByCurrency = new TreeMap<>();
+        Set<SpendGroupKey> uniqueGroups = new HashSet<>();
+        totalsByCurrency.put(functionalCurrency, new SpendCurrencyAccumulator());
+
+        PayablesPage<PurchaseOrderSpendAggregate> firstPage = payables.searchPostedPurchaseOrderSpend(
+                actor, entityId, fromDate, toDate, 0, PROCUREMENT_SPEND_SOURCE_PAGE_SIZE);
+        if (firstPage == null || firstPage.total() < 0) {
+            throw new IllegalStateException("Payables returned missing or invalid posted spend evidence.");
+        }
+        if (firstPage.total() > MAX_PROCUREMENT_SPEND_SOURCE_GROUPS) {
+            throw new IllegalArgumentException("The selected period exceeds the bounded Payables report capacity; "
+                    + "narrow the date range.");
+        }
+        long sourceGroupCount = firstPage.total();
+        PayablesPage<PurchaseOrderSpendAggregate> sourcePage = firstPage;
+        long poGroupCount = 0;
+        for (int sourcePageNumber = 0; ; sourcePageNumber++) {
+            validatePostedSpendPage(sourcePage, sourcePageNumber, sourceGroupCount);
+            for (PurchaseOrderSpendAggregate group : sourcePage.entries()) {
+                validatePostedSpendGroup(group, entityId, functionalCurrency);
+                if (group.spendType() == PurchaseOrderSpendAggregate.SpendType.PURCHASE_ORDER) {
+                    SpendGroupKey key = new SpendGroupKey(group.supplierId(), group.supplierReference(),
+                            group.supplierName(), group.purchaseOrderId(), group.purchaseOrderReference(),
+                            group.currency());
+                    if (!uniqueGroups.add(key)) {
+                        throw new IllegalStateException("Payables returned a duplicate posted PO spend group.");
+                    }
+                    allGroups.add(group);
+                    totalsByCurrency.computeIfAbsent(group.currency(), ignored -> new SpendCurrencyAccumulator())
+                            .add(group);
+                    poGroupCount++;
+                }
+            }
+            if (!sourcePage.hasNext()) {
+                break;
+            }
+            if (sourcePageNumber >= MAX_DETAIL_PAGE) {
+                throw new IllegalArgumentException("The selected period exceeds the bounded Payables report capacity; "
+                        + "narrow the date range.");
+            }
+            sourcePage = payables.searchPostedPurchaseOrderSpend(actor, entityId, fromDate, toDate,
+                    sourcePageNumber + 1, PROCUREMENT_SPEND_SOURCE_PAGE_SIZE);
+        }
+
+        allGroups.sort(PROCUREMENT_SPEND_GROUP_ORDER);
+        long pageOffset = (long) requestedPage * MAX_DETAIL_SIZE;
+        List<PurchaseOrderSpendAggregate> pageGroups = allGroups.stream().skip(pageOffset)
+                .limit(MAX_DETAIL_SIZE).toList();
+        boolean hasNext = requestedPage < MAX_DETAIL_PAGE && pageOffset + pageGroups.size() < poGroupCount;
+        List<ProcurementSpendCurrencyTotal> currencyTotals = totalsByCurrency.entrySet().stream()
+                .map(entry -> entry.getValue().toTotal(entry.getKey())).toList();
+        return new SpendRead(poGroupCount, hasNext, pageGroups, currencyTotals);
+    }
+
+    private static void validatePostedSpendPage(PayablesPage<PurchaseOrderSpendAggregate> sourcePage,
+            int pageNumber, long expectedTotal) {
+        long offset = (long) pageNumber * PROCUREMENT_SPEND_SOURCE_PAGE_SIZE;
+        long remaining = Math.max(0, expectedTotal - offset);
+        int expectedEntries = (int) Math.min(PROCUREMENT_SPEND_SOURCE_PAGE_SIZE, remaining);
+        boolean expectedHasNext = offset + expectedEntries < expectedTotal;
+        if (sourcePage == null || sourcePage.total() != expectedTotal || sourcePage.entries().size() != expectedEntries
+                || sourcePage.hasNext() != expectedHasNext) {
+            throw new IllegalStateException("Payables returned an incomplete or inconsistent posted spend page.");
+        }
+    }
+
+    private static void validatePostedSpendGroup(PurchaseOrderSpendAggregate group, long entityId,
+            String functionalCurrency) {
+        if (group == null || group.entityId() != entityId || group.supplierId() < 1
+                || group.supplierName() == null || group.supplierName().isBlank()
+                || group.spendType() == null || !functionalCurrency.equals(group.currency())
+                || group.postedInvoiceCount() < 0 || group.postedCreditCount() < 0
+                || !validPostedAmount(group.postedInvoiceNetAmount(), group.postedInvoiceTaxAmount(),
+                        group.postedInvoiceGrossAmount())
+                || !validPostedAmount(group.postedCreditNetAmount(), group.postedCreditTaxAmount(),
+                        group.postedCreditGrossAmount())
+                || group.invoiceLineCount() < 0 || group.invoiceLinesWithReceiptAllocations() < 0
+                || group.invoiceLinesWithoutReceiptAllocations() < 0
+                || group.invoiceLinesWithReceiptAllocations() + group.invoiceLinesWithoutReceiptAllocations()
+                        != group.invoiceLineCount()
+                || group.receiptAllocationCount() < 0 || group.receiptAllocationsWithSourceAmount() < 0
+                || group.receiptAllocationsWithoutSourceAmount() < 0
+                || group.receiptAllocationsWithSourceAmount() + group.receiptAllocationsWithoutSourceAmount()
+                        != group.receiptAllocationCount()) {
+            throw new IllegalStateException("Payables returned invalid or out-of-scope posted spend evidence.");
+        }
+        if (group.spendType() == PurchaseOrderSpendAggregate.SpendType.PURCHASE_ORDER) {
+            if (group.purchaseOrderId() == null || group.purchaseOrderId() < 1
+                    || group.purchaseOrderReference() == null || group.purchaseOrderReference().isBlank()) {
+                throw new IllegalStateException("Payables returned a PO spend group without its order snapshot.");
+            }
+        } else if (group.purchaseOrderId() != null || group.purchaseOrderReference() != null
+                || group.invoiceLineCount() != 0 || group.receiptAllocationCount() != 0) {
+            throw new IllegalStateException("Payables returned PO details on a non-PO expense group.");
+        }
+    }
+
+    private static boolean validPostedAmount(BigDecimal net, BigDecimal tax, BigDecimal gross) {
+        return net != null && tax != null && gross != null && net.signum() >= 0 && tax.signum() >= 0
+                && gross.signum() >= 0 && net.add(tax).compareTo(gross) == 0;
+    }
+
+    private static void requireProcurementSpendAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view procurement spend and receipt evidence.");
+        }
+    }
+
+    private static final class SpendCurrencyAccumulator {
+        private long invoiceCount;
+        private BigDecimal invoiceNet = BigDecimal.ZERO.setScale(2);
+        private long creditCount;
+        private BigDecimal creditNet = BigDecimal.ZERO.setScale(2);
+
+        private void add(PurchaseOrderSpendAggregate group) {
+            invoiceCount = Math.addExact(invoiceCount, group.postedInvoiceCount());
+            invoiceNet = invoiceNet.add(group.postedInvoiceNetAmount());
+            creditCount = Math.addExact(creditCount, group.postedCreditCount());
+            creditNet = creditNet.add(group.postedCreditNetAmount());
+        }
+
+        private ProcurementSpendCurrencyTotal toTotal(String currency) {
+            return new ProcurementSpendCurrencyTotal(currency, invoiceCount, invoiceNet, creditCount, creditNet);
+        }
     }
 
     /** {@inheritDoc} */

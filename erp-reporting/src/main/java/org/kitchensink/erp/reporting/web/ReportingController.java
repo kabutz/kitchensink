@@ -16,6 +16,7 @@ import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
+import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
@@ -23,6 +24,7 @@ import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
+import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
 import org.kitchensink.erp.reporting.internal.ServiceSlaExposureCsv;
 import org.kitchensink.erp.reporting.internal.WorkforceUtilizationCsv;
 import org.springframework.http.CacheControl;
@@ -103,6 +105,60 @@ public class ReportingController {
             model.addAttribute("projectMarginReport", queryProjectMargin(session, status, page));
             model.addAttribute("projectStatuses", ProjectStatus.values());
             return "reporting/project-margin-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows posted PO invoice/credit net spend with separate current commitments and receipt evidence. */
+    @GetMapping("/reporting/procurement-spend")
+    public String procurementSpend(@RequestParam(required = false) LocalDate fromDate,
+                                   @RequestParam(required = false) LocalDate toDate,
+                                   @RequestParam(defaultValue = "0") int page,
+                                   HttpSession session, Model model) {
+        try {
+            model.addAttribute("procurementSpendReport", queryProcurementSpend(session, fromDate, toDate, page));
+            return "reporting/procurement-spend";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same posted-spend page and separate Procurement context shown by the report. */
+    @GetMapping("/reporting/procurement-spend.csv")
+    public ResponseEntity<String> exportProcurementSpend(@RequestParam(required = false) LocalDate fromDate,
+                                                          @RequestParam(required = false) LocalDate toDate,
+                                                          @RequestParam(defaultValue = "0") int page,
+                                                          HttpSession session) {
+        try {
+            ProcurementSpendReport report = queryProcurementSpend(session, fromDate, toDate, page);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("procurement-spend.csv").build().toString())
+                    .body(ProcurementSpendCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly copy of the same posted-spend page and Procurement context. */
+    @StandalonePrintView
+    @GetMapping("/reporting/procurement-spend/print")
+    public String printProcurementSpend(@RequestParam(required = false) LocalDate fromDate,
+                                        @RequestParam(required = false) LocalDate toDate,
+                                        @RequestParam(defaultValue = "0") int page,
+                                        HttpSession session, Model model) {
+        try {
+            model.addAttribute("procurementSpendReport", queryProcurementSpend(session, fromDate, toDate, page));
+            return "reporting/procurement-spend-print";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -429,6 +485,16 @@ public class ReportingController {
     private ServiceSlaExposureReport queryServiceSlaExposure(HttpSession session, LocalDate startsOn,
                                                               LocalDate endsOn) {
         return reporting.serviceSlaExposure(actor(session), entityId(session), startsOn, endsOn);
+    }
+
+    private ProcurementSpendReport queryProcurementSpend(HttpSession session, LocalDate fromDate,
+                                                          LocalDate toDate, int page) {
+        Actor actor = actor(session);
+        long entityId = entityId(session);
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        LocalDate reportToDate = toDate == null ? LocalDate.now(zone) : toDate;
+        LocalDate reportFromDate = fromDate == null ? reportToDate.withDayOfYear(1) : fromDate;
+        return reporting.procurementSpend(actor, entityId, reportFromDate, reportToDate, page);
     }
 
     private static void addWorkforceUtilizationModel(WorkforceUtilizationView view, Model model) {

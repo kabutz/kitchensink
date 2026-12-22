@@ -57,9 +57,31 @@ is not a production security boundary or an ERP feature baseline.
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
-| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting now has an accepted read-only ledger dashboard contract and a standalone first-service implementation, but remains outside root/app registration pending Core issue #360. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
+| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting is registered in the root reactor and canonical app with read-only public-owner queries; issue #1305 adds administrator-only Procurement document spend with separately labeled current pipeline and receipt evidence. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Procurement spend report — issue #1305 — 2026-12-22
+
+Reporting now exposes an administrator-only, entity-scoped Procurement spend
+query that composes bounded Payables posted PO invoice/credit aggregates with
+current Procurement pipeline and date-range receipt evidence in one read-only
+`REPEATABLE_READ` snapshot. The primary total is functional-currency invoice
+net less posted PO credit net on their own inclusive document dates; pipeline
+and receipt values remain separate in their source currencies. HTML, print and
+formula-safe CSV expose source availability, held/legacy receipt values, and
+supplier-return/reversal identity without claiming ledger reconciliation.
+
+`ReportingProcurementSpendTest` and `ReportingNavigationContributorTest` passed
+8 tests with 0 failures, errors or skips. `scripts/check-licenses.sh` inspected
+2,231 files with 0 errors. Root `./mvnw -B clean verify` reached 27 successful
+modules, then failed in the pre-existing
+`WorkflowServiceRegistrationTest.canonicalApplicationRegistersWorkflowAndItsMigration`:
+its expected migration set omits `V23012__checkout_settlement.sql` and
+`V23015__customer_return_disposition_posting.sql`, both present in
+`origin/master`; 167 of 168 app tests passed and `erp-acceptance-tests` was
+skipped. No Workflow test or migration was changed. Distribution smoke and
+coverage measurement could not run after the reactor failure.
 
 ### Treasury executable payment-batch lifecycle — issue #144 — 2026-12-17
 

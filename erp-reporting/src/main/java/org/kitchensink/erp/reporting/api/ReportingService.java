@@ -2,12 +2,12 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.reporting.api;
 
-import java.time.LocalDate;
 import java.time.Instant;
+import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 
-/** Read-only financial, inventory, and project reports composed from public owner-module queries. */
+/** Read-only financial, inventory, procurement and project reports composed from public owner-module queries. */
 public interface ReportingService {
     /**
      * Reads one entity's profit-and-loss and balance-sheet statements consistently.
@@ -154,4 +154,25 @@ public interface ReportingService {
      */
     QuoteConversionOrderPage quoteConversionOrders(Actor actor, long entityId, long quoteId, Instant asOf,
                                                     int page, int size);
+
+    /**
+     * Composes posted PO invoice/credit spend with separate current Procurement pipeline and receipt evidence.
+     * Invoice and credit dates are inclusive local dates; the whole-period net totals and selected detail page
+     * are read from bounded public owner APIs in one repeatable-read snapshot. The spend total is a Payables
+     * document-date subledger measure, not a ledger-reconciled amount. Receipt values and open commitments are
+     * never added to it. Missing Procurement context is marked unavailable and does not replace a complete
+     * Payables spend result.
+     *
+     * @param actor administrator requesting the entity report
+     * @param entityId selected legal entity
+     * @param fromDate inclusive first invoice, credit, and receipt date
+     * @param toDate inclusive last invoice, credit, and receipt date
+     * @param page zero-based PO spend group page, from 0 to 1000
+     * @return whole-period Payables totals, independently available Procurement context, and one PO spend page
+     * @throws IllegalArgumentException if the entity, date range, page, or bounded producer result is invalid
+     * @throws IllegalStateException if Payables returns inconsistent or out-of-scope spend evidence
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    ProcurementSpendReport procurementSpend(Actor actor, long entityId,
+            LocalDate fromDate, LocalDate toDate, int page);
 }
