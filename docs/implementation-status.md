@@ -51,15 +51,48 @@ is not a production security boundary or an ERP feature baseline.
 | risk | PARTIAL: entity-scoped risk register, exposure, concentration, overdue, FX sensitivity, obsolescence, scoring, mitigations and stress snapshots consume public APIs. Issue #199 adds complete CRM paging, stable missing-input reasons and persisted input assessments through V22002. Issue #200 excludes lifetime billed PO quantities from pending supplier commitments, including settled invoices. Issue #202 pages through FX observations to select the newest eligible direct rate before inverse fallback; 28 focused Risk tests and 20 packaged `DistributionIT` tests pass, including file and process restart checks. Prior coverage baseline: 83.16% line / 83.61% branch; internal 95.32% / 85.51%. Full integration acceptance remains open. See Finance handoff. |
 | projects | PARTIAL: registered project/task management, dependencies, milestone acceptance and billing previews plus approved Workforce cost snapshots are present. Resource allocations and baseline change requests are implemented through V17005. Accepted upstream integrations, migration-upgrade and packaged acceptance remain open. |
 | workforce | PARTIAL: registered workforce operations include teams/employees, shift/rest rules, leave, time and expense approval, submitted-time correction, employee lifecycle changes, a cancellable/reopenable non-posting payroll preview, approved-time reversal and monthly approved-claim reimbursement previews through V18005. Downstream reversal/reimbursement integration, migration-upgrade and packaged acceptance remain open; V18002–V18005 arrived after the prior integrated V25001. |
-| assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Ledger effects remain `NOT_POSTED`; accepted account mappings, Workflow posting, reconciliation and packaged acceptance remain open. |
+| assets | PARTIAL: registered asset register, depreciation methods/previews, impairment, transfers, maintenance references, register close and a current-assignment cost-center report are present. Workflow now posts demo acquisition capitalization, monthly depreciation and impairment for issue #1330, with mapped-ledger reconciliation; broader asset lifecycle, disposal and packaged acceptance remain open. |
 | manufacturing, quality | PARTIAL / NOT REGISTERED: standalone modules remain outside the root reactor and canonical app composition; no integrated runtime or acceptance claim is made. Manufacturing includes persisted BOM/routings, draft work orders, and caller-snapshot MRP runs with `PLANNED` suggestions, using V14001–V14004 below the prior integrated V25001. Quality retains pure sample/recall previews, issue #335's persisted nonconformance/CAPA/supplier history through V15001–V15002, and issue #362's receipt-linked finding-only inspection plans/results through V15003–V15004; all 31 Quality tests pass, and findings do not release or quarantine stock. |
 | service | PARTIAL: registered in the root reactor and canonical app through V16001–V16007. Includes delivered-shipment installed assets, tickets/SLA, maintenance, RMA/candidate history, Inventory-backed ticket-part links, and issue #544's entity-scoped RMA workbench. All 82 Service tests pass; canonical app RMA route and CSRF behavior pass focused web tests. Inventory remains the sole physical/FIFO-cost owner; previous-`V25001` upgrade verification remains a Core/Integration gate under the configured out-of-order policy. |
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
-| demo-data | PARTIAL: registered as `erp-demo-data` with V25001 and an explicit opt-in seed loader. The SMALL profile creates repeatable fictional master data, storefront publications, stock and purchasing scenarios through public APIs in one transaction. One module/database/MVC test passes; module coverage is 97.63% line / 89.71% branch. Named-module load, HTTP role/CSRF checks and same-profile restart idempotency were verified in the owning worktree. Standard-profile performance and the larger business histories, financial events and Workflow-coupled scenarios remain unimplemented; see `docs/agents/demo-data/status.md`. |
-| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting is registered in the root reactor and canonical app with read-only public-owner queries; issue #1305 adds administrator-only Procurement document spend with separately labeled current pipeline and receipt evidence. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
+| demo-data | PARTIAL: registered as `erp-demo-data` with an explicit opt-in seed loader. The `loader-engine-v20` recipe adds profile-counted fixed assets, approved Payables expense invoices, Workflow capitalization, monthly depreciation and per-company impairment; `V25005` records fixed-asset counts without rewriting old manifests. Public asset/ledger and AP reconciliation tests pass at TINY, Small and Medium. Other standard-profile performance and larger business histories remain open; see `docs/agents/demo-data/status.md`. |
+| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting now has an accepted read-only ledger dashboard contract and a standalone first-service implementation, but remains outside root/app registration pending Core issue #360. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
 
 ## Verified results
+
+### Fixed-asset demo history — issue #1330 — 2026-12-22
+
+`FixedAssetHistoryPart` seeds the profile's deterministic asset target after
+supplier settlement. It registers active Catalog equipment as Assets, creates
+approved Payables expense invoices, and uses Workflow to post capitalization,
+monthly straight-line depreciation, and one impairment per entity. Acquisition
+dates fall inside the selected history window; depreciation ends at the last
+complete month not after `endDate`. The part does not create Inventory movements
+and verifies Assets-to-Accounting control balances before its transaction commits.
+`loader-engine-v20` adds `fixed_assets` to the persisted run/part counts through
+additive migration `V25005`; earlier manifests are not rewritten.
+
+`DemoDataTinyTest` passed 3 tests and `DemoDataTinyPageTest` passed 1 after the
+manifest label correction. The selected TINY seed-safety, COGS and purchase-history
+tests passed, and the slow Small seed-service, replay/recovery and Medium-profile
+selection passed 5 tests with no failures, errors or skips. The target app run
+passed 21 module-registration/navigation tests plus the packaged
+`ModuleResourceCollisionIT`; all 28 modules built and Flyway reached `V25005`.
+`scripts/check-licenses.sh` inspected 2,245 files with 0 errors; `git diff --check`
+passed.
+
+Two verification issues remain. The slow `DemoDataDeterminismTest` reported one
+Small-profile purchase-history ratio failure at `2025-11-30`: Manufacturing had
+4.4815 months of stock and 8.3053 weeks of open purchases, above the existing
+2–4 and 4–8 limits. The fixed-asset part does not call Procurement or Inventory;
+the baseline failure has not been independently reproduced, so it remains
+reported and the assertion stays enabled. Root `./mvnw -B verify` stopped in
+`erp-workflow` after 179 tests with 6 failures and 6 errors: reflective AOP could
+not access a Service internal method across its JPMS boundary. `erp-demo-data`,
+`erp-app`, and acceptance tests were skipped by that root run; `ModuleResourceCollisionIT`
+passed in the focused app verification. Full distribution startup and coverage
+measurement remain unverified.
 
 ### Procurement spend report — issue #1305 — 2026-12-22
 

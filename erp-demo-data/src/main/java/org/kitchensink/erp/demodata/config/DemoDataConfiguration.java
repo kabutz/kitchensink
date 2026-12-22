@@ -2,9 +2,11 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.config;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.internal.DemoPart;
 import org.kitchensink.erp.demodata.internal.FiscalOpeningPart;
+import org.kitchensink.erp.demodata.internal.FixedAssetHistoryPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
@@ -37,6 +39,7 @@ import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
+import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -211,6 +214,36 @@ public class DemoDataConfiguration {
             WorkflowService workflow) {
         return new SupplierPayablesHistoryPart("DEMO-RETAIL", "RTL", platform, procurement, payables,
                 accounting, treasury, workflow);
+    }
+
+    /** Registers Manufacturing's fixed-asset acquisition, depreciation and impairment history. */
+    @Bean
+    @Order(460)
+    public DemoPart manufacturingFixedAssetHistory(PlatformService platform, AccountingService accounting,
+            CrmService crm, CatalogService catalog, PayablesService payables,
+            AssetService assets, FixedAssetPostingWorkflowService workflow) {
+        return new FixedAssetHistoryPart("DEMO-MFG", "MFG", 0, platform, accounting, crm, catalog,
+                payables, assets, workflow);
+    }
+
+    /** Registers Wholesale's fixed-asset acquisition, depreciation and impairment history. */
+    @Bean
+    @Order(461)
+    public DemoPart wholesaleFixedAssetHistory(PlatformService platform, AccountingService accounting,
+            CrmService crm, CatalogService catalog, PayablesService payables,
+            AssetService assets, FixedAssetPostingWorkflowService workflow) {
+        return new FixedAssetHistoryPart("DEMO-WHOLESALE", "WHL", 1, platform, accounting, crm, catalog,
+                payables, assets, workflow);
+    }
+
+    /** Registers Retail's fixed-asset acquisition, depreciation and impairment history. */
+    @Bean
+    @Order(462)
+    public DemoPart retailFixedAssetHistory(PlatformService platform, AccountingService accounting,
+            CrmService crm, CatalogService catalog, PayablesService payables,
+            AssetService assets, FixedAssetPostingWorkflowService workflow) {
+        return new FixedAssetHistoryPart("DEMO-RETAIL", "RTL", 2, platform, accounting, crm, catalog,
+                payables, assets, workflow);
     }
 
     /** Registers Manufacturing's risks, incidents and items awaiting approval. */

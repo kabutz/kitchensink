@@ -31,7 +31,8 @@ class DemoShipmentCogsTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
     private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/assets/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
             + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/procurement/db/migration,"
@@ -64,7 +65,8 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v19", run.version());
+            assertEquals("loader-engine-v20", run.version());
+            assertEquals(3, run.fixedAssets());
             assertTrue(assertShipmentCostsPost(ADMIN, run, context.getBean(PlatformService.class),
                     context.getBean(FulfillmentService.class), context.getBean(AccountingService.class))
                     .signum() > 0);

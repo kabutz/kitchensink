@@ -24,6 +24,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         "spring.datasource.url=jdbc:h2:mem:demo-tiny-page;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
+                + "classpath:META-INF/kitchensink/assets/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
                 + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"
@@ -99,6 +100,7 @@ class DemoDataTinyPageTest {
         assertEquals(37, run.receivablePayments());
         assertEquals(3, run.payableInvoices());
         assertEquals(3, run.payablePayments());
+        assertEquals(3, run.fixedAssets());
         Instant completedAt = startedAt.plusMillis(123_456);
         jdbc.update("UPDATE demo_load SET started_at = ?, updated_at = ? WHERE id = 1",
                 Timestamp.from(startedAt), Timestamp.from(completedAt));
@@ -119,9 +121,10 @@ class DemoDataTinyPageTest {
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
+        assertTrue(done.contains("3 fixed assets"), done);
         assertTrue(done.contains("48 Sales orders") && done.contains("37 posted Sales invoices")
                 && done.contains("37 allocated customer payments")
-                && done.contains("3 posted supplier invoices")
+                && done.contains("3 posted PO-matched supplier invoices")
                 && done.contains("3 supplier payments"), done);
     }
 }

@@ -18,7 +18,7 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 ## Tests: normal build equals TINY, slow tests on demand
 
 The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 48 Sales orders, 37
-Receivables invoices/payments, 3 posted supplier invoices and 3 supplier payments). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+Receivables invoices/payments, 3 posted PO-matched supplier invoices, 3 supplier payments and 3 fixed assets). The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 25 scenarios, rejection without the
 property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
@@ -56,6 +56,7 @@ The first usable spec 25 slice includes:
 | Allocated customer payments | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 60 | 300 |
 | Executed supplier payments | 3 | 3 |
+| Registered/capitalized fixed assets | 50 | 250 |
 | Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
 | Opening cash/equity accounts | 6 | 6 |
@@ -147,8 +148,27 @@ invoices remain pending and unposted. B2B and Retail shipments post movement-lin
 through Workflow, so cost of sales appears in profit. Each opening and Sales stock receipt
 also has a dated, idempotent Inventory opening balance; on-hand plus dispatched in-transit
 value reconciles to the Inventory account.
-No assets, subscriptions, production orders or service tickets are seeded. This is not
+`FixedAssetHistoryPart` runs at orders 460–462 after supplier settlement. It creates
+the profile-defined fixed-asset count (TINY 3, Small 50, Medium 250) as active,
+fictional equipment. Each acquisition is recorded as an approved Payables expense
+invoice, registered in Assets and capitalized only through Workflow; it does not
+create an Inventory movement. Acquisition dates are spread deterministically across
+complete months in the selected history window. Assets use 60-month straight-line
+depreciation and a 10% residual value, with each complete in-service month posted
+through Workflow; the first asset in each entity also receives one mid-history
+impairment. Asset ledger evidence reconciles to mapped cost, depreciation and
+impairment accounts at the inclusive end date. No disposal, subscription, production
+order or service-ticket histories are seeded. No pre-history asset value is fabricated;
+the existing `FiscalOpeningPart` opening journals remain unchanged. This is not
 completion of spec 25.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `DEMO-FA-01` | Create the target count with stable in-window acquisition/source references and manifest counts. | `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
+| `DEMO-FA-02` | Capitalize approved Payables expense lines through Workflow; do not create Inventory movements. | `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
+| `DEMO-FA-03` | Post every complete in-service month through the date cutoff and one mid-history impairment per entity. | `DemoDataTinyTest`; `DemoDataMediumProfileTest` |
+| `DEMO-FA-04` | Keep each seed part transactional, restartable, and duplicate-free with immutable prior manifests. | `DemoDataSeedSafetyTinyTest`; `DemoDataSeedSafetyTest`; `DemoDataLegacyRecipeTest` |
+
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
 Part-specific seeded generators (`DemoLoadContext.random`) determine B2B/Retail
@@ -162,7 +182,7 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v19` does not upgrade or reseed a database containing an earlier
+Recipe `loader-engine-v20` does not upgrade or reseed a database containing an earlier
 recipe; preserve that run and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances

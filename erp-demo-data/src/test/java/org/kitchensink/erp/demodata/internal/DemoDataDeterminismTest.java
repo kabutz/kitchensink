@@ -7,6 +7,7 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
@@ -32,7 +33,8 @@ class DemoDataDeterminismTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
     private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/assets/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
@@ -50,7 +52,9 @@ class DemoDataDeterminismTest {
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
             "fulfillment_document_history", "projects_project", "projects_task",
-            "workforce_employee", "demo_seed_scenario", "demo_load_part", "fiscal_period", "accounting_account",
+            "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
+            "assets_ledger_posting_evidence", "assets_history", "demo_seed_scenario", "demo_load_part",
+            "fiscal_period", "accounting_account",
             "accounting_journal", "accounting_journal_line", "receivables_invoice", "receivables_invoice_line",
             "receivables_payment", "receivables_payment_allocation", "payables_invoice",
             "payables_invoice_receipt_allocation", "payables_payment", "payables_payment_allocation",
@@ -61,7 +65,8 @@ class DemoDataDeterminismTest {
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
                             List<String> openingSummary, List<String> salesOrderDateSummary,
                             PurchaseHistoryAssertions.Evidence purchaseHistory,
-                            List<String> riskApprovalSummary, List<String> supplierPayablesSummary) {}
+                            List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
+                            List<String> fixedAssetSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -82,6 +87,9 @@ class DemoDataDeterminismTest {
                     context.getBean(PlatformService.class), context.getBean(ProcurementService.class),
                     context.getBean(PayablesService.class), context.getBean(TreasuryService.class),
                     context.getBean(AccountingService.class));
+            List<String> fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run,
+                    context.getBean(PlatformService.class), context.getBean(AssetService.class),
+                    context.getBean(AccountingService.class));
             List<String> riskApprovalSummary = RiskContentAssertions.assertContent(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(RiskService.class),
                     context.getBean(PayablesService.class), context.getBean(ProcurementService.class),
@@ -95,7 +103,7 @@ class DemoDataDeterminismTest {
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
             return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory,
-                    riskApprovalSummary, supplierPayablesSummary);
+                    riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary);
         }
     }
 
@@ -112,8 +120,10 @@ class DemoDataDeterminismTest {
         assertEquals(first.purchaseHistory(), second.purchaseHistory());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
+        assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(60, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
+        assertEquals(50, first.run().fixedAssets());
         assertEquals(1_200, first.counts().get("catalog_sku"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
@@ -125,6 +135,8 @@ class DemoDataDeterminismTest {
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
+                        + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,RISK-APPROVALS-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());

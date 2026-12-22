@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.inventory.api.InventoryService;
@@ -36,7 +37,8 @@ abstract class AbstractSeedSafetyTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
     private static final String FLYWAY_LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/assets/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
@@ -81,13 +83,14 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(18, demo.progress(ADMIN).partsCompleted());
+            assertEquals(21, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
             DemoRun run = demo.seed(ADMIN, profile(), DATE);
             assertEquals(profile(), run.profile());
             assertEquals(skus(), run.skus());
+            assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
             assertEquals(25, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
@@ -98,6 +101,9 @@ abstract class AbstractSeedSafetyTest {
             PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
                     context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
+                    context.getBean(AccountingService.class));
+            FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(AssetService.class),
                     context.getBean(AccountingService.class));
             assertSalesHistory(run, platform, context.getBean(SalesService.class),
                     context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
@@ -117,7 +123,10 @@ abstract class AbstractSeedSafetyTest {
             AccountingService accounting = initial.getBean(AccountingService.class);
             run = demo.seed(ADMIN, profile(), DATE);
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
+            assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting);
+            FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    initial.getBean(AssetService.class), accounting);
             assertSalesHistory(run, platform, initial.getBean(SalesService.class),
                     initial.getBean(ReceivablesService.class), accounting, initial.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
@@ -137,6 +146,9 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(run, demo.current(ADMIN).orElseThrow());
             assertEquals(run, demo.seed(ADMIN, profile(), DATE));
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, restarted.getBean(PlatformService.class),
+                    restarted.getBean(AccountingService.class));
+            FixedAssetHistoryAssertions.assertHistory(ADMIN, run, restarted.getBean(PlatformService.class),
+                    restarted.getBean(AssetService.class),
                     restarted.getBean(AccountingService.class));
             assertSalesHistory(run, restarted.getBean(PlatformService.class), restarted.getBean(SalesService.class),
                     restarted.getBean(ReceivablesService.class), restarted.getBean(AccountingService.class),
@@ -170,8 +182,12 @@ abstract class AbstractSeedSafetyTest {
                 DemoRun run = first.get(300, TimeUnit.SECONDS);
                 assertEquals(run, second.get(300, TimeUnit.SECONDS));
                 assertEquals(profile(), run.profile());
+                assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
                 assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
+                        context.getBean(AccountingService.class));
+                FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
+                        context.getBean(AssetService.class),
                         context.getBean(AccountingService.class));
                 assertSalesHistory(run, platform, context.getBean(SalesService.class),
                         context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
