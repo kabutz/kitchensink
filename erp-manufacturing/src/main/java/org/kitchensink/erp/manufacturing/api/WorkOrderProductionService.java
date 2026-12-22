@@ -2,6 +2,8 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.manufacturing.api;
 
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
 
@@ -57,6 +59,22 @@ public interface WorkOrderProductionService {
      * @throws SecurityException when the actor cannot access the entity
      */
     OutputReport outputReport(Actor actor, long entityId, long reportId);
+
+    /** Reads one repeatable, entity-owned aggregate of immutable output reports by inclusive business-date range.
+     * The snapshot groups exact good, scrap, and rework quantities by captured finished SKU and base unit; reports
+     * recorded after {@code generatedAt} are excluded. It performs no writes or audit effects.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param startsOn inclusive first output business date
+     * @param endsOn inclusive last output business date, no later than the entity-local date at generation
+     * @param generatedAt report-generation cutoff, not later than the source clock
+     * @return immutable aggregate and its source-snapshot time, with an empty row list when no output is present
+     * @throws IllegalArgumentException for an invalid entity, date range, or future generation time
+     * @throws IllegalStateException when persisted output evidence is inconsistent
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    ManufacturingYieldSnapshot yieldSnapshot(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn,
+                                              Instant generatedAt);
 
     /** Confirms actual minutes for one frozen operation and persists its labor and overhead evidence atomically.
      * An exact retry returns the prior confirmation and allocation identifiers without another audit event.
