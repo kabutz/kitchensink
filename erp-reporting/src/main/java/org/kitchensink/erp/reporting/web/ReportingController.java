@@ -17,11 +17,13 @@ import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
+import org.kitchensink.erp.reporting.internal.ServiceSlaExposureCsv;
 import org.kitchensink.erp.reporting.internal.WorkforceUtilizationCsv;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
@@ -155,6 +157,67 @@ public class ReportingController {
         try {
             addWorkforceUtilizationModel(queryWorkforceUtilization(session, startsOn, endsOn, page), model);
             return "reporting/workforce-utilization-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows the administrator-only aggregate Service SLA report or its required date-range form. */
+    @GetMapping("/reporting/service-sla")
+    public String serviceSlaExposure(@RequestParam(required = false) LocalDate startsOn,
+                                     @RequestParam(required = false) LocalDate endsOn,
+                                     HttpSession session, Model model) {
+        try {
+            if (startsOn == null && endsOn == null) {
+                Actor actor = actor(session);
+                if (actor.role() != Actor.Role.ADMIN) {
+                    throw new SecurityException("Only administrators may view Service SLA exposure.");
+                }
+                model.addAttribute("serviceSlaEntity", platform.legalEntity(actor, entityId(session)));
+                return "reporting/service-sla";
+            }
+            ServiceSlaExposureReport report = queryServiceSlaExposure(session, startsOn, endsOn);
+            model.addAttribute("serviceSlaReport", report);
+            return "reporting/service-sla";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same aggregate-only Service SLA report shown by the page. */
+    @GetMapping("/reporting/service-sla.csv")
+    public ResponseEntity<String> exportServiceSlaExposure(@RequestParam(required = false) LocalDate startsOn,
+                                                            @RequestParam(required = false) LocalDate endsOn,
+                                                            HttpSession session) {
+        try {
+            ServiceSlaExposureReport report = queryServiceSlaExposure(session, startsOn, endsOn);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("service-sla-exposure.csv").build().toString())
+                    .body(ServiceSlaExposureCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Renders a printable copy of the same aggregate-only Service SLA report. */
+    @StandalonePrintView
+    @GetMapping("/reporting/service-sla/print")
+    public String printServiceSlaExposure(@RequestParam(required = false) LocalDate startsOn,
+                                          @RequestParam(required = false) LocalDate endsOn,
+                                          HttpSession session, Model model) {
+        try {
+            ServiceSlaExposureReport report = queryServiceSlaExposure(session, startsOn, endsOn);
+            model.addAttribute("serviceSlaReport", report);
+            return "reporting/service-sla-print";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -361,6 +424,11 @@ public class ReportingController {
         WorkforceUtilizationDetailPage detailPage = reporting.workforceUtilizationEmployeePage(actor, entityId,
                 reportStartsOn, reportEndsOn, page, 50);
         return new WorkforceUtilizationView(report, detailPage);
+    }
+
+    private ServiceSlaExposureReport queryServiceSlaExposure(HttpSession session, LocalDate startsOn,
+                                                              LocalDate endsOn) {
+        return reporting.serviceSlaExposure(actor(session), entityId(session), startsOn, endsOn);
     }
 
     private static void addWorkforceUtilizationModel(WorkforceUtilizationView view, Model model) {

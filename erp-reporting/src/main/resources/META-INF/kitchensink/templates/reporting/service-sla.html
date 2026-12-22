@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Service SLA exposure', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Service SLA exposure | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a> ·
+      <a th:href="@{/reporting/workforce-utilization}">Workforce utilization</a></nav>
+    <h1>Open-ticket SLA exposure</h1>
+    <p><strong>Entity:</strong>
+      <span th:if="${serviceSlaReport == null}" th:text="${serviceSlaEntity.name()}">Legal entity</span>
+      <span th:if="${serviceSlaReport != null}" th:text="${serviceSlaReport.entityName()}">Legal entity</span>
+      (<span th:if="${serviceSlaReport == null}" th:text="${serviceSlaEntity.code()}">ENTITY</span>
+      <span th:if="${serviceSlaReport != null}" th:text="${serviceSlaReport.entityCode()}">ENTITY</span>)</p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/service-sla}">
+      <div class="col-md-4">
+        <label class="form-label" for="startsOn">Opened from (inclusive local date)</label>
+        <input class="form-control" id="startsOn" name="startsOn" type="date"
+               th:value="${serviceSlaReport == null ? '' : serviceSlaReport.startsOn()}" required>
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="endsOn">Opened through (inclusive local date)</label>
+        <input class="form-control" id="endsOn" name="endsOn" type="date"
+               th:value="${serviceSlaReport == null ? '' : serviceSlaReport.endsOn()}" required>
+      </div>
+      <div class="col-md-4"><button class="btn btn-primary" type="submit">Run report</button></div>
+    </form>
+
+    <p th:if="${serviceSlaReport == null}" class="alert alert-info" role="status">
+      Choose an inclusive opening-date range to measure the current active-ticket backlog.
+    </p>
+    <th:block th:if="${serviceSlaReport != null}">
+      <p>Entity-local zone <strong th:text="${serviceSlaReport.timeZone().getId()}">UTC</strong> ·
+        report generated <time th:text="${serviceSlaReport.generatedAt()}">instant</time> ·
+        Service source snapshot <time th:text="${serviceSlaReport.sourceSnapshotAt()}">instant</time></p>
+      <p class="d-flex gap-2">
+        <a class="btn btn-outline-secondary"
+           th:href="@{/reporting/service-sla.csv(startsOn=${serviceSlaReport.startsOn()},endsOn=${serviceSlaReport.endsOn()})}">Download CSV</a>
+        <a class="btn btn-outline-secondary"
+           th:href="@{/reporting/service-sla/print(startsOn=${serviceSlaReport.startsOn()},endsOn=${serviceSlaReport.endsOn()})}">Printable view</a>
+      </p>
+      <p class="alert alert-info" role="note">
+        This current-state report measures active-ticket elapsed business-time exposure at one instant.
+        It is not response-time or resolution-time compliance; ticket and customer details are not shown.
+      </p>
+      <section aria-labelledby="service-sla-summary-title">
+        <h2 id="service-sla-summary-title">Open-ticket summary</h2>
+        <div class="table-responsive">
+          <table class="table table-sm">
+            <caption class="visually-hidden">Aggregate open-ticket Service SLA exposure for the inclusive selected period</caption>
+            <thead><tr><th scope="col">Eligible open tickets</th><th scope="col">Breached</th>
+              <th scope="col">Within target</th><th scope="col">Breach rate</th><th scope="col">State</th></tr></thead>
+            <tbody><tr>
+              <td th:text="${serviceSlaReport.eligibleOpenTicketCount()}">0</td>
+              <td th:text="${serviceSlaReport.breachedOpenTicketCount()}">0</td>
+              <td th:text="${serviceSlaReport.withinTargetOpenTicketCount()}">0</td>
+              <td th:if="${serviceSlaReport.breachRatePercent() != null}"
+                  th:text="${serviceSlaReport.breachRatePercent().toPlainString() + '%'}">0.00%</td>
+              <td th:if="${serviceSlaReport.breachRatePercent() == null}">—</td>
+              <td th:text="${serviceSlaReport.status().name()}">NO_ELIGIBLE_TICKETS</td>
+            </tr></tbody>
+          </table>
+        </div>
+        <p th:if="${serviceSlaReport.status().name() == 'NO_ELIGIBLE_TICKETS'}" role="status">
+          No eligible open tickets were opened in this period; a breach rate is not applicable.
+        </p>
+      </section>
+    </th:block>
+  </div>
+</body>
+</html>
