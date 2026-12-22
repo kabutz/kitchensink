@@ -550,13 +550,15 @@ proposed APIs remain unavailable until implemented and integrated.
   `LOT` requires a lot and may have an expiry; `SERIAL` requires the complete
   normalized serial list. Workflow or a later receipt is never the source of
   this evidence.
-- The request fingerprint covers all material input allocations, operation
-  shares (including the residual-WIP list), and produced identities in stable
-  canonical order. An exact retry returns the saved report; changed allocation
-  or identity evidence under the same key conflicts before any Inventory
-  effect. For one Inventory source line, serialize material allocations by
-  output-line number and then production-run ID/line number, so cumulative
-  source-cost cents are deterministic.
+- The request fingerprint covers all report payload fields, including material
+  input allocations, operation shares (including residual WIP), produced
+  identities and any existing receipt links. Its complete public v2 encoding
+  and Workflow handoff are specified in the #1378 amendment below. An exact
+  retry returns the saved report; changed allocation or identity evidence
+  under the same key conflicts before any Inventory effect. For one Inventory
+  source line, serialize material allocations by output-line number and then
+  production-run ID/line number, so cumulative source-cost cents are
+  deterministic.
 - A good line's `AVAILABLE` value is derived, never supplied as a trusted
   amount: it is the sum of Inventory-returned allocated material source-cost
   cents and its validated operation-cost shares.
@@ -599,16 +601,16 @@ proposed APIs remain unavailable until implemented and integrated.
   baseQuantity=<canonical positive decimal>
   ```
 
-  `reportRequestFingerprint` is the canonical fingerprint of the complete
-  parent report request, the same value Manufacturing persists as
-  `OutputReport.requestFingerprint`; Workflow computes it before authorizing
-  Inventory, and Manufacturing independently recomputes it. It binds the
-  request's entity, work order, output lines and all report inputs. The other
-  fields bind this allocation's one-based output-line target, disposition,
-  production-run source line, exact Inventory movement/line and allocated
-  quantity. Identifiers use unsigned base-10 digits with no sign or leading
-  zero; the fingerprint is 64 lowercase hexadecimal digits; disposition is
-  the exact uppercase enum name. Render `baseQuantity` with
+  `reportRequestFingerprint` is the v2 parent fingerprint defined by the #1378
+  amendment below and is the same value Manufacturing persists as
+  `OutputReport.requestFingerprint`. Workflow obtains it from Manufacturing's
+  public fingerprint operation before authorizing Inventory; Manufacturing
+  recomputes it and validates the Workflow handoff. The other fields bind this
+  allocation's one-based output-line target, disposition, production-run
+  source line, exact Inventory movement/line and allocated quantity.
+  Identifiers use unsigned base-10 digits with no sign or leading zero; the
+  fingerprint is 64 lowercase hexadecimal digits; disposition is the exact
+  uppercase enum name. Render `baseQuantity` with
   `BigDecimal.stripTrailingZeros().toPlainString()` (no exponent or
   insignificant trailing zeroes). The preimage contains only the fixed ASCII
   keys and normalized values shown above; no locale, platform charset, JSON
@@ -618,14 +620,17 @@ proposed APIs remain unavailable until implemented and integrated.
   generated Workflow `workflowEventId`, Inventory disposition-event sequence
   or record identity, and Manufacturing report ID: these are assigned after
   hashing, not request data. The existing source movement/line IDs are
-  included. The parent fingerprint binds all remaining report fields.
+  included. The parent fingerprint binds all report payload fields defined by
+  v2; `requestKey` and generated/server-derived values remain excluded as
+  specified in the #1378 amendment.
 
-  Worked example (the parent fingerprint and identifiers are illustrative):
+  Worked allocation-hash example (the parent fingerprint is computed from the
+  complete request in the #1378 amendment below):
 
   ```text
   schemaVersion=1
-  reportRequestFingerprint=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
-  outputLineNumber=2
+  reportRequestFingerprint=6b0fdea1ff6087d817dc83f8d6a50a4f49129885645218fba2f82975746d7f13
+  outputLineNumber=1
   disposition=GOOD
   productionRunId=41
   productionRunLineNumber=3
@@ -635,7 +640,7 @@ proposed APIs remain unavailable until implemented and integrated.
   ```
 
   The resulting `requestHash` is
-  `f343265862abf4f332ee37d737894e9ef9f62c82ad31dd7659887e94ac007c81`.
+  `e831ccac68a06a32575882f0fd878840bf1d9b7403884f978178f68b7ca537f8`.
 - Pass the Workflow-generated allocation references to Manufacturing as a
   separate internal handoff, not as user-controlled fields on
   `OutputReportRequest`. The proposed type above identifies the output line,
@@ -712,3 +717,153 @@ The prior estimates in this section are superseded by these ownership and
 dependency boundaries. The full proposed accepted-output and finished-receipt
 flow remains **PROPOSED** until these slices and Core migration ordering are
 integrated; the owner decision that `UNAVAILABLE` is final is not outstanding.
+
+### #1378 public parent request fingerprint (PROPOSED, append-only)
+
+This amendment resolves the Workflow-boundary finding recorded by Integration
+in #1290 against the accepted-output hash definition. Baseline:
+`origin/master` `34d92f4d4616b97c6ccb48b560ea27b567ad039c`. It selects
+Manufacturing ownership of the canonical parent fingerprint, exposed to
+Workflow through a public, read-only operation; Workflow does not copy a
+private Manufacturing encoder or define a competing canonical form.
+
+The proposed public Manufacturing API is:
+
+```java
+String outputReportRequestFingerprint(Actor actor, long entityId, long workOrderId,
+                                      OutputReportRequest request);
+```
+
+It applies the same administrator and entity-access checks as
+`recordOutputReport`, validates the identifiers and request, and returns the
+lowercase hexadecimal v2 SHA-256 fingerprint specified below. The actor is an
+authorization input, not fingerprint data. After authorization, the
+calculation depends only on `entityId`, `workOrderId` and the immutable request
+value; it does not read or write business state, acquire row locks, allocate
+identifiers, or call Inventory. Workflow calls it before any Inventory effect
+and uses the returned fingerprint in every per-allocation `requestHash`.
+Workflow passes that expected parent fingerprint with the generated allocation
+references in a separate internal handoff, never in user-controlled
+`OutputReportRequest` fields. Manufacturing recomputes the fingerprint from
+the request, rejects a mismatch before accepting or persisting the report, and
+recomputes each allocation hash. It persists its recomputed parent digest as
+`OutputReport.requestFingerprint`.
+
+The v2 payload consists of `entityId`, `workOrderId`, `businessDate`, every
+output line in request order, the complete material input allocations and
+receipt links on each line, each line's operation-cost shares and produced
+identity, the top-level operation-allocation IDs, and residual-WIP
+operation-cost shares. `requestKey` is excluded because it is the separate
+entity-scoped idempotency lookup key; changed reuse is still rejected against
+the saved fingerprint. Do not include actor identity, generated report or
+sequence IDs, timestamps, Workflow event IDs, Inventory-generated event or
+movement results, effective Catalog tracking policy, or server-derived source
+costs. Those values are not caller payload. Each source movement and line,
+operation-allocation ID, exact quantity/share, and user-supplied receipt link
+is included. A reused `requestKey` with a changed payload still conflicts
+against the saved fingerprint; a different key identifies a separate report.
+
+#### Canonical v2 bytes
+
+The preimage is UTF-8 encoding of the following ASCII record format, with one
+LF (`0x0a`) after every record, including the final record. The first record
+is exactly `schemaVersion=2`. Every record is exactly
+`<field-name>=<value>`. Field names and their order are fixed by the sequence
+below; list indexes are one-based decimal integers without leading zeroes.
+There are no spaces, CR bytes, blank records, locale-sensitive formatting or
+platform-default encodings.
+
+- Encode positive identifiers and list counts as base-10 digits without a
+  sign or leading zeroes. Counts may be `0`; line and nested-list indexes are
+  positive.
+- Encode `LocalDate` values with `LocalDate.toString()`, enum values with
+  `Enum.name()`, and quantities as
+  `BigDecimal.stripTrailingZeros().toPlainString()` (zero, if permitted, is
+  `0`). Operation-cost shares are non-negative exact cents; encode
+  `amount.movePointRight(2).toBigIntegerExact().toString()` as base-10 digits
+  without a sign or leading zeroes (`0` for zero), rejecting any amount that
+  cannot be represented as exact cents.
+- Before encoding a string field, take its validated value from the request
+  object without further trimming, case folding or Unicode normalization.
+  Encode its UTF-8 bytes by leaving only ASCII letters, digits, `-`, `.`, `_`
+  and `~` literal; encode every other byte as `%` followed by two uppercase
+  hexadecimal digits. Reject malformed Unicode strings rather than allowing a
+  charset replacement. This makes string values single-line and prevents
+  delimiters from changing the record structure. `unitCode` is already
+  normalized by `OutputReportLineRequest` before it is fingerprinted.
+- Emit all count and presence records, including zero/absent cases. For an
+  optional `lotCode` or `expiryDate`, emit its `.present` record as `0` or `1`;
+  emit the value record only when present. Emit every list item in the defined
+  order, and no records for nonexistent items.
+
+Emit records in this exact order:
+
+1. `schemaVersion=2`, `entityId`, `workOrderId`, `businessDate`, and
+   `lineCount`.
+2. For each output line in original request order, emit its `skuId`,
+   normalized `unitCode`, `quantity`, `disposition`, and `inputCount`. Emit
+   each input allocation ordered by `(movementId, movementLineNumber,
+   productionRunId, productionRunLineNumber)` with fields `issueMovementId`,
+   `issueLineNumber`, `productionRunId`, `productionRunLineNumber`, and
+   `quantity`, in that order. Then emit `receiptCount` and each receipt ordered
+   by `(movementId, movementLineNumber)` with `movementId` and
+   `movementLineNumber`; emit `operationCostShareCount` and each line share
+   ordered by `allocationId` with `allocationId` and `amountCents`; then emit
+   `producedIdentity.lotCode.present` and its value if present,
+   `producedIdentity.expiryDate.present` and its value if present, and
+   `producedIdentity.serialCount` followed by each normalized `serialCode` in
+   the request list's order.
+3. Emit `operationAllocationCount` and every `operationAllocation[i].id` in
+   ascending ID order.
+4. Emit `residualWipOperationCostShareCount` and each residual share, ordered
+   by allocation ID, with `allocationId` and `amountCents`.
+
+Hash the exact preimage bytes with SHA-256 and encode the digest as 64
+lowercase hexadecimal characters. For example, with entity `1`, work order
+`8`, request key `OUTPUT-1` (not encoded), business date `2026-03-17`, one
+`GOOD` line for SKU `52` / unit `EA` / quantity `1.25`, one input allocation
+from run `41` line `3` and issue movement `701` line `4` / quantity `1.25`, no
+receipt links, operation allocation `91` with a line share of `120` cents, a
+bulk identity with no lot, expiry or serials, and no residual-WIP share, the
+complete preimage is:
+
+```text
+schemaVersion=2
+entityId=1
+workOrderId=8
+businessDate=2026-03-17
+lineCount=1
+line[1].skuId=52
+line[1].unitCode=EA
+line[1].quantity=1.25
+line[1].disposition=GOOD
+line[1].inputCount=1
+line[1].input[1].issueMovementId=701
+line[1].input[1].issueLineNumber=4
+line[1].input[1].productionRunId=41
+line[1].input[1].productionRunLineNumber=3
+line[1].input[1].quantity=1.25
+line[1].receiptCount=0
+line[1].operationCostShareCount=1
+line[1].operationCostShare[1].allocationId=91
+line[1].operationCostShare[1].amountCents=120
+line[1].producedIdentity.lotCode.present=0
+line[1].producedIdentity.expiryDate.present=0
+line[1].producedIdentity.serialCount=0
+operationAllocationCount=1
+operationAllocation[1].id=91
+residualWipOperationCostShareCount=0
+```
+
+Its parent `reportRequestFingerprint` is
+`6b0fdea1ff6087d817dc83f8d6a50a4f49129885645218fba2f82975746d7f13`.
+Substituting that value into the per-allocation preimage above produces
+`e831ccac68a06a32575882f0fd878840bf1d9b7403884f978178f68b7ca537f8`.
+
+This v2 contract is **PROPOSED**, not an available API. At this baseline,
+Manufacturing exposes no public fingerprint operation and its integrated
+`JdbcWorkOrderProductionService` uses a private v1 fingerprint. The proposed
+v2 does not rewrite existing immutable reports or their fingerprints; its
+implementation must preserve exact replay behavior for existing v1 reports
+while using v2 for the typed accepted-output request. No application API,
+migration or service availability is claimed by this documentation change.
