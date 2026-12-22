@@ -23,6 +23,18 @@ public interface ServicePartConsumptionService {
     ServicePartConsumption consumeParts(Actor actor, long entityId, long ticketId,
                                         ServicePartConsumptionRequest request);
 
+    /** Issues ticket parts through Inventory using the request's explicit consumed-on date.
+     * @param actor administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param ticketId active Service ticket identifier
+     * @param request exact parts and historical Inventory movement date
+     * @return the persisted Service link and Inventory movement
+     * @throws IllegalArgumentException if the ticket, date, stock, or idempotent retry is invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    ServicePartConsumption consumePartsAsOf(Actor actor, long entityId, long ticketId,
+                                            ServicePartConsumptionRequest request);
+
     /** Reads one ticket-linked consumption and its Inventory-owned movement.
      *
      * @param actor recognized local persona with access to the entity

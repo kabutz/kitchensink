@@ -61,7 +61,7 @@ import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC persistence adapter for Service tickets, immutable history and SLA monitoring. */
-public class JdbcServiceTicketService implements ServiceTicketService, ServiceTicketAsOfOperations {
+public class JdbcServiceTicketService implements ServiceTicketService {
     private static final String HEADER_COLUMNS = "entity_id, id, request_key, asset_id, customer_account_id, "
             + "customer_reference, customer_name, sku_id, sku_code, sku_name, serial_code, source_sales_order_id, "
             + "source_sales_order_reference, source_shipment_id, source_shipment_reference, issue_code, description, "

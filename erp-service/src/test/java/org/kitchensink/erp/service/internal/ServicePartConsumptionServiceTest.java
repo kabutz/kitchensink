@@ -177,6 +177,17 @@ class ServicePartConsumptionServiceTest {
         ticketId = createTicket();
     }
 
+    /** Validates explicit ticket business dates through the exported ticket-service contract. */
+    @Test
+    void validatesAsOfBusinessDatesThroughPublicTicketService() {
+        tickets.validateAsOfBusinessDate(ADMIN, entityId, ticketId, DATE);
+
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.validateAsOfBusinessDate(ADMIN, entityId, ticketId, DATE.minusDays(1)));
+        assertThrows(IllegalArgumentException.class,
+                () -> tickets.validateAsOfBusinessDate(ADMIN, entityId, ticketId, DATE.plusDays(1)));
+    }
+
     /** SVP-01: actual FIFO issue, exact cost snapshot, ticket progress and idempotent retry after SKU deactivation. */
     @Test
     void postsFifoConsumptionAndRetriesWithoutReissuingStock() {
