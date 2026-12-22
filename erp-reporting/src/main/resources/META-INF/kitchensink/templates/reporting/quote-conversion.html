@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Quote conversion', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Quote conversion | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <main id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a> ·
+      <a th:href="@{/reporting/project-margin}">Project margin</a></nav>
+    <h1>Accepted quote conversion</h1>
+    <p><strong>Entity:</strong> <span th:text="${quoteConversionReport.entity().name()}">Legal entity</span>
+      (<span th:text="${quoteConversionReport.entity().code()}">ENTITY</span>)</p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/quote-conversion}">
+      <div class="col-md-3">
+        <label class="form-label" for="acceptedFrom">Accepted from (UTC, inclusive)</label>
+        <input class="form-control" id="acceptedFrom" name="acceptedFrom" type="date"
+               th:value="${quoteConversionReport.acceptedFrom()}" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="acceptedThrough">Accepted through (UTC, inclusive)</label>
+        <input class="form-control" id="acceptedThrough" name="acceptedThrough" type="date"
+               th:value="${quoteConversionReport.acceptedThrough()}" required>
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="asOf">Observation cutoff (UTC)</label>
+        <input class="form-control" id="asOf" name="asOf" type="datetime-local" step="1"
+               th:value="${asOfUtc}" required>
+      </div>
+      <div class="col-md-2"><button class="btn btn-primary" type="submit">Run report</button></div>
+    </form>
+
+    <p>Snapshot generated <time th:text="${quoteConversionReport.generatedAt()}">instant</time> ·
+      observation cutoff <time th:text="${quoteConversionReport.asOf()}">instant</time> (UTC).</p>
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/quote-conversion.csv(
+          acceptedFrom=${quoteConversionReport.acceptedFrom()},acceptedThrough=${quoteConversionReport.acceptedThrough()},
+          asOf=${asOfUtc},page=${quoteConversionReport.page()},size=${quoteConversionReport.size()})}">Download this page as CSV</a>
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/quote-conversion/print(
+          acceptedFrom=${quoteConversionReport.acceptedFrom()},acceptedThrough=${quoteConversionReport.acceptedThrough()},
+          asOf=${asOfUtc},page=${quoteConversionReport.page()},size=${quoteConversionReport.size()})}">Printable view</a>
+    </p>
+
+    <p class="alert alert-info" role="note">
+      The cohort contains unique accepted quotes. The denominator includes only quotes whose full 30-day
+      observation window elapsed by the UTC cutoff; accepted quotes with no eligibility row remain in the cohort.
+      The numerator counts a quote once if a linked Sales order was created in its observation window, even if its
+      current status is later cancelled. Amounts stay in each quote's original currency and are never summed.
+    </p>
+    <section aria-labelledby="quote-conversion-summary-title">
+      <h2 id="quote-conversion-summary-title">Whole-cohort summary</h2>
+      <p class="alert alert-warning" role="status" th:if="${quoteConversionReport.status().name() == 'NO_DATA'}">
+        NO_DATA — no accepted quote completed its 30-day observation window by this cutoff. The conversion rate is not available.
+      </p>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Accepted quote conversion counts for the complete selected cohort</caption>
+          <thead><tr><th scope="col">Accepted quotes</th><th scope="col">Matured denominator</th>
+            <th scope="col">Converted quotes</th><th scope="col">Immature quotes</th>
+            <th scope="col">Conversion rate</th><th scope="col">Status</th></tr></thead>
+          <tbody><tr>
+            <td th:text="${quoteConversionReport.acceptedQuoteCount()}">0</td>
+            <td th:text="${quoteConversionReport.maturedQuoteCount()}">0</td>
+            <td th:text="${quoteConversionReport.convertedQuoteCount()}">0</td>
+            <td th:text="${quoteConversionReport.immatureQuoteCount()}">0</td>
+            <td th:if="${quoteConversionReport.conversionRatePercent() != null}"
+                th:text="${quoteConversionReport.conversionRatePercent().toPlainString() + '%'}">0.00%</td>
+            <td th:if="${quoteConversionReport.conversionRatePercent() == null}">Not available</td>
+            <td th:text="${quoteConversionReport.status().name()}">NO_DATA</td>
+          </tr></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section aria-labelledby="quote-conversion-detail-title">
+      <h2 id="quote-conversion-detail-title">Accepted quote details</h2>
+      <p>Page <span th:text="${quoteConversionReport.page() + 1}">1</span> ·
+        <span th:text="${quoteConversionReport.rows().size()}">0</span> quotes shown ·
+        maximum <span th:text="${quoteConversionReport.size()}">25</span> per page</p>
+      <nav aria-label="Quote conversion pages" class="d-flex gap-2 mb-3">
+        <a class="btn btn-sm btn-outline-secondary" th:if="${quoteConversionReport.page() > 0}"
+           th:href="@{/reporting/quote-conversion(acceptedFrom=${quoteConversionReport.acceptedFrom()},acceptedThrough=${quoteConversionReport.acceptedThrough()},asOf=${asOfUtc},page=${quoteConversionReport.page() - 1},size=${quoteConversionReport.size()})}">Previous page</a>
+        <a class="btn btn-sm btn-outline-secondary" th:if="${quoteConversionReport.hasNext()}"
+           th:href="@{/reporting/quote-conversion(acceptedFrom=${quoteConversionReport.acceptedFrom()},acceptedThrough=${quoteConversionReport.acceptedThrough()},asOf=${asOfUtc},page=${quoteConversionReport.page() + 1},size=${quoteConversionReport.size()})}">Next page</a>
+      </nav>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Accepted quote revisions, maturity and linked Sales order evidence</caption>
+          <thead><tr><th scope="col">Quote</th><th scope="col">Accepted revision</th>
+            <th scope="col">Accepted at (UTC)</th><th scope="col">Matures at (UTC)</th>
+            <th scope="col">Accepted amount</th><th scope="col">Observation</th>
+            <th scope="col">Order created in window</th></tr></thead>
+          <tbody>
+            <tr th:if="${#lists.isEmpty(quoteConversionReport.rows())}"><td colspan="7">No accepted quotes in this date range.</td></tr>
+            <tr th:each="row : ${quoteConversionReport.rows()}">
+              <td><span th:text="${row.reference()}">Q-001</span>
+                <span class="text-body-secondary" th:text="${' (#' + row.quoteId() + ')'}">(#1)</span></td>
+              <td th:text="${row.revisionNumber()}">1</td>
+              <td><time th:text="${row.acceptedAt()}">instant</time></td>
+              <td><time th:text="${row.maturityAt()}">instant</time></td>
+              <td><span th:text="${row.acceptedTotal().toPlainString()}">0.00</span>
+                <span th:text="${row.currency()}">EUR</span> <span class="text-body-secondary">(not combined)</span></td>
+              <td th:if="${row.matured()}">Matured</td>
+              <td th:if="${!row.matured()}"><span class="badge text-bg-warning">IMMATURE — excluded from denominator</span></td>
+              <td th:if="${row.hasOrderWithin30Days()}">
+                <a th:href="@{/reporting/quote-conversion/orders(quoteId=${row.quoteId()},
+                    acceptedFrom=${quoteConversionReport.acceptedFrom()},acceptedThrough=${quoteConversionReport.acceptedThrough()},
+                    asOf=${asOfUtc},page=0,size=25)}">View linked orders</a>
+              </td>
+              <td th:if="${!row.hasOrderWithin30Days()}">No linked order in window</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</body>
+</html>

@@ -7,6 +7,7 @@ import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.TimeZone;
@@ -22,6 +23,7 @@ import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
@@ -30,16 +32,25 @@ import org.kitchensink.erp.quotations.api.QuotationLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationConversionLineRequest;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.reporting.api.QuoteConversionOrderPage;
+import org.kitchensink.erp.reporting.api.QuoteConversionOrderRow;
+import org.kitchensink.erp.reporting.api.QuoteConversionRow;
 import org.kitchensink.erp.reporting.api.QuoteConversionRateStatus;
 import org.kitchensink.erp.reporting.api.QuoteConversionReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.reporting.internal.QuoteConversionCsv;
 import org.kitchensink.erp.sales.api.SalesQuoteLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockHttpSession;
 import org.springframework.test.annotation.DirtiesContext;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -56,8 +67,10 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/accounting/db/migration,"
                 + "classpath:META-INF/kitchensink/quotations/db/migration,"
                 + "classpath:META-INF/kitchensink/sales/db/migration",
+        "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.aop.proxy-target-class=false"
 })
+@AutoConfigureMockMvc
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class ReportingQuoteConversionTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
@@ -77,6 +90,7 @@ class ReportingQuoteConversionTest {
     @Autowired @Qualifier("reportingTestClock") private ReportingTestClock clock;
     @Autowired private ReportingTestSupportConfiguration.SnapshotGate snapshotGate;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private MockMvc mockMvc;
 
     private Fixture fixture;
 
@@ -377,6 +391,129 @@ class ReportingQuoteConversionTest {
                 DATE, DATE, asOf, 0, 10);
         assertEquals(1, afterConcurrentOrder.convertedQuoteCount());
         assertEquals(new BigDecimal("100.00"), afterConcurrentOrder.conversionRatePercent());
+    }
+
+    /** Real page, drilldown, print and CSV routes preserve UTC filters and distinguish matured from immature quotes. */
+    @Test
+    void quoteConversionRoutesPreserveTheCohortAndCutoffAcrossFormats() throws Exception {
+        long maturedQuoteId = createAcceptedQuote(fixture, 1, "EUR", BigDecimal.ONE, START);
+        createAcceptedQuote(fixture, 2, "USD", BigDecimal.ONE, START.plus(Duration.ofHours(23)));
+        clock.setInstant(START.plus(Duration.ofDays(3)));
+        long salesOrderId = createSalesOrder(fixture, maturedQuoteId, "ROUTE", BigDecimal.ONE);
+        LocalDateTime asOf = LocalDateTime.of(2032, 1, 31, 12, 0);
+
+        MockHttpSession session = session(fixture.entityId());
+        String html = mockMvc.perform(get("/reporting/quote-conversion").session(session)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(html.contains("100.00%"), html);
+        assertTrue(html.contains("QCR"), html);
+        assertTrue(html.contains("Matured denominator"), html);
+        assertTrue(html.contains("Next page"), html);
+
+        String secondPage = mockMvc.perform(get("/reporting/quote-conversion").session(session)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()).param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(secondPage.contains("IMMATURE — excluded from denominator"), secondPage);
+
+        String csv = mockMvc.perform(get("/reporting/quote-conversion.csv").session(session)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()).param("page", "1").param("size", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(26, csv.split("\r\n")[0].split(",", -1).length);
+        assertTrue(csv.contains("CALCULATED"), csv);
+        assertTrue(csv.contains("100.00"), csv);
+        assertTrue(csv.contains("USD"), csv);
+
+        String print = mockMvc.perform(get("/reporting/quote-conversion/print").session(session)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(print.contains("Accepted quote details"), print);
+        assertTrue(print.contains("100.00%"), print);
+
+        String orders = mockMvc.perform(get("/reporting/quote-conversion/orders").session(session)
+                        .param("quoteId", Long.toString(maturedQuoteId))
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(orders.contains("Sales orders for accepted quote"), orders);
+        assertTrue(orders.contains("ROUTE"), orders);
+        assertTrue(orders.contains(sales.order(ADMIN, fixture.entityId(), salesOrderId).status().name()), orders);
+
+        String orderCsv = mockMvc.perform(get("/reporting/quote-conversion/orders.csv").session(session)
+                        .param("quoteId", Long.toString(maturedQuoteId))
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()).param("page", "0").param("size", "1"))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertEquals(20, orderCsv.split("\r\n")[0].split(",", -1).length);
+        assertTrue(orderCsv.contains("ROUTE"), orderCsv);
+        assertTrue(orderCsv.contains("EUR"), orderCsv);
+
+        String noData = mockMvc.perform(get("/reporting/quote-conversion").session(session)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", LocalDateTime.of(2032, 1, 3, 0, 0).toString()))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+        assertTrue(noData.contains("NO_DATA"), noData);
+        assertTrue(noData.contains("Not available"), noData);
+        assertTrue(noData.contains("IMMATURE — excluded from denominator"), noData);
+
+        MockHttpSession viewer = session("viewer", fixture.entityId());
+        mockMvc.perform(get("/reporting/quote-conversion").session(viewer)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/reporting/quote-conversion/print").session(viewer)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/reporting/quote-conversion.csv").session(viewer)
+                        .param("acceptedFrom", DATE.toString()).param("acceptedThrough", DATE.toString())
+                        .param("asOf", asOf.toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/reporting/quote-conversion/orders").session(viewer)
+                        .param("quoteId", Long.toString(maturedQuoteId)).param("asOf", asOf.toString()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/reporting/quote-conversion/orders.csv").session(viewer)
+                        .param("quoteId", Long.toString(maturedQuoteId)).param("asOf", asOf.toString()))
+                .andExpect(status().isForbidden());
+    }
+
+    /** Text cells in both report exports remain safe when caller-provided entity and order references are formulas. */
+    @Test
+    void quoteConversionCsvGuardsFormulaTextInBothReportPages() {
+        LegalEntity entity = new LegalEntity(9, "=1+1", "=2+2", "EUR");
+        QuoteConversionRow quote = new QuoteConversionRow(1, "=SUM(1,1)", 1, START,
+                START.plus(Duration.ofDays(30)), "EUR", new BigDecimal("25.00"), true, true);
+        QuoteConversionReport report = new QuoteConversionReport(entity, DATE, DATE,
+                START.plus(Duration.ofDays(30)), START, 1, 1, 1, 0, new BigDecimal("100.00"),
+                QuoteConversionRateStatus.CALCULATED, 0, 10, false, List.of(quote));
+        QuoteConversionOrderRow order = new QuoteConversionOrderRow(1, "=CMD()", START, DATE,
+                "OPEN", 1L, "EUR", new BigDecimal("25.00"));
+        QuoteConversionOrderPage orderPage = new QuoteConversionOrderPage(9, 1, "=SUM(1,1)", 1,
+                START, START.plus(Duration.ofDays(30)), START, 0, 10, 1, false, List.of(order));
+
+        String reportCsv = QuoteConversionCsv.render(report);
+        String orderCsv = QuoteConversionCsv.renderOrders(orderPage);
+
+        assertTrue(reportCsv.contains("\"'=1+1\""), reportCsv);
+        assertTrue(reportCsv.contains("\"'=2+2\""), reportCsv);
+        assertTrue(reportCsv.contains("\"'=SUM(1,1)\""), reportCsv);
+        assertTrue(orderCsv.contains("\"'=CMD()\""), orderCsv);
+        assertTrue(orderCsv.contains("\"'=SUM(1,1)\""), orderCsv);
+    }
+
+    private static MockHttpSession session(long entityId) {
+        return session("admin", entityId);
+    }
+
+    private static MockHttpSession session(String persona, long entityId) {
+        MockHttpSession session = new MockHttpSession();
+        session.setAttribute("persona", persona);
+        session.setAttribute("entityId", entityId);
+        return session;
     }
 
     private Fixture createFixture(String prefix) {

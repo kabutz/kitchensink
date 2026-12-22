@@ -191,8 +191,31 @@ are limited to 100 rows; whole-cohort traversal is bounded at 100,100 accepted
 quotes, and per-quote order details are limited to 100 rows per page. Both calls
 use independent read-only `REPEATABLE_READ` transactions and read only through
 the public Quotations and Sales APIs. Reporting stores no conversion data and
-does not query owner tables directly; this feature currently exposes service APIs
-without adding web, print, or CSV routes.
+does not query owner tables directly. The administrator-only page, print view
+and formula-safe CSV use the same whole-cohort snapshot and selected quote page.
+Optional inclusive `acceptedFrom`/`acceptedThrough` dates default to UTC
+year-to-date; `asOf` defaults to the UTC `reportingClock` instant. The quote
+page is zero-based, with 25 rows by default and a maximum of 100. No entity ID
+is accepted from a request.
+
+`GET /reporting/quote-conversion` renders the cohort summary and quote page,
+`GET /reporting/quote-conversion.csv` exports those same values, and
+`GET /reporting/quote-conversion/print` renders a standalone printable copy.
+An order link appears only for quotes with a qualifying Sales order;
+`GET /reporting/quote-conversion/orders?quoteId=...` provides that quote's
+separate current-status order snapshot, with its own `generatedAt` and bounded
+pagination. `GET /reporting/quote-conversion/orders.csv` exports the same order
+page. Both detail routes preserve the accepted-date and UTC observation filters;
+the order page has an independent `asOf` snapshot within the same request.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-QUOTE-01` | Traverse the complete bounded accepted cohort for whole-period counts; include accepted quotes with no conversion eligibility row. | `ReportingQuoteConversionTest.wholeCohortPagesAndCountsQuoteConversionsOnceWithoutCombiningCurrencies` |
+| `REPORT-QUOTE-02` | Use UTC-inclusive acceptance dates and an explicit as-of cutoff; count each quote at most once after its complete 30-day observation window. | `ReportingQuoteConversionTest.maturityUsesUTCInclusiveAcceptanceBoundsAndAsOfCutoff` |
+| `REPORT-QUOTE-03` | Keep quote amounts in their original currency and never aggregate or convert them. | `ReportingQuoteConversionTest.wholeCohortPagesAndCountsQuoteConversionsOnceWithoutCombiningCurrencies` |
+| `REPORT-QUOTE-04` | Keep order drilldown independently paged and preserve current status, conversion identity, dates, currency and gross amount. | `ReportingQuoteConversionTest.quoteConversionOrdersAreBoundedAndUseAnIndependentReadSnapshot` |
+| `REPORT-QUOTE-05` | Render the same summary and page across HTML, print and formula-safe CSV; preserve filters in pagination and drilldown links. | `ReportingQuoteConversionTest.quoteConversionRoutesPreserveTheCohortAndCutoffAcrossFormats`; `ReportingNavigationContributorTest` |
+| `REPORT-QUOTE-06` | Represent an empty matured denominator as `NO_DATA` with a null rate, and identify immature quotes separately. | `ReportingQuoteConversionTest.maturityUsesUTCInclusiveAcceptanceBoundsAndAsOfCutoff`; `ReportingQuoteConversionTest.quoteConversionRoutesPreserveTheCohortAndCutoffAcrossFormats` |
 
 ## Procurement spend
 

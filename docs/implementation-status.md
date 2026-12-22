@@ -57,9 +57,34 @@ is not a production security boundary or an ERP feature baseline.
 | subscriptions | Prompt 20 implemented: immutable entity-scoped plans/contracts/rate snapshots, usage, lifecycle history and catch-up renewal previews. Inclusive cancellation boundaries and exact-renewal catch-up are covered, including cancellation at a cycle boundary and retry-safe notice/history behavior. Five service/database tests cover concurrent exact plan/contract retries and rejection of conflicting concurrent plan terms, alongside packaged module-path/restart acceptance. `JdbcSubscriptionService` coverage is 399/401 lines (99.5%) and 157/176 branches (89.2%); the packaged suite enforces 90%/85%. Preview records do not post invoices or journals. Remaining integrations belong to Workflow and Receivables. |
 | storefront | Prompt 21 partial: B2C catalog with Catalog-owned family/category facets, persona-scoped cart/wish list, current Pricing quote and tax/shipping/coupon/FX preview, checkout simulation/history and B2B basket rebuild. Seven module tests cover current price/availability refresh, including stale-stock rejection and recovery, plus one packaged checkout/restart acceptance scenario. Approved simulations remain pending Workflow; no Sales order, payment posting or stock reservation. The [corrected checkout handoff](agents/core/checkout-financial-handoff.md) is proposed pending exact Finance/Integration acceptance; no consumer API is available and the full #381/#406 paid/refund acceptance remains blocked. |
 | demo-data | PARTIAL: registered as `erp-demo-data` with an explicit opt-in seed loader. The `loader-engine-v20` recipe adds profile-counted fixed assets, approved Payables expense invoices, Workflow capitalization, monthly depreciation and per-company impairment; `V25005` records fixed-asset counts without rewriting old manifests. Public asset/ledger and AP reconciliation tests pass at TINY, Small and Medium. Other standard-profile performance and larger business histories remain open; see `docs/agents/demo-data/status.md`. |
-| workflow, reporting | Workflow is PROPOSED / BLOCKED; the shipment-posting contract is unaccepted and no module, API or migration is registered. Reporting now has an accepted read-only ledger dashboard contract and a standalone first-service implementation, but remains outside root/app registration pending Core issue #360. Workflow remains the named dependency for coordinated cross-module effects; see Integration handoffs. |
+| workflow, reporting | Workflow is registered in the root reactor and canonical app, with cross-module shipment, receipt, checkout, customer-return, fixed-asset and subscription posting slices; broader end-to-end coverage remains partial. Reporting is registered as a read-only public-owner consumer. Issue #1328 adds the accepted-quote conversion summary, paged order drilldown, print and safe CSV without new persistence. |
 
 ## Verified results
+
+### Quote conversion report — issue #1328 — 2026-12-22
+
+Reporting now renders an administrator-only accepted-quotation conversion
+summary from the complete bounded Quotations cohort and Sales-owned
+conversion evidence. The denominator is limited to accepted quotes whose
+30-day observation window has elapsed at the explicit UTC `asOf` cutoff;
+immature rows remain visible but are excluded, and a zero matured denominator
+returns `NO_DATA` with no rate. Quote amounts remain in their original currency
+and are never combined. A separate bounded Sales-order detail snapshot exposes
+current order status without changing the historical conversion count.
+
+HTML, standalone print, quote CSV, order-detail page, and order CSV preserve the
+same UTC filters and selected page; no migration or Reporting persistence was
+added. `ReportingQuoteConversionTest` and
+`ReportingNavigationContributorTest` passed 9 tests. The canonical app
+navigation/registration selection passed 21 tests and packaged
+`ModuleResourceCollisionIT` passed 1 test. `scripts/check-licenses.sh` inspected
+2,263 files with 0 errors; `git diff --check` passed.
+
+Root `./mvnw -B clean verify` ran 7:29 and stopped in the unmodified Service
+module: 179 Workflow tests reported 6 failures and 6 errors from Spring AOP
+reflection into `org.kitchensink.erp.service.internal` across JPMS. The app and
+acceptance-test modules were skipped by that root run. Focused app verification
+passed, but full distribution startup and coverage measurement remain unverified.
 
 ### Fixed-asset demo history — issue #1330 — 2026-12-22
 
