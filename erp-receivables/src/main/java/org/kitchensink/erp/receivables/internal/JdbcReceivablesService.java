@@ -63,6 +63,7 @@ import org.kitchensink.erp.receivables.api.ReceivableDebitLine;
 import org.kitchensink.erp.receivables.api.ReceivableDebitLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableDebitNote;
 import org.kitchensink.erp.receivables.api.ReceivableDebitStatus;
+import org.kitchensink.erp.receivables.api.ReceivableGrossCreditSalesAggregate;
 import org.kitchensink.erp.receivables.api.ReceivableHistory;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceLine;
@@ -645,6 +646,40 @@ public final class JdbcReceivablesService implements ReceivablesService {
         List<ReceivableInvoice> entries = ids.stream().map(id -> loadInvoice(entityId, id)).toList();
         long count = total == null ? 0 : total;
         return new ReceivablesPage<>(entries, count, offset + entries.size() < count);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivableGrossCreditSalesAggregate aggregatePostedGrossCreditSales(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "credit-sales start date");
+        LocalDate to = requiredDate(toDate, "credit-sales end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Credit-sales start date cannot be after its end date.");
+        }
+        String currencyCode = platform.legalEntity(actor, entityId).currency();
+        String sql = "WITH invoice_totals AS ("
+                + "SELECT COUNT(*) AS posted_invoice_count, "
+                + "COALESCE(SUM(gross_amount), 0.00) AS posted_invoice_gross_amount "
+                + "FROM receivables_invoice WHERE entity_id = ? AND status = 'POSTED' "
+                + "AND source_type <> 'ASSET_DISPOSAL' AND invoice_date >= ? AND invoice_date <= ?), "
+                + "credit_totals AS ("
+                + "SELECT COUNT(*) AS posted_credit_note_count, "
+                + "COALESCE(SUM(c.gross_amount), 0.00) AS posted_credit_note_gross_amount "
+                + "FROM receivables_credit_note c JOIN receivables_invoice i "
+                + "ON i.entity_id = c.entity_id AND i.id = c.invoice_id "
+                + "WHERE c.entity_id = ? AND c.status = 'POSTED' AND i.status = 'POSTED' "
+                + "AND i.source_type <> 'ASSET_DISPOSAL' AND c.credit_date >= ? AND c.credit_date <= ?) "
+                + "SELECT i.posted_invoice_count, i.posted_invoice_gross_amount, "
+                + "c.posted_credit_note_count, c.posted_credit_note_gross_amount "
+                + "FROM invoice_totals i CROSS JOIN credit_totals c";
+        return jdbc.queryForObject(sql, (rs, row) -> new ReceivableGrossCreditSalesAggregate(entityId,
+                        from, to, currencyCode, rs.getLong("posted_invoice_count"),
+                        money(rs.getBigDecimal("posted_invoice_gross_amount")),
+                        rs.getLong("posted_credit_note_count"),
+                        money(rs.getBigDecimal("posted_credit_note_gross_amount"))),
+                entityId, from, to, entityId, from, to);
     }
 
     @Override
