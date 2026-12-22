@@ -107,7 +107,9 @@ public final class PurchaseHistoryPart implements DemoPart {
                 .orElseThrow(() -> new IllegalStateException("Demo entity does not exist: " + companyCode));
         int targetOrders = DemoTargets.share(context.profile().targets().purchaseOrders(), companyIndex);
         List<PurchaseOrder> previousOrders = purchaseOrders(actor, entity.id());
-        int orderCount = targetOrders - previousOrders.size();
+        int existingHistoryOrders = (int) previousOrders.stream()
+                .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")).count();
+        int orderCount = targetOrders - existingHistoryOrders;
         if (orderCount < 0) {
             throw new IllegalStateException("Existing purchase orders exceed the profile target for " + companyCode);
         }
