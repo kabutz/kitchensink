@@ -6,7 +6,7 @@ AI-generated educational example. Not production software.
 - **Work package:** KS-REC-419 / issue #1335; review correction KS-REC-438 / issue #1383.
 - **Status:** **PROPOSED, documentation only.** This defines a report contract; no Quality aggregate, Reporting API, route, or persisted report is implemented here.
 - **Issue baseline:** `origin/master` `aa6795a5b87e9970296ea241c83127cc23a4d90d`.
-- **Reviewed baseline:** current `origin/master` `34d92f4d4616b97c6ccb48b560ea27b567ad039c`.
+- **Reviewed baseline:** `origin/master` `34d92f4d4616b97c6ccb48b560ea27b567ad039c` was the prior review baseline for #1363/#1364.
 - **Specification anchors:** [Prompt 24 — Reporting](../../../specs/24-reporting.md#functional-requirements) and [Prompt 15 — Quality](../../../specs/15-quality.md#functional-requirements).
 - **Related definition:** [Service SLA report definition](service-sla-report-definition.md) (#1223), followed for source ownership, date conversion, aggregate consistency, zero-data states, implementation slices, and verification boundaries.
 - **Scope:** One entity-scoped summary of persisted nonconformance cases and receipt-line sample findings. It is not a whole-lot, in-process, finished-product, supplier-performance, or cost report.
