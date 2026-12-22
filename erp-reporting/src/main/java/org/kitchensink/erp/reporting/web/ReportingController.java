@@ -18,6 +18,7 @@ import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.ManufacturingYieldReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
@@ -29,6 +30,7 @@ import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
+import org.kitchensink.erp.reporting.internal.ManufacturingYieldCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
 import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
@@ -415,6 +417,57 @@ public class ReportingController {
         }
     }
 
+    /** Shows the authorized aggregate manufacturing-yield report for the selected entity. */
+    @GetMapping("/reporting/manufacturing-yield")
+    public String manufacturingYield(@RequestParam(required = false) LocalDate startsOn,
+                                     @RequestParam(required = false) LocalDate endsOn,
+                                     HttpSession session, Model model) {
+        try {
+            model.addAttribute("yieldReport", queryManufacturingYield(session, startsOn, endsOn));
+            return "reporting/manufacturing-yield";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same aggregate-only manufacturing-yield report shown by the page. */
+    @GetMapping("/reporting/manufacturing-yield.csv")
+    public ResponseEntity<String> exportManufacturingYield(@RequestParam(required = false) LocalDate startsOn,
+                                                            @RequestParam(required = false) LocalDate endsOn,
+                                                            HttpSession session) {
+        try {
+            ManufacturingYieldReport report = queryManufacturingYield(session, startsOn, endsOn);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("manufacturing-yield.csv").build().toString())
+                    .body(ManufacturingYieldCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Renders a printable copy of the same authorized aggregate manufacturing-yield report. */
+    @StandalonePrintView
+    @GetMapping("/reporting/manufacturing-yield/print")
+    public String printManufacturingYield(@RequestParam(required = false) LocalDate startsOn,
+                                          @RequestParam(required = false) LocalDate endsOn,
+                                          HttpSession session, Model model) {
+        try {
+            model.addAttribute("yieldReport", queryManufacturingYield(session, startsOn, endsOn));
+            return "reporting/manufacturing-yield-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Shows the authorized statements with date controls and export/print links. */
     @GetMapping("/reporting/financial-dashboard")
     public String financialDashboard(@RequestParam(required = false) LocalDate startsOn,
@@ -619,6 +672,11 @@ public class ReportingController {
     private ServiceSlaExposureReport queryServiceSlaExposure(HttpSession session, LocalDate startsOn,
                                                               LocalDate endsOn) {
         return reporting.serviceSlaExposure(actor(session), entityId(session), startsOn, endsOn);
+    }
+
+    private ManufacturingYieldReport queryManufacturingYield(HttpSession session, LocalDate startsOn,
+                                                               LocalDate endsOn) {
+        return reporting.manufacturingYield(actor(session), entityId(session), startsOn, endsOn);
     }
 
     private QuoteConversionQuery quoteConversionQuery(LocalDate acceptedFrom, LocalDate acceptedThrough,

@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print manufacturing yield | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/manufacturing-yield(startsOn=${yieldReport.startsOn()},endsOn=${yieldReport.endsOn()})}">Back to report</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Reported first-pass manufacturing yield</h1>
+    <p><strong>Entity:</strong> <span th:text="${yieldReport.entityName()}">Legal entity</span>
+      (<span th:text="${yieldReport.entityCode()}">ENTITY</span>)</p>
+    <p th:text="${'Inclusive production dates ' + yieldReport.startsOn() + ' through ' + yieldReport.endsOn()
+                  + ' · entity-local zone ' + yieldReport.timeZone().getId()}" >Report dates and entity zone</p>
+    <p>Report generated <time th:text="${yieldReport.generatedAt()}">instant</time> ·
+      Manufacturing source snapshot <time th:text="${yieldReport.sourceSnapshotAt()}">instant</time></p>
+    <p><strong>Report state:</strong> <span th:text="${yieldReport.status().name()}">CALCULATED</span></p>
+    <p><strong>Snapshot limitation:</strong> <span th:text="${yieldReport.limitationNote()}">Report limitation</span></p>
+    <p>Reported good is Manufacturing's first-pass disposition, not Quality acceptance or an Inventory receipt.
+      Rework counts once as non-good. This quantity-only report includes no cost measures.</p>
+    <table class="table table-sm">
+      <caption class="visually-hidden">Reported manufacturing output and first-pass yield by captured SKU and base unit</caption>
+      <thead><tr>
+        <th scope="col">Finished SKU</th><th scope="col">Base unit</th>
+        <th scope="col" class="text-end">Reported good</th><th scope="col" class="text-end">Reported scrap</th>
+        <th scope="col" class="text-end">Reported rework</th><th scope="col" class="text-end">Total output</th>
+        <th scope="col" class="text-end">Good yield</th><th scope="col" class="text-end">Scrap rate</th>
+        <th scope="col" class="text-end">Rework rate</th>
+      </tr></thead>
+      <tbody>
+        <tr th:if="${yieldReport.status().name() == 'NO_REPORTED_OUTPUT'}" role="status">
+          <td colspan="9">No manufacturing output was reported for this period. Rates are not applicable (NO_REPORTED_OUTPUT).</td>
+        </tr>
+        <tr th:each="row : ${yieldReport.rows()}">
+          <td th:text="${row.skuCode()}">SKU-1</td>
+          <td th:text="${row.unitCode()}">EA</td>
+          <td class="text-end" th:text="${row.goodQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.scrapQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.reworkQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.totalReportedQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.reportedFirstPassGoodYieldPercent().toPlainString() + '%'}">0.00%</td>
+          <td class="text-end" th:text="${row.reportedScrapRatePercent().toPlainString() + '%'}">0.00%</td>
+          <td class="text-end" th:text="${row.reportedReworkRatePercent().toPlainString() + '%'}">0.00%</td>
+        </tr>
+      </tbody>
+    </table>
+  </main>
+</body>
+</html>
