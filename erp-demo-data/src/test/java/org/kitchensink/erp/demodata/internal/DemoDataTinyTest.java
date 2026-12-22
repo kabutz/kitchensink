@@ -7,10 +7,13 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
+import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoDataService;
 import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -32,7 +35,8 @@ class DemoDataTinyTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
     private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
-            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/crm/db/migration,"
+            + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/assets/db/migration,"
+            + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
             + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
             + "classpath:META-INF/kitchensink/storefront/db/migration,"
@@ -52,7 +56,9 @@ class DemoDataTinyTest {
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
             "fulfillment_document_history", "storefront_cart_line", "storefront_checkout", "storefront_checkout_line",
             "storefront_checkout_source", "storefront_checkout_source_line", "projects_project", "projects_task",
-            "workforce_employee", "demo_seed_scenario", "demo_load_part", "fiscal_period", "accounting_account",
+            "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
+            "assets_ledger_posting_evidence", "assets_history", "demo_seed_scenario", "demo_load_part",
+            "fiscal_period", "accounting_account",
             "accounting_journal", "accounting_journal_line", "receivables_invoice", "receivables_invoice_line",
             "receivables_payment", "receivables_payment_allocation", "payables_invoice",
             "payables_invoice_receipt_allocation", "payables_payment", "payables_payment_allocation",
@@ -63,7 +69,8 @@ class DemoDataTinyTest {
     private record Snapshot(DemoRun run, Map<String, Integer> counts, LocalDate lastMovement, String partStatuses,
                             List<String> content, List<String> openingSummary, List<String> agingSummary,
                             List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog,
-                            List<String> riskApprovalSummary, List<String> supplierPayablesSummary) {}
+                            List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
+                            List<String> fixedAssetSummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -75,6 +82,7 @@ class DemoDataTinyTest {
             List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(AccountingService.class));
             PlatformService platform = context.getBean(PlatformService.class);
+            AccountingService accounting = context.getBean(AccountingService.class);
             SalesService sales = context.getBean(SalesService.class);
             ReceivablesService receivables = context.getBean(ReceivablesService.class);
             StorefrontService storefront = context.getBean(StorefrontService.class);
@@ -84,7 +92,12 @@ class DemoDataTinyTest {
                     context.getBean(ProcurementService.class), sales);
             List<String> supplierPayablesSummary = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run,
                     platform, context.getBean(ProcurementService.class), context.getBean(PayablesService.class),
-                    context.getBean(TreasuryService.class), context.getBean(AccountingService.class));
+                    context.getBean(TreasuryService.class), accounting);
+            List<String> fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(AssetService.class), accounting);
+            PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, context.getBean(CatalogService.class),
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class), receivables,
+                    context.getBean(PayablesService.class), accounting);
             assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()),
                     DemoDataTestAssertions.salesOrderCountsByCompany(ADMIN, platform, sales));
             List<String> agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables,
@@ -102,8 +115,12 @@ class DemoDataTinyTest {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
             }
             assertEquals(run.receivablePayments(), counts.get("receivables_payment"));
-            assertEquals(9, counts.get("payables_invoice"));
+            assertEquals(12, counts.get("payables_invoice"));
             assertEquals(3, counts.get("payables_invoice_receipt_allocation"));
+            assertEquals(run.fixedAssets(), counts.get("assets_asset"));
+            assertEquals(3, counts.get("assets_impairment_preview"));
+            assertEquals(run.fixedAssets() + counts.get("assets_depreciation_preview") + 3,
+                    counts.get("assets_ledger_posting_evidence"));
             assertEquals(run.payablePayments(), counts.get("payables_payment"));
             assertEquals(3, counts.get("payables_payment_allocation"));
             assertEquals(3, counts.get("payables_payment_proposal"));
@@ -129,7 +146,7 @@ class DemoDataTinyTest {
             content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
             return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth,
-                    retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary);
+                    retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary);
         }
     }
 
@@ -149,7 +166,8 @@ class DemoDataTinyTest {
         assertEquals(first.retailCatalog(), second.retailCatalog());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
-        assertEquals("loader-engine-v19", first.run().version());
+        assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
+        assertEquals("loader-engine-v20", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -158,6 +176,7 @@ class DemoDataTinyTest {
         assertEquals(37, first.run().receivablePayments());
         assertEquals(3, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
+        assertEquals(3, first.run().fixedAssets());
         assertEquals(106, first.run().movements());
         assertEquals(15, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
@@ -177,6 +196,8 @@ class DemoDataTinyTest {
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,"
+                        + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,RISK-APPROVALS-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());

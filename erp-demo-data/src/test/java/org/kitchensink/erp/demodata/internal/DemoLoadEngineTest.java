@@ -28,6 +28,7 @@ import static org.junit.jupiter.api.Assertions.*;
         "spring.datasource.url=jdbc:h2:mem:demo-engine-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
+                + "classpath:META-INF/kitchensink/assets/db/migration,"
                 + "classpath:META-INF/kitchensink/crm/db/migration,"
                 + "classpath:META-INF/kitchensink/catalog/db/migration,classpath:META-INF/kitchensink/pricing/db/migration,"
                 + "classpath:META-INF/kitchensink/inventory/db/migration,classpath:META-INF/kitchensink/storefront/db/migration,"

@@ -12,6 +12,7 @@ import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.demodata.api.DemoRun;
+import org.kitchensink.erp.demodata.api.DemoTargets;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.payables.api.PayableInvoice;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
@@ -55,6 +56,18 @@ final class SupplierPayablesHistoryAssertions {
                     procurement);
             List<PayableInvoice> invoices = postedPurchaseInvoices(actor, entity.id(), payables);
             assertEquals(receipts.size(), invoices.size(), entity.code() + " has one posted invoice per history receipt");
+            List<PayableInvoice> assetInvoices = postedAssetInvoices(actor, entity.id(), shortCode, payables);
+            int companyIndex = companyIndex(entity.code());
+            assertEquals(DemoTargets.share(run.profile().targets().fixedAssets(), companyIndex), assetInvoices.size(),
+                    entity.code() + " has one posted expense invoice per fixed asset");
+            for (PayableInvoice invoice : assetInvoices) {
+                assertNull(invoice.purchaseOrderId(), "fixed-asset acquisition is a non-PO expense invoice");
+                assertEquals(PayableInvoiceStatus.POSTED, invoice.status());
+                assertNotNull(invoice.journalId());
+                assertTrue(!invoice.invoiceDate().isBefore(run.historyStartsOn())
+                                && !invoice.invoiceDate().isAfter(run.endDate()),
+                        entity.code() + " fixed-asset invoice date is inside the history window");
+            }
             Set<Long> receiptIds = receipts.stream().map(PurchaseReceiptMatchingSnapshot::receiptId)
                     .collect(java.util.stream.Collectors.toSet());
             Set<Long> invoicedReceipts = new HashSet<>();
@@ -111,7 +124,8 @@ final class SupplierPayablesHistoryAssertions {
                 assertTrue(paidInvoices.size() < invoices.size(), entity.code() + " retains posted AP balances");
             }
 
-            BigDecimal openInvoiceBalance = invoices.stream().map(PayableInvoice::openBalance)
+            BigDecimal openInvoiceBalance = java.util.stream.Stream.concat(invoices.stream(), assetInvoices.stream())
+                    .map(PayableInvoice::openBalance)
                     .reduce(ZERO, BigDecimal::add);
             BigDecimal agingBalance = payables.aging(actor, entity.id(), run.endDate()).stream()
                     .map(bucket -> bucket.amount()).reduce(ZERO, BigDecimal::add);
@@ -154,7 +168,8 @@ final class SupplierPayablesHistoryAssertions {
             invoiceCount += invoices.size();
             paymentCount += payments.size();
             evidence.add(entity.code() + ": " + invoices.size() + " posted supplier invoices, "
-                    + paidInvoices.size() + " settled, " + payments.size() + " payments, AP "
+                    + paidInvoices.size() + " settled, " + assetInvoices.size() + " asset expense invoices, "
+                    + payments.size() + " payments, AP "
                     + openInvoiceBalance + " = ledger, statement " + reconciliation.statementBalance()
                     + " = Cash ledger.");
         }
@@ -186,6 +201,27 @@ final class SupplierPayablesHistoryAssertions {
             invoices.addAll(result.entries().stream().filter(invoice -> invoice.purchaseOrderId() != null).toList());
             if (!result.hasNext()) return List.copyOf(invoices);
         }
+    }
+
+    private static List<PayableInvoice> postedAssetInvoices(Actor actor, long entityId, String shortCode,
+                                                              PayablesService payables) {
+        List<PayableInvoice> invoices = new ArrayList<>();
+        String prefix = "DEMO-FA-INV-" + shortCode + "-";
+        for (int page = 0; ; page++) {
+            var result = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED, page, 100);
+            invoices.addAll(result.entries().stream().filter(invoice -> invoice.purchaseOrderId() == null
+                    && invoice.reference().startsWith(prefix)).toList());
+            if (!result.hasNext()) return List.copyOf(invoices);
+        }
+    }
+
+    private static int companyIndex(String companyCode) {
+        return switch (companyCode) {
+            case "DEMO-MFG" -> 0;
+            case "DEMO-WHOLESALE" -> 1;
+            case "DEMO-RETAIL" -> 2;
+            default -> throw new IllegalArgumentException("Unknown demo company " + companyCode);
+        };
     }
 
     private static List<PayablePayment> payments(Actor actor, long entityId, PayablesService payables) {

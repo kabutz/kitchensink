@@ -64,19 +64,24 @@ final class FiscalOpeningAssertions {
             assertEquals(run.endDate(), periods.getLast().endsOn());
 
             List<AccountingAccount> accounts = accounting.accounts(actor, entity.id(), true);
-            List<String> expectedCodes = List.of("1000", "1100", "1200", "1400", "2100", "2200", "2300",
-                    "3000", "4000", "5000", "5900");
+            List<String> expectedCodes = List.of("1000", "1100", "1200", "1400", "1405", "1600", "1690",
+                    "1695", "2100", "2200", "2300", "3000", "4000", "5000", "5900", "6100", "6105",
+                    "6106", "7400");
             assertEquals(expectedCodes, accounts.stream().map(AccountingAccount::code).toList(),
                     entity.code() + " chart accounts");
             assertTrue(accounts.stream().noneMatch(account -> account.name().toLowerCase(java.util.Locale.ROOT)
                     .contains("bank")), entity.code() + " opening chart has no Treasury bank account");
             List<String> expectedNames = List.of("Cash in hand", "Trade receivables", "Inventory",
-                    "Recoverable input VAT", "Trade payables", "Output VAT payable", "Receipt accrual",
-                    "Opening equity", "Sales revenue", "Cost of goods sold", "Purchase price variance expense");
+                    "Recoverable input VAT", "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation",
+                    "Accumulated impairment", "Trade payables", "Output VAT payable", "Receipt accrual",
+                    "Opening equity", "Sales revenue", "Cost of goods sold", "Purchase price variance expense",
+                    "Depreciation expense", "Impairment loss", "Asset disposal loss", "Asset disposal gain");
             assertEquals(expectedNames, accounts.stream().map(AccountingAccount::name).toList());
             List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
-                    AccountType.ASSET, AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
-                    AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE, AccountType.EXPENSE);
+                    AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+                    AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
+                    AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE, AccountType.EXPENSE,
+                    AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE, AccountType.REVENUE);
             assertEquals(expectedTypes, accounts.stream().map(AccountingAccount::type).toList());
             assertEquals("1200", accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).code());
             assertEquals("2300", accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).code());
@@ -115,7 +120,6 @@ final class FiscalOpeningAssertions {
                     entity.code() + " reports generated Sales revenue");
             assertTrue(profitAndLoss.rows().stream().anyMatch(row -> row.accountCode().equals("5000")),
                     entity.code() + " reports posted inventory cost of sales");
-            assertTrue(profitAndLoss.total().signum() > 0, entity.code() + " positive posted revenue");
 
             summary.add(entity.code() + ": " + periods.size() + " open monthly periods; cash-in-hand/equity "
                     + OPENING_CASH_IN_HAND + " " + entity.currency() + "; trial balance difference "

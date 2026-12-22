@@ -5,6 +5,7 @@ import java.time.LocalDate;
 import java.math.BigDecimal;
 import java.util.concurrent.*;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.assets.api.AssetService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.kitchensink.erp.crm.api.CrmService;
@@ -41,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  "spring.datasource.url=jdbc:h2:mem:demo-data-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
  "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
  "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
+         + "classpath:META-INF/kitchensink/assets/db/migration,"
         + "classpath:META-INF/kitchensink/crm/db/migration,classpath:META-INF/kitchensink/catalog/db/migration,"
         + "classpath:META-INF/kitchensink/pricing/db/migration,classpath:META-INF/kitchensink/inventory/db/migration,"
         + "classpath:META-INF/kitchensink/storefront/db/migration,"
@@ -62,6 +64,7 @@ class DemoDataServiceTest {
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
     @Autowired DemoDataService demo;
     @Autowired AccountingService accounting;
+    @Autowired AssetService assets;
     @Autowired CrmService crm;
     @Autowired PlatformService platform;
     @Autowired InventoryService inventory;
@@ -120,6 +123,7 @@ class DemoDataServiceTest {
         assertEquals(1471, run.receivableInvoices());
         assertEquals(60, run.payableInvoices());
         assertEquals(3, run.payablePayments());
+        assertEquals(50, run.fixedAssets());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
@@ -142,6 +146,8 @@ class DemoDataServiceTest {
                 procurement, sales);
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
                 payables, treasury, accounting);
+        var fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
+        reporter.publishEntry("small-fixed-asset-history", String.join("\n", fixedAssetSummary));
         var invoiceCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice");
         var paymentCounts = DemoDataTestAssertions.countsByCompany(jdbc, "receivables_payment");
         var agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables, accounting);
