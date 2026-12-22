@@ -700,6 +700,90 @@ class FulfillmentServiceTest {
                 () -> fulfillment.searchReturns(VIEWER, 1, "", null, 0, 101));
     }
 
+    /** FUL-RETURN-COHORT-01: receipt-time bounds and watermarks keep physical cohort pages stable. */
+    @Test
+    void receivedReturnCohortPagesPreserveReceiptIdentityAndSnapshotState() {
+        long waveId = fulfillment.createPickWave(ADMIN, 1, "FF-COHORT-WAVE-" + suffix, orderId,
+                List.of(firstReservationId));
+        fulfillment.releasePickWave(ADMIN, 1, waveId);
+        fulfillment.recordPick(ADMIN, 1, waveId, 1, BigDecimal.ONE);
+        long shipmentId = openPackedShipment(waveId, "FF-COHORT-SHIP-" + suffix);
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+
+        long authorizationId = sales.requestReturn(ADMIN, 1, orderId, "FF-COHORT-RA-" + suffix,
+                "FF-COHORT-SOURCE-" + suffix, "Cohort test return",
+                List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, authorizationId, true, "Approved for physical receipt.");
+        long firstReceipt = fulfillment.receiveReturn(ADMIN, 1, "FF-COHORT-1-" + suffix, authorizationId,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        long secondReceipt = fulfillment.receiveReturn(ADMIN, 1, "FF-COHORT-2-" + suffix, authorizationId,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        long boundaryReceipt = fulfillment.receiveReturn(ADMIN, 1, "FF-COHORT-3-" + suffix, authorizationId,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+
+        Instant startsAt = Instant.parse("2026-01-01T00:00:00Z");
+        Instant middle = startsAt.plusSeconds(5);
+        Instant endsAt = startsAt.plusSeconds(10);
+        Instant asOf = Instant.parse("2200-01-01T00:00:00Z");
+        jdbc.update("UPDATE fulfillment_return_receipt SET received_at = ? WHERE entity_id = 1 AND id = ?",
+                startsAt.atOffset(ZoneOffset.UTC), firstReceipt);
+        jdbc.update("UPDATE fulfillment_return_receipt SET received_at = ? WHERE entity_id = 1 AND id = ?",
+                middle.atOffset(ZoneOffset.UTC), secondReceipt);
+        jdbc.update("UPDATE fulfillment_return_receipt SET received_at = ? WHERE entity_id = 1 AND id = ?",
+                endsAt.atOffset(ZoneOffset.UTC), boundaryReceipt);
+
+        var boundedSnapshot = fulfillment.openReceivedReturnCohortSnapshot(ADMIN, 1, startsAt, endsAt, asOf);
+        var bounded = fulfillment.searchReceivedReturnCohort(VIEWER, 1, boundedSnapshot.snapshotToken(), 0, 10);
+        assertEquals(2, bounded.total());
+        assertEquals(List.of(firstReceipt, secondReceipt), bounded.entries().stream()
+                .map(entry -> entry.returnId()).toList());
+        assertTrue(bounded.complete());
+
+        Instant cohortEnd = endsAt.plusSeconds(10);
+        var snapshot = fulfillment.openReceivedReturnCohortSnapshot(ADMIN, 1, startsAt, cohortEnd, asOf);
+        var firstPage = fulfillment.searchReceivedReturnCohort(VIEWER, 1, snapshot.snapshotToken(), 0, 1);
+        assertEquals(3, firstPage.total());
+        assertTrue(firstPage.hasNext());
+        assertEquals("QUARANTINED", firstPage.entries().getFirst().status());
+        var firstLine = firstPage.entries().getFirst().lines().getFirst();
+        assertEquals(1, firstLine.salesLineNumber());
+        assertEquals("FF-SKU-" + suffix, firstLine.skuCode());
+        assertEquals("Fulfillment pump " + suffix, firstLine.description());
+        assertEquals("EA", firstLine.unitCode());
+        assertEquals(new BigDecimal("0.250000"), firstLine.quantity());
+        assertEquals(authorizationId, firstPage.entries().getFirst().salesReturnId());
+        assertEquals(orderId, firstPage.entries().getFirst().salesOrderId());
+        assertEquals(startsAt, firstPage.entries().getFirst().receivedAt());
+        assertTrue(firstPage.complete());
+
+        fulfillment.inspectReturnLine(ADMIN, 1, firstReceipt, 1, ReturnCondition.DAMAGED, "Damaged in transit.");
+        long laterReceipt = fulfillment.receiveReturn(ADMIN, 1, "FF-COHORT-4-" + suffix, authorizationId,
+                List.of(new ReturnLineRequest(1, new BigDecimal("0.25"))));
+        jdbc.update("UPDATE fulfillment_return_receipt SET received_at = ? WHERE entity_id = 1 AND id = ?",
+                middle.plusSeconds(1).atOffset(ZoneOffset.UTC), laterReceipt);
+
+        InventoryBalance stockBeforePageReads = stockBalance();
+        int auditBeforePageReads = platform.audit(ADMIN).size();
+        var replayedFirstPage = fulfillment.searchReceivedReturnCohort(VIEWER, 1, snapshot.snapshotToken(), 0, 1);
+        var secondPage = fulfillment.searchReceivedReturnCohort(VIEWER, 1, snapshot.snapshotToken(), 1, 1);
+        var thirdPage = fulfillment.searchReceivedReturnCohort(VIEWER, 1, snapshot.snapshotToken(), 2, 1);
+        assertEquals("QUARANTINED", replayedFirstPage.entries().getFirst().status());
+        assertEquals(List.of(secondReceipt), secondPage.entries().stream().map(entry -> entry.returnId()).toList());
+        assertEquals(List.of(boundaryReceipt), thirdPage.entries().stream().map(entry -> entry.returnId()).toList());
+        assertFalse(thirdPage.hasNext());
+        assertEquals(3, secondPage.total());
+        assertEquals(3, thirdPage.total());
+        assertEquals(stockBeforePageReads, stockBalance());
+        assertEquals(auditBeforePageReads, platform.audit(ADMIN).size());
+        assertEquals("INSPECTED", fulfillment.returnDocument(VIEWER, 1, firstReceipt).status());
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchReceivedReturnCohort(
+                VIEWER, 1, snapshot.snapshotToken() + "invalid", 0, 1));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.searchReceivedReturnCohort(
+                VIEWER, 1, snapshot.snapshotToken(), 1001, 1));
+        assertThrows(IllegalArgumentException.class, () -> fulfillment.openReceivedReturnCohortSnapshot(
+                ADMIN, 1, startsAt, startsAt, asOf));
+    }
+
     /** FF-STOCK-01/02: physical disposition exposes stock effects without implying a Sales credit or refund. */
     @Test
     void stockEffectReadsExposeExactIssueRestockAndScrapWithoutPosting() throws Exception {
