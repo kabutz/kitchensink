@@ -80,6 +80,48 @@ credit, customer-payment or legacy-return recovery operation.
 | `WF-CUSTOMER-RETURN-04/05` missing, reversed, zero-value and legacy physical-only sources fail closed | `ShipmentPostingWorkflowServiceTest.missingOrReversedShipmentCogsEvidenceFailsClosed`; `noValueShipmentReturnKeepsNoJournalOutcome`; `legacyPhysicalReturnCannotBeAdoptedByWorkflow` |
 | `WF-CUSTOMER-RETURN-06/07` period/audit rollback, source-lock serialization, concurrent exact retries and file-H2 reload | `ShipmentPostingWorkflowServiceTest.closedPeriodAndAuditFailureRollBackDispositionAndJournal`; `sourceJournalReversalSerializesWithReturnDisposition`; `concurrentExactCustomerReturnDispositionsConverge`; `customerReturnResultSurvivesFileDatabaseReload` |
 
+## Supplier-return linked credit and original-layer valuation
+
+`SupplierReturnPostingWorkflowService.postSupplierReturnAndCredit` consumes one
+recorded Procurement return with one draft, single-line Payables credit linked
+to the same posted PO invoice/receipt allocation. It rejects held, legacy or
+zero-valued receipt sources without an effective accrual journal, reversed
+source receipt/AP journals, closed return/credit periods, foreign entities,
+unauthorized actors, and conflicts where the return is already linked to a
+different credit.
+
+Within one `REQUIRED` transaction, Workflow serializes on the legal entity,
+checks both fiscal dates, asks Inventory to issue the returned quantity only
+from the original receipt FIFO layers, and verifies that the exact source-layer
+value equals Payables' allocated receipt-accrual credit. Payables then posts
+the linked credit under its source-journal guards; Workflow posts the Inventory
+and receipt-accrual return journal on `returnedOn` only when the rounded value
+is nonzero, records the Procurement financially-posted marker, stores its
+cross-module mapping plus the original source bin and exact layer IDs/values, and writes audit evidence.
+Payables' `SUPPLIER-CREDIT` journal retains `creditDate`; no FX, landed-cost
+allocation, supplier payment/refund, or posted-return reversal is inferred.
+
+Exact retries of the same return/credit pair return the immutable mapping. A
+second credit for the same return is rejected. Inventory remains the durable
+owner of its supplier-return movement and source-layer allocations; Workflow
+stores the linked identities and exact allocation snapshot for replay/audit.
+Zero-valued partial returns with a valid original receipt journal retain their
+physical movement and credit mapping but do not manufacture a zero-amount
+return journal. A receipt whose original source value is zero and has no
+receipt-accrual journal fails closed. No web route is added.
+
+Migration `V23016__supplier_return_credit_posting.sql` stores the entity-scoped
+return/credit/invoice/receipt/movement/journal mapping and its ordered original
+source-layer rows.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-SUPPLIER-RETURN-01/02` eligible linked source, original receipt layer and exact source value | `PurchaseReceiptPostingWorkflowTest.postsPartialReturnsWithCumulativeCentConservation`; `postsOneSerialReturnAgainstItsReceiptLayer` |
+| `WF-SUPPLIER-RETURN-03` cumulative-cent allocation permits zero-valued partial movement without a zero journal | `PurchaseReceiptPostingWorkflowTest.postsPartialReturnsWithCumulativeCentConservation`; `zeroValuedReceiptWithoutAccrualJournalFailsClosedBeforeInventory` |
+| `WF-SUPPLIER-RETURN-04/05` source reversal, fiscal-period, entity and role guards fail closed | `PurchaseReceiptPostingWorkflowTest.refusesReturnsWhoseReceiptOrInvoiceJournalWasReversed`; `closedCreditPeriodRejectsSupplierReturnBeforePhysicalAndFinancialEffects` |
+| `WF-SUPPLIER-RETURN-06` audit failure rolls back Inventory, Payables, Accounting, Procurement and Workflow | `PurchaseReceiptPostingWorkflowTest.auditFailureRollsBackEverySupplierReturnParticipant` |
+| `WF-SUPPLIER-RETURN-07/08` exact retry and concurrent callers persist one mapping and credit | `PurchaseReceiptPostingWorkflowTest.postsPartialReturnsWithCumulativeCentConservation`; `concurrentSupplierReturnRetryPersistsOnePosting` |
+
 ## Storefront checkout settlement
 
 `CheckoutWorkflowService.settleApprovedCheckout` is a separate approved-source path. It consumes the immutable
