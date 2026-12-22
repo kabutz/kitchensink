@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.HexFormat;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -34,6 +35,10 @@ import org.kitchensink.erp.fulfillment.api.ExceptionResolution;
 import org.kitchensink.erp.fulfillment.api.FulfillmentDeliveryEvidenceSnapshot;
 import org.kitchensink.erp.fulfillment.api.FulfillmentHistory;
 import org.kitchensink.erp.fulfillment.api.FulfillmentPage;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturn;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnCohortPage;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnLine;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnSnapshot;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReturn;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReturnLine;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
@@ -67,8 +72,10 @@ import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowCallbackHandler;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -83,6 +90,7 @@ public class JdbcFulfillmentService implements FulfillmentService {
     private static final BigDecimal MAX_DIMENSION_CM = new BigDecimal("9999999999.99");
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_EVIDENCE_PAGE = 1000;
+    private static final int MAX_RETURN_COHORT_PAGE = 1000;
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
     private final InventoryService inventory;
@@ -948,6 +956,97 @@ public class JdbcFulfillmentService implements FulfillmentService {
     /** {@inheritDoc} */
     @Override
     @Transactional
+    public FulfillmentReceivedReturnSnapshot openReceivedReturnCohortSnapshot(Actor actor, long entityId,
+                                                                               Instant startsAtInclusive,
+                                                                               Instant endsAtExclusive,
+                                                                               Instant asOf) {
+        authorizeRead(actor, entityId);
+        validateReceivedReturnBounds(startsAtInclusive, endsAtExclusive, asOf);
+        lockEntity(entityId);
+        long returnHighWatermark = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) "
+                + "FROM fulfillment_return_receipt WHERE entity_id = ?", Long.class, entityId);
+        long historyHighWatermark = jdbc.queryForObject("SELECT COALESCE(MAX(id), 0) "
+                + "FROM fulfillment_document_history WHERE entity_id = ? AND document_type = 'RETURN'",
+                Long.class, entityId);
+        String token = receivedReturnSnapshotToken(entityId, startsAtInclusive, endsAtExclusive, asOf,
+                returnHighWatermark, historyHighWatermark);
+        return new FulfillmentReceivedReturnSnapshot(entityId, startsAtInclusive, endsAtExclusive, asOf,
+                returnHighWatermark, historyHighWatermark, token);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public FulfillmentReceivedReturnCohortPage searchReceivedReturnCohort(Actor actor, long entityId,
+                                                                           String snapshotToken,
+                                                                           int page, int size) {
+        authorizeRead(actor, entityId);
+        validateReceivedReturnPage(page, size);
+        ReceivedReturnSnapshotClaim snapshot = receivedReturnSnapshotClaim(snapshotToken, entityId);
+        OffsetDateTime startsAt = receivedReturnDateTime(snapshot.startsAtInclusive());
+        OffsetDateTime endsAt = receivedReturnDateTime(snapshot.endsAtExclusive());
+        OffsetDateTime asOf = receivedReturnDateTime(snapshot.asOf());
+        long total = jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_return_receipt r "
+                        + "WHERE r.entity_id = ? AND r.id <= ? AND r.received_at >= ? "
+                        + "AND r.received_at < ? AND r.received_at <= ?",
+                Long.class, entityId, snapshot.returnHighWatermark(), startsAt, endsAt, asOf);
+        List<ReturnCohortHeader> headers = jdbc.query("SELECT r.id, r.reference, r.sales_return_id, "
+                        + "r.sales_return_reference, r.sales_order_id, r.received_at, "
+                        + "(SELECT h.to_status FROM fulfillment_document_history h "
+                        + "WHERE h.entity_id = r.entity_id AND h.document_type = 'RETURN' "
+                        + "AND h.document_id = r.id AND h.id <= ? AND h.occurred_at <= ? "
+                        + "ORDER BY h.id DESC LIMIT 1) AS snapshot_status "
+                        + "FROM fulfillment_return_receipt r WHERE r.entity_id = ? AND r.id <= ? "
+                        + "AND r.received_at >= ? AND r.received_at < ? AND r.received_at <= ? "
+                        + "ORDER BY r.received_at, r.id LIMIT ? OFFSET ?",
+                (rs, row) -> {
+                    String status = rs.getString("snapshot_status");
+                    if (status == null) {
+                        throw new IllegalStateException("Fulfillment return has no status in the source snapshot.");
+                    }
+                    return new ReturnCohortHeader(rs.getLong("id"), rs.getString("reference"),
+                            rs.getLong("sales_return_id"), rs.getString("sales_return_reference"),
+                            rs.getLong("sales_order_id"), status, instant(rs, "received_at"));
+                }, snapshot.historyHighWatermark(), asOf, entityId, snapshot.returnHighWatermark(),
+                startsAt, endsAt, asOf, size, (long) page * size);
+
+        Map<Long, List<FulfillmentReceivedReturnLine>> linesByReturn = new LinkedHashMap<>();
+        headers.forEach(header -> linesByReturn.put(header.id(), new ArrayList<>()));
+        if (!headers.isEmpty()) {
+            String placeholders = String.join(",", java.util.Collections.nCopies(headers.size(), "?"));
+            List<Object> arguments = new ArrayList<>();
+            arguments.add(entityId);
+            headers.forEach(header -> arguments.add(header.id()));
+            jdbc.query("SELECT return_id, line_number, sales_line_number, sku_code, description, unit_code, quantity "
+                            + "FROM fulfillment_return_line WHERE entity_id = ? AND return_id IN (" + placeholders + ") "
+                            + "ORDER BY return_id, line_number",
+                    (RowCallbackHandler) rs -> {
+                        long returnId = rs.getLong("return_id");
+                        linesByReturn.get(returnId).add(new FulfillmentReceivedReturnLine(
+                                rs.getInt("line_number"), rs.getInt("sales_line_number"),
+                                rs.getString("sku_code"), rs.getString("description"),
+                                rs.getString("unit_code"), rs.getBigDecimal("quantity")));
+                    },
+                    arguments.toArray());
+        }
+        List<FulfillmentReceivedReturn> entries = headers.stream().map(header -> {
+            List<FulfillmentReceivedReturnLine> lines = linesByReturn.get(header.id());
+            if (lines.isEmpty()) {
+                throw new IllegalStateException("Fulfillment return has no physical receipt lines.");
+            }
+            return new FulfillmentReceivedReturn(header.id(), header.reference(), header.salesReturnId(),
+                    header.salesReturnReference(), header.salesOrderId(), header.status(), header.receivedAt(), lines);
+        }).toList();
+        boolean hasNext = page < MAX_RETURN_COHORT_PAGE && (long) (page + 1) * size < total;
+        boolean complete = total <= (long) (MAX_RETURN_COHORT_PAGE + 1) * size;
+        return new FulfillmentReceivedReturnCohortPage(entityId, snapshot.startsAtInclusive(),
+                snapshot.endsAtExclusive(), snapshot.asOf(), snapshot.returnHighWatermark(),
+                snapshot.historyHighWatermark(), snapshotToken, page, size, total, hasNext, complete, entries);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional
     public void inspectReturnLine(Actor actor, long entityId, long returnId, int lineNumber,
                                   ReturnCondition condition, String notes) {
         authorizeWrite(actor, entityId);
@@ -1637,6 +1736,23 @@ public class JdbcFulfillmentService implements FulfillmentService {
         }
     }
 
+    private static void validateReceivedReturnBounds(Instant startsAtInclusive, Instant endsAtExclusive,
+                                                      Instant asOf) {
+        if (startsAtInclusive == null || endsAtExclusive == null || asOf == null
+                || !startsAtInclusive.isBefore(endsAtExclusive)) {
+            throw new IllegalArgumentException("A valid received-return interval and cutoff are required.");
+        }
+        receivedReturnDateTime(startsAtInclusive);
+        receivedReturnDateTime(endsAtExclusive);
+        receivedReturnDateTime(asOf);
+    }
+
+    private static void validateReceivedReturnPage(int page, int size) {
+        if (page < 0 || page > MAX_RETURN_COHORT_PAGE || size < 1 || size > MAX_PAGE_SIZE) {
+            throw new IllegalArgumentException("Invalid received-return cohort page.");
+        }
+    }
+
     private SalesOrder deliverySalesOrder(Actor actor, long entityId, long orderId, String expectedReference) {
         SalesOrder order;
         try {
@@ -1677,6 +1793,61 @@ public class JdbcFulfillmentService implements FulfillmentService {
             return instant.atOffset(ZoneOffset.UTC);
         } catch (DateTimeException ex) {
             throw new IllegalArgumentException("Delivered-evidence cutoff is outside the supported range.", ex);
+        }
+    }
+
+    private static OffsetDateTime receivedReturnDateTime(Instant instant) {
+        try {
+            return instant.atOffset(ZoneOffset.UTC);
+        } catch (DateTimeException ex) {
+            throw new IllegalArgumentException("Received-return cohort time is outside the supported range.", ex);
+        }
+    }
+
+    private static String receivedReturnSnapshotToken(long entityId, Instant startsAtInclusive,
+                                                       Instant endsAtExclusive, Instant asOf,
+                                                       long returnHighWatermark, long historyHighWatermark) {
+        String payload = "v1|" + entityId + "|" + returnHighWatermark + "|" + historyHighWatermark + "|"
+                + startsAtInclusive.getEpochSecond() + "|" + startsAtInclusive.getNano() + "|"
+                + endsAtExclusive.getEpochSecond() + "|" + endsAtExclusive.getNano() + "|"
+                + asOf.getEpochSecond() + "|" + asOf.getNano();
+        return Base64.getUrlEncoder().withoutPadding().encodeToString(payload.getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static ReceivedReturnSnapshotClaim receivedReturnSnapshotClaim(String token, long entityId) {
+        if (token == null || token.isBlank() || token.length() > 256) {
+            throw new IllegalArgumentException("Fulfillment received-return snapshot token is invalid.");
+        }
+        try {
+            String[] fields = new String(Base64.getUrlDecoder().decode(token), StandardCharsets.UTF_8)
+                    .split("\\|", -1);
+            if (fields.length != 10 || !"v1".equals(fields[0])) {
+                throw new IllegalArgumentException("Fulfillment received-return snapshot token is invalid.");
+            }
+            long tokenEntityId = Long.parseLong(fields[1]);
+            long returnHighWatermark = Long.parseLong(fields[2]);
+            long historyHighWatermark = Long.parseLong(fields[3]);
+            Instant startsAtInclusive = Instant.ofEpochSecond(Long.parseLong(fields[4]), Integer.parseInt(fields[5]));
+            Instant endsAtExclusive = Instant.ofEpochSecond(Long.parseLong(fields[6]), Integer.parseInt(fields[7]));
+            Instant asOf = Instant.ofEpochSecond(Long.parseLong(fields[8]), Integer.parseInt(fields[9]));
+            validateReceivedReturnBounds(startsAtInclusive, endsAtExclusive, asOf);
+            if (tokenEntityId < 1 || returnHighWatermark < 0 || historyHighWatermark < 0
+                    || tokenEntityId != entityId || !receivedReturnSnapshotToken(tokenEntityId,
+                    startsAtInclusive, endsAtExclusive, asOf, returnHighWatermark, historyHighWatermark)
+                    .equals(token)) {
+                throw new IllegalArgumentException(
+                        "Fulfillment received-return snapshot token is invalid or foreign.");
+            }
+            return new ReceivedReturnSnapshotClaim(startsAtInclusive, endsAtExclusive, asOf,
+                    returnHighWatermark, historyHighWatermark);
+        } catch (RuntimeException ex) {
+            if (ex instanceof IllegalArgumentException illegalArgumentException
+                    && illegalArgumentException.getMessage() != null
+                    && illegalArgumentException.getMessage().startsWith(
+                            "Fulfillment received-return snapshot token")) {
+                throw illegalArgumentException;
+            }
+            throw new IllegalArgumentException("Fulfillment received-return snapshot token is invalid.", ex);
         }
     }
 
@@ -1808,6 +1979,12 @@ public class JdbcFulfillmentService implements FulfillmentService {
 
     private record RateFormula(String carrier, String service, BigDecimal base, BigDecimal perKg) {}
     private record DeliverySnapshotClaim(Instant asOf, long trackingEventHighWatermark) {}
+    private record ReceivedReturnSnapshotClaim(Instant startsAtInclusive, Instant endsAtExclusive,
+                                               Instant asOf, long returnHighWatermark,
+                                               long historyHighWatermark) {}
+    private record ReturnCohortHeader(long id, String reference, long salesReturnId,
+                                      String salesReturnReference, long salesOrderId,
+                                      String status, Instant receivedAt) {}
     private record DeliveredEvidenceSource(long shipmentId, String shipmentReference, long salesOrderId,
                                           String salesOrderReference, int waveLineNumber, int salesLineNumber,
                                           long inventoryMovementId, int movementLineNumber, BigDecimal quantity,
