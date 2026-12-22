@@ -238,6 +238,104 @@ class SalesSubmittedOrderCohortTest {
                 refreshedSecondPage.entries().getFirst().adjustments().getFirst().type());
     }
 
+    /** Event-date pages include older orders, local-date boundaries and only evidence at the captured watermark. */
+    @Test
+    void adjustmentEventPagesUseEventDatesForEarlierOrdersAndPreserveSnapshotBoundaries() {
+        LocalDate submittedOn = LocalDate.of(2035, 1, 20);
+        LocalDate eventDay = LocalDate.of(2035, 2, 1);
+        Instant submittedAt = submittedOn.atStartOfDay(ENTITY_ZONE).toInstant();
+        clock.set(submittedAt);
+        crm.setCreditStatus(ADMIN, 1, accountId, CreditStatus.APPROVED);
+        long usdBookId = createPriceBook("USD", "EVENT");
+        long orderId = sales.createOrder(ADMIN, 1, "SOC-EVENT-OLDER-" + suffix, accountId, usdBookId,
+                submittedOn, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null)));
+        long boundaryOrderId = sales.createOrder(ADMIN, 1, "SOC-EVENT-BOUNDARY-" + suffix, accountId, usdBookId,
+                submittedOn, "DE", List.of(new SalesOrderLineRequest(skuId, BigDecimal.ONE, null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        sales.submitOrder(ADMIN, 1, boundaryOrderId);
+        clock.set(submittedAt.plusSeconds(1));
+        sales.recordCustomerCommitment(ADMIN, 1, orderId, "SOC-EVENT-COMMIT-" + suffix, eventDay.plusDays(10));
+
+        Instant startsAt = eventDay.atStartOfDay(ENTITY_ZONE).toInstant();
+        clock.set(startsAt.minusNanos(1));
+        sales.amendLine(ADMIN, 1, orderId, 1, new BigDecimal("3"), null, "Before event-date window.");
+        clock.set(startsAt);
+        sales.amendLine(ADMIN, 1, orderId, 1, new BigDecimal("4"), null, "At event-date start.");
+        clock.set(startsAt.plus(Duration.ofHours(12)));
+        sales.recordCustomerCancellation(ADMIN, 1, orderId, "SOC-EVENT-CANCEL-" + suffix,
+                List.of(new SalesOrderCustomerCancellationLineRequest(1, BigDecimal.ONE)));
+
+        Instant endsAtExclusive = eventDay.plusDays(1).atStartOfDay(ENTITY_ZONE).toInstant();
+        Instant endsAtInclusive = endsAtExclusive.minusNanos(1);
+        clock.set(endsAtInclusive);
+        var firstPage = sales.searchSubmittedOrderAdjustmentEvents(ADMIN, 1, eventDay, eventDay,
+                endsAtInclusive, null, 0, 1);
+        assertEquals(2, firstPage.total());
+        assertTrue(firstPage.hasNext());
+        assertEquals(ENTITY_ZONE.getId(), firstPage.entityTimeZone());
+        var firstEvent = firstPage.entries().getFirst();
+        assertEquals(orderId, firstEvent.orderId());
+        assertEquals("SOC-EVENT-OLDER-" + suffix, firstEvent.orderReference());
+        assertEquals(accountId, firstEvent.accountId());
+        assertEquals(crm.account(ADMIN, 1, accountId).name(), firstEvent.accountName());
+        assertEquals("USD", firstEvent.currency());
+        assertEquals(SalesOrderChannelOrigin.DIRECT, firstEvent.channelOrigin());
+        assertEquals(skuId, firstEvent.skuId());
+        assertEquals("SOC-SKU-" + suffix, firstEvent.skuCode());
+        assertEquals("EA", firstEvent.unitCode());
+        assertEquals(SalesSubmittedOrderAdjustmentType.AMENDMENT, firstEvent.adjustment().type());
+        assertEquals(startsAt, firstEvent.adjustment().occurredAt());
+        assertEquals(new BigDecimal("1.000000"), firstEvent.adjustment().quantityDelta());
+        assertEquals(new BigDecimal("100.00"), firstEvent.adjustment().netAmountDelta());
+
+        sales.cancelRemaining(ADMIN, 1, orderId, "At the inclusive event-date end.");
+        var stableSecondPage = sales.searchSubmittedOrderAdjustmentEvents(ADMIN, 1, eventDay, eventDay,
+                endsAtInclusive, firstPage.snapshotToken(), 1, 1);
+        assertEquals(firstPage.snapshotWatermark(), stableSecondPage.snapshotWatermark());
+        assertEquals(2, stableSecondPage.total());
+        assertFalse(stableSecondPage.hasNext());
+        assertEquals(SalesSubmittedOrderAdjustmentType.CUSTOMER_CANCELLATION,
+                stableSecondPage.entries().getFirst().adjustment().type());
+        assertEquals(new BigDecimal("-100.00"), stableSecondPage.entries().getFirst().adjustment().netAmountDelta());
+
+        var refreshed = sales.searchSubmittedOrderAdjustmentEvents(ADMIN, 1, eventDay, eventDay,
+                endsAtInclusive, null, 0, 10);
+        assertEquals(3, refreshed.total());
+        assertEquals(List.of(SalesSubmittedOrderAdjustmentType.AMENDMENT,
+                        SalesSubmittedOrderAdjustmentType.CUSTOMER_CANCELLATION,
+                        SalesSubmittedOrderAdjustmentType.ORDER_CANCELLATION),
+                refreshed.entries().stream().map(event -> event.adjustment().type()).toList());
+        assertEquals(endsAtInclusive, refreshed.entries().getLast().adjustment().occurredAt());
+        assertEquals(new BigDecimal("-400.00"), refreshed.entries().getLast().adjustment().netAmountDelta());
+
+        clock.set(endsAtExclusive);
+        sales.amendLine(ADMIN, 1, boundaryOrderId, 1, new BigDecimal("2"), null,
+                "At the next entity-local date boundary.");
+        var afterEndBoundary = sales.searchSubmittedOrderAdjustmentEvents(ADMIN, 1, eventDay, eventDay,
+                endsAtExclusive, null, 0, 10);
+        assertEquals(3, afterEndBoundary.total());
+        assertFalse(afterEndBoundary.entries().stream().anyMatch(event -> event.orderId() == boundaryOrderId));
+
+        String otherEntityCode = "SOC-EVENT-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Adjustment event other entity " + suffix, "EUR");
+        long otherEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(otherEntityCode)).findFirst().orElseThrow().id();
+        platform.setEntityTimeZone(ADMIN, otherEntityId, ENTITY_ZONE.getId());
+        var otherEntityPage = sales.searchSubmittedOrderAdjustmentEvents(ADMIN, otherEntityId, eventDay, eventDay,
+                endsAtExclusive, null, 0, 10);
+        assertEquals(0, otherEntityPage.total());
+        assertThrows(SecurityException.class, () -> sales.searchSubmittedOrderAdjustmentEvents(
+                VIEWER, 1, eventDay, eventDay, endsAtExclusive, null, 0, 10));
+        assertThrows(IllegalArgumentException.class, () -> sales.searchSubmittedOrderAdjustmentEvents(
+                ADMIN, 1, eventDay, eventDay, endsAtExclusive, null, 0, 101));
+
+        var unchangedCohort = sales.searchSubmittedOrderCohort(ADMIN, 1, submittedOn, submittedOn,
+                endsAtExclusive, null, 0, 10);
+        var earlierOrder = unchangedCohort.entries().stream().filter(entry -> entry.orderId() == orderId)
+                .findFirst().orElseThrow();
+        assertEquals(4, earlierOrder.adjustments().size());
+    }
+
     /** Submission status history shares the exact first-submission instant for as-of reads. */
     @Test
     void statusAtSubmissionCutoffIsNotShiftedByLaterClockReads() {

@@ -86,6 +86,8 @@ import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustment;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentEvent;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentEventPage;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentType;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohort;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortLine;
@@ -752,6 +754,133 @@ public final class JdbcSalesService implements SalesService {
         return new SalesSubmittedOrderCohortPage(entries, firstDate, lastDate, entityTimeZone, generatedAt,
                 snapshot.watermark(), snapshot.token(), page, size, matching,
                 page < MAX_PAGE && (long) (page + 1) * size < matching);
+    }
+
+    @Override
+    @Transactional(isolation = Isolation.REPEATABLE_READ, propagation = Propagation.REQUIRES_NEW)
+    public SalesSubmittedOrderAdjustmentEventPage searchSubmittedOrderAdjustmentEvents(
+            Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn, Instant generatedAt,
+            String snapshotToken, int page, int size) {
+        authorizeRead(actor, entityId);
+        if (actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may read submitted Sales adjustment events.");
+        }
+        LocalDate firstDate = requiredDate(startsOn, "adjustment-event start date");
+        LocalDate lastDate = requiredDate(endsOn, "adjustment-event end date");
+        if (lastDate.isBefore(firstDate)) {
+            throw new IllegalArgumentException("Adjustment-event end date must not precede its start date.");
+        }
+        validateSearch(null, page, size);
+        if (snapshotToken == null && page != 0) {
+            throw new IllegalArgumentException("The first adjustment-event page must be page zero.");
+        }
+        OffsetDateTime cutoff = submittedCohortCutoff(generatedAt);
+        if (generatedAt.isAfter(clock.instant())) {
+            throw new IllegalArgumentException("Adjustment-event cutoff cannot be in the future.");
+        }
+        String entityTimeZone = platform.entityTimeZone(actor, entityId);
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(entityTimeZone);
+            if (lastDate.isAfter(generatedAt.atZone(zone).toLocalDate())) {
+                throw new IllegalArgumentException("Adjustment-event end date cannot be after its cutoff date.");
+            }
+            if (ChronoUnit.DAYS.between(firstDate, lastDate) >= MAX_ORDER_COUNT_RANGE_DAYS) {
+                throw new IllegalArgumentException("Adjustment-event range cannot exceed 366 days.");
+            }
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Adjustment-event dates or entity time zone are invalid.", ex);
+        }
+        OffsetDateTime fromInclusive;
+        OffsetDateTime toExclusive;
+        try {
+            fromInclusive = firstDate.atStartOfDay(zone).toInstant().atOffset(ZoneOffset.UTC);
+            toExclusive = lastDate.plusDays(1).atStartOfDay(zone).toInstant().atOffset(ZoneOffset.UTC);
+        } catch (DateTimeException | ArithmeticException ex) {
+            throw new IllegalArgumentException("Adjustment-event date range is out of bounds.", ex);
+        }
+        SubmittedOrderCohortSnapshot snapshot = submittedOrderCohortSnapshot(actor, entityId, firstDate, lastDate,
+                entityTimeZone, cutoff, snapshotToken);
+
+        String matchingEvents = """
+                FROM (
+                    SELECT o.id AS order_id, o.reference AS order_reference, o.account_id, o.account_reference,
+                        o.account_name, o.currency, o.channel_origin, l.sku_id, l.sku_code, l.description,
+                        l.unit_code, a.id AS event_id, 'AMENDMENT' AS event_type,
+                        a.cohort_event_at AS occurred_at, l.line_number,
+                        a.new_quantity - a.prior_quantity AS quantity_delta,
+                        a.new_net - a.prior_net AS net_amount_delta
+                    FROM sales_order_amendment a
+                    JOIN sales_order o ON o.entity_id = a.entity_id AND o.id = a.order_id
+                    JOIN sales_order_line l ON l.entity_id = a.entity_id AND l.order_id = a.order_id
+                        AND l.line_number = a.line_number
+                    WHERE a.entity_id = ? AND a.cohort_event_at >= ? AND a.cohort_event_at < ?
+                        AND a.cohort_event_at <= ? AND a.cohort_watermark <= ?
+                        AND o.first_submitted_at IS NOT NULL
+                        AND ((o.first_submission_watermark = 0 AND a.cohort_event_at > o.first_submitted_at)
+                            OR (o.first_submission_watermark > 0
+                                AND a.cohort_watermark > o.first_submission_watermark))
+                    UNION ALL
+                    SELECT o.id AS order_id, o.reference AS order_reference, o.account_id, o.account_reference,
+                        o.account_name, o.currency, o.channel_origin, l.sku_id, l.sku_code, l.description,
+                        l.unit_code, e.id AS event_id, 'CUSTOMER_CANCELLATION' AS event_type,
+                        e.recorded_at AS occurred_at, l.line_number, -l.cancelled_quantity AS quantity_delta,
+                        l.net_amount_delta
+                    FROM sales_order_commitment_event e
+                    JOIN sales_order_customer_cancellation_line l
+                        ON l.entity_id = e.entity_id AND l.order_id = e.order_id AND l.event_id = e.id
+                    JOIN sales_order o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                    WHERE e.entity_id = ? AND e.event_type = 'CUSTOMER_CANCELLATION'
+                        AND e.recorded_at >= ? AND e.recorded_at < ? AND e.recorded_at <= ?
+                        AND e.cohort_watermark <= ? AND e.customer_accepted_at <= ?
+                        AND o.first_submitted_at IS NOT NULL
+                        AND ((o.first_submission_watermark = 0 AND e.recorded_at > o.first_submitted_at)
+                            OR (o.first_submission_watermark > 0
+                                AND e.cohort_watermark > o.first_submission_watermark))
+                    UNION ALL
+                    SELECT o.id AS order_id, o.reference AS order_reference, o.account_id, o.account_reference,
+                        o.account_name, o.currency, o.channel_origin, l.sku_id, l.sku_code, l.description,
+                        l.unit_code, e.id AS event_id, 'ORDER_CANCELLATION' AS event_type,
+                        e.occurred_at, l.line_number, -l.cancelled_quantity AS quantity_delta,
+                        l.net_amount_delta
+                    FROM sales_order_cancellation_event e
+                    JOIN sales_order_cancellation_line l
+                        ON l.entity_id = e.entity_id AND l.order_id = e.order_id AND l.event_id = e.id
+                    JOIN sales_order o ON o.entity_id = e.entity_id AND o.id = e.order_id
+                    WHERE e.entity_id = ? AND e.occurred_at >= ? AND e.occurred_at < ?
+                        AND e.occurred_at <= ? AND e.cohort_watermark <= ?
+                        AND o.first_submitted_at IS NOT NULL
+                        AND ((o.first_submission_watermark = 0 AND e.occurred_at > o.first_submitted_at)
+                            OR (o.first_submission_watermark > 0
+                                AND e.cohort_watermark > o.first_submission_watermark))
+                ) adjustment_events
+                """;
+        List<Object> eventArguments = List.of(entityId, fromInclusive, toExclusive, cutoff, snapshot.watermark(),
+                entityId, fromInclusive, toExclusive, cutoff, snapshot.watermark(), cutoff,
+                entityId, fromInclusive, toExclusive, cutoff, snapshot.watermark());
+        Long total = jdbc.queryForObject("SELECT COUNT(*) " + matchingEvents, Long.class, eventArguments.toArray());
+        List<Object> pageArguments = new ArrayList<>(eventArguments);
+        pageArguments.add(size + 1);
+        pageArguments.add((long) page * size);
+        List<SalesSubmittedOrderAdjustmentEvent> events = jdbc.query("SELECT order_id, order_reference, account_id, "
+                        + "account_reference, account_name, currency, channel_origin, sku_id, sku_code, description, "
+                        + "unit_code, event_id, event_type, occurred_at, line_number, quantity_delta, net_amount_delta "
+                        + matchingEvents + " ORDER BY occurred_at, event_type, event_id, line_number, order_id "
+                        + "LIMIT ? OFFSET ?",
+                (rs, row) -> new SalesSubmittedOrderAdjustmentEvent(rs.getLong("order_id"),
+                        rs.getString("order_reference"), rs.getLong("account_id"),
+                        rs.getString("account_reference"), rs.getString("account_name"), rs.getString("currency"),
+                        SalesOrderChannelOrigin.valueOf(rs.getString("channel_origin")), rs.getLong("sku_id"),
+                        rs.getString("sku_code"), rs.getString("description"), rs.getString("unit_code"),
+                        new SalesSubmittedOrderAdjustment(rs.getLong("event_id"),
+                                SalesSubmittedOrderAdjustmentType.valueOf(rs.getString("event_type")),
+                                rs.getTimestamp("occurred_at").toInstant(), rs.getInt("line_number"),
+                                rs.getBigDecimal("quantity_delta"), rs.getBigDecimal("net_amount_delta"))),
+                pageArguments.toArray());
+        long matching = total == null ? 0 : total;
+        return new SalesSubmittedOrderAdjustmentEventPage(events.subList(0, Math.min(size, events.size())),
+                firstDate, lastDate, entityTimeZone, generatedAt, snapshot.watermark(), snapshot.token(), page, size,
+                matching, page < MAX_PAGE && (long) (page + 1) * size < matching);
     }
 
     private List<SalesSubmittedOrderCohort> submittedOrderCohortEntries(long entityId,
