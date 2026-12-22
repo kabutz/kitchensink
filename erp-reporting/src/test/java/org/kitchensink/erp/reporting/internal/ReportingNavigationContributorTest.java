@@ -24,7 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 class ReportingNavigationContributorTest {
     private static final List<String> PAGE_ROUTES = List.of("/reporting/project-margin",
             "/reporting/financial-dashboard", "/reporting/inventory-aging", "/reporting/overdue-balances",
-            "/reporting/procurement-spend", "/reporting/workforce-utilization", "/reporting/service-sla",
+            "/reporting/manufacturing-yield", "/reporting/procurement-spend",
+            "/reporting/workforce-utilization", "/reporting/service-sla",
             "/reporting/quote-conversion", "/reporting/quote-conversion/orders");
 
     /** Registers only shell pages, excluding the Reporting print and CSV companions. */

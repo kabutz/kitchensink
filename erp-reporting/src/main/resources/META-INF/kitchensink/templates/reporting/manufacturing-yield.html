@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Manufacturing yield', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Manufacturing yield | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <div id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a> ·
+      <a th:href="@{/reporting/workforce-utilization}">Workforce utilization</a></nav>
+    <h1>Reported first-pass manufacturing yield</h1>
+    <p><strong>Entity:</strong> <span th:text="${yieldReport.entityName()}">Legal entity</span>
+      (<span th:text="${yieldReport.entityCode()}">ENTITY</span>)</p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/manufacturing-yield}">
+      <div class="col-md-4">
+        <label class="form-label" for="startsOn">Production from (inclusive local date)</label>
+        <input class="form-control" id="startsOn" name="startsOn" type="date" required
+               th:value="${yieldReport.startsOn().toString()}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="endsOn">Production through (inclusive local date)</label>
+        <input class="form-control" id="endsOn" name="endsOn" type="date" required
+               th:value="${yieldReport.endsOn().toString()}">
+      </div>
+      <div class="col-md-4"><button class="btn btn-primary" type="submit">Run report</button></div>
+    </form>
+
+    <p>Entity-local zone <strong th:text="${yieldReport.timeZone().getId()}">UTC</strong> ·
+      report generated <time th:text="${yieldReport.generatedAt()}">instant</time> ·
+      Manufacturing source snapshot <time th:text="${yieldReport.sourceSnapshotAt()}">instant</time></p>
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/manufacturing-yield.csv(startsOn=${yieldReport.startsOn()},endsOn=${yieldReport.endsOn()})}">Download CSV</a>
+      <a class="btn btn-outline-secondary"
+         th:href="@{/reporting/manufacturing-yield/print(startsOn=${yieldReport.startsOn()},endsOn=${yieldReport.endsOn()})}">Printable view</a>
+    </p>
+    <p class="alert alert-info" role="note">
+      Reported good is Manufacturing's first-pass disposition, not Quality acceptance or an Inventory receipt.
+      Rework counts once as non-good. This quantity-only report includes no cost measures.
+    </p>
+    <p><strong>Report state:</strong> <span th:text="${yieldReport.status().name()}">CALCULATED</span></p>
+    <p><strong>Snapshot limitation:</strong> <span th:text="${yieldReport.limitationNote()}">Report limitation</span></p>
+    <table class="table table-sm">
+      <caption class="visually-hidden">Reported manufacturing output and first-pass yield by captured SKU and base unit</caption>
+      <thead><tr>
+        <th scope="col">Finished SKU</th><th scope="col">Base unit</th>
+        <th scope="col" class="text-end">Reported good</th><th scope="col" class="text-end">Reported scrap</th>
+        <th scope="col" class="text-end">Reported rework</th><th scope="col" class="text-end">Total output</th>
+        <th scope="col" class="text-end">Good yield</th><th scope="col" class="text-end">Scrap rate</th>
+        <th scope="col" class="text-end">Rework rate</th>
+      </tr></thead>
+      <tbody>
+        <tr th:if="${yieldReport.status().name() == 'NO_REPORTED_OUTPUT'}" role="status">
+          <td colspan="9">No manufacturing output was reported for this period. Rates are not applicable (NO_REPORTED_OUTPUT).</td>
+        </tr>
+        <tr th:each="row : ${yieldReport.rows()}">
+          <td th:text="${row.skuCode()}">SKU-1</td>
+          <td th:text="${row.unitCode()}">EA</td>
+          <td class="text-end" th:text="${row.goodQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.scrapQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.reworkQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.totalReportedQuantity().toPlainString()}">0</td>
+          <td class="text-end" th:text="${row.reportedFirstPassGoodYieldPercent().toPlainString() + '%'}">0.00%</td>
+          <td class="text-end" th:text="${row.reportedScrapRatePercent().toPlainString() + '%'}">0.00%</td>
+          <td class="text-end" th:text="${row.reportedReworkRatePercent().toPlainString() + '%'}">0.00%</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</body>
+</html>
