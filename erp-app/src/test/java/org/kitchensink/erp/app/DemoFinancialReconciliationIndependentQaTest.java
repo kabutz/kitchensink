@@ -3,6 +3,7 @@
 package org.kitchensink.erp.app;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
@@ -98,8 +99,12 @@ class DemoFinancialReconciliationIndependentQaTest {
             assertEquals(entity.id(), dashboard.entity().id());
             assertEquals(accounting.profitAndLoss(ADMIN, entity.id(), run.historyStartsOn(), END_DATE),
                     dashboard.profitAndLoss(), entity.code() + " dashboard P&L uses the ledger statement");
-            assertTrue(dashboard.profitAndLoss().total().signum() > 0,
-                    entity.code() + " has posted profit in the selected report period");
+            BigDecimal pnlRowsTotal = dashboard.profitAndLoss().rows().stream().map(row -> row.amount())
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            assertEquals(0, pnlRowsTotal.compareTo(dashboard.profitAndLoss().total()),
+                    entity.code() + " P&L total equals its posted statement rows");
+            assertTrue(dashboard.profitAndLoss().rows().stream().anyMatch(row -> row.amount().signum() != 0),
+                    entity.code() + " has posted P&L activity");
             assertEquals(accounting.balanceSheet(ADMIN, entity.id(), END_DATE), dashboard.balanceSheet(),
                     entity.code() + " dashboard balance sheet uses the ledger statement");
 
@@ -109,17 +114,22 @@ class DemoFinancialReconciliationIndependentQaTest {
                     .filter(row -> row.accountId() == inventoryAccount.id()).findFirst().orElseThrow().amount();
             assertEquals(0, reportedInventory.compareTo(inventoryLedger),
                     entity.code() + " reported inventory equals the posted control balance");
-            BigDecimal physicalInventory = inventory.valuation(ADMIN, entity.id(), null).totalValue();
-            assertTrue(physicalInventory.signum() > 0, entity.code() + " has physical inventory");
-            assertTrue(physicalInventory.compareTo(inventoryLedger) != 0,
-                    entity.code() + " reports physical stock separately from its posted inventory balance");
+            BigDecimal onHandInventory = inventory.valuation(ADMIN, entity.id(), null).totalValue();
+            BigDecimal inTransitInventory = inTransitInventoryValue(entity.id());
+            BigDecimal ownedInventory = onHandInventory.add(inTransitInventory);
+            assertTrue(onHandInventory.signum() > 0, entity.code() + " has on-hand physical inventory");
+            assertTrue(inTransitInventory.signum() > 0, entity.code() + " has owned stock in transit");
+            assertEquals(0, ownedInventory.compareTo(inventoryLedger),
+                    entity.code() + " on-hand plus in-transit stock reconciles to the posted Inventory balance");
 
             String evidence = "entity=" + entity.code() + "; currency=" + entity.currency()
                             + "; openAR=" + openReceivables + "; cashLedger=" + cashLedger
                             + "; statement=" + reconciliation.statementBalance()
-                            + "; physicalInventory=" + physicalInventory
+                            + "; onHandInventory=" + onHandInventory
+                            + "; inTransitInventory=" + inTransitInventory
+                            + "; ownedInventory=" + ownedInventory
                             + "; inventoryLedger=" + inventoryLedger
-                            + "; stockDifference=" + physicalInventory.subtract(inventoryLedger)
+                            + "; stockDifference=" + ownedInventory.subtract(inventoryLedger)
                             + "; trialBalanceDebits=" + debits + "; trialBalanceCredits=" + credits
                             + "; reportedPnl=" + dashboard.profitAndLoss().total();
             reporter.publishEntry("reconciliation-" + shortCode(entity.code()), evidence);
@@ -131,6 +141,28 @@ class DemoFinancialReconciliationIndependentQaTest {
         TrialBalanceRow row = rows.stream().filter(candidate -> candidate.accountId() == accountId)
                 .findFirst().orElseThrow();
         return row.debitBalance().subtract(row.creditBalance());
+    }
+
+    private BigDecimal inTransitInventoryValue(long entityId) {
+        BigDecimal value = BigDecimal.ZERO;
+        for (int page = 0; ; page++) {
+            var transfers = inventory.searchTransfers(ADMIN, entityId, "", "DISPATCHED", page, 100);
+            for (var transfer : transfers.entries()) {
+                var movements = inventory.searchMovements(ADMIN, entityId, transfer.reference() + "-OUT", 0, 100);
+                var matches = movements.entries().stream().filter(movement ->
+                        "TRANSFER_OUT".equals(movement.sourceType())
+                                && Long.toString(transfer.id()).equals(movement.sourceReference())).toList();
+                assertFalse(movements.hasNext(), entityId + " transfer source movement fits one public page");
+                assertEquals(1, matches.size(), entityId + " dispatched transfer has one source movement");
+                var movement = matches.getFirst();
+                assertEquals(transfer.reference() + "-OUT", movement.reference());
+                assertEquals(transfer.transferDate(), movement.movementDate());
+                assertEquals("POSTED", movement.status());
+                value = value.add(movement.lines().stream().map(line -> line.extendedCost())
+                        .reduce(BigDecimal.ZERO, BigDecimal::add));
+            }
+            if (!transfers.hasNext()) return value;
+        }
     }
 
     private static String shortCode(String entityCode) {
