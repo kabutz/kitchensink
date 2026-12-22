@@ -11,6 +11,7 @@ import java.security.NoSuchAlgorithmException;
 import java.sql.PreparedStatement;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
 import java.time.Clock;
 import java.time.DateTimeException;
 import java.time.Duration;
@@ -67,6 +68,7 @@ import org.kitchensink.erp.sales.api.SalesOrderCustomerCancellationLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderDayCount;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesOrderOriginSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidence;
 import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidencePage;
 import org.kitchensink.erp.sales.api.SalesOrderPromiseEvidenceType;
@@ -448,6 +450,37 @@ public final class JdbcSalesService implements SalesService {
                 header.priceBookId(), header.quotationId(), header.quotationRevision(),
                 header.quotationConversionId(), header.creditStatus(), header.holdReason(), header.salesRepId(),
                 header.commissionRate(), header.commissionEstimate(), net, tax, gross, header.createdAt(), lines);
+    }
+
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public List<SalesOrderOriginSnapshot> orderOriginSnapshots(Actor actor, long entityId, List<Long> orderIds) {
+        authorizeRead(actor, entityId);
+        if (orderIds == null || orderIds.size() > MAX_SIZE) {
+            throw new IllegalArgumentException("Provide at most 100 Sales order IDs.");
+        }
+        List<Long> requestedIds = new ArrayList<>(orderIds);
+        Set<Long> uniqueIds = new HashSet<>();
+        for (Long orderId : requestedIds) {
+            if (orderId == null || orderId < 1 || !uniqueIds.add(orderId)) {
+                throw new IllegalArgumentException("Sales order IDs must be positive and unique.");
+            }
+        }
+        if (requestedIds.isEmpty()) {
+            return List.of();
+        }
+        List<Object> arguments = new ArrayList<>(requestedIds.size() + 1);
+        arguments.add(entityId);
+        arguments.addAll(requestedIds);
+        return List.copyOf(jdbc.query("SELECT o.id, o.channel_origin, o.first_submitted_at FROM sales_order o "
+                        + "WHERE o.entity_id = ? AND o.id IN (" + placeholders(requestedIds.size()) + ") "
+                        + "ORDER BY o.id",
+                (rs, row) -> {
+                    Timestamp firstSubmittedAt = rs.getTimestamp("first_submitted_at");
+                    return new SalesOrderOriginSnapshot(rs.getLong("id"),
+                            SalesOrderChannelOrigin.valueOf(rs.getString("channel_origin")),
+                            firstSubmittedAt == null ? null : firstSubmittedAt.toInstant());
+                }, arguments.toArray()));
     }
 
     @Override

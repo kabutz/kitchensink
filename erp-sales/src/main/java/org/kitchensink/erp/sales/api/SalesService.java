@@ -46,6 +46,21 @@ public interface SalesService {
     /** Reads one order and its immutable item and price snapshots. */
     SalesOrder order(Actor actor, long entityId, long orderId);
 
+    /**
+     * Reads origin evidence for up to 100 unique Sales order IDs within one authorized entity. Unknown and
+     * out-of-entity IDs are omitted so their existence is not disclosed; callers compare returned IDs with the
+     * requested IDs when complete evidence is required. Results are ordered by order ID. An empty input returns no
+     * entries; a returned draft order may have no first-submission instant.
+     * @param actor authorized reader
+     * @param entityId owning legal entity
+     * @param orderIds up to 100 unique positive order IDs
+     * @return existing entity-owned order origins in ascending order ID
+     * @throws IllegalArgumentException if the list is null, exceeds 100 IDs, or contains null, non-positive, or
+     *         duplicate IDs
+     * @throws SecurityException if the actor cannot read Sales in this entity
+     */
+    List<SalesOrderOriginSnapshot> orderOriginSnapshots(Actor actor, long entityId, List<Long> orderIds);
+
     /** Searches orders by literal reference, customer or SKU with an optional lifecycle state, newest first. */
     SalesPage<SalesOrder> searchOrders(Actor actor, long entityId, String text,
                                        SalesOrderStatus status, int page, int size);
