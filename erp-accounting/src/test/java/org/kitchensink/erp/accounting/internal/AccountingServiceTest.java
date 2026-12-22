@@ -14,6 +14,7 @@ import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.Granularity;
+import org.kitchensink.erp.accounting.api.JournalEntry;
 import org.kitchensink.erp.accounting.api.JournalLineRequest;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.PeriodAmount;
@@ -350,6 +351,46 @@ class AccountingServiceTest {
         assertEquals(new BigDecimal("0.00"), row("1000", DATE.plusDays(1)).debitBalance());
         assertEquals(new BigDecimal("0.00"), row("4000", DATE.plusDays(1)).creditBalance());
         assertEquals(3, accounting.journalHistory(VIEWER, 1, id).size());
+    }
+
+    /** Reads multiple source journals and their reversals through one bounded entity-scoped contract. */
+    @Test
+    @Transactional
+    void journalsWithReversalsReadsBatchAndRejectsInvalidIdentifiers() {
+        long cash = account("1000");
+        long revenue = account("4000");
+        List<JournalLineRequest> lines = List.of(
+                new JournalLineRequest(cash, new BigDecimal("25.00"), BigDecimal.ZERO, null, "Cash debit"),
+                new JournalLineRequest(revenue, BigDecimal.ZERO, new BigDecimal("25.00"), null, "Revenue credit"));
+        long reversedSourceId = accounting.postBalanced(ADMIN, 1, "BULK-SOURCE-1", "CUSTOMER-INVOICE",
+                "BULK-INVOICE-1", DATE, "Bulk source invoice", lines);
+        long postedSourceId = accounting.postBalanced(ADMIN, 1, "BULK-SOURCE-2", "CUSTOMER-INVOICE",
+                "BULK-INVOICE-2", DATE, "Bulk source invoice", lines);
+        long reversalId = accounting.reverseJournal(ADMIN, 1, reversedSourceId, "BULK-REVERSAL",
+                DATE.plusDays(2), "Bulk source reversal");
+
+        List<JournalEntry> journals = accounting.journalsWithReversals(VIEWER, 1,
+                List.of(reversedSourceId, postedSourceId));
+        assertEquals(List.of(reversedSourceId, postedSourceId, reversalId),
+                journals.stream().map(JournalEntry::id).toList());
+        JournalEntry reversedSource = journals.getFirst();
+        JournalEntry reversal = journals.getLast();
+        assertEquals(JournalStatus.REVERSED, reversedSource.status());
+        assertEquals(reversalId, reversedSource.reversedById());
+        assertEquals(reversedSourceId, reversal.reversalOfId());
+        assertEquals(DATE.plusDays(2), reversal.journalDate());
+        assertEquals(2, reversal.lines().size());
+
+        assertTrue(accounting.journalsWithReversals(VIEWER, 1, List.of()).isEmpty());
+        assertTrue(accounting.journalsWithReversals(VIEWER, 1, List.of(Long.MAX_VALUE)).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.journalsWithReversals(VIEWER, 1, null));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.journalsWithReversals(VIEWER, 1, List.of(reversedSourceId, reversedSourceId)));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.journalsWithReversals(VIEWER, 1, List.of(0L)));
+        assertThrows(IllegalArgumentException.class,
+                () -> accounting.journalsWithReversals(VIEWER, 1, java.util.Collections.nCopies(101, 1L)));
     }
 
     /** Accepts the largest DECIMAL(19,2) journal amount and rejects the first overflow atomically. */

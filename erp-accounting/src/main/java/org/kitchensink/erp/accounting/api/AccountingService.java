@@ -44,6 +44,20 @@ public interface AccountingService {
     JournalEntry journal(Actor actor, long entityId, long journalId);
 
     /**
+     * Reads each existing source journal identified by {@code sourceJournalIds} together with its direct linked
+     * reversal journals in one bounded owner-module call. Missing source journals are omitted, so callers must
+     * compare the returned identifiers with the requested identifiers. The result is ordered by journal ID.
+     *
+     * @param actor persona allowed to read the entity's accounting records
+     * @param entityId owning legal entity
+     * @param sourceJournalIds up to 100 unique source journal IDs (an empty list returns no entries)
+     * @return matching source journals and linked reversal journals, each with immutable line snapshots
+     * @throws IllegalArgumentException if the entity or journal IDs are invalid
+     * @throws SecurityException if the actor cannot access the entity
+     */
+    List<JournalEntry> journalsWithReversals(Actor actor, long entityId, List<Long> sourceJournalIds);
+
+    /**
      * Within an existing caller transaction, locks and returns an entity-owned source journal that is still
      * {@code POSTED} and has neither a reversal origin nor a reversal link. The lock order is legal-entity row
      * followed by journal row, matching {@link #reverseJournal(Actor, long, long, String, LocalDate, String)}.
