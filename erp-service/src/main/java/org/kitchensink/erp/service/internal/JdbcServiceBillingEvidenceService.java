@@ -56,8 +56,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** JDBC persistence for Service-owned charge authorizations and completed-work source evidence. */
 public class JdbcServiceBillingEvidenceService
-        implements ServiceChargeAuthorizationService, ServiceBillableWorkService,
-        ServiceBillingEvidenceAsOfOperations {
+        implements ServiceChargeAuthorizationService, ServiceBillableWorkService {
     private static final RowMapper<AuthorizationRow> AUTHORIZATION_ROW = (rs, row) -> new AuthorizationRow(
             rs.getLong("entity_id"), rs.getLong("id"), rs.getLong("ticket_id"),
             rs.getLong("customer_account_id"), rs.getString("request_key"),
@@ -107,7 +106,6 @@ public class JdbcServiceBillingEvidenceService
     private final CrmService crm;
     private final CatalogService catalog;
     private final ServiceTicketService tickets;
-    private final ServiceTicketAsOfOperations ticketAsOfOperations;
     private final ServicePartConsumptionService parts;
     private final Clock clock;
     private final ObjectProvider<ServiceTicketTransitionGuard> transitionGuards;
@@ -120,14 +118,13 @@ public class JdbcServiceBillingEvidenceService
      * @param catalog same-entity SKU and base-unit reads
      * @param tickets ticket snapshots and guarded completion commands
      * @param parts posted Service-linked Inventory issue snapshots
-     * @param ticketAsOfOperations internal dated ticket commands
      * @param clock approval and completion timestamp source
      */
     public JdbcServiceBillingEvidenceService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
                                              PlatformService platform, CrmService crm, CatalogService catalog,
                                              ServiceTicketService tickets, ServicePartConsumptionService parts,
-                                             ServiceTicketAsOfOperations ticketAsOfOperations, Clock clock) {
-        this(jdbc, entityWriteLock, platform, crm, catalog, tickets, parts, ticketAsOfOperations, clock, null);
+                                             Clock clock) {
+        this(jdbc, entityWriteLock, platform, crm, catalog, tickets, parts, clock, null);
     }
 
     /** Creates the adapter with an optional ticket transition guard checked before completion evidence is written.
@@ -138,15 +135,13 @@ public class JdbcServiceBillingEvidenceService
      * @param catalog same-entity SKU and base-unit reads
      * @param tickets ticket snapshots and guarded completion commands
      * @param parts posted Service-linked Inventory issue snapshots
-     * @param ticketAsOfOperations internal dated ticket commands
      * @param clock approval and completion timestamp source
      * @param transitionGuards optional guard provider; {@code null} or an empty provider keeps Service-only behavior
      */
     public JdbcServiceBillingEvidenceService(JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock,
                                              PlatformService platform, CrmService crm, CatalogService catalog,
                                              ServiceTicketService tickets, ServicePartConsumptionService parts,
-                                             ServiceTicketAsOfOperations ticketAsOfOperations, Clock clock,
-                                             ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+                                             Clock clock, ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
         this.transitionGuards = transitionGuards;
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.entityWriteLock = Objects.requireNonNull(entityWriteLock, "entityWriteLock");
@@ -154,7 +149,6 @@ public class JdbcServiceBillingEvidenceService
         this.crm = Objects.requireNonNull(crm, "crm");
         this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.tickets = Objects.requireNonNull(tickets, "tickets");
-        this.ticketAsOfOperations = Objects.requireNonNull(ticketAsOfOperations, "ticketAsOfOperations");
         this.parts = Objects.requireNonNull(parts, "parts");
         this.clock = Objects.requireNonNull(clock, "clock");
     }
@@ -277,13 +271,13 @@ public class JdbcServiceBillingEvidenceService
         Instant completedAt = clock.instant();
         LocalDate performedOn = requestedPerformedOn == null
                 ? completedAt.atZone(ticket.businessHoursCalendar().zoneId()).toLocalDate() : requestedPerformedOn;
-        ticketAsOfOperations.validateAsOfBusinessDate(actor, entityId, ticketId, performedOn);
+        tickets.validateAsOfBusinessDate(actor, entityId, ticketId, performedOn);
         long workId = insertWork(actor, entityId, ticketId, request, fingerprint, completedAt, performedOn);
         insertWorkLines(entityId, ticketId, workId, authorization.id(), pendingLines);
         if (hasParts) {
-            ticketAsOfOperations.completeWithPartsAsOf(actor, entityId, ticketId, workId, performedOn);
+            tickets.completeWithPartsAsOf(actor, entityId, ticketId, workId, performedOn);
         } else {
-            ticketAsOfOperations.transitionAsOf(actor, entityId, ticketId, new ServiceTicketTransitionRequest(
+            tickets.transitionAsOf(actor, entityId, ticketId, new ServiceTicketTransitionRequest(
                     completionEventKey(workId), ServiceTicketCommand.COMPLETE_NO_PARTS,
                     "Billable work source " + workId), performedOn);
         }

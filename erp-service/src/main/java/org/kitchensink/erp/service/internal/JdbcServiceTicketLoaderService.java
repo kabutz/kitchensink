@@ -7,10 +7,13 @@ import java.util.Objects;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.service.api.ServiceBillableWork;
 import org.kitchensink.erp.service.api.ServiceBillableWorkRequest;
+import org.kitchensink.erp.service.api.ServiceBillableWorkService;
 import org.kitchensink.erp.service.api.ServicePartConsumption;
 import org.kitchensink.erp.service.api.ServicePartConsumptionRequest;
+import org.kitchensink.erp.service.api.ServicePartConsumptionService;
 import org.kitchensink.erp.service.api.ServiceTicket;
 import org.kitchensink.erp.service.api.ServiceTicketOpenRequest;
+import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.service.api.ServiceTicketTransitionRequest;
 import org.kitchensink.erp.service.api.ServiceTicketWorkNoteRequest;
 import org.kitchensink.erp.service.loader.ServiceTicketLoaderService;
@@ -19,18 +22,17 @@ import org.springframework.transaction.annotation.Transactional;
 
 /** Transactional facade for explicit historical dates used by Demo Data only. */
 public class JdbcServiceTicketLoaderService implements ServiceTicketLoaderService {
-    private final ServiceTicketAsOfOperations tickets;
-    private final ServicePartConsumptionAsOfOperations parts;
-    private final ServiceBillingEvidenceAsOfOperations billingEvidence;
+    private final ServiceTicketService tickets;
+    private final ServicePartConsumptionService parts;
+    private final ServiceBillableWorkService billingEvidence;
 
     /** Creates the loader facade over the existing transactional Service coordinators.
      * @param tickets ticket history and state owner
      * @param parts Service-to-Inventory issue coordinator
      * @param billingEvidence completed-work coordinator
      */
-    public JdbcServiceTicketLoaderService(ServiceTicketAsOfOperations tickets,
-                                          ServicePartConsumptionAsOfOperations parts,
-                                          ServiceBillingEvidenceAsOfOperations billingEvidence) {
+    public JdbcServiceTicketLoaderService(ServiceTicketService tickets, ServicePartConsumptionService parts,
+                                          ServiceBillableWorkService billingEvidence) {
         this.tickets = Objects.requireNonNull(tickets, "tickets");
         this.parts = Objects.requireNonNull(parts, "parts");
         this.billingEvidence = Objects.requireNonNull(billingEvidence, "billingEvidence");

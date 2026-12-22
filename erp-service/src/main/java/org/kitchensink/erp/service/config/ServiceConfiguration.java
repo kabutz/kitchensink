@@ -31,10 +31,7 @@ import org.kitchensink.erp.service.internal.JdbcServiceRmaService;
 import org.kitchensink.erp.service.internal.JdbcServiceSkillMappingService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketLoaderService;
 import org.kitchensink.erp.service.internal.JdbcServiceTicketService;
-import org.kitchensink.erp.service.internal.ServiceBillingEvidenceAsOfOperations;
 import org.kitchensink.erp.service.internal.ServiceEntityWriteLock;
-import org.kitchensink.erp.service.internal.ServicePartConsumptionAsOfOperations;
-import org.kitchensink.erp.service.internal.ServiceTicketAsOfOperations;
 import org.kitchensink.erp.service.loader.ServiceTicketLoaderService;
 import org.kitchensink.erp.service.web.MaintenancePlanController;
 import org.kitchensink.erp.service.web.ServiceController;
@@ -167,14 +164,6 @@ public class ServiceConfiguration {
                 transitionGuards);
     }
 
-    /** Exposes date-aware ticket commands only to internal Service coordinators.
-     * @param tickets public ticket bean, whose implementation also implements the internal contract
-     * @return the internal date-aware ticket operations
-     */
-    @Bean
-    public ServiceTicketAsOfOperations serviceTicketAsOfOperations(ServiceTicketService tickets) {
-        return (ServiceTicketAsOfOperations) tickets;
-    }
 
     /**
      * Creates persisted RMA records and provisional covered-charge calculations.
@@ -202,7 +191,6 @@ public class ServiceConfiguration {
      * @param catalog public active SKU and base-unit validation
      * @param inventory sole owner of physical issue and FIFO cost
      * @param tickets public ticket state and history commands
-     * @param ticketAsOfOperations internal dated ticket commands
      * @param clock deterministic UTC timestamp source
      * @return ticket-linked part consumption commands and history queries
      */
@@ -214,20 +202,9 @@ public class ServiceConfiguration {
                                                                        CatalogService catalog,
                                                                        InventoryService inventory,
                                                                        ServiceTicketService tickets,
-                                                                       ServiceTicketAsOfOperations ticketAsOfOperations,
                                                                        @Qualifier("serviceClock") Clock clock) {
         return new JdbcServicePartConsumptionService(jdbc, entityWriteLock, platform, catalog, inventory, tickets,
-                ticketAsOfOperations, clock);
-    }
-
-    /** Exposes date-aware parts commands only to the Service loader facade.
-     * @param parts public parts service bean, whose implementation also implements the internal contract
-     * @return the internal date-aware parts operations
-     */
-    @Bean
-    public ServicePartConsumptionAsOfOperations servicePartConsumptionAsOfOperations(
-            ServicePartConsumptionService parts) {
-        return (ServicePartConsumptionAsOfOperations) parts;
+                clock);
     }
 
     /** Creates Service-owned customer authorization and immutable completed-work evidence.
@@ -238,7 +215,6 @@ public class ServiceConfiguration {
      * @param catalog public Catalog SKU identity and units
      * @param tickets public ticket snapshots and guarded completion
      * @param parts public Service-to-Inventory issue evidence
-     * @param ticketAsOfOperations internal dated ticket commands
      * @param clock deterministic approval/completion time source
      * @param transitionGuards optional guard checked before completion evidence is written
      * @return both Service billing-evidence contracts
@@ -248,20 +224,9 @@ public class ServiceConfiguration {
     public JdbcServiceBillingEvidenceService serviceBillingEvidenceService(
             JdbcTemplate jdbc, ServiceEntityWriteLock entityWriteLock, PlatformService platform, CrmService crm,
             CatalogService catalog, ServiceTicketService tickets, ServicePartConsumptionService parts,
-            ServiceTicketAsOfOperations ticketAsOfOperations, @Qualifier("serviceClock") Clock clock,
-            ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
+            @Qualifier("serviceClock") Clock clock, ObjectProvider<ServiceTicketTransitionGuard> transitionGuards) {
         return new JdbcServiceBillingEvidenceService(jdbc, entityWriteLock, platform, crm, catalog, tickets, parts,
-                ticketAsOfOperations, clock, transitionGuards);
-    }
-
-    /** Exposes date-aware completed-work commands only to the Service loader facade.
-     * @param billableWork public completed-work service bean, whose implementation also implements the internal contract
-     * @return the internal date-aware completed-work operations
-     */
-    @Bean
-    public ServiceBillingEvidenceAsOfOperations serviceBillingEvidenceAsOfOperations(
-            ServiceBillableWorkService billableWork) {
-        return (ServiceBillingEvidenceAsOfOperations) billableWork;
+                clock, transitionGuards);
     }
 
     /** Creates restricted, date-aware Service commands for the Demo Data module.
@@ -271,9 +236,9 @@ public class ServiceConfiguration {
      * @return the Demo Data-only historical ticket loader
      */
     @Bean
-    public ServiceTicketLoaderService serviceTicketLoaderService(ServiceTicketAsOfOperations tickets,
-                                                                 ServicePartConsumptionAsOfOperations parts,
-                                                                 ServiceBillingEvidenceAsOfOperations billingEvidence) {
+    public ServiceTicketLoaderService serviceTicketLoaderService(ServiceTicketService tickets,
+                                                                 ServicePartConsumptionService parts,
+                                                                 ServiceBillableWorkService billingEvidence) {
         return new JdbcServiceTicketLoaderService(tickets, parts, billingEvidence);
     }
 }
