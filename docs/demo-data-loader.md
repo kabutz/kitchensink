@@ -171,6 +171,18 @@ current-boundary rate change and Wholesale's first contract receives a same-day
 cancellation; a second catch-up preview captures that cancellation's partial
 period. The loader does not edit Subscriptions tables or backdate API commands.
 
+`QuotationHistoryPart` runs at orders 320–322 after B2B/Retail Sales history and before
+Risk content. It creates five stable references per company: a DRAFT quote, a
+SUBMITTED quote, an APPROVED then ACCEPTED quote, an APPROVED then EXPIRED quote,
+and a REJECTED quote. Creation, submission, approval, acceptance, and rejection use
+`QuotationLoaderService` with dates derived from `endDate`; expiry uses the normal
+`QuotationService.expireRevision` operation after the revision's valid-through date.
+One accepted quote receives a conversion-eligibility record through
+`QuotationService.recordConversion`, which does not create an order or reserve stock.
+All lifecycle business dates are within the 24-month window and no later than
+`endDate`; audit timestamps remain actual operation times. Each company part is
+transactional and independently checkpointed for safe resume.
+
 `RiskContentPart` runs at orders 350–352 after B2B/Retail Sales history and before
 purchase history. Per company it creates two open risk items, two OPEN incidents
 with severity values 2 and 4, two PENDING_APPROVAL unposted Payables expense
@@ -187,6 +199,7 @@ and are included in totals.
 | Posted PO-matched supplier invoices | 3 | 60 | 300 |
 | Executed supplier payments | 3 | 3 | 3 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
+| Historical quotations | 15 | 15 | 15 |
 | Subscription contracts | 3 | 50 | 250 |
 | Posted Subscription invoices | date-dependent | date-dependent | date-dependent |
 | Allocated Subscription payments | 0 | date-dependent | date-dependent |
@@ -197,8 +210,10 @@ and are included in totals.
 Small/Medium Sales payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; Subscription invoices are
 separately paid through Receivables. Supplier invoices are deterministic per
-receipt, with half paid through one or more batch payments per company. Recipe `loader-engine-v22` adds
-registered and capitalized fixed assets with Workflow-posted depreciation and
+receipt, with half paid through one or more batch payments per company. Recipe `loader-engine-v23` adds
+15 date-bounded historical quotations across the three entities, covering draft,
+submitted, accepted-and-converted, expired, and rejected states. It preserves the
+previous recipe's registered and capitalized fixed assets with Workflow-posted depreciation and
 impairment, plus contract/usage history and Workflow-posted Subscription invoices.
 It also retains #1442's correction to Manufacturing's supplemental stock target
 and inclusion of pending approval purchase orders in purchase-history coverage.

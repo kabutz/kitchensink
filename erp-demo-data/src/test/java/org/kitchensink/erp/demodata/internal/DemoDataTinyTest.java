@@ -25,6 +25,7 @@ import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
+import org.kitchensink.erp.quotations.api.QuotationService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -52,7 +53,10 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
-            "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
+            "inventory_movement", "quotation_quote", "quotation_revision", "quotation_line",
+            "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
+            "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
+            "sales_order_reservation",
             "procurement_supplier_catalog", "procurement_purchase_order", "procurement_purchase_order_line",
             "procurement_supplier_acknowledgment", "procurement_receipt", "procurement_receipt_line",
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
@@ -75,18 +79,23 @@ class DemoDataTinyTest {
                             List<String> content, List<String> openingSummary, List<String> agingSummary,
                             List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
-                            List<String> fixedAssetSummary, List<String> subscriptionSummary) {}
+                            List<String> fixedAssetSummary, List<String> subscriptionSummary,
+                            List<String> quotationHistory) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
                 .properties("spring.datasource.url=jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
                         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true").run()) {
-            DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.TINY, END);
+            DemoDataService demo = context.getBean(DemoDataService.class);
+            DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
+            assertEquals(run, demo.seed(ADMIN, DemoProfile.TINY, END));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(AccountingService.class));
             PlatformService platform = context.getBean(PlatformService.class);
+            List<String> quotationHistory = QuotationHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(QuotationService.class));
             AccountingService accounting = context.getBean(AccountingService.class);
             SalesService sales = context.getBean(SalesService.class);
             ReceivablesService receivables = context.getBean(ReceivablesService.class);
@@ -163,7 +172,7 @@ class DemoDataTinyTest {
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
             return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth,
                     retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary,
-                    subscriptionSummary);
+                    subscriptionSummary, quotationHistory);
         }
     }
 
@@ -185,10 +194,12 @@ class DemoDataTinyTest {
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
-        assertEquals("loader-engine-v22", first.run().version());
+        assertEquals(first.quotationHistory(), second.quotationHistory());
+        assertEquals("loader-engine-v23", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
+        assertEquals(21, first.counts().get("quotation_quote"));
         assertEquals(48, first.run().salesOrders());
         assertEquals(37, first.run().receivableInvoices());
         assertEquals(37, first.run().receivablePayments());
@@ -216,6 +227,8 @@ class DemoDataTinyTest {
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "QUOTATION-HISTORY-DEMO-MFG:COMPLETE,QUOTATION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "QUOTATION-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
