@@ -19,6 +19,8 @@ import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.api.Shipment;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingResult;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.dao.DataIntegrityViolationException;
@@ -66,13 +68,15 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v23", run.version());
+            assertEquals("loader-engine-v24", run.version());
             assertEquals(3, run.fixedAssets());
             assertEquals(3, run.subscriptions());
             assertTrue(run.subscriptionInvoices() > 0);
             assertEquals(0, run.subscriptionPayments());
             assertTrue(assertShipmentCostsPost(ADMIN, run, context.getBean(PlatformService.class),
-                    context.getBean(FulfillmentService.class), context.getBean(AccountingService.class))
+                    context.getBean(FulfillmentService.class),
+                    context.getBean(CustomerReturnPostingWorkflowService.class),
+                    context.getBean(AccountingService.class))
                     .signum() > 0);
 
             int journalCount = countShipmentCogsJournals(jdbc);
@@ -82,7 +86,9 @@ class DemoShipmentCogsTest {
     }
 
     private static BigDecimal assertShipmentCostsPost(Actor actor, DemoRun run, PlatformService platform,
-                                                      FulfillmentService fulfillment, AccountingService accounting) {
+                                                      FulfillmentService fulfillment,
+                                                      CustomerReturnPostingWorkflowService returnPosting,
+                                                      AccountingService accounting) {
         BigDecimal totalCost = BigDecimal.ZERO;
         for (LegalEntity entity : platform.legalEntities(actor).stream()
                 .filter(row -> row.code().startsWith("DEMO-")).toList()) {
@@ -120,7 +126,9 @@ class DemoShipmentCogsTest {
             BigDecimal reportedCogs = accounting.profitAndLoss(actor, entity.id(), run.historyStartsOn(), run.endDate())
                     .rows().stream().filter(row -> row.accountId() == cogsAccount.id())
                     .map(row -> row.amount().negate()).findFirst().orElse(BigDecimal.ZERO);
-            assertEquals(0, entityCost.compareTo(reportedCogs), entity.code() + " COGS in profit");
+            BigDecimal returnCogs = postedReturnCogs(actor, entity.id(), fulfillment, returnPosting);
+            assertEquals(0, entityCost.subtract(returnCogs).compareTo(reportedCogs),
+                    entity.code() + " shipment COGS less return reversals in profit");
             assertEquals(expectedJournalCount, shipmentJournals(actor, accounting, entity.id()).size(),
                     entity.code() + " has one journal per nonzero shipment movement line");
 
@@ -133,6 +141,20 @@ class DemoShipmentCogsTest {
             totalCost = totalCost.add(entityCost);
         }
         return totalCost;
+    }
+
+    private static BigDecimal postedReturnCogs(Actor actor, long entityId, FulfillmentService fulfillment,
+                                               CustomerReturnPostingWorkflowService returnPosting) {
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        for (int pageNumber = 0; ; pageNumber++) {
+            var receipts = fulfillment.searchReturns(actor, entityId, "DEMO-RET-FUL-", "POSTED", pageNumber, 100);
+            for (var receipt : receipts.entries()) {
+                CustomerReturnPostingResult result = returnPosting.customerReturnPostingResult(
+                        actor, entityId, receipt.id());
+                if (result.returnCogsJournalId() != null) value = value.add(result.inventoryValueRestored());
+            }
+            if (!receipts.hasNext()) return value;
+        }
     }
 
     private static List<Shipment> shipments(Actor actor, FulfillmentService fulfillment, long entityId) {

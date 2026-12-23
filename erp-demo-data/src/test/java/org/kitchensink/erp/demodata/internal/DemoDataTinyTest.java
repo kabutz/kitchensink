@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestReporter;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetService;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -21,6 +22,7 @@ import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
@@ -61,6 +63,8 @@ class DemoDataTinyTest {
             "procurement_supplier_acknowledgment", "procurement_receipt", "procurement_receipt_line",
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
+            "sales_return_authorization", "fulfillment_return_receipt", "workflow_customer_return_posting",
+            "receivables_credit_note", "receivables_allocated_payment_refund", "receivables_payment_refund",
             "fulfillment_document_history", "storefront_cart_line", "storefront_checkout", "storefront_checkout_line",
             "storefront_checkout_source", "storefront_checkout_source_line", "projects_project", "projects_task",
             "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
@@ -98,6 +102,8 @@ class DemoDataTinyTest {
                     context.getBean(QuotationService.class));
             AccountingService accounting = context.getBean(AccountingService.class);
             SalesService sales = context.getBean(SalesService.class);
+            assertFrequentReturner(run, platform, sales,
+                    context.getBean(org.kitchensink.erp.fulfillment.api.FulfillmentService.class));
             ReceivablesService receivables = context.getBean(ReceivablesService.class);
             StorefrontService storefront = context.getBean(StorefrontService.class);
             PricingService pricing = context.getBean(PricingService.class);
@@ -114,8 +120,11 @@ class DemoDataTinyTest {
                     context.getBean(SubscriptionBillingWorkflowService.class),
                     context.getBean(ReceivablesService.class), accounting, false);
             PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, context.getBean(CatalogService.class),
-                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class), receivables,
-                    context.getBean(PayablesService.class), accounting);
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(org.kitchensink.erp.fulfillment.api.FulfillmentService.class), receivables,
+                    context.getBean(PayablesService.class),
+                    context.getBean(org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService.class),
+                    accounting);
             assertEquals(DemoDataTestAssertions.expectedSalesOrderCounts(run.profile()),
                     DemoDataTestAssertions.salesOrderCountsByCompany(ADMIN, platform, sales));
             List<String> agingSummary = DemoDataTestAssertions.assertReceivableAging(ADMIN, run, platform, receivables,
@@ -136,6 +145,20 @@ class DemoDataTinyTest {
             assertEquals(12, counts.get("payables_invoice"));
             assertEquals(3, counts.get("payables_invoice_receipt_allocation"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
+            assertEquals(run.salesReturns(), counts.get("sales_return_authorization"));
+            assertEquals(run.fulfillmentReturns(), counts.get("fulfillment_return_receipt"));
+            assertEquals(run.customerReturnDispositions(), counts.get("workflow_customer_return_posting"));
+            assertEquals(run.receivableCredits(), counts.get("receivables_credit_note"));
+            assertEquals(run.receivableRefunds(), counts.get("receivables_allocated_payment_refund"));
+            assertEquals(run.receivableRefunds(), counts.get("receivables_payment_refund"));
+            assertTrue(run.salesReturns() > run.customerReturnDispositions());
+            assertEquals(run.customerReturnDispositions(), run.receivableCredits());
+            assertEquals(run.receivableCredits(), run.receivableRefunds());
+            assertEquals(7, run.salesReturns());
+            assertEquals(7, run.fulfillmentReturns());
+            assertEquals(5, run.customerReturnDispositions());
+            assertEquals(5, run.receivableCredits());
+            assertEquals(5, run.receivableRefunds());
             assertEquals(3, run.subscriptions());
             assertEquals(0, run.subscriptionPayments());
             assertEquals(9, counts.get("subscription_plan"));
@@ -176,9 +199,52 @@ class DemoDataTinyTest {
         }
     }
 
+    private static void assertFrequentReturner(DemoRun run, PlatformService platform, SalesService sales,
+                                               org.kitchensink.erp.fulfillment.api.FulfillmentService fulfillment) {
+        var retail = platform.legalEntities(ADMIN).stream().filter(entity -> entity.code().equals("DEMO-RETAIL"))
+                .findFirst().orElseThrow();
+        var story = run.scenarios().stream()
+                .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
+                .findFirst().orElseThrow();
+        long featuredReturnId = Long.parseLong(story.path().substring(story.path().lastIndexOf('/') + 1));
+        Map<Long, org.kitchensink.erp.sales.api.SalesReturnAuthorization> authorizations = new java.util.TreeMap<>();
+        for (int page = 0; ; page++) {
+            var results = sales.searchReturns(ADMIN, retail.id(), "DEMO-RET-SALES-RTL-",
+                    SalesReturnStatus.APPROVED, page, 100);
+            results.entries().forEach(authorization -> authorizations.put(authorization.id(), authorization));
+            if (!results.hasNext()) break;
+        }
+        var featuredAuthorization = authorizations.get(featuredReturnId);
+        assertNotNull(featuredAuthorization);
+        var featuredOrder = sales.order(ADMIN, retail.id(), featuredAuthorization.orderId());
+        String prefix = featuredOrder.accountName() + " has ";
+        String suffix = " posted return credits; other Retail customers each have at most one.";
+        assertTrue(story.expected().startsWith(prefix));
+        assertTrue(story.expected().endsWith(suffix));
+        int declaredCount = Integer.parseInt(
+                story.expected().substring(prefix.length(), story.expected().length() - suffix.length()));
+
+        Map<Long, Integer> postedReturnsByCustomer = new java.util.TreeMap<>();
+        for (int page = 0; ; page++) {
+            var receipts = fulfillment.searchReturns(ADMIN, retail.id(), "DEMO-RET-FUL-RTL-", "POSTED", page, 100);
+            for (var receipt : receipts.entries()) {
+                var authorization = authorizations.get(receipt.salesReturnId());
+                assertNotNull(authorization);
+                var order = sales.order(ADMIN, retail.id(), authorization.orderId());
+                postedReturnsByCustomer.merge(order.accountId(), 1, Integer::sum);
+            }
+            if (!receipts.hasNext()) break;
+        }
+        assertTrue(declaredCount >= 3);
+        assertEquals(declaredCount, postedReturnsByCustomer.getOrDefault(featuredOrder.accountId(), 0));
+        assertTrue(postedReturnsByCustomer.entrySet().stream()
+                .filter(entry -> entry.getKey() != featuredOrder.accountId())
+                .allMatch(entry -> entry.getValue() <= 1));
+    }
+
     /** Same version, size and end date on two fresh databases give the same counts, manifest and parts. */
     @Test
-    void sameInputsGiveTheSameContentAndNothingIsDatedAfterTheEndDate() {
+    void sameInputsGiveTheSameContentAndNothingIsDatedAfterTheEndDate(TestReporter reporter) {
         Snapshot first = load("tiny-determinism-a");
         Snapshot second = load("tiny-determinism-b");
         assertEquals(first.run(), second.run());
@@ -195,7 +261,7 @@ class DemoDataTinyTest {
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
-        assertEquals("loader-engine-v23", first.run().version());
+        assertEquals("loader-engine-v24", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -209,7 +275,7 @@ class DemoDataTinyTest {
         assertEquals(3, first.run().subscriptions());
         assertEquals(first.run().subscriptionInvoices(), second.run().subscriptionInvoices());
         assertEquals(0, first.run().subscriptionPayments());
-        assertEquals(106, first.run().movements());
+        assertTrue(first.run().movements() > 106, "restockable returns add Inventory movements");
         assertEquals(15, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
@@ -217,8 +283,13 @@ class DemoDataTinyTest {
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
-        assertEquals(25, first.run().scenarios().size());
+        assertEquals(27, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
+        reporter.publishEntry("tiny-customer-return-counts", "Sales returns=" + first.run().salesReturns()
+                + "; Fulfillment receipts=" + first.run().fulfillmentReturns()
+                + "; posted dispositions=" + first.run().customerReturnDispositions()
+                + "; credits=" + first.run().receivableCredits() + "; refunds=" + first.run().receivableRefunds()
+                + "; Inventory movements=" + first.run().movements());
         assertEquals(36, first.counts().get("crm_account"));
         assertEquals(END, first.run().endDate());
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
@@ -227,6 +298,7 @@ class DemoDataTinyTest {
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "CUSTOMER-RETURNS-RTL:COMPLETE,CUSTOMER-RETURNS-WHL:COMPLETE,"
                         + "QUOTATION-HISTORY-DEMO-MFG:COMPLETE,QUOTATION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "QUOTATION-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"

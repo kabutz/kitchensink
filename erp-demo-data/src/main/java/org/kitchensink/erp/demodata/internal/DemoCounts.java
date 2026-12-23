@@ -21,18 +21,55 @@ package org.kitchensink.erp.demodata.internal;
  * @param subscriptionInvoices posted subscription invoices created through Workflow
  * @param subscriptionPayments allocated Receivables payments for subscription invoices
  * @param fixedAssets registered and capitalized fixed assets
+ * @param salesReturns approved Sales return authorizations
+ * @param fulfillmentReturns received Fulfillment return receipts
+ * @param customerReturnDispositions posted Workflow return dispositions
+ * @param receivableCredits posted Receivables credit notes
+ * @param receivableRefunds posted allocated-payment refunds
  * @param items other records, for progress only
  */
 public record DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
                          int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
                          int receivablePayments, int payableInvoices, int payablePayments, int subscriptions,
-                         int subscriptionInvoices, int subscriptionPayments, int fixedAssets, int items) {
+                         int subscriptionInvoices, int subscriptionPayments, int fixedAssets, int salesReturns,
+                         int fulfillmentReturns, int customerReturnDispositions, int receivableCredits,
+                         int receivableRefunds, int items) {
+    /** Retains the manifest constructor before customer-return counts were added.
+     * @param entities legal entities
+     * @param skus SKUs
+     * @param customers customer accounts
+     * @param suppliers supplier accounts
+     * @param warehouses warehouses
+     * @param stores showroom locations
+     * @param movements inventory movements
+     * @param purchaseOrders purchase orders
+     * @param salesOrders direct Sales orders
+     * @param receivableInvoices posted Sales invoices
+     * @param receivablePayments posted Sales payments
+     * @param payableInvoices posted purchase-order supplier invoices
+     * @param payablePayments executed supplier payments
+     * @param subscriptions customer contracts
+     * @param subscriptionInvoices posted subscription invoices
+     * @param subscriptionPayments allocated subscription payments
+     * @param fixedAssets registered fixed assets
+     * @param items other records, for progress only
+     */
+    public DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
+                      int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
+                      int receivablePayments, int payableInvoices, int payablePayments, int subscriptions,
+                      int subscriptionInvoices, int subscriptionPayments, int fixedAssets, int items) {
+        this(entities, skus, customers, suppliers, warehouses, stores, movements, purchaseOrders, salesOrders,
+                receivableInvoices, receivablePayments, payableInvoices, payablePayments, subscriptions,
+                subscriptionInvoices, subscriptionPayments, fixedAssets, 0, 0, 0, 0, 0, items);
+    }
+
     /** Retains the fixed-asset constructor before subscription counts were added. */
     public DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
                       int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
                       int receivablePayments, int payableInvoices, int payablePayments, int fixedAssets, int items) {
         this(entities, skus, customers, suppliers, warehouses, stores, movements, purchaseOrders, salesOrders,
-                receivableInvoices, receivablePayments, payableInvoices, payablePayments, 0, 0, 0, fixedAssets, items);
+                receivableInvoices, receivablePayments, payableInvoices, payablePayments, 0, 0, 0, fixedAssets,
+                0, 0, 0, 0, 0, items);
     }
 
     /** Retains the supplier-invoice and payment constructor before fixed-asset counts were added. */
@@ -40,7 +77,8 @@ public record DemoCounts(int entities, int skus, int customers, int suppliers, i
                       int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
                       int receivablePayments, int payableInvoices, int payablePayments, int items) {
         this(entities, skus, customers, suppliers, warehouses, stores, movements, purchaseOrders, salesOrders,
-                receivableInvoices, receivablePayments, payableInvoices, payablePayments, 0, 0, 0, 0, items);
+                receivableInvoices, receivablePayments, payableInvoices, payablePayments, 0, 0, 0, 0,
+                0, 0, 0, 0, 0, items);
     }
 
     /** Retains the transaction-count constructor used before supplier invoices and payments were counted. */
@@ -48,23 +86,25 @@ public record DemoCounts(int entities, int skus, int customers, int suppliers, i
                       int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
                       int receivablePayments, int items) {
         this(entities, skus, customers, suppliers, warehouses, stores, movements, purchaseOrders, salesOrders,
-                receivableInvoices, receivablePayments, 0, 0, 0, 0, 0, 0, items);
+                receivableInvoices, receivablePayments, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, items);
     }
 
     /** Retains the original constructor for parts that report no sales or receivables documents. */
     public DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
                      int movements, int purchaseOrders, int items) {
         this(entities, skus, customers, suppliers, warehouses, stores, movements, purchaseOrders,
-                0, 0, 0, 0, 0, 0, 0, 0, 0, items);
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, items);
     }
 
     /** Counts for a part that creates nothing countable. */
-    public static final DemoCounts NONE = new DemoCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0);
+    public static final DemoCounts NONE = new DemoCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+            0, 0, 0, 0, 0, 0, 0, 0, 0);
 
     /** @return total records for progress reporting */
     public long total() {
         return (long) entities + skus + customers + suppliers + warehouses + stores + movements + purchaseOrders
                 + salesOrders + receivableInvoices + receivablePayments + payableInvoices + payablePayments
-                + subscriptions + subscriptionInvoices + subscriptionPayments + fixedAssets + items;
+                + subscriptions + subscriptionInvoices + subscriptionPayments + fixedAssets + salesReturns
+                + fulfillmentReturns + customerReturnDispositions + receivableCredits + receivableRefunds + items;
     }
 }

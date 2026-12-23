@@ -14,7 +14,7 @@
 <span th:if="${run != null}" class="badge text-bg-success">COMPLETED</span></p>
 <p class="alert alert-success" th:if="${message}" th:text="${message}"></p>
 <p class="alert alert-danger" th:if="${error}" th:text="${error}"></p>
-<p class="alert alert-warning">Stage 2 posts receipt-matched supplier invoices and settles a deterministic share through Payables, Workflow and simulated Treasury. Payables, bank balances and purchase-receipt accruals reconcile to their ledger accounts. Fixed assets are capitalized from approved Payables invoices and monthly depreciation/impairment posts reconcile to Assets control accounts. Opening and Sales stock receipts post date-matched Inventory opening balances; on-hand plus dispatched in-transit value reconciles to Inventory. Shipment cost of sales is posted through Workflow and appears in profit (REQ-0002-R13).</p>
+<p class="alert alert-warning">Stage 2 posts receipt-matched supplier invoices and settles a deterministic share through Payables, Workflow and simulated Treasury. Payables, bank balances and purchase-receipt accruals reconcile to their ledger accounts. Fixed assets are capitalized from approved Payables invoices and monthly depreciation/impairment posts reconcile to Assets control accounts. Opening and Sales stock receipts post date-matched Inventory opening balances; on-hand plus dispatched in-transit value reconciles to Inventory. Shipment cost of sales is posted through Workflow; restockable returns reverse the source cost, and refunds credit the captured invoice and payment allocation.</p>
 <section th:if="${progress.state() == 'IN_PROGRESS' or progress.state() == 'FAILED'}" aria-labelledby="load-progress-title">
 <h2 id="load-progress-title">Load progress</h2>
 <p>State <span th:text="${progress.state()}"></span>: <span th:text="${progress.partsCompleted()}"></span> of <span th:text="${progress.partCount()}"></span> parts complete; next: <span th:text="${progress.currentPart()}"></span>.</p>
@@ -24,7 +24,7 @@
 <section th:if="${run == null}"><h2>Load a dataset</h2>
 <p>No completed demo seed is recorded in this database.</p>
 <p>Creates three new DEMO entities, six warehouses and four showroom locations. Existing records are preserved.
-Small: 1,200 SKUs, 800 customers, 60 suppliers. Medium: about three times the master records. Big and Huge are configured but not loadable until their content packages exist. History covers 24 months up to the end date. All sizes include 25 guided examples.
+Small: 1,200 SKUs, 800 customers, 60 suppliers. Medium: about three times the master records. Big and Huge are configured but not loadable until their content packages exist. History covers 24 months up to the end date. All sizes include 27 guided examples.
 The load runs in named parts, each in its own transaction; an interrupted load is continued by repeating it with the same size and end date.</p>
 <form method="post" th:action="@{/demo-data}"><label for="profile">Size</label>
 <select class="form-select mb-3" id="profile" name="profile"><option value="SMALL" selected>Small (default)</option><option value="MEDIUM">Medium</option></select>
@@ -45,7 +45,12 @@ The load runs in named parts, each in its own transaction; an interrupted load i
 <span th:text="${run.fixedAssets()}"></span> fixed assets,
 <span th:text="${run.subscriptions()}"></span> subscriptions,
 <span th:text="${run.subscriptionInvoices()}"></span> posted subscription invoices,
-<span th:text="${run.subscriptionPayments()}"></span> allocated Subscription payments, and
+<span th:text="${run.subscriptionPayments()}"></span> allocated Subscription payments,
+<span th:text="${run.salesReturns()}"></span> Sales return authorizations,
+<span th:text="${run.fulfillmentReturns()}"></span> Fulfillment return receipts,
+<span th:text="${run.customerReturnDispositions()}"></span> posted return dispositions,
+<span th:text="${run.receivableCredits()}"></span> posted credit notes,
+<span th:text="${run.receivableRefunds()}"></span> allocated-payment refunds, and
 <span th:text="${run.scenarios().size()}"></span> guided scenarios.</dd>
 <dt>Recipe version</dt><dd th:text="${run.version()}"></dd><dt>Recipe fingerprint</dt><dd class="text-break" th:text="${run.fingerprint()}"></dd></dl>
 <p class="small text-body-secondary">A completed manifest is recorded only after the seed transaction commits. These counts describe records created then, not current live balances.</p>
@@ -54,13 +59,12 @@ The load runs in named parts, each in its own transaction; an interrupted load i
 <tbody><tr th:each="scenario : ${run.scenarios()}"><th scope="row"><a th:href="${scenario.path()}" th:text="${scenario.title()}"></a></th><td th:text="${scenario.entityId()}"></td><td th:text="${scenario.expected()}"></td></tr></tbody></table></div>
 <section class="alert alert-warning mt-3" aria-labelledby="unavailable-stories-title">
 <h3 id="unavailable-stories-title">Other demo histories not yet available</h3>
-<p>B2B history is curated for Manufacturing and Wholesale; Retail includes Storefront-backed B2C pricing and fulfilled Sales orders with Receivables history. Purchase-history receipts now have posted supplier invoices and a selected share of supplier payments. Fixed-asset acquisitions use public Payables, Assets and Workflow operations; no physical stock is created by those acquisitions. Subscription catch-up previews post through Workflow and remain open in Receivables. Historical loads preserve Subscription's non-retroactive plan and cancellation API rules; current-date loads include a boundary plan change and cancellation. Pending Storefront checkout simulations are not consumed as orders; Workflow owns that handoff. Shipment cost of sales is posted through Workflow; production orders, inspections and service-ticket histories are not seeded.</p>
+<p>B2B history is curated for Manufacturing and Wholesale; Retail includes Storefront-backed B2C pricing and fulfilled Sales orders with Receivables history. Retail and Wholesale also include physical return dispositions with linked invoice credits and allocated-payment refunds; one newer Retail return remains in quarantine for inspection. Purchase-history receipts now have posted supplier invoices and a selected share of supplier payments. Fixed-asset acquisitions use public Payables, Assets and Workflow operations; no physical stock is created by those acquisitions. Subscription catch-up previews post through Workflow and remain open in Receivables. Historical loads preserve Subscription's non-retroactive plan and cancellation API rules; current-date loads include a boundary plan change and cancellation. Pending Storefront checkout simulations are not consumed as orders; Workflow owns that handoff. Shipment cost of sales is posted through Workflow; production orders, inspections and service-ticket histories are not seeded.</p>
 <h4>Stories not yet seeded</h4>
 <ul><li>A supplier whose deliveries are getting later.</li>
 <li>A failed inspection and its consequences.</li>
 <li>A large customer who has stopped paying.</li>
 <li>A product that repeatedly runs out.</li>
-<li>A customer who returns goods unusually often.</li>
 <li>A project running over budget.</li></ul></section>
 </section><h2>Repeat or start over</h2><p>The same profile/date returns its original manifest without recreating stock.
 For another dataset, use a separate database. Existing reset scripts require explicit confirmation; this page never deletes records.</p>

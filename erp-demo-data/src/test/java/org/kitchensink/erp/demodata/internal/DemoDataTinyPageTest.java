@@ -129,14 +129,19 @@ class DemoDataTinyPageTest {
         assertTrue(done.contains("Time taken 2 min 3.456 s"), done);
         assertTrue(done.contains(defaultEndDate.toString()) && done.contains("66 SKUs"), done);
         assertTrue(done.contains("on-hand plus dispatched in-transit value reconciles to Inventory")
-                && done.contains("Shipment cost of sales is posted through Workflow and appears in profit"), done);
+                && done.contains("Shipment cost of sales is posted through Workflow; restockable returns reverse "
+                        + "the source cost"), done);
         for (String story : java.util.List.of("A supplier whose deliveries are getting later",
                 "A failed inspection and its consequences", "A large customer who has stopped paying",
                 "A product that repeatedly runs out", "A customer who returns goods unusually often",
                 "A project running over budget")) {
             assertTrue(done.contains(story), story);
         }
-        assertTrue(done.contains("25 guided scenarios") && done.contains("Reserved sink demand"), done);
+        String frequentReturner = run.scenarios().stream()
+                .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
+                .findFirst().orElseThrow().expected();
+        assertTrue(done.contains(frequentReturner), done);
+        assertTrue(done.contains("27 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
@@ -146,6 +151,11 @@ class DemoDataTinyPageTest {
         assertTrue(done.contains(run.subscriptionPayments() + " allocated Subscription payments"), done);
         assertTrue(done.contains("48 Sales orders") && done.contains("37 posted Sales invoices")
                 && done.contains("37 allocated customer payments")
+                && done.contains("7 Sales return authorizations")
+                && done.contains("7 Fulfillment return receipts")
+                && done.contains("5 posted return dispositions")
+                && done.contains("5 posted credit notes")
+                && done.contains("5 allocated-payment refunds")
                 && done.contains("3 posted PO-matched supplier invoices")
                 && done.contains("3 supplier payments"), done);
     }
