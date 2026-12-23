@@ -21,6 +21,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.ManufacturingYieldRow;
 import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
@@ -60,7 +61,8 @@ class ReportingManufacturingYieldTest {
         reporting = new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), manufacturing,
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class),
-                mock(ReceivablesService.class), mock(ProcurementService.class), mock(PayablesService.class),
+                mock(ReceivablesService.class), mock(FulfillmentService.class), mock(ProcurementService.class),
+                mock(PayablesService.class),
                 Clock.fixed(GENERATED_AT, ZoneOffset.UTC));
     }
 

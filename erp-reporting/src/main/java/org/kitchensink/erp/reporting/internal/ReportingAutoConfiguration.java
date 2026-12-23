@@ -6,6 +6,7 @@ import java.time.Clock;
 import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
@@ -43,6 +44,7 @@ public class ReportingAutoConfiguration {
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
      * @param receivables posted Sales document and Accounting reversal evidence
+     * @param fulfillment physical received-return cohort and Sales-line linkage
      * @param serviceTickets Service-owned aggregate SLA source
      * @param procurement current pipeline and receipt-source evidence
      * @param payables posted PO invoice and credit aggregates
@@ -54,10 +56,11 @@ public class ReportingAutoConfiguration {
             RiskService risk, ProjectsService projects, WorkforceService workforce,
             WorkOrderProductionService manufacturing,
             QuotationService quotations, SalesService sales, ReceivablesService receivables,
+            FulfillmentService fulfillment,
             ServiceTicketService serviceTickets,
             ProcurementService procurement, PayablesService payables, @Qualifier("reportingClock") Clock clock) {
         return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, serviceTickets,
-                quotations, sales, receivables, procurement, payables, clock);
+                quotations, sales, receivables, fulfillment, procurement, payables, clock);
     }
 
     /** Supplies a UTC clock for quote-report snapshot generation.
