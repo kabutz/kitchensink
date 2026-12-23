@@ -11,6 +11,7 @@ module org.kitchensink.erp.reporting {
     requires transitive org.kitchensink.erp.payables;
     requires org.kitchensink.erp.quotations;
     requires org.kitchensink.erp.sales;
+    requires org.kitchensink.erp.receivables;
     requires org.kitchensink.erp.workforce;
     requires org.kitchensink.erp.service;
     requires org.kitchensink.erp.manufacturing;

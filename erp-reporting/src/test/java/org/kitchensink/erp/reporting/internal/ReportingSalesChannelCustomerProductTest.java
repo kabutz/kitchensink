@@ -7,9 +7,11 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -27,6 +29,7 @@ import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -35,6 +38,12 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocument;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentLine;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentPage;
+import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentType;
+import org.kitchensink.erp.receivables.api.ReceivableSalesJournalEvidence;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReport;
 import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReportRequest;
 import org.kitchensink.erp.reporting.api.SalesOrderIntakeCurrencyTotal;
@@ -42,8 +51,13 @@ import org.kitchensink.erp.reporting.api.SalesOrderIntakeDimension;
 import org.kitchensink.erp.reporting.api.SalesOrderIntakeGroup;
 import org.kitchensink.erp.reporting.api.SalesOrderIntakeReport;
 import org.kitchensink.erp.reporting.api.SalesOrderIntakeStatus;
+import org.kitchensink.erp.reporting.api.SalesPostedInvoiceDimension;
+import org.kitchensink.erp.reporting.api.SalesPostedInvoiceMetrics;
+import org.kitchensink.erp.reporting.api.SalesPostedInvoiceReport;
+import org.kitchensink.erp.reporting.api.SalesPostedInvoiceStatus;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesOrderChannelOrigin;
+import org.kitchensink.erp.sales.api.SalesOrderOriginSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustment;
@@ -72,6 +86,7 @@ class ReportingSalesChannelCustomerProductTest {
 
     private final PlatformService platform = mock(PlatformService.class);
     private final SalesService sales = mock(SalesService.class);
+    private final ReceivablesService receivables = mock(ReceivablesService.class);
     private ReportingServiceImpl reporting;
 
     /** Creates the report service with deterministic source and entity time. */
@@ -80,9 +95,12 @@ class ReportingSalesChannelCustomerProductTest {
         when(platform.legalEntity(ADMIN, ENTITY_ID))
                 .thenReturn(new LegalEntity(ENTITY_ID, "SALES", "Sales Test Entity", "EUR"));
         when(platform.entityTimeZone(ADMIN, ENTITY_ID)).thenReturn(ENTITY_ZONE.getId());
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), anyInt(),
+                eq(SOURCE_PAGE_SIZE)))
+                .thenAnswer(invocation -> emptyReceivablePage(START, END, invocation.getArgument(4)));
         reporting = new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
-                mock(ServiceTicketService.class), mock(QuotationService.class), sales,
+                mock(ServiceTicketService.class), mock(QuotationService.class), sales, receivables,
                 mock(ProcurementService.class), mock(PayablesService.class),
                 Clock.fixed(GENERATED_AT, ZoneOffset.UTC));
     }
@@ -197,6 +215,142 @@ class ReportingSalesChannelCustomerProductTest {
         assertEquals(0, result.groupCount());
         assertTrue(result.groups().isEmpty());
         assertFalse(result.hasNext());
+        assertEquals(SalesPostedInvoiceStatus.NO_ACTIVITY, report(0, null).postedInvoiceSales().status());
+    }
+
+    /** Keeps invoice, credit, debit and reversal-date effects separate across report periods and dimensions. */
+    @Test
+    void reportsPostedSalesNetAndAppliesReversalsOnTheirOwnDates() {
+        List<ReceivableSalesDocument> documents = postedSalesDocuments();
+        stubEmptySalesSources(START, END);
+        stubEmptySalesSources(END, END);
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), eq(0),
+                eq(SOURCE_PAGE_SIZE))).thenReturn(postedSalesPage(START, END, documents));
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(END), eq(END), eq(0),
+                eq(SOURCE_PAGE_SIZE))).thenReturn(postedSalesPage(END, END, documents));
+        when(sales.orderOriginSnapshots(ADMIN, ENTITY_ID, List.of(1000L)))
+                .thenReturn(List.of(new SalesOrderOriginSnapshot(1000, SalesOrderChannelOrigin.DIRECT,
+                        START.atStartOfDay(ENTITY_ZONE).toInstant())));
+
+        SalesPostedInvoiceReport fullPeriod = report(0, null).postedInvoiceSales();
+        var fullMetrics = fullPeriod.currencyTotals().getFirst().metrics();
+        assertEquals(SalesPostedInvoiceStatus.CALCULATED, fullPeriod.status());
+        assertEquals(new BigDecimal("100.00"), fullMetrics.postedInvoiceNetAmount());
+        assertEquals(new BigDecimal("20.00"), fullMetrics.postedCreditNetAmount());
+        assertEquals(new BigDecimal("10.00"), fullMetrics.postedDebitNetAmount());
+        assertEquals(new BigDecimal("-90.00"), fullMetrics.reversalNetAmountEffect());
+        assertEquals(BigDecimal.ZERO.setScale(2), fullMetrics.postedNetSales());
+        assertEquals(4, fullPeriod.groupCount());
+        var nonProduct = fullPeriod.groups().stream()
+                .filter(group -> group.dimension() == SalesPostedInvoiceDimension.PRODUCT
+                        && group.dimensionId().equals("NON_PRODUCT"))
+                .findFirst().orElseThrow();
+        assertEquals(BigDecimal.ZERO.setScale(2), nonProduct.metrics().postedNetSales());
+
+        SalesPostedInvoiceReport reversalPeriod = reporting.salesChannelCustomerProductReport(ADMIN, ENTITY_ID,
+                request(END, END, 0, 100)).postedInvoiceSales();
+        var reversalMetrics = reversalPeriod.currencyTotals().getFirst().metrics();
+        assertEquals(BigDecimal.ZERO.setScale(2), reversalMetrics.postedInvoiceNetAmount());
+        assertEquals(BigDecimal.ZERO.setScale(2), reversalMetrics.postedCreditNetAmount());
+        assertEquals(BigDecimal.ZERO.setScale(2), reversalMetrics.postedDebitNetAmount());
+        assertEquals(new BigDecimal("-90.00"), reversalMetrics.reversalNetAmountEffect());
+        assertEquals(new BigDecimal("-90.00"), reversalMetrics.postedNetSales());
+    }
+
+    /** Keeps whole-cohort currency totals stable while channel, customer and product groups are paged. */
+    @Test
+    void pagesPostedInvoiceGroupsWithoutPagingCurrencyTotals() {
+        List<ReceivableSalesDocument> documents = manyPostedSalesDocuments();
+        stubEmptySalesSources(START, END);
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), anyInt(),
+                eq(SOURCE_PAGE_SIZE))).thenAnswer(invocation -> {
+                    int page = invocation.getArgument(4);
+                    int first = page * SOURCE_PAGE_SIZE;
+                    int last = Math.min(documents.size(), first + SOURCE_PAGE_SIZE);
+                    return new ReceivableSalesDocumentPage(ENTITY_ID, START, END, page, SOURCE_PAGE_SIZE,
+                            GENERATED_AT, documents.subList(first, last), documents.size(), last < documents.size(),
+                            ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, "");
+                });
+        when(sales.orderOriginSnapshots(eq(ADMIN), eq(ENTITY_ID), anyList())).thenAnswer(invocation -> {
+            List<Long> orderIds = invocation.getArgument(2);
+            return orderIds.stream().map(orderId -> new SalesOrderOriginSnapshot(orderId,
+                    SalesOrderChannelOrigin.DIRECT, START.atStartOfDay(ENTITY_ZONE).toInstant())).toList();
+        });
+
+        SalesChannelCustomerProductReport firstReport = report(0, null);
+        SalesPostedInvoiceReport first = firstReport.postedInvoiceSales();
+        SalesPostedInvoiceReport second = report(1, firstReport).postedInvoiceSales();
+
+        assertEquals(105, first.groupCount());
+        assertEquals(100, first.groups().size());
+        assertTrue(first.hasNext());
+        assertEquals(5, second.groups().size());
+        assertFalse(second.hasNext());
+        assertEquals(first.currencyTotals(), second.currencyTotals());
+        assertEquals(new BigDecimal("255.00"), postedCurrency(first, "USD").postedInvoiceNetAmount());
+        assertEquals(new BigDecimal("250.00"), postedCurrency(first, "EUR").postedInvoiceNetAmount());
+        verify(sales, times(4)).orderOriginSnapshots(eq(ADMIN), eq(ENTITY_ID), anyList());
+    }
+
+    /** Returns an unavailable basis rather than empty totals when Receivables cannot verify reversal evidence. */
+    @Test
+    void reportsUnavailableWithoutPartialPostedSalesTotals() {
+        stubEmptySalesSources(START, END);
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), eq(0),
+                eq(SOURCE_PAGE_SIZE))).thenReturn(new ReceivableSalesDocumentPage(ENTITY_ID, START, END, 0,
+                        SOURCE_PAGE_SIZE, GENERATED_AT, List.of(), 0, false,
+                        ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE, "Accounting reversal link missing."));
+
+        SalesPostedInvoiceReport result = report(0, null).postedInvoiceSales();
+
+        assertEquals(SalesPostedInvoiceStatus.UNAVAILABLE, result.status());
+        assertEquals("Accounting reversal link missing.", result.limitationNote());
+        assertTrue(result.currencyTotals().isEmpty());
+        assertTrue(result.groups().isEmpty());
+        assertFalse(result.hasNext());
+    }
+
+    /** Discards already-read document rows when a later Receivables page cannot verify its Accounting evidence. */
+    @Test
+    void reportsUnavailableWhenLaterReceivablesPageIsIncomplete() {
+        List<ReceivableSalesDocument> documents = manyPostedSalesDocuments();
+        stubEmptySalesSources(START, END);
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), anyInt(),
+                eq(SOURCE_PAGE_SIZE))).thenAnswer(invocation -> {
+                    int page = invocation.getArgument(4);
+                    if (page == 0) {
+                        return new ReceivableSalesDocumentPage(ENTITY_ID, START, END, 0, SOURCE_PAGE_SIZE,
+                                GENERATED_AT, documents.subList(0, SOURCE_PAGE_SIZE), documents.size(), true,
+                                ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, "");
+                    }
+                    return new ReceivableSalesDocumentPage(ENTITY_ID, START, END, 1, SOURCE_PAGE_SIZE,
+                            GENERATED_AT, documents.subList(SOURCE_PAGE_SIZE, documents.size()), documents.size(),
+                            false, ReceivableSalesDocumentPage.EvidenceAvailability.UNAVAILABLE,
+                            "A later Accounting reversal link is missing.");
+                });
+
+        SalesPostedInvoiceReport result = report(0, null).postedInvoiceSales();
+
+        assertEquals(SalesPostedInvoiceStatus.UNAVAILABLE, result.status());
+        assertEquals("A later Accounting reversal link is missing.", result.limitationNote());
+        assertTrue(result.currencyTotals().isEmpty());
+        assertTrue(result.groups().isEmpty());
+        verify(sales, never()).orderOriginSnapshots(eq(ADMIN), eq(ENTITY_ID), anyList());
+    }
+
+    /** Does not infer channel attribution when Sales cannot return immutable order-origin evidence. */
+    @Test
+    void reportsUnavailableWhenSalesOriginIsMissing() {
+        stubEmptySalesSources(START, END);
+        when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), eq(0),
+                eq(SOURCE_PAGE_SIZE))).thenReturn(postedSalesPage(START, END, postedSalesDocuments()));
+        when(sales.orderOriginSnapshots(ADMIN, ENTITY_ID, List.of(1000L))).thenReturn(List.of());
+
+        SalesPostedInvoiceReport result = report(0, null).postedInvoiceSales();
+
+        assertEquals(SalesPostedInvoiceStatus.UNAVAILABLE, result.status());
+        assertTrue(result.currencyTotals().isEmpty());
+        assertTrue(result.groups().isEmpty());
     }
 
     /** Accepts the 366-day inclusive report boundary in the entity's local calendar. */
@@ -274,6 +428,95 @@ class ReportingSalesChannelCustomerProductTest {
     private static SalesChannelCustomerProductReportRequest request(LocalDate startsOn, LocalDate endsOn,
             int page, int size) {
         return new SalesChannelCustomerProductReportRequest(startsOn, endsOn, page, size, null, null, null);
+    }
+
+    private void stubEmptySalesSources(LocalDate startsOn, LocalDate endsOn) {
+        when(sales.searchSubmittedOrderCohort(eq(ADMIN), eq(ENTITY_ID), eq(startsOn), eq(endsOn), eq(GENERATED_AT),
+                nullable(String.class), eq(0), eq(SOURCE_PAGE_SIZE)))
+                .thenReturn(new SalesSubmittedOrderCohortPage(List.of(), startsOn, endsOn, ENTITY_ZONE.getId(),
+                        GENERATED_AT, 73, COHORT_TOKEN, 0, SOURCE_PAGE_SIZE, 0, false));
+        when(sales.searchSubmittedOrderAdjustmentEvents(eq(ADMIN), eq(ENTITY_ID), eq(startsOn), eq(endsOn),
+                eq(GENERATED_AT), nullable(String.class), eq(0), eq(SOURCE_PAGE_SIZE)))
+                .thenReturn(new SalesSubmittedOrderAdjustmentEventPage(List.of(), startsOn, endsOn,
+                        ENTITY_ZONE.getId(), GENERATED_AT, 91, ADJUSTMENT_TOKEN, 0, SOURCE_PAGE_SIZE, 0, false));
+    }
+
+    private static ReceivableSalesDocumentPage emptyReceivablePage(LocalDate startsOn, LocalDate endsOn, int page) {
+        return new ReceivableSalesDocumentPage(ENTITY_ID, startsOn, endsOn, page, SOURCE_PAGE_SIZE, GENERATED_AT,
+                List.of(), 0, false, ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, "");
+    }
+
+    private static ReceivableSalesDocumentPage postedSalesPage(LocalDate startsOn, LocalDate endsOn,
+            List<ReceivableSalesDocument> documents) {
+        return new ReceivableSalesDocumentPage(ENTITY_ID, startsOn, endsOn, 0, SOURCE_PAGE_SIZE,
+                GENERATED_AT.plusSeconds(60), documents, documents.size(), false,
+                ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, "");
+    }
+
+    private static List<ReceivableSalesDocument> postedSalesDocuments() {
+        ReceivableSalesDocument credit = new ReceivableSalesDocument(200, ENTITY_ID,
+                ReceivableSalesDocumentType.CREDIT_NOTE, "CN-200", START, "EUR", new BigDecimal("20.00"),
+                BigDecimal.ZERO, new BigDecimal("20.00"), 100, "INV-100", 1000L, 1, "C-1", "Customer 1",
+                List.of(productLine(1, new BigDecimal("20.00"))), 501L,
+                journalEvidence(501, "CN-200", START, true));
+        ReceivableSalesDocument debit = new ReceivableSalesDocument(201, ENTITY_ID,
+                ReceivableSalesDocumentType.DEBIT_NOTE, "DN-201", START, "EUR", new BigDecimal("10.00"),
+                BigDecimal.ZERO, new BigDecimal("10.00"), 100, "INV-100", 1000L, 1, "C-1", "Customer 1",
+                List.of(productLine(1, new BigDecimal("10.00"))), 502L,
+                journalEvidence(502, "DN-201", START, true));
+        ReceivableSalesDocument invoice = new ReceivableSalesDocument(100, ENTITY_ID,
+                ReceivableSalesDocumentType.INVOICE, "INV-100", START, "EUR", new BigDecimal("100.00"),
+                BigDecimal.ZERO, new BigDecimal("100.00"), 100, "INV-100", 1000L, 1, "C-1", "Customer 1",
+                List.of(productLine(1, new BigDecimal("80.00")), nonProductLine(2, new BigDecimal("20.00"))),
+                500L, journalEvidence(500, "INV-100", START, true));
+        return List.of(credit, debit, invoice);
+    }
+
+    private static List<ReceivableSalesDocument> manyPostedSalesDocuments() {
+        List<ReceivableSalesDocument> documents = new ArrayList<>();
+        for (int index = 100; index >= 0; index--) {
+            long id = 2000L + index;
+            String reference = "INV-" + id;
+            String currency = index % 2 == 0 ? "USD" : "EUR";
+            BigDecimal netAmount = new BigDecimal("5.00");
+            documents.add(new ReceivableSalesDocument(id, ENTITY_ID, ReceivableSalesDocumentType.INVOICE,
+                    reference, END, currency, netAmount, BigDecimal.ZERO, netAmount, id, reference,
+                    4000L + index, 3000L + index, "C-" + index, "Customer " + index,
+                    List.of(productLine(1, netAmount)), 100_000L + id,
+                    journalEvidence(100_000L + id, reference, END, currency, false)));
+        }
+        return List.copyOf(documents);
+    }
+
+    private static SalesPostedInvoiceMetrics postedCurrency(SalesPostedInvoiceReport report, String currency) {
+        return report.currencyTotals().stream().filter(total -> total.currency().equals(currency))
+                .findFirst().orElseThrow().metrics();
+    }
+
+    private static ReceivableSalesDocumentLine productLine(int lineNumber, BigDecimal netAmount) {
+        return new ReceivableSalesDocumentLine(lineNumber, lineNumber, lineNumber, null, 10L, "SKU-10", "Product",
+                BigDecimal.ONE, netAmount, BigDecimal.ZERO, netAmount,
+                ReceivableSalesDocumentLine.Bucket.PRODUCT);
+    }
+
+    private static ReceivableSalesDocumentLine nonProductLine(int lineNumber, BigDecimal netAmount) {
+        return new ReceivableSalesDocumentLine(lineNumber, lineNumber, lineNumber, null, null, null, "Shipping",
+                BigDecimal.ONE, netAmount, BigDecimal.ZERO, netAmount,
+                ReceivableSalesDocumentLine.Bucket.NON_PRODUCT);
+    }
+
+    private static ReceivableSalesJournalEvidence journalEvidence(long journalId, String reference,
+            LocalDate journalDate, boolean reversed) {
+        return journalEvidence(journalId, reference, journalDate, "EUR", reversed);
+    }
+
+    private static ReceivableSalesJournalEvidence journalEvidence(long journalId, String reference,
+            LocalDate journalDate, String currency, boolean reversed) {
+        return new ReceivableSalesJournalEvidence(journalId, "J-" + journalId, "RECEIVABLES_SALES", reference,
+                journalDate, currency, reversed ? JournalStatus.REVERSED : JournalStatus.POSTED, GENERATED_AT,
+                reversed ? 900L : null, reversed ? "REV-900" : null, reversed ? END : null,
+                reversed ? JournalStatus.POSTED : null, reversed ? journalId : null,
+                reversed ? GENERATED_AT.plusSeconds(120) : null);
     }
 
     private static List<SalesSubmittedOrderCohort> orders() {

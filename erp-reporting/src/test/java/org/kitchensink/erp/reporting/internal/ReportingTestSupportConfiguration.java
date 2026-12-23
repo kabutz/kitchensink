@@ -15,6 +15,7 @@ import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -40,6 +41,11 @@ class ReportingTestSupportConfiguration {
     @Primary
     ServiceTicketService reportingTestServiceTicketService() {
         return mock(ServiceTicketService.class);
+    }
+
+    @Bean
+    ReceivablesService reportingTestReceivablesService() {
+        return mock(ReceivablesService.class);
     }
 
     @Bean

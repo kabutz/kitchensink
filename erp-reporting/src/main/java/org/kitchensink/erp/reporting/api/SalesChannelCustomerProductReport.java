@@ -11,15 +11,14 @@ import java.util.Objects;
 import java.util.Set;
 
 /** Extensible report envelope for aggregate Sales bases, without order-level detail.
- * Later report slices add typed sections while leaving this envelope and its existing accessors unchanged.
  * @param entityId selected legal entity identifier
  * @param entityCode selected legal entity code
  * @param entityName selected legal entity name
  * @param startsOn inclusive first entity-local date
  * @param endsOn inclusive last entity-local date
  * @param timeZone entity time zone used to interpret event instants
- * @param generatedAt report cutoff shared by its owner-module reads
- * @param sections available typed report bases; each section owns its currency totals and displayed page
+ * @param generatedAt report cutoff for token-bound Sales reads; Receivables reports its own source page time
+ * @param sections required order-intake and posted-invoice bases; each section owns its currency totals and page
  */
 public record SalesChannelCustomerProductReport(long entityId, String entityCode, String entityName,
         LocalDate startsOn, LocalDate endsOn, ZoneId timeZone, Instant generatedAt,
@@ -37,17 +36,23 @@ public record SalesChannelCustomerProductReport(long entityId, String entityCode
         Objects.requireNonNull(generatedAt, "generatedAt");
         sections = List.copyOf(sections);
         Set<SalesReportSectionType> sectionTypes = new HashSet<>();
+        boolean hasOrderIntake = false;
+        boolean hasPostedInvoice = false;
         for (SalesReportSection section : sections) {
             if (section.type() == null || !sectionTypes.add(section.type())
                     || section.type() == SalesReportSectionType.ORDER_INTAKE
-                    && !(section instanceof SalesOrderIntakeReport)) {
+                    && !(section instanceof SalesOrderIntakeReport)
+                    || section.type() == SalesReportSectionType.POSTED_INVOICE
+                    && !(section instanceof SalesPostedInvoiceReport)) {
                 throw new IllegalArgumentException("Sales report sections must have unique, matching types.");
             }
+            hasOrderIntake |= section.type() == SalesReportSectionType.ORDER_INTAKE;
+            hasPostedInvoice |= section.type() == SalesReportSectionType.POSTED_INVOICE;
         }
         if (entityId < 1 || entityCode.isBlank() || entityName.isBlank() || startsOn.isAfter(endsOn)
                 || endsOn.isAfter(LocalDate.ofInstant(generatedAt, timeZone))
-                || !sectionTypes.contains(SalesReportSectionType.ORDER_INTAKE)) {
-            throw new IllegalArgumentException("Sales report entity, dates, or required order-intake section is invalid.");
+                || !hasOrderIntake || !hasPostedInvoice) {
+            throw new IllegalArgumentException("Sales report entity, dates, or required sections are invalid.");
         }
     }
 
@@ -57,5 +62,13 @@ public record SalesChannelCustomerProductReport(long entityId, String entityCode
     public SalesOrderIntakeReport orderIntake() {
         return sections.stream().filter(SalesOrderIntakeReport.class::isInstance)
                 .map(SalesOrderIntakeReport.class::cast).findFirst().orElseThrow();
+    }
+
+    /** Returns the primary posted-invoice financial basis.
+     * @return the posted-invoice section with complete currency totals and one independent detail page
+     */
+    public SalesPostedInvoiceReport postedInvoiceSales() {
+        return sections.stream().filter(SalesPostedInvoiceReport.class::isInstance)
+                .map(SalesPostedInvoiceReport.class::cast).findFirst().orElseThrow();
     }
 }
