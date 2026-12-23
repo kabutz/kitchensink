@@ -80,6 +80,31 @@ credit, customer-payment or legacy-return recovery operation.
 | `WF-CUSTOMER-RETURN-04/05` missing, reversed, zero-value and legacy physical-only sources fail closed | `ShipmentPostingWorkflowServiceTest.missingOrReversedShipmentCogsEvidenceFailsClosed`; `noValueShipmentReturnKeepsNoJournalOutcome`; `legacyPhysicalReturnCannotBeAdoptedByWorkflow` |
 | `WF-CUSTOMER-RETURN-06/07` period/audit rollback, source-lock serialization, concurrent exact retries and file-H2 reload | `ShipmentPostingWorkflowServiceTest.closedPeriodAndAuditFailureRollBackDispositionAndJournal`; `sourceJournalReversalSerializesWithReturnDisposition`; `concurrentExactCustomerReturnDispositionsConverge`; `customerReturnResultSurvivesFileDatabaseReload` |
 
+## Settled checkout return, credit and allocated refund
+
+`CheckoutWorkflowService.returnAndRefundCheckout` accepts a partial merchandise return only for a fully settled,
+same-entity Storefront checkout and its original administrator persona. It reuses the settlement's immutable Sales
+order, posted invoice, payment and exact allocation reference; current prices and taxes are not recalculated. The
+command requests and approves the Sales authorization, receives and inspects its Fulfillment lines, posts the
+physical restock/scrap and any source-cost COGS reversal through `CustomerReturnPostingWorkflowService`, then asks
+Receivables to credit the exact invoice-line quantities and refund that allocation. Shipping is not prorated or
+credited. One supplied business date is used for physical disposition, credit and cash refund; no gateway, carrier or
+web route is involved.
+
+The settlement row serializes return/refund commands for a checkout. Owner writes, the durable
+`workflow_checkout_refund` source-to-return/credit/refund mapping and audit evidence share one `REQUIRED` transaction.
+Each refund reference is bound to a canonical request hash: exact retries return the saved identity, including after a
+file-H2 reload, while changed lines, inspection outcomes, references, date, bin or persona reject. Distinct references
+can authorize successive partial returns, subject to Sales, Fulfillment and Receivables' remaining-quantity and
+allocation checks. Migration `V23017__checkout_allocated_refund.sql` owns the durable mapping.
+
+| Rule | Test evidence |
+| --- | --- |
+| Partial merchandise return uses posted invoice/tax snapshots and leaves shipping uncredited | `CheckoutWorkflowServiceTest.refundsPartialSettledCheckoutThroughOwnerApisAndReplaysDurableResult` |
+| Audit failure rolls back Sales, Fulfillment, Inventory, return COGS, credit, cash refund and Workflow evidence | `CheckoutWorkflowServiceTest.refundAuditFailureRollsBackEveryOwnerThenAllowsExactRetry` |
+| Concurrent exact refunds converge; declined and non-owner callers create no return/refund effects | `CheckoutWorkflowServiceTest.concurrentExactCheckoutRefundCallersConverge`; `declinedOrUnauthorizedCheckoutRefundHasNoReturnEffects` |
+| Exact request identity survives file-H2 reload and the new table upgrades a populated database | `CheckoutWorkflowServiceTest.refundsPartialSettledCheckoutThroughOwnerApisAndReplaysDurableResult`; `migrationUpgradesExistingDatabaseAndPreservesSource` |
+
 ## Supplier-return linked credit and original-layer valuation
 
 `SupplierReturnPostingWorkflowService.postSupplierReturnAndCredit` consumes one

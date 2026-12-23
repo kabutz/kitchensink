@@ -29,6 +29,7 @@ import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.ReturnCondition;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
@@ -36,6 +37,7 @@ import org.kitchensink.erp.pricing.api.DiscountKind;
 import org.kitchensink.erp.pricing.api.PricingChannel;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.pricing.api.PricingStatus;
+import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePaymentStatus;
 import org.kitchensink.erp.receivables.api.ReceivableSalesShippingCharge;
@@ -43,6 +45,7 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.storefront.api.StorefrontCheckoutRequest;
 import org.kitchensink.erp.storefront.api.StorefrontCheckoutSource;
@@ -50,8 +53,12 @@ import org.kitchensink.erp.storefront.api.StorefrontCheckoutStatus;
 import org.kitchensink.erp.storefront.api.StorefrontPaymentOutcome;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.CheckoutConsumptionResult;
+import org.kitchensink.erp.workflow.api.CheckoutRefundLineRequest;
+import org.kitchensink.erp.workflow.api.CheckoutRefundRequest;
+import org.kitchensink.erp.workflow.api.CheckoutRefundResult;
 import org.kitchensink.erp.workflow.api.CheckoutSettlementResult;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.MovementCostPostingStatus;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -71,7 +78,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** Real-owner regressions for atomic Storefront checkout consumption and settlement. */
+/** Real-owner regressions for atomic Storefront checkout consumption, settlement and returns/refunds. */
 @SpringBootTest(classes = CheckoutWorkflowTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -116,12 +123,13 @@ class CheckoutWorkflowServiceTest {
     @Autowired private FulfillmentService fulfillment;
     @Autowired private ReceivablesService receivables;
     @Autowired private CheckoutWorkflowService workflow;
+    @Autowired private CustomerReturnPostingWorkflowService returnPosting;
     @Autowired private ShipmentPostingWorkflowService shipmentPosting;
     @Autowired private JdbcTemplate jdbc;
 
     private Fixture fixture;
 
-    private record Fixture(String suffix, long entityId, long accountId, long priceBookId, long skuId,
+    private record Fixture(String suffix, long entityId, long accountId, long priceBookId, long skuId, long binId,
                            String skuCode, String unitCode, String taxCategory, String couponCode,
                            StorefrontCheckoutRequest request) {}
 
@@ -402,6 +410,200 @@ class CheckoutWorkflowServiceTest {
         assertSettlementCounts(1);
     }
 
+    /** WF-CHECKOUT-REFUND-01: partial return credits captured merchandise tax and leaves shipping untouched. */
+    @Test
+    void refundsPartialSettledCheckoutThroughOwnerApisAndReplaysDurableResult() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "REFUND");
+        prepareSettlement();
+        SettlementReferences settlementReferences = settlementReferences("REFUND-" + fixture.suffix());
+        CheckoutSettlementResult settlement = settle(source, settlementReferences, PRICED_ON);
+        var invoiceBefore = receivables.invoice(ADMIN, fixture.entityId(), settlement.invoiceId());
+        var capturedInvoiceLine = invoiceBefore.lines().getFirst();
+        jdbc.update("UPDATE pricing_price_book_item SET unit_price = ? WHERE entity_id = ? "
+                        + "AND price_book_id = ? AND sku_id = ?",
+                new BigDecimal("999.00"), fixture.entityId(), fixture.priceBookId(), fixture.skuId());
+        CheckoutRefundRequest request = refundRequest("SUCCESS-" + fixture.suffix(), BigDecimal.ONE,
+                ReturnCondition.RESTOCKABLE);
+        int journalCountBefore = rows("accounting_journal", fixture.entityId());
+        int auditBefore = platform.audit(ADMIN).size();
+
+        CheckoutRefundResult result = workflow.returnAndRefundCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), request);
+
+        assertEquals(source.checkoutId(), result.checkoutId());
+        assertEquals(settlement.salesOrderId(), result.salesOrderId());
+        assertEquals(settlement.shipmentId(), result.shipmentId());
+        assertEquals(settlement.invoiceId(), result.invoiceId());
+        assertEquals(settlement.paymentId(), result.paymentId());
+        assertEquals(request.salesReturnReference(), result.salesReturnReference());
+        assertEquals(request.fulfillmentReturnReference(), result.fulfillmentReturnReference());
+        assertEquals(request.creditNoteReference(), result.creditNoteReference());
+        assertEquals(request.refundReference(), result.refundReference());
+        assertEquals(request.refundDate(), result.refundDate());
+        assertEquals("EUR", result.currency());
+        assertNotNull(result.returnCogsJournalId());
+        assertTrue(result.inventoryValueRestored().signum() > 0);
+        assertNotNull(result.recordedAt());
+
+        var authorization = sales.returnAuthorization(ADMIN, fixture.entityId(), result.salesReturnId());
+        assertEquals(SalesReturnStatus.APPROVED, authorization.status());
+        var receipt = fulfillment.returnDocument(ADMIN, fixture.entityId(), result.fulfillmentReturnId());
+        assertEquals("POSTED", receipt.status());
+        assertEquals(ReturnCondition.RESTOCKABLE, receipt.lines().getFirst().condition());
+        var disposition = returnPosting.customerReturnPostingResult(
+                ADMIN, fixture.entityId(), result.fulfillmentReturnId());
+        assertEquals(result.returnCogsJournalId(), disposition.returnCogsJournalId());
+        assertEquals(request.destinationBinId(), disposition.destinationBinId());
+
+        var refund = receivables.allocatedPaymentRefund(ADMIN, fixture.entityId(), request.refundReference());
+        var credit = receivables.creditNote(ADMIN, fixture.entityId(), result.creditNoteId());
+        assertEquals(result.refundId(), refund.id());
+        assertEquals(ReceivableCreditStatus.POSTED, credit.status());
+        assertEquals(1, credit.lines().size());
+        assertEquals(capturedInvoiceLine.lineNumber(), credit.lines().getFirst().invoiceLineNumber());
+        assertEquals(0, credit.lines().getFirst().quantity().compareTo(BigDecimal.ONE));
+        assertEquals(0, capturedInvoiceLine.taxRate().compareTo(credit.lines().getFirst().taxRate()));
+        assertEquals(capturedInvoiceLine.taxCategory(), credit.lines().getFirst().taxCategory());
+        assertEquals(0, credit.netAmount().add(credit.taxAmount()).compareTo(credit.grossAmount()));
+        assertTrue(credit.taxAmount().signum() > 0);
+        assertTrue(result.refundAmount().compareTo(settlement.grossAmount()) < 0);
+        assertEquals(0, result.refundAmount().compareTo(credit.grossAmount()));
+        assertEquals(2, invoiceBefore.lines().size());
+        var payment = receivables.payment(ADMIN, fixture.entityId(), result.paymentId());
+        assertEquals(0, payment.refundedAmount().compareTo(result.refundAmount()));
+        assertEquals(0, payment.allocatedAmount().compareTo(settlement.grossAmount().subtract(result.refundAmount())));
+        assertEquals(0, payment.remainingAmount().signum());
+        assertEquals(3, rows("accounting_journal", fixture.entityId()) - journalCountBefore);
+        assertEquals(1, rows("workflow_checkout_refund", fixture.entityId()));
+        assertEquals(1, rows("workflow_customer_return_posting", fixture.entityId()));
+        int auditAfter = platform.audit(ADMIN).size();
+        assertTrue(auditAfter > auditBefore);
+
+        assertEquals(result, workflow.returnAndRefundCheckout(ADMIN, fixture.entityId(), source.checkoutId(), request));
+        assertEquals(auditAfter, platform.audit(ADMIN).size());
+        assertEquals(1, rows("receivables_allocated_payment_refund", fixture.entityId()));
+        CheckoutRefundRequest conflicting = refundRequest("SUCCESS-" + fixture.suffix(),
+                new BigDecimal("2.000"), ReturnCondition.RESTOCKABLE);
+        assertThrows(IllegalArgumentException.class, () -> workflow.returnAndRefundCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), conflicting));
+        assertEquals(1, rows("workflow_checkout_refund", fixture.entityId()));
+
+        try (ConfigurableApplicationContext reloaded = application(databaseUrl(), false)) {
+            CheckoutWorkflowService reloadedWorkflow = reloaded.getBean(CheckoutWorkflowService.class);
+            assertEquals(result, reloadedWorkflow.returnAndRefundCheckout(
+                    ADMIN, fixture.entityId(), source.checkoutId(), request));
+            assertEquals(1, reloaded.getBean(JdbcTemplate.class).queryForObject(
+                    "SELECT COUNT(*) FROM workflow_checkout_refund WHERE entity_id = ? AND refund_reference = ?",
+                    Integer.class, fixture.entityId(), request.refundReference()));
+        }
+
+        CheckoutRefundRequest secondRequest = refundRequest("SECOND-" + fixture.suffix(), BigDecimal.ONE,
+                ReturnCondition.DAMAGED);
+        CheckoutRefundResult secondResult = workflow.returnAndRefundCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), secondRequest);
+        assertEquals(0, result.refundAmount().add(secondResult.refundAmount())
+                .compareTo(capturedInvoiceLine.grossAmount()));
+        var fullyRefundedPayment = receivables.payment(ADMIN, fixture.entityId(), result.paymentId());
+        assertEquals(0, fullyRefundedPayment.refundedAmount().compareTo(capturedInvoiceLine.grossAmount()));
+        assertEquals(0, fullyRefundedPayment.allocatedAmount()
+                .compareTo(invoiceBefore.lines().getLast().grossAmount()));
+        assertEquals(2, rows("workflow_checkout_refund", fixture.entityId()));
+        assertEquals(2, rows("workflow_customer_return_posting", fixture.entityId()));
+        assertEquals(2, rows("receivables_allocated_payment_refund", fixture.entityId()));
+    }
+
+    /** WF-CHECKOUT-REFUND-02: audit failure rolls the return, inventory, credit and cash effects back together. */
+    @Test
+    void refundAuditFailureRollsBackEveryOwnerThenAllowsExactRetry() {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "REFUND-ROLLBACK");
+        prepareSettlement();
+        SettlementReferences settlementReferences = settlementReferences("REFUND-ROLLBACK-" + fixture.suffix());
+        settle(source, settlementReferences, PRICED_ON);
+        CheckoutRefundRequest request = refundRequest("ROLLBACK-" + fixture.suffix(), BigDecimal.ONE,
+                ReturnCondition.DAMAGED);
+        int journalCountBefore = rows("accounting_journal", fixture.entityId());
+        int auditBefore = platform.audit(ADMIN).size();
+        CheckoutWorkflowTestApplication.failAfterAudit(refundAuditDescription(source, request));
+
+        try {
+            assertThrows(IllegalStateException.class, () -> workflow.returnAndRefundCheckout(
+                    ADMIN, fixture.entityId(), source.checkoutId(), request));
+        } finally {
+            CheckoutWorkflowTestApplication.clearFault();
+        }
+
+        assertNoCheckoutReturnEffects(fixture.entityId());
+        assertEquals(journalCountBefore, rows("accounting_journal", fixture.entityId()));
+        assertEquals(auditBefore, platform.audit(ADMIN).size());
+        CheckoutRefundResult recovered = workflow.returnAndRefundCheckout(
+                ADMIN, fixture.entityId(), source.checkoutId(), request);
+        assertEquals(source.checkoutId(), recovered.checkoutId());
+        assertEquals(1, rows("workflow_checkout_refund", fixture.entityId()));
+        assertEquals(1, rows("receivables_allocated_payment_refund", fixture.entityId()));
+    }
+
+    /** WF-CHECKOUT-REFUND-03: settlement locking converges concurrent exact refund callers on one set of effects. */
+    @Test
+    void concurrentExactCheckoutRefundCallersConverge() throws Exception {
+        StorefrontCheckoutSource source = approvedCheckout(fixture, "REFUND-RACE");
+        prepareSettlement();
+        SettlementReferences settlementReferences = settlementReferences("REFUND-RACE-" + fixture.suffix());
+        settle(source, settlementReferences, PRICED_ON);
+        CheckoutRefundRequest request = refundRequest("RACE-" + fixture.suffix(), BigDecimal.ONE,
+                ReturnCondition.DAMAGED);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        CheckoutRefundResult first;
+        CheckoutRefundResult second;
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var firstResult = executor.submit(() -> refundAfterRelease(ready, start, source, request));
+            var secondResult = executor.submit(() -> refundAfterRelease(ready, start, source, request));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            first = firstResult.get(30, TimeUnit.SECONDS);
+            second = secondResult.get(30, TimeUnit.SECONDS);
+        }
+        assertEquals(first, second);
+        assertNull(first.returnCogsJournalId());
+        assertEquals(0, first.inventoryValueRestored().signum());
+        assertEquals(1, rows("workflow_checkout_refund", fixture.entityId()));
+        assertEquals(1, rows("workflow_customer_return_posting", fixture.entityId()));
+        assertEquals(1, rows("receivables_allocated_payment_refund", fixture.entityId()));
+        assertEquals(1, rows("receivables_payment_refund", fixture.entityId()));
+    }
+
+    /** WF-CHECKOUT-REFUND-04: declined purchases and non-owner personas cannot create return or refund effects. */
+    @Test
+    void declinedOrUnauthorizedCheckoutRefundHasNoReturnEffects() {
+        StorefrontCheckoutSource declined = storefront.simulateCheckout(ADMIN, fixture.entityId(),
+                "WF-REFUND-DECLINED-" + fixture.suffix(), fixture.request(), StorefrontPaymentOutcome.DECLINED);
+        CheckoutRefundRequest declinedRequest = refundRequest("DECLINED-" + fixture.suffix(), BigDecimal.ONE,
+                ReturnCondition.DAMAGED);
+        assertThrows(IllegalArgumentException.class, () -> workflow.returnAndRefundCheckout(
+                ADMIN, fixture.entityId(), declined.checkoutId(), declinedRequest));
+        assertNoSettlementEffects(fixture.entityId());
+        assertNoCheckoutReturnEffects(fixture.entityId());
+
+        StorefrontCheckoutSource approved = approvedCheckout(fixture, "REFUND-AUTH");
+        prepareSettlement();
+        SettlementReferences settlementReferences = settlementReferences("REFUND-AUTH-" + fixture.suffix());
+        settle(approved, settlementReferences, PRICED_ON);
+        CheckoutRefundRequest request = refundRequest("AUTH-" + fixture.suffix(), BigDecimal.ONE,
+                ReturnCondition.DAMAGED);
+        String otherAdminId = "other-refund-" + fixture.suffix();
+        platform.createLocalPersona(ADMIN, otherAdminId, "Other checkout administrator", Actor.Role.ADMIN);
+        Actor otherAdmin = new Actor(otherAdminId, Actor.Role.ADMIN);
+        assertThrows(SecurityException.class, () -> workflow.returnAndRefundCheckout(
+                VIEWER, fixture.entityId(), approved.checkoutId(), request));
+        assertThrows(IllegalArgumentException.class, () -> workflow.returnAndRefundCheckout(
+                otherAdmin, fixture.entityId(), approved.checkoutId(), request));
+        long otherEntityId = createEntity(platform, "WFRF-OTHER-" + fixture.suffix());
+        assertThrows(IllegalArgumentException.class, () -> workflow.returnAndRefundCheckout(
+                ADMIN, otherEntityId, approved.checkoutId(), request));
+        assertNoCheckoutReturnEffects(fixture.entityId());
+        assertNoCheckoutReturnEffects(otherEntityId);
+    }
+
     /** Declined, legacy-incomplete, foreign-persona, foreign-entity and currency-mismatched sources fail closed. */
     @Test
     void rejectsIneligibleSourcesAndCallersWithoutCreatingSalesEffects() {
@@ -539,6 +741,7 @@ class CheckoutWorkflowServiceTest {
             JdbcTemplate upgradeJdbc = beforeMigration.getBean(JdbcTemplate.class);
             assertFalse(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_CONSUMPTION"));
             assertFalse(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_SETTLEMENT"));
+            assertFalse(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_REFUND"));
             upgradeFixture = createFixture(beforeMigration.getBean(PlatformService.class),
                     beforeMigration.getBean(CrmService.class), beforeMigration.getBean(CatalogService.class),
                     beforeMigration.getBean(PricingService.class), beforeMigration.getBean(InventoryService.class),
@@ -552,6 +755,7 @@ class CheckoutWorkflowServiceTest {
             JdbcTemplate upgradeJdbc = afterMigration.getBean(JdbcTemplate.class);
             assertTrue(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_CONSUMPTION"));
             assertTrue(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_SETTLEMENT"));
+            assertTrue(tableExists(upgradeJdbc, "WORKFLOW_CHECKOUT_REFUND"));
             assertEquals(1, upgradeJdbc.queryForObject("SELECT COUNT(*) FROM legal_entity WHERE id = ?",
                     Integer.class, upgradeFixture.entityId()));
             StorefrontService upgradeStorefront = afterMigration.getBean(StorefrontService.class);
@@ -626,7 +830,7 @@ class CheckoutWorkflowServiceTest {
         fixtureStorefront.setCartQuantity(ADMIN, entityId, skuId, new BigDecimal("2.000"));
         StorefrontCheckoutRequest request = new StorefrontCheckoutRequest(accountId, priceBookId, couponCode, "EUR",
                 PRICED_ON, billToId, 1, shipToId, 1, "STANDARD_DELIVERY");
-        return new Fixture(suffix, entityId, accountId, priceBookId, skuId, skuCode, unitCode,
+        return new Fixture(suffix, entityId, accountId, priceBookId, skuId, binId, skuCode, unitCode,
                 taxCategory, couponCode, request);
     }
 
@@ -691,6 +895,31 @@ class CheckoutWorkflowServiceTest {
                 + ", invoice " + references.invoiceReference() + " and payment " + references.paymentReference();
     }
 
+    private CheckoutRefundRequest refundRequest(String suffix, BigDecimal quantity, ReturnCondition condition) {
+        return new CheckoutRefundRequest("WFRET-SALES-" + suffix, "WFRET-SOURCE-" + suffix,
+                "Customer return " + suffix, "WFRET-FULFILL-" + suffix, "WFRET-CREDIT-" + suffix,
+                "WFRET-REFUND-" + suffix, fixture.binId(), PRICED_ON.plusDays(1),
+                List.of(new CheckoutRefundLineRequest(1, quantity, condition, "Inspected " + suffix)));
+    }
+
+    private CheckoutRefundResult refundAfterRelease(CountDownLatch ready, CountDownLatch start,
+                                                     StorefrontCheckoutSource source,
+                                                     CheckoutRefundRequest request) {
+        ready.countDown();
+        try {
+            if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Concurrent refund timed out.");
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Interrupted waiting to refund checkout.", exception);
+        }
+        return workflow.returnAndRefundCheckout(ADMIN, fixture.entityId(), source.checkoutId(), request);
+    }
+
+    private String refundAuditDescription(StorefrontCheckoutSource source, CheckoutRefundRequest request) {
+        return "Storefront checkout " + source.checkoutId() + " return " + request.salesReturnReference()
+                + " credited as " + request.creditNoteReference() + " and refunded as " + request.refundReference();
+    }
+
     private void assertSettlementCounts(int expected) {
         assertEquals(expected, rows("workflow_checkout_settlement", fixture.entityId()));
         assertEquals(expected, rows("workflow_checkout_consumption", fixture.entityId()));
@@ -708,6 +937,16 @@ class CheckoutWorkflowServiceTest {
         assertEquals(0, rows("fulfillment_pick_wave", entityId));
         assertEquals(0, rows("fulfillment_shipment", entityId));
         assertEquals(0, rows("workflow_shipment_cost_posting_run", entityId));
+    }
+
+    private void assertNoCheckoutReturnEffects(long entityId) {
+        assertEquals(0, rows("workflow_checkout_refund", entityId));
+        assertEquals(0, rows("workflow_customer_return_posting", entityId));
+        assertEquals(0, rows("sales_return_authorization", entityId));
+        assertEquals(0, rows("fulfillment_return_receipt", entityId));
+        assertEquals(0, rows("receivables_credit_note", entityId));
+        assertEquals(0, rows("receivables_allocated_payment_refund", entityId));
+        assertEquals(0, rows("receivables_payment_refund", entityId));
     }
 
     private void assertCompleteSalesSnapshot(StorefrontCheckoutSource source, long salesOrderId) {
