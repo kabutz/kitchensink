@@ -25,5 +25,6 @@ module org.kitchensink.erp.acceptance.tests {
     requires java.management;
     requires spring.boot;
     requires spring.context;
+    requires spring.tx;
     requires java.sql;
 }
