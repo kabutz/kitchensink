@@ -35,6 +35,20 @@ public interface WorkOrderProductionService {
     ProductionRun recordComponentIssueRun(Actor actor, long entityId, long workOrderId,
                                           ComponentIssueRunRequest request);
 
+    /** Calculates the canonical v2 parent fingerprint for a report request without reading or changing business state.
+     * The actor must be an administrator with access to the legal entity; actor identity and request key are excluded
+     * from the digest. This method does not lock the work order or call Inventory.
+     * @param actor administrator authorized for the entity
+     * @param entityId owning legal entity
+     * @param workOrderId positive work-order identifier
+     * @param request complete output-report request
+     * @return lowercase hexadecimal SHA-256 digest of the canonical v2 request bytes
+     * @throws IllegalArgumentException for an invalid entity or work-order identifier
+     * @throws SecurityException when the actor is not an administrator or cannot access the entity
+     */
+    String outputReportRequestFingerprint(Actor actor, long entityId, long workOrderId,
+                                          OutputReportRequest request);
+
     /** Records an immutable partial output report and its explicit input, operation, and optional receipt links.
      * Workflow must acquire its legal-entity and Inventory source-line locks before calling; this method takes the
      * work-order row lock only after any Inventory evidence reads. An exact retry returns the saved report; changed
