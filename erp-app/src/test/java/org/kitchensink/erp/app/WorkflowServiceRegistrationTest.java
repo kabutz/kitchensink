@@ -44,6 +44,7 @@ import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkflowFinishedOutputService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,6 +78,7 @@ class WorkflowServiceRegistrationTest {
     private static final String WORKFLOW_WIP_SOURCE_SCRIPT = "V23010__production_wip_source_events.sql";
     private static final String WORKFLOW_PURCHASE_RECEIPT_SCRIPT = "V23011__purchase_receipt_posting_links.sql";
     private static final String WORKFLOW_SUPPLIER_RETURN_SCRIPT = "V23016__supplier_return_credit_posting.sql";
+    private static final String WORKFLOW_FINISHED_OUTPUT_SCRIPT = "V23019__finished_output_receipt_posting.sql";
     private static final Set<String> WORKFLOW_SCRIPTS = Set.of(
             WORKFLOW_SCRIPT,
             "V23002__subscription_billing_result.sql",
@@ -92,7 +94,10 @@ class WorkflowServiceRegistrationTest {
             "V23012__checkout_settlement.sql",
             "V23013__subscription_billing_result_recorded_at.sql",
             "V23015__customer_return_disposition_posting.sql",
-            WORKFLOW_SUPPLIER_RETURN_SCRIPT);
+            WORKFLOW_SUPPLIER_RETURN_SCRIPT,
+            "V23017__checkout_allocated_refund.sql",
+            "V23018__workflow_wip_output_allocation_events.sql",
+            WORKFLOW_FINISHED_OUTPUT_SCRIPT);
 
     @TempDir
     Path temporary;
@@ -119,6 +124,7 @@ class WorkflowServiceRegistrationTest {
         assertNotNull(context.getBean(ProductionRunWorkflowService.class));
         assertNotNull(context.getBean(PurchaseReceiptPostingWorkflowService.class));
         assertNotNull(context.getBean(SupplierReturnPostingWorkflowService.class));
+        assertNotNull(context.getBean(WorkflowFinishedOutputService.class));
         assertNotNull(context.getBean(InventoryWipSourceVerifier.class));
         Module workflowModule = PurchaseReceiptPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
@@ -145,6 +151,7 @@ class WorkflowServiceRegistrationTest {
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_SUPPLIER_RETURN_SCRIPT).getState());
+        assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getState());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_SHIPMENT_COST_POSTING_RUN', 'WORKFLOW_SHIPMENT_COST_POSTING_LINE')", Integer.class));
@@ -160,6 +167,9 @@ class WorkflowServiceRegistrationTest {
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_SUPPLIER_RETURN_POSTING', 'WORKFLOW_SUPPLIER_RETURN_POSTING_ALLOCATION')",
                 Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
+                + "('WORKFLOW_FINISHED_OUTPUT_POSTING', 'WORKFLOW_FINISHED_OUTPUT_POSTING_LINE')", Integer.class));
 
         Path freshDatabase = temporary.resolve("fresh/kitchensink");
         Files.createDirectories(freshDatabase.getParent());
@@ -204,6 +214,8 @@ class WorkflowServiceRegistrationTest {
                 migration(upgradedFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER,
                 migration(upgradedFlyway, WORKFLOW_SUPPLIER_RETURN_SCRIPT).getState());
+        assertEquals(MigrationState.OUT_OF_ORDER,
+                migration(upgradedFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
@@ -225,6 +237,8 @@ class WorkflowServiceRegistrationTest {
                 migration(restartedFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getScript());
         assertEquals(WORKFLOW_SUPPLIER_RETURN_SCRIPT,
                 migration(restartedFlyway, WORKFLOW_SUPPLIER_RETURN_SCRIPT).getScript());
+        assertEquals(WORKFLOW_FINISHED_OUTPUT_SCRIPT,
+                migration(restartedFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getScript());
     }
 
     private static FlywaySettings canonicalSettings() throws Exception {
