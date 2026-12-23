@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
-/** Read-only financial, inventory, procurement, project, workforce, service, and quote-conversion reports from public APIs. */
+/** Read-only financial, operational, and sales reports composed from public owner-module APIs. */
 module org.kitchensink.erp.reporting {
     requires transitive org.kitchensink.erp.foundation;
     requires transitive org.kitchensink.erp.platform;

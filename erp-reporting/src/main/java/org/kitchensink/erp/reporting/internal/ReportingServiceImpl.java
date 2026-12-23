@@ -14,6 +14,8 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -57,15 +59,32 @@ import org.kitchensink.erp.reporting.api.QuoteConversionOrderRow;
 import org.kitchensink.erp.reporting.api.QuoteConversionRateStatus;
 import org.kitchensink.erp.reporting.api.QuoteConversionReport;
 import org.kitchensink.erp.reporting.api.QuoteConversionRow;
+import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReport;
+import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReportRequest;
+import org.kitchensink.erp.reporting.api.SalesOrderIntakeCurrencyTotal;
+import org.kitchensink.erp.reporting.api.SalesOrderIntakeDimension;
+import org.kitchensink.erp.reporting.api.SalesOrderIntakeGroup;
+import org.kitchensink.erp.reporting.api.SalesOrderIntakeMetrics;
+import org.kitchensink.erp.reporting.api.SalesOrderIntakeReport;
+import org.kitchensink.erp.reporting.api.SalesOrderIntakeStatus;
 import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 import org.kitchensink.erp.quotations.api.QuotationHistory;
 import org.kitchensink.erp.quotations.api.QuotationPage;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
+import org.kitchensink.erp.sales.api.SalesOrderChannelOrigin;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesPage;
 import org.kitchensink.erp.sales.api.SalesQuoteConversionSummary;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustment;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentEvent;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentEventPage;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustmentType;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohort;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortLine;
+import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortPage;
 import org.kitchensink.erp.sales.api.SalesService;
+import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.service.api.ServiceSlaBacklogSnapshot;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
@@ -93,10 +112,23 @@ public class ReportingServiceImpl implements ReportingService {
             * PROCUREMENT_SPEND_SOURCE_PAGE_SIZE;
     private static final int QUOTE_SOURCE_PAGE_SIZE = 100;
     private static final long MAX_QUOTE_COHORT_SIZE = (long) (MAX_DETAIL_PAGE + 1) * QUOTE_SOURCE_PAGE_SIZE;
+    private static final int SALES_REPORT_SOURCE_PAGE_SIZE = 100;
+    private static final long MAX_SALES_REPORT_SOURCE_ROWS = (long) (MAX_DETAIL_PAGE + 1)
+            * SALES_REPORT_SOURCE_PAGE_SIZE;
+    private static final long MAX_SALES_REPORT_GROUPS = (long) (MAX_DETAIL_PAGE + 1) * MAX_DETAIL_SIZE;
     private static final Duration QUOTE_OBSERVATION_WINDOW = Duration.ofDays(30);
     private static final int DISPLAY_HOUR_SCALE = 4;
     private static final int DISPLAY_PERCENT_SCALE = 2;
     private static final int MAX_MANUFACTURING_YIELD_DAYS = 366;
+    private static final Comparator<SalesSubmittedOrderCohort> SALES_COHORT_ORDER =
+            Comparator.comparing(SalesSubmittedOrderCohort::firstSubmittedAt)
+                    .thenComparingLong(SalesSubmittedOrderCohort::orderId);
+    private static final Comparator<SalesSubmittedOrderAdjustmentEvent> SALES_ADJUSTMENT_ORDER =
+            Comparator.comparing((SalesSubmittedOrderAdjustmentEvent event) -> event.adjustment().occurredAt())
+                    .thenComparing(event -> event.adjustment().type())
+                    .thenComparingLong(event -> event.adjustment().eventId())
+                    .thenComparingInt(event -> event.adjustment().lineNumber())
+                    .thenComparingLong(SalesSubmittedOrderAdjustmentEvent::orderId);
 
     private record UtilizationValues(long availableSeconds, long overPlanSeconds, BigDecimal scheduledHours,
                                      BigDecimal approvedLeaveHours, BigDecimal availableHours,
@@ -401,6 +433,99 @@ public class ReportingServiceImpl implements ReportingService {
         return new ProcurementSpendReport(entity, fromDate, toDate, zone, generatedAt, page,
                 MAX_DETAIL_SIZE, spend.groupCount(), spend.hasNext(), spend.pageGroups(), spend.currencyTotals(),
                 pipelineAvailable, pipeline, receipts, PROCUREMENT_SPEND_LIMITATION_NOTE);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public SalesChannelCustomerProductReport salesChannelCustomerProductReport(Actor actor, long entityId,
+            SalesChannelCustomerProductReportRequest request) {
+        requireSalesReportAdministrator(actor);
+        validateSalesReportRequest(entityId, request);
+
+        Instant now = clock.instant();
+        Instant generatedAt = request.generatedAt() == null ? now : request.generatedAt();
+        if (generatedAt.isAfter(now)) {
+            throw new IllegalArgumentException("Sales report generation time cannot be in the future.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        if (entity == null || entity.id() != entityId || entity.code() == null || entity.code().isBlank()
+                || entity.name() == null || entity.name().isBlank()) {
+            throw new IllegalStateException("Platform returned a missing or out-of-scope legal entity.");
+        }
+        String entityTimeZone;
+        ZoneId zone;
+        try {
+            entityTimeZone = platform.entityTimeZone(actor, entityId);
+            zone = ZoneId.of(entityTimeZone);
+        } catch (DateTimeException | NullPointerException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        LocalDate localToday = LocalDate.ofInstant(now, zone);
+        LocalDate snapshotDate;
+        try {
+            snapshotDate = LocalDate.ofInstant(generatedAt, zone);
+        } catch (DateTimeException exception) {
+            throw new IllegalArgumentException("Sales report generation time is outside the supported date range.",
+                    exception);
+        }
+        if (request.endsOn().isAfter(localToday) || request.endsOn().isAfter(snapshotDate)) {
+            throw new IllegalArgumentException("Sales report end date cannot be after its entity-local cutoff date.");
+        }
+
+        SalesReportSourceRead<SalesSubmittedOrderCohort> cohort = readSubmittedOrderCohort(actor, entityId,
+                request.startsOn(), request.endsOn(), entityTimeZone, generatedAt,
+                request.cohortSnapshotToken());
+        SalesReportSourceRead<SalesSubmittedOrderAdjustmentEvent> adjustments = readSubmittedOrderAdjustments(
+                actor, entityId, request.startsOn(), request.endsOn(), entityTimeZone, generatedAt,
+                request.adjustmentSnapshotToken());
+
+        SalesIntakeAggregation aggregation = new SalesIntakeAggregation();
+        Set<Long> orderIds = new HashSet<>();
+        SalesSubmittedOrderCohort previousOrder = null;
+        for (SalesSubmittedOrderCohort order : cohort.entries()) {
+            validateSalesSubmittedOrder(order, request.startsOn(), request.endsOn(), zone, generatedAt);
+            if (previousOrder != null && SALES_COHORT_ORDER.compare(previousOrder, order) >= 0
+                    || !orderIds.add(order.orderId())) {
+                throw new IllegalStateException("Sales returned duplicate or unordered submitted orders.");
+            }
+            aggregation.addOrder(order);
+            previousOrder = order;
+        }
+        Set<SalesAdjustmentLineKey> adjustmentLines = new HashSet<>();
+        SalesSubmittedOrderAdjustmentEvent previousAdjustment = null;
+        for (SalesSubmittedOrderAdjustmentEvent event : adjustments.entries()) {
+            validateSalesAdjustmentEvent(event, request.startsOn(), request.endsOn(), zone, generatedAt);
+            SalesSubmittedOrderAdjustment adjustment = event.adjustment();
+            if (previousAdjustment != null && SALES_ADJUSTMENT_ORDER.compare(previousAdjustment, event) >= 0
+                    || !adjustmentLines.add(new SalesAdjustmentLineKey(event.orderId(), adjustment.eventId(),
+                            adjustment.type(), adjustment.lineNumber()))) {
+                throw new IllegalStateException("Sales returned duplicate or unordered adjustment lines.");
+            }
+            aggregation.addAdjustment(event);
+            previousAdjustment = event;
+        }
+
+        List<SalesOrderIntakeGroup> allGroups = aggregation.groups();
+        if (allGroups.size() > MAX_SALES_REPORT_GROUPS) {
+            throw new IllegalArgumentException("The selected Sales report has too many dimension groups; "
+                    + "narrow the date range.");
+        }
+        long offset = (long) request.page() * request.size();
+        int firstIndex = (int) Math.min(allGroups.size(), offset);
+        int lastIndex = Math.min(allGroups.size(), firstIndex + request.size());
+        List<SalesOrderIntakeGroup> displayedGroups = allGroups.subList(firstIndex, lastIndex);
+        boolean hasNext = request.page() < MAX_DETAIL_PAGE && (long) firstIndex + displayedGroups.size()
+                < allGroups.size();
+        SalesOrderIntakeStatus status = orderIds.isEmpty() && adjustmentLines.isEmpty()
+                ? SalesOrderIntakeStatus.NO_ACTIVITY : SalesOrderIntakeStatus.CALCULATED;
+        SalesOrderIntakeReport orderIntake = new SalesOrderIntakeReport(status, aggregation.submittedOrderCount,
+                aggregation.unclassifiedOrderCount, aggregation.currencyTotals(), allGroups.size(), request.page(),
+                request.size(), hasNext, displayedGroups, cohort.snapshotWatermark(), cohort.snapshotToken(),
+                adjustments.snapshotWatermark(), adjustments.snapshotToken());
+        return new SalesChannelCustomerProductReport(entity.id(), entity.code(), entity.name(), request.startsOn(),
+                request.endsOn(), zone, generatedAt, List.of(orderIntake));
     }
 
     private static final String PROCUREMENT_SPEND_LIMITATION_NOTE = "Posted PO invoice and credit document-date "
@@ -913,6 +1038,320 @@ public class ReportingServiceImpl implements ReportingService {
     private static void requireServiceSlaAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Only administrators may view entity-wide Service SLA exposure.");
+        }
+    }
+
+    private SalesReportSourceRead<SalesSubmittedOrderCohort> readSubmittedOrderCohort(Actor actor, long entityId,
+            LocalDate startsOn, LocalDate endsOn, String entityTimeZone, Instant generatedAt, String snapshotToken) {
+        SalesSubmittedOrderCohortPage firstPage = sales.searchSubmittedOrderCohort(actor, entityId, startsOn, endsOn,
+                generatedAt, snapshotToken, 0, SALES_REPORT_SOURCE_PAGE_SIZE);
+        validateSalesCohortPage(firstPage, startsOn, endsOn, entityTimeZone, generatedAt, 0,
+                -1, -1, snapshotToken);
+        long total = firstPage.total();
+        long watermark = firstPage.snapshotWatermark();
+        String token = firstPage.snapshotToken();
+        if (total > MAX_SALES_REPORT_SOURCE_ROWS) {
+            throw new IllegalArgumentException("The selected submitted-order cohort exceeds the bounded report capacity; "
+                    + "narrow the date range.");
+        }
+        List<SalesSubmittedOrderCohort> entries = new ArrayList<>((int) total);
+        for (int pageNumber = 0; ; pageNumber++) {
+            SalesSubmittedOrderCohortPage sourcePage = pageNumber == 0 ? firstPage
+                    : sales.searchSubmittedOrderCohort(actor, entityId, startsOn, endsOn, generatedAt, token,
+                            pageNumber, SALES_REPORT_SOURCE_PAGE_SIZE);
+            validateSalesCohortPage(sourcePage, startsOn, endsOn, entityTimeZone, generatedAt, pageNumber,
+                    total, watermark, token);
+            entries.addAll(sourcePage.entries());
+            if (!sourcePage.hasNext()) break;
+            if (pageNumber == MAX_DETAIL_PAGE) {
+                throw new IllegalStateException("Sales did not finish the bounded submitted-order cohort.");
+            }
+        }
+        if (entries.size() != total) {
+            throw new IllegalStateException("Sales returned an incomplete submitted-order cohort.");
+        }
+        return new SalesReportSourceRead<>(entries, watermark, token);
+    }
+
+    private SalesReportSourceRead<SalesSubmittedOrderAdjustmentEvent> readSubmittedOrderAdjustments(
+            Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn, String entityTimeZone,
+            Instant generatedAt, String snapshotToken) {
+        SalesSubmittedOrderAdjustmentEventPage firstPage = sales.searchSubmittedOrderAdjustmentEvents(actor,
+                entityId, startsOn, endsOn, generatedAt, snapshotToken, 0, SALES_REPORT_SOURCE_PAGE_SIZE);
+        validateSalesAdjustmentPage(firstPage, startsOn, endsOn, entityTimeZone, generatedAt, 0,
+                -1, -1, snapshotToken);
+        long total = firstPage.total();
+        long watermark = firstPage.snapshotWatermark();
+        String token = firstPage.snapshotToken();
+        if (total > MAX_SALES_REPORT_SOURCE_ROWS) {
+            throw new IllegalArgumentException("The selected adjustment-event cohort exceeds the bounded report "
+                    + "capacity; narrow the date range.");
+        }
+        List<SalesSubmittedOrderAdjustmentEvent> entries = new ArrayList<>((int) total);
+        for (int pageNumber = 0; ; pageNumber++) {
+            SalesSubmittedOrderAdjustmentEventPage sourcePage = pageNumber == 0 ? firstPage
+                    : sales.searchSubmittedOrderAdjustmentEvents(actor, entityId, startsOn, endsOn, generatedAt,
+                            token, pageNumber, SALES_REPORT_SOURCE_PAGE_SIZE);
+            validateSalesAdjustmentPage(sourcePage, startsOn, endsOn, entityTimeZone, generatedAt, pageNumber,
+                    total, watermark, token);
+            entries.addAll(sourcePage.entries());
+            if (!sourcePage.hasNext()) break;
+            if (pageNumber == MAX_DETAIL_PAGE) {
+                throw new IllegalStateException("Sales did not finish the bounded adjustment-event cohort.");
+            }
+        }
+        if (entries.size() != total) {
+            throw new IllegalStateException("Sales returned an incomplete adjustment-event cohort.");
+        }
+        return new SalesReportSourceRead<>(entries, watermark, token);
+    }
+
+    private static void validateSalesCohortPage(SalesSubmittedOrderCohortPage source, LocalDate startsOn,
+            LocalDate endsOn, String entityTimeZone, Instant generatedAt, int pageNumber, long expectedTotal,
+            long expectedWatermark, String expectedToken) {
+        if (source == null || !startsOn.equals(source.startsOn()) || !endsOn.equals(source.endsOn())
+                || !entityTimeZone.equals(source.entityTimeZone()) || !generatedAt.equals(source.generatedAt())
+                || source.snapshotWatermark() < 0 || source.snapshotToken() == null
+                || source.snapshotToken().isBlank() || source.page() != pageNumber
+                || source.size() != SALES_REPORT_SOURCE_PAGE_SIZE || source.total() < 0
+                || source.entries().size() > SALES_REPORT_SOURCE_PAGE_SIZE
+                || expectedTotal >= 0 && source.total() != expectedTotal
+                || expectedWatermark >= 0 && source.snapshotWatermark() != expectedWatermark
+                || expectedToken != null && !expectedToken.equals(source.snapshotToken())) {
+            throw new IllegalStateException("Sales returned a missing or out-of-scope submitted-order page.");
+        }
+        long offset = (long) pageNumber * SALES_REPORT_SOURCE_PAGE_SIZE;
+        int expectedEntries = (int) Math.min(SALES_REPORT_SOURCE_PAGE_SIZE,
+                Math.max(0, source.total() - offset));
+        boolean expectedHasNext = pageNumber < MAX_DETAIL_PAGE && offset + expectedEntries < source.total();
+        if (source.entries().size() != expectedEntries || source.hasNext() != expectedHasNext) {
+            throw new IllegalStateException("Sales returned an incomplete or inconsistent submitted-order page.");
+        }
+    }
+
+    private static void validateSalesAdjustmentPage(SalesSubmittedOrderAdjustmentEventPage source,
+            LocalDate startsOn, LocalDate endsOn, String entityTimeZone, Instant generatedAt, int pageNumber,
+            long expectedTotal, long expectedWatermark, String expectedToken) {
+        if (source == null || !startsOn.equals(source.startsOn()) || !endsOn.equals(source.endsOn())
+                || !entityTimeZone.equals(source.entityTimeZone()) || !generatedAt.equals(source.generatedAt())
+                || source.snapshotWatermark() < 0 || source.snapshotToken() == null
+                || source.snapshotToken().isBlank() || source.page() != pageNumber
+                || source.size() != SALES_REPORT_SOURCE_PAGE_SIZE || source.total() < 0
+                || source.entries().size() > SALES_REPORT_SOURCE_PAGE_SIZE
+                || expectedTotal >= 0 && source.total() != expectedTotal
+                || expectedWatermark >= 0 && source.snapshotWatermark() != expectedWatermark
+                || expectedToken != null && !expectedToken.equals(source.snapshotToken())) {
+            throw new IllegalStateException("Sales returned a missing or out-of-scope adjustment-event page.");
+        }
+        long offset = (long) pageNumber * SALES_REPORT_SOURCE_PAGE_SIZE;
+        int expectedEntries = (int) Math.min(SALES_REPORT_SOURCE_PAGE_SIZE,
+                Math.max(0, source.total() - offset));
+        boolean expectedHasNext = pageNumber < MAX_DETAIL_PAGE && offset + expectedEntries < source.total();
+        if (source.entries().size() != expectedEntries || source.hasNext() != expectedHasNext) {
+            throw new IllegalStateException("Sales returned an incomplete or inconsistent adjustment-event page.");
+        }
+    }
+
+    private static void validateSalesSubmittedOrder(SalesSubmittedOrderCohort order, LocalDate startsOn,
+            LocalDate endsOn, ZoneId zone, Instant generatedAt) {
+        if (order == null || order.orderId() < 1 || blank(order.orderReference()) || order.accountId() < 1
+                || blank(order.accountReference()) || blank(order.accountName()) || !validCurrency(order.currency())
+                || order.orderDate() == null || order.firstSubmittedAt() == null
+                || order.firstSubmittedAt().isAfter(generatedAt) || order.status() == null
+                || order.status() == SalesOrderStatus.DRAFT || order.channelOrigin() == null || order.lines().isEmpty()
+                || !dateInRange(LocalDate.ofInstant(order.firstSubmittedAt(), zone), startsOn, endsOn)) {
+            throw new IllegalStateException("Sales returned invalid or out-of-period submitted-order evidence.");
+        }
+        Set<Integer> lineNumbers = new HashSet<>();
+        for (SalesSubmittedOrderCohortLine line : order.lines()) {
+            if (line.lineNumber() < 1 || line.skuId() < 1 || blank(line.skuCode()) || blank(line.description())
+                    || blank(line.unitCode()) || line.quantity() == null || line.quantity().signum() <= 0
+                    || line.netAmount() == null || line.netAmount().signum() < 0
+                    || !lineNumbers.add(line.lineNumber())) {
+                throw new IllegalStateException("Sales returned invalid or duplicate first-submission line evidence.");
+            }
+        }
+    }
+
+    private static void validateSalesAdjustmentEvent(SalesSubmittedOrderAdjustmentEvent event, LocalDate startsOn,
+            LocalDate endsOn, ZoneId zone, Instant generatedAt) {
+        if (event == null || event.orderId() < 1 || blank(event.orderReference()) || event.accountId() < 1
+                || blank(event.accountReference()) || blank(event.accountName()) || !validCurrency(event.currency())
+                || event.channelOrigin() == null || event.skuId() < 1 || blank(event.skuCode())
+                || blank(event.description()) || blank(event.unitCode()) || event.adjustment() == null
+                || event.adjustment().eventId() < 1 || event.adjustment().type() == null
+                || event.adjustment().occurredAt() == null || event.adjustment().lineNumber() < 1
+                || event.adjustment().quantityDelta() == null || event.adjustment().netAmountDelta() == null
+                || event.adjustment().occurredAt().isAfter(generatedAt)
+                || !dateInRange(LocalDate.ofInstant(event.adjustment().occurredAt(), zone), startsOn, endsOn)) {
+            throw new IllegalStateException("Sales returned invalid or out-of-period adjustment-event evidence.");
+        }
+    }
+
+    private static boolean dateInRange(LocalDate date, LocalDate startsOn, LocalDate endsOn) {
+        return !date.isBefore(startsOn) && !date.isAfter(endsOn);
+    }
+
+    private static boolean validCurrency(String currency) {
+        return currency != null && currency.matches("[A-Z]{3}");
+    }
+
+    private static boolean blank(String value) {
+        return value == null || value.isBlank();
+    }
+
+    private static void validateSalesReportRequest(long entityId, SalesChannelCustomerProductReportRequest request) {
+        if (entityId < 1 || request == null || request.startsOn() == null || request.endsOn() == null
+                || request.startsOn().isAfter(request.endsOn())
+                || ChronoUnit.DAYS.between(request.startsOn(), request.endsOn()) > 365
+                || request.page() < 0 || request.page() > MAX_DETAIL_PAGE
+                || request.size() < 1 || request.size() > MAX_DETAIL_SIZE) {
+            throw new IllegalArgumentException("Choose a legal entity, ordered inclusive dates of at most 366 days, "
+                    + "and a report page from 0 to 1000 with a size from 1 to 100.");
+        }
+        boolean newSnapshot = request.generatedAt() == null;
+        if (newSnapshot && (request.cohortSnapshotToken() != null || request.adjustmentSnapshotToken() != null)
+                || !newSnapshot && (blank(request.cohortSnapshotToken()) || blank(request.adjustmentSnapshotToken()))) {
+            throw new IllegalArgumentException("Continue a Sales report with its generation instant and both source tokens.");
+        }
+    }
+
+    private static void requireSalesReportAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view the sales channel/customer/product report.");
+        }
+    }
+
+    private record SalesReportSourceRead<T>(List<T> entries, long snapshotWatermark, String snapshotToken) {
+        private SalesReportSourceRead {
+            entries = List.copyOf(entries);
+        }
+    }
+
+    private record SalesAdjustmentLineKey(long orderId, long eventId, SalesSubmittedOrderAdjustmentType type,
+                                          int lineNumber) {}
+
+    private record SalesIntakeGroupKey(SalesOrderIntakeDimension dimension, String dimensionId, String currency) {}
+
+    private static final class SalesIntakeAccumulator {
+        private static final BigDecimal ZERO_AMOUNT = new BigDecimal("0.00");
+        private final Set<Long> orderIds = new HashSet<>();
+        private final Map<SalesSubmittedOrderAdjustmentType, Set<Long>> eventIds =
+                new EnumMap<>(SalesSubmittedOrderAdjustmentType.class);
+        private long submittedLineCount;
+        private BigDecimal submittedOrderNetAmount = ZERO_AMOUNT;
+        private BigDecimal amendmentNetAmountDelta = ZERO_AMOUNT;
+        private BigDecimal customerCancellationNetAmountDelta = ZERO_AMOUNT;
+        private BigDecimal orderCancellationNetAmountDelta = ZERO_AMOUNT;
+        private long unclassifiedOrderCount;
+        private String reference;
+        private String name;
+
+        private void addOrder(long orderId, int lineCount, BigDecimal netAmount) {
+            orderIds.add(orderId);
+            submittedLineCount = Math.addExact(submittedLineCount, lineCount);
+            submittedOrderNetAmount = submittedOrderNetAmount.add(netAmount);
+        }
+
+        private void addUnclassifiedOrder() {
+            unclassifiedOrderCount = Math.addExact(unclassifiedOrderCount, 1);
+        }
+
+        private void addAdjustment(SalesSubmittedOrderAdjustment adjustment) {
+            eventIds.computeIfAbsent(adjustment.type(), ignored -> new HashSet<>()).add(adjustment.eventId());
+            switch (adjustment.type()) {
+                case AMENDMENT -> amendmentNetAmountDelta = amendmentNetAmountDelta
+                        .add(adjustment.netAmountDelta());
+                case CUSTOMER_CANCELLATION -> customerCancellationNetAmountDelta = customerCancellationNetAmountDelta
+                        .add(adjustment.netAmountDelta());
+                case ORDER_CANCELLATION -> orderCancellationNetAmountDelta = orderCancellationNetAmountDelta
+                        .add(adjustment.netAmountDelta());
+            }
+        }
+
+        private void updateSnapshot(String newReference, String newName) {
+            reference = newReference;
+            name = newName;
+        }
+
+        private SalesOrderIntakeMetrics metrics() {
+            return new SalesOrderIntakeMetrics(orderIds.size(), submittedLineCount, submittedOrderNetAmount,
+                    eventCount(SalesSubmittedOrderAdjustmentType.AMENDMENT), amendmentNetAmountDelta,
+                    eventCount(SalesSubmittedOrderAdjustmentType.CUSTOMER_CANCELLATION),
+                    customerCancellationNetAmountDelta,
+                    eventCount(SalesSubmittedOrderAdjustmentType.ORDER_CANCELLATION),
+                    orderCancellationNetAmountDelta);
+        }
+
+        private long eventCount(SalesSubmittedOrderAdjustmentType type) {
+            return eventIds.getOrDefault(type, Set.of()).size();
+        }
+    }
+
+    private static final class SalesIntakeAggregation {
+        private static final Comparator<SalesOrderIntakeGroup> GROUP_ORDER = Comparator
+                .comparing(SalesOrderIntakeGroup::dimension)
+                .thenComparing(SalesOrderIntakeGroup::currency)
+                .thenComparing(SalesOrderIntakeGroup::reference)
+                .thenComparing(SalesOrderIntakeGroup::dimensionId);
+        private final Map<String, SalesIntakeAccumulator> currencies = new TreeMap<>();
+        private final Map<SalesIntakeGroupKey, SalesIntakeAccumulator> groups = new HashMap<>();
+        private long submittedOrderCount;
+        private long unclassifiedOrderCount;
+
+        private void addOrder(SalesSubmittedOrderCohort order) {
+            BigDecimal netAmount = order.lines().stream().map(SalesSubmittedOrderCohortLine::netAmount)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            SalesIntakeAccumulator currency = currencies.computeIfAbsent(order.currency(),
+                    ignored -> new SalesIntakeAccumulator());
+            currency.addOrder(order.orderId(), order.lines().size(), netAmount);
+            addGroup(SalesOrderIntakeDimension.CHANNEL, order.channelOrigin().name(), order.channelOrigin().name(),
+                    order.channelOrigin().name(), order.currency()).addOrder(order.orderId(), order.lines().size(), netAmount);
+            addGroup(SalesOrderIntakeDimension.CUSTOMER, Long.toString(order.accountId()), order.accountReference(),
+                    order.accountName(), order.currency()).addOrder(order.orderId(), order.lines().size(), netAmount);
+            for (SalesSubmittedOrderCohortLine line : order.lines()) {
+                addGroup(SalesOrderIntakeDimension.PRODUCT, Long.toString(line.skuId()), line.skuCode(),
+                        line.description(), order.currency()).addOrder(order.orderId(), 1, line.netAmount());
+            }
+            if (order.channelOrigin() == SalesOrderChannelOrigin.UNCLASSIFIED) {
+                currency.addUnclassifiedOrder();
+                unclassifiedOrderCount = Math.addExact(unclassifiedOrderCount, 1);
+            }
+            submittedOrderCount = Math.addExact(submittedOrderCount, 1);
+        }
+
+        private void addAdjustment(SalesSubmittedOrderAdjustmentEvent event) {
+            SalesSubmittedOrderAdjustment adjustment = event.adjustment();
+            currencies.computeIfAbsent(event.currency(), ignored -> new SalesIntakeAccumulator())
+                    .addAdjustment(adjustment);
+            addGroup(SalesOrderIntakeDimension.CHANNEL, event.channelOrigin().name(), event.channelOrigin().name(),
+                    event.channelOrigin().name(), event.currency()).addAdjustment(adjustment);
+            addGroup(SalesOrderIntakeDimension.CUSTOMER, Long.toString(event.accountId()), event.accountReference(),
+                    event.accountName(), event.currency()).addAdjustment(adjustment);
+            addGroup(SalesOrderIntakeDimension.PRODUCT, Long.toString(event.skuId()), event.skuCode(),
+                    event.description(), event.currency()).addAdjustment(adjustment);
+        }
+
+        private SalesIntakeAccumulator addGroup(SalesOrderIntakeDimension dimension, String dimensionId,
+                String reference, String name, String currency) {
+            SalesIntakeAccumulator group = groups.computeIfAbsent(
+                    new SalesIntakeGroupKey(dimension, dimensionId, currency), ignored -> new SalesIntakeAccumulator());
+            group.updateSnapshot(reference, name);
+            return group;
+        }
+
+        private List<SalesOrderIntakeCurrencyTotal> currencyTotals() {
+            return currencies.entrySet().stream()
+                    .map(entry -> new SalesOrderIntakeCurrencyTotal(entry.getKey(),
+                            entry.getValue().unclassifiedOrderCount, entry.getValue().metrics()))
+                    .toList();
+        }
+
+        private List<SalesOrderIntakeGroup> groups() {
+            return groups.entrySet().stream().map(entry -> new SalesOrderIntakeGroup(
+                    entry.getKey().dimension(), entry.getKey().dimensionId(), entry.getValue().reference,
+                    entry.getValue().name, entry.getKey().currency(), entry.getValue().metrics()))
+                    .sorted(GROUP_ORDER).toList();
         }
     }
 

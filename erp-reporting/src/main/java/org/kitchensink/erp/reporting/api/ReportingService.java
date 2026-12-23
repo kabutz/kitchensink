@@ -7,7 +7,7 @@ import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 
-/** Read-only financial, inventory, procurement and project reports composed from public owner-module queries. */
+/** Read-only financial, operational, and sales reports composed from public owner-module queries. */
 public interface ReportingService {
     /**
      * Reads one entity's profit-and-loss and balance-sheet statements consistently.
@@ -193,4 +193,21 @@ public interface ReportingService {
      */
     ProcurementSpendReport procurementSpend(Actor actor, long entityId,
             LocalDate fromDate, LocalDate toDate, int page);
+
+    /**
+     * Reports first-submission order intake and separately dated amendment/cancellation changes. Each Sales source
+     * read is token-bound independently; pass the returned generation instant and both tokens in the next request
+     * to keep report pages on those same source snapshots. Currency totals cover the whole cohort, while groups are
+     * independently paged and remain separated by channel, customer, product, and source currency.
+     *
+     * @param actor administrator requesting the entity report
+     * @param entityId accessible legal entity
+     * @param request inclusive entity-local date range, page bounds, and optional Sales snapshot continuation
+     * @return report metadata and an extensible typed order-intake section
+     * @throws IllegalArgumentException if the dates, page, continuation, or bounded source cohort is invalid
+     * @throws IllegalStateException if Platform or Sales returns missing or inconsistent source evidence
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    SalesChannelCustomerProductReport salesChannelCustomerProductReport(Actor actor, long entityId,
+            SalesChannelCustomerProductReportRequest request);
 }

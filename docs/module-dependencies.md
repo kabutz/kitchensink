@@ -139,11 +139,17 @@ own plan/results.
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
 from the named module; the financial dashboard, inventory aging, overdue balance,
-project margin, workforce utilization, manufacturing yield, and procurement spend
-reports compose Platform and owner-module public queries without owning migrations
-or querying owner-module tables. Manufacturing owns the immutable-output yield
-source snapshot; Reporting derives quantity-only first-pass rates without
-inferring Quality acceptance, Inventory receipts, or production costs.
+project margin, workforce utilization, manufacturing yield, procurement spend and
+sales order-intake reports compose Platform and owner-module public queries
+without owning migrations or querying owner-module tables. Manufacturing owns
+the immutable-output yield source snapshot; Reporting derives quantity-only
+first-pass rates without inferring Quality acceptance, Inventory receipts, or
+production costs.
+
+The Sales order-intake report consumes Sales' token-bound submitted-order cohort
+and adjustment-event reads, preserving first-submission line net and separately
+dated adjustment deltas without reading Sales tables or combining currencies.
+
 Procurement spend consumes posted PO invoice/credit aggregates from Payables and
 current pipeline/receipt evidence from Procurement in one read-only repeatable-read
 snapshot.
