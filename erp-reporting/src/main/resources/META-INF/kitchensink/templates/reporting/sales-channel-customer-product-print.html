@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Sales report | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+      .table-responsive { overflow: visible !important; }
+      table { font-size: 0.72rem; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/sales-channel-customer-product(
+        startsOn=${salesReport.startsOn()},endsOn=${salesReport.endsOn()},page=${salesReport.orderIntake().page()},
+        generatedAt=${salesReport.generatedAt()},cohortSnapshotToken=${salesReport.orderIntake().cohortSnapshotToken()},
+        adjustmentSnapshotToken=${salesReport.orderIntake().adjustmentSnapshotToken()},
+        receivedReturnSnapshotToken=${salesReport.receivedReturns().snapshotToken()})}">Back to report</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>Sales by channel, customer and product</h1>
+    <p><strong>Entity:</strong> <span th:text="${salesReport.entityName()}">Legal entity</span>
+      (<span th:text="${salesReport.entityCode()}">ENTITY</span>) ·
+      inclusive dates <span th:text="${salesReport.startsOn()}">start</span> through
+      <span th:text="${salesReport.endsOn()}">end</span></p>
+    <p>Entity-local zone <span th:text="${salesReport.timeZone().getId()}">UTC</span> ·
+      report generated <time th:text="${salesReport.generatedAt()}">instant</time></p>
+    <p>Source snapshots: Sales order cohort watermark <span th:text="${salesReport.orderIntake().cohortSnapshotWatermark()}">0</span> ·
+      Sales adjustment watermark <span th:text="${salesReport.orderIntake().adjustmentSnapshotWatermark()}">0</span> ·
+      Receivables generated <span th:text="${salesReport.postedInvoiceSales().sourceGeneratedAt() == null ? 'UNAVAILABLE' : salesReport.postedInvoiceSales().sourceGeneratedAt()}">instant</span> ·
+      Fulfillment as of <span th:text="${salesReport.receivedReturns().sourceAsOf() == null ? 'UNAVAILABLE' : salesReport.receivedReturns().sourceAsOf()}">instant</span>
+      (<span th:if="${salesReport.receivedReturns().status().name() != 'UNAVAILABLE'}">
+        return watermark <span th:text="${salesReport.receivedReturns().returnHighWatermark()}">0</span>,
+        history watermark <span th:text="${salesReport.receivedReturns().historyHighWatermark()}">0</span>
+      </span><span th:if="${salesReport.receivedReturns().status().name() == 'UNAVAILABLE'}">watermarks unavailable</span>).</p>
+    <p>Posted Sales net is the primary financial basis; submitted-order intake is operational and separate.
+      Physical return receipts are quantity evidence, not a financial adjustment. Credits, debits and reversals
+      use their own document dates; tax is excluded and currencies are not converted.</p>
+
+    <section aria-labelledby="print-order-intake-title">
+      <h2 id="print-order-intake-title">Submitted order intake · operational, before tax ·
+        <span th:text="${salesReport.orderIntake().status().name()}">CALCULATED</span></h2>
+      <p><span th:text="${salesReport.orderIntake().submittedOrderCount()}">0</span> first-submitted orders ·
+        <span th:text="${salesReport.orderIntake().unclassifiedSubmittedOrderCount()}">0</span> unclassified channels</p>
+      <p th:if="${salesReport.orderIntake().status().name() == 'NO_ACTIVITY'}">No submitted orders or adjustment events match this period.</p>
+      <table class="table table-sm"><thead><tr><th scope="col">Currency</th><th scope="col">Orders</th>
+        <th scope="col">Lines</th><th scope="col">Unclassified orders</th><th scope="col">Submitted net</th>
+        <th scope="col">Average/order</th><th scope="col">Amendments</th>
+        <th scope="col">Amendment delta</th><th scope="col">Customer cancellations</th>
+        <th scope="col">Customer cancellation delta</th><th scope="col">Order cancellations</th>
+        <th scope="col">Order cancellation delta</th></tr></thead><tbody>
+        <tr th:if="${#lists.isEmpty(salesReport.orderIntake().currencyTotals())}"><td colspan="12">No currency totals are available.</td></tr>
+        <tr th:each="total : ${salesReport.orderIntake().currencyTotals()}">
+          <td th:text="${total.currency()}">EUR</td><td th:text="${total.metrics().submittedOrderCount()}">0</td>
+          <td th:text="${total.metrics().submittedLineCount()}">0</td><td th:text="${total.unclassifiedSubmittedOrderCount()}">0</td>
+          <td th:text="${total.metrics().submittedOrderNetAmount().toPlainString()}">0.00</td>
+          <td th:text="${total.averageSubmittedOrderNet().status().name() == 'CALCULATED' ? total.averageSubmittedOrderNet().value().toPlainString() : 'NOT_APPLICABLE'}">90.00</td>
+          <td th:text="${total.metrics().amendmentEventCount()}">0</td><td th:text="${total.metrics().amendmentNetAmountDelta().toPlainString()}">0.00</td>
+          <td th:text="${total.metrics().customerCancellationEventCount()}">0</td><td th:text="${total.metrics().customerCancellationNetAmountDelta().toPlainString()}">0.00</td>
+          <td th:text="${total.metrics().orderCancellationEventCount()}">0</td><td th:text="${total.metrics().orderCancellationNetAmountDelta().toPlainString()}">0.00</td>
+        </tr></tbody></table>
+      <table class="table table-sm"><thead><tr><th scope="col">Dimension</th><th scope="col">Reference</th>
+        <th scope="col">Name</th><th scope="col">Currency</th><th scope="col">Orders</th><th scope="col">Lines</th>
+        <th scope="col">Submitted net</th><th scope="col">Amendments</th><th scope="col">Amendment delta</th>
+        <th scope="col">Customer cancellations</th><th scope="col">Customer cancellation delta</th>
+        <th scope="col">Order cancellations</th><th scope="col">Order cancellation delta</th><th scope="col">Share</th></tr></thead><tbody>
+        <tr th:if="${#lists.isEmpty(salesReport.orderIntake().groups())}"><td colspan="14">No submitted-order groups on this page.</td></tr>
+        <tr th:each="group : ${salesReport.orderIntake().groups()}">
+          <td th:text="${group.dimension().name()}">CHANNEL</td><td th:text="${group.reference()}">DIRECT</td>
+          <td th:text="${group.name()}">Direct</td><td th:text="${group.currency()}">EUR</td>
+          <td th:text="${group.metrics().submittedOrderCount()}">0</td><td th:text="${group.metrics().submittedLineCount()}">0</td>
+          <td th:text="${group.metrics().submittedOrderNetAmount().toPlainString()}">0.00</td>
+          <td th:text="${group.metrics().amendmentEventCount()}">0</td><td th:text="${group.metrics().amendmentNetAmountDelta().toPlainString()}">0.00</td>
+          <td th:text="${group.metrics().customerCancellationEventCount()}">0</td><td th:text="${group.metrics().customerCancellationNetAmountDelta().toPlainString()}">0.00</td>
+          <td th:text="${group.metrics().orderCancellationEventCount()}">0</td><td th:text="${group.metrics().orderCancellationNetAmountDelta().toPlainString()}">0.00</td>
+          <td th:text="${group.dimensionSharePercent().status().name() == 'CALCULATED' ? group.dimensionSharePercent().value().toPlainString() + '%' : 'NOT_APPLICABLE'}">100.00%</td>
+        </tr></tbody></table>
+    </section>
+
+    <section aria-labelledby="print-posted-sales-title">
+      <h2 id="print-posted-sales-title">Posted invoiced Sales · primary financial basis ·
+        <span th:text="${salesReport.postedInvoiceSales().status().name()}">CALCULATED</span></h2>
+      <p class="alert alert-warning" th:if="${salesReport.postedInvoiceSales().status().name() == 'UNAVAILABLE'}">
+        No partial posted Sales totals are shown. <span th:text="${salesReport.postedInvoiceSales().limitationNote()}">Evidence limitation</span>
+      </p>
+      <p th:if="${salesReport.postedInvoiceSales().status().name() == 'NO_ACTIVITY'}">No posted Sales documents match this period.</p>
+      <div th:if="${salesReport.postedInvoiceSales().status().name() != 'UNAVAILABLE'}">
+        <table class="table table-sm"><thead><tr><th scope="col">Currency</th><th scope="col">Invoices</th>
+          <th scope="col">Invoice net</th><th scope="col">Average/invoice</th><th scope="col">Credit net</th>
+          <th scope="col">Debit net</th><th scope="col">Reversal effect</th><th scope="col">Posted net</th></tr></thead><tbody>
+          <tr th:if="${#lists.isEmpty(salesReport.postedInvoiceSales().currencyTotals())}"><td colspan="8">No posted Sales currency totals match this period.</td></tr>
+          <tr th:each="total : ${salesReport.postedInvoiceSales().currencyTotals()}">
+            <td th:text="${total.currency()}">EUR</td><td th:text="${total.postedInvoiceCount()}">0</td>
+            <td th:text="${total.metrics().postedInvoiceNetAmount().toPlainString()}">0.00</td>
+            <td th:text="${total.averagePostedInvoiceNet().status().name() == 'CALCULATED' ? total.averagePostedInvoiceNet().value().toPlainString() : 'NOT_APPLICABLE'}">90.00</td>
+            <td th:text="${total.metrics().postedCreditNetAmount().toPlainString()}">0.00</td>
+            <td th:text="${total.metrics().postedDebitNetAmount().toPlainString()}">0.00</td>
+            <td th:text="${total.metrics().reversalNetAmountEffect().toPlainString()}">0.00</td>
+            <td th:text="${total.metrics().postedNetSales().toPlainString()}">0.00</td>
+          </tr></tbody></table>
+        <table class="table table-sm"><thead><tr><th scope="col">Dimension</th><th scope="col">Reference</th>
+          <th scope="col">Name</th><th scope="col">Currency</th><th scope="col">Invoice net</th>
+          <th scope="col">Credit net</th><th scope="col">Debit net</th><th scope="col">Reversal effect</th>
+          <th scope="col">Posted net</th><th scope="col">Share</th></tr></thead><tbody>
+          <tr th:if="${#lists.isEmpty(salesReport.postedInvoiceSales().groups())}"><td colspan="10">No posted Sales groups on this page.</td></tr>
+          <tr th:each="group : ${salesReport.postedInvoiceSales().groups()}">
+            <td th:text="${group.dimension().name()}">CHANNEL</td><td th:text="${group.reference()}">DIRECT</td>
+            <td th:text="${group.name()}">Direct</td><td th:text="${group.currency()}">EUR</td>
+            <td th:text="${group.metrics().postedInvoiceNetAmount().toPlainString()}">0.00</td>
+            <td th:text="${group.metrics().postedCreditNetAmount().toPlainString()}">0.00</td>
+            <td th:text="${group.metrics().postedDebitNetAmount().toPlainString()}">0.00</td>
+            <td th:text="${group.metrics().reversalNetAmountEffect().toPlainString()}">0.00</td>
+            <td th:text="${group.metrics().postedNetSales().toPlainString()}">0.00</td>
+            <td th:text="${group.dimensionSharePercent().status().name() == 'CALCULATED' ? group.dimensionSharePercent().value().toPlainString() + '%' : 'NOT_APPLICABLE'}">100.00%</td>
+          </tr></tbody></table>
+      </div>
+    </section>
+
+    <section aria-labelledby="print-return-title">
+      <h2 id="print-return-title">Physical received returns · quantity evidence only ·
+        <span th:text="${salesReport.receivedReturns().status().name()}">CALCULATED</span></h2>
+      <p th:if="${salesReport.receivedReturns().status().name() != 'UNAVAILABLE'}">
+        <span th:text="${salesReport.receivedReturns().receivedReturnCount()}">0</span> distinct receipts;
+        no return-rate percentage is reported.
+      </p>
+      <p class="alert alert-warning" th:if="${salesReport.receivedReturns().status().name() == 'UNAVAILABLE'}">
+        No partial physical return quantities are shown. <span th:text="${salesReport.receivedReturns().limitationNote()}">Evidence limitation</span>
+      </p>
+      <p th:if="${salesReport.receivedReturns().status().name() == 'NO_ACTIVITY'}">No physical return receipts match this period.</p>
+      <table class="table table-sm" th:if="${salesReport.receivedReturns().status().name() != 'UNAVAILABLE'}">
+        <thead><tr><th scope="col">Dimension</th><th scope="col">Reference</th><th scope="col">Name</th>
+          <th scope="col">Receipts</th><th scope="col">Received quantity</th><th scope="col">Unit</th></tr></thead><tbody>
+          <tr th:if="${#lists.isEmpty(salesReport.receivedReturns().groups())}"><td colspan="6">No physical return groups on this page.</td></tr>
+          <tr th:each="group : ${salesReport.receivedReturns().groups()}">
+            <td th:text="${group.dimension().name()}">PRODUCT</td><td th:text="${group.reference()}">SKU-1</td>
+            <td th:text="${group.name()}">Product</td><td th:text="${group.receivedReturnCount()}">0</td>
+            <td th:text="${group.receivedQuantity().toPlainString()}">0</td><td th:text="${group.unitCode()}">EA</td>
+          </tr></tbody>
+      </table>
+    </section>
+  </main>
+</body>
+</html>
