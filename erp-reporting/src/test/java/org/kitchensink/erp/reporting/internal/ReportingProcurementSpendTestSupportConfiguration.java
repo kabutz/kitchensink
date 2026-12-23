@@ -5,6 +5,7 @@ package org.kitchensink.erp.reporting.internal;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -55,6 +56,12 @@ class ReportingProcurementSpendTestSupportConfiguration {
     @Bean
     ReceivablesService procurementSpendTestReceivablesService() {
         return Mockito.mock(ReceivablesService.class);
+    }
+
+    @Bean
+    @Primary
+    FulfillmentService procurementSpendTestFulfillmentService() {
+        return Mockito.mock(FulfillmentService.class);
     }
 
     @Bean

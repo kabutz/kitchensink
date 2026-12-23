@@ -25,6 +25,11 @@ import java.util.TreeMap;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturn;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnCohortPage;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnLine;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnSnapshot;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.ManufacturingYieldRow;
 import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
@@ -75,6 +80,11 @@ import org.kitchensink.erp.reporting.api.SalesPostedInvoiceGroup;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceMetrics;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceReport;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceStatus;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnDimension;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnGroup;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnReport;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnStatus;
+import org.kitchensink.erp.reporting.api.SalesReportRatio;
 import org.kitchensink.erp.quotations.api.AcceptedQuotation;
 import org.kitchensink.erp.quotations.api.QuotationHistory;
 import org.kitchensink.erp.quotations.api.QuotationPage;
@@ -89,6 +99,7 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderChannelOrigin;
 import org.kitchensink.erp.sales.api.SalesOrderOriginSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrder;
+import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesPage;
 import org.kitchensink.erp.sales.api.SalesQuoteConversionSummary;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderAdjustment;
@@ -148,6 +159,9 @@ public class ReportingServiceImpl implements ReportingService {
             Comparator.comparing(ReceivableSalesDocument::documentDate).reversed()
                     .thenComparing(document -> document.documentType().name())
                     .thenComparing(Comparator.comparingLong(ReceivableSalesDocument::id).reversed());
+    private static final Comparator<FulfillmentReceivedReturn> RECEIVED_RETURN_ORDER =
+            Comparator.comparing(FulfillmentReceivedReturn::receivedAt)
+                    .thenComparingLong(FulfillmentReceivedReturn::returnId);
 
     private record UtilizationValues(long availableSeconds, long overPlanSeconds, BigDecimal scheduledHours,
                                      BigDecimal approvedLeaveHours, BigDecimal availableHours,
@@ -166,6 +180,7 @@ public class ReportingServiceImpl implements ReportingService {
     private final QuotationService quotations;
     private final SalesService sales;
     private final ReceivablesService receivables;
+    private final FulfillmentService fulfillment;
     private final ProcurementService procurement;
     private final PayablesService payables;
     private final Clock clock;
@@ -181,6 +196,7 @@ public class ReportingServiceImpl implements ReportingService {
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
      * @param receivables posted Sales document and Accounting reversal evidence
+     * @param fulfillment physical received-return cohort and Sales-line linkage
      * @param procurement current pipeline and historical receipt evidence
      * @param payables posted PO invoice and credit aggregates
      * @param clock report snapshot generation time
@@ -190,6 +206,7 @@ public class ReportingServiceImpl implements ReportingService {
                                 WorkOrderProductionService manufacturing,
                                 ServiceTicketService serviceTickets,
                                 QuotationService quotations, SalesService sales, ReceivablesService receivables,
+                                FulfillmentService fulfillment,
                                 ProcurementService procurement, PayablesService payables, Clock clock) {
         this.platform = platform;
         this.accounting = accounting;
@@ -201,6 +218,7 @@ public class ReportingServiceImpl implements ReportingService {
         this.quotations = quotations;
         this.sales = sales;
         this.receivables = receivables;
+        this.fulfillment = fulfillment;
         this.procurement = procurement;
         this.payables = payables;
         this.clock = clock;
@@ -548,42 +566,259 @@ public class ReportingServiceImpl implements ReportingService {
                 adjustments.snapshotWatermark(), adjustments.snapshotToken());
         SalesPostedInvoiceReport postedInvoiceSales = postedInvoiceSalesReport(actor, entityId, request.startsOn(),
                 request.endsOn(), request.page(), request.size());
+        SalesReceivedReturnReport receivedReturns = receivedReturnReport(actor, entityId, request.startsOn(),
+                request.endsOn(), zone, generatedAt, request.page(), request.size(),
+                request.receivedReturnSnapshotToken());
         return new SalesChannelCustomerProductReport(entity.id(), entity.code(), entity.name(), request.startsOn(),
-                request.endsOn(), zone, generatedAt, List.of(orderIntake, postedInvoiceSales));
+                request.endsOn(), zone, generatedAt, List.of(orderIntake, postedInvoiceSales, receivedReturns));
     }
 
     private SalesPostedInvoiceReport postedInvoiceSalesReport(Actor actor, long entityId, LocalDate startsOn,
             LocalDate endsOn, int page, int size) {
-        SalesDocumentRead source = readPostedSalesDocuments(actor, entityId, startsOn, endsOn);
-        if (!source.limitationNote().isEmpty()) {
-            return unavailablePostedInvoiceSales(page, size, source.sourceGeneratedAt(), source.limitationNote());
-        }
-        SalesPostedInvoiceAggregation aggregation = new SalesPostedInvoiceAggregation();
-        for (ReceivableSalesDocument document : source.documents()) {
-            SalesOrderOriginSnapshot origin = source.origins().get(document.salesOrderId());
-            if (dateInRange(document.documentDate(), startsOn, endsOn)) {
-                aggregation.addDocument(document, origin.channelOrigin(), false);
+        try {
+            SalesDocumentRead source = readPostedSalesDocuments(actor, entityId, startsOn, endsOn);
+            if (!source.limitationNote().isEmpty()) {
+                return unavailablePostedInvoiceSales(page, size, source.sourceGeneratedAt(), source.limitationNote());
             }
-            ReceivableSalesJournalEvidence evidence = document.accountingEvidence();
-            if (evidence.reversalJournalId() != null
-                    && dateInRange(evidence.reversalJournalDate(), startsOn, endsOn)) {
-                aggregation.addDocument(document, origin.channelOrigin(), true);
+            SalesPostedInvoiceAggregation aggregation = new SalesPostedInvoiceAggregation();
+            for (ReceivableSalesDocument document : source.documents()) {
+                SalesOrderOriginSnapshot origin = source.origins().get(document.salesOrderId());
+                if (dateInRange(document.documentDate(), startsOn, endsOn)) {
+                    aggregation.addDocument(document, origin.channelOrigin(), false);
+                }
+                ReceivableSalesJournalEvidence evidence = document.accountingEvidence();
+                if (evidence.reversalJournalId() != null
+                        && dateInRange(evidence.reversalJournalDate(), startsOn, endsOn)) {
+                    aggregation.addDocument(document, origin.channelOrigin(), true);
+                }
+            }
+            List<SalesPostedInvoiceGroup> allGroups = aggregation.groups();
+            if (allGroups.size() > MAX_SALES_REPORT_GROUPS) {
+                throw new IllegalArgumentException("The selected posted Sales report has too many dimension groups; "
+                        + "narrow the date range.");
+            }
+            long offset = (long) page * size;
+            int firstIndex = (int) Math.min(allGroups.size(), offset);
+            int lastIndex = Math.min(allGroups.size(), firstIndex + size);
+            List<SalesPostedInvoiceGroup> displayedGroups = allGroups.subList(firstIndex, lastIndex);
+            boolean hasNext = page < MAX_DETAIL_PAGE && (long) firstIndex + displayedGroups.size() < allGroups.size();
+            SalesPostedInvoiceStatus status = source.documents().isEmpty()
+                    ? SalesPostedInvoiceStatus.NO_ACTIVITY : SalesPostedInvoiceStatus.CALCULATED;
+            return new SalesPostedInvoiceReport(status, aggregation.currencyTotals(), allGroups.size(), page, size,
+                    hasNext, displayedGroups, source.sourceGeneratedAt(), "");
+        } catch (SecurityException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            return unavailablePostedInvoiceSales(page, size, null,
+                    "Receivables or immutable Sales origin evidence is unavailable or inconsistent.");
+        }
+    }
+
+    private SalesReceivedReturnReport receivedReturnReport(Actor actor, long entityId, LocalDate startsOn,
+            LocalDate endsOn, ZoneId zone, Instant generatedAt, int page, int size, String snapshotToken) {
+        SalesReceivedReturnSourceRead source = null;
+        try {
+            source = readReceivedReturnCohort(actor, entityId, startsOn, endsOn, zone, generatedAt, snapshotToken);
+            if (!source.limitationNote().isEmpty()) {
+                return unavailableReceivedReturnReport(page, size, source, source.limitationNote());
+            }
+            Map<Long, SalesOrder> salesOrders = readSalesOrders(actor, entityId, source.entries());
+            if (salesOrders == null) {
+                return unavailableReceivedReturnReport(page, size, source,
+                        "Sales order or linked Sales-line evidence for received returns is incomplete.");
+            }
+            SalesReceivedReturnAggregation aggregation = new SalesReceivedReturnAggregation();
+            for (FulfillmentReceivedReturn receipt : source.entries()) {
+                SalesOrder order = salesOrders.get(receipt.salesOrderId());
+                if (order == null) {
+                    throw new IllegalStateException("A received return has no linked Sales order.");
+                }
+                Map<Integer, SalesOrderLine> salesLines = new HashMap<>();
+                for (SalesOrderLine line : order.lines()) {
+                    if (line == null || salesLines.putIfAbsent(line.lineNumber(), line) != null) {
+                        throw new IllegalStateException("Sales returned duplicate or invalid order lines.");
+                    }
+                }
+                for (FulfillmentReceivedReturnLine receiptLine : receipt.lines()) {
+                    SalesOrderLine salesLine = salesLines.get(receiptLine.salesLineNumber());
+                    if (!matchesReceivedReturnLine(receiptLine, salesLine)) {
+                        throw new IllegalStateException("Fulfillment return line does not match its Sales line.");
+                    }
+                    aggregation.add(receipt, order, receiptLine, salesLine);
+                }
+            }
+            List<SalesReceivedReturnGroup> allGroups = aggregation.groups();
+            if (allGroups.size() > MAX_SALES_REPORT_GROUPS) {
+                return unavailableReceivedReturnReport(page, size, source,
+                        "The selected physical return cohort exceeds the bounded report group capacity.");
+            }
+            long offset = (long) page * size;
+            int firstIndex = (int) Math.min(allGroups.size(), offset);
+            int lastIndex = Math.min(allGroups.size(), firstIndex + size);
+            List<SalesReceivedReturnGroup> displayedGroups = allGroups.subList(firstIndex, lastIndex);
+            boolean hasNext = page < MAX_DETAIL_PAGE && (long) firstIndex + displayedGroups.size() < allGroups.size();
+            SalesReceivedReturnStatus status = source.entries().isEmpty()
+                    ? SalesReceivedReturnStatus.NO_ACTIVITY : SalesReceivedReturnStatus.CALCULATED;
+            return new SalesReceivedReturnReport(status, aggregation.receivedReturnCount(), allGroups.size(), page,
+                    size, hasNext, displayedGroups, source.sourceAsOf(), source.returnHighWatermark(),
+                    source.historyHighWatermark(), source.snapshotToken(), "");
+        } catch (SecurityException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            return unavailableReceivedReturnReport(page, size, source,
+                    "Fulfillment or linked Sales evidence for received returns is unavailable or inconsistent.");
+        }
+    }
+
+    private SalesReceivedReturnSourceRead readReceivedReturnCohort(Actor actor, long entityId, LocalDate startsOn,
+            LocalDate endsOn, ZoneId zone, Instant generatedAt, String requestedSnapshotToken) {
+        Instant startsAt = startsOn.atStartOfDay(zone).toInstant();
+        Instant endsAt = endsOn.plusDays(1).atStartOfDay(zone).toInstant();
+        String snapshotToken = requestedSnapshotToken;
+        if (snapshotToken == null) {
+            FulfillmentReceivedReturnSnapshot snapshot = fulfillment.openReceivedReturnCohortSnapshot(actor, entityId,
+                    startsAt, endsAt, generatedAt);
+            if (snapshot == null || snapshot.entityId() != entityId
+                    || !startsAt.equals(snapshot.startsAtInclusive()) || !endsAt.equals(snapshot.endsAtExclusive())
+                    || !generatedAt.equals(snapshot.asOf()) || snapshot.returnHighWatermark() < 0
+                    || snapshot.historyHighWatermark() < 0 || blank(snapshot.snapshotToken())) {
+                return SalesReceivedReturnSourceRead.unavailable(null, -1, -1, null,
+                        "Fulfillment returned missing or out-of-scope received-return snapshot evidence.");
+            }
+            snapshotToken = snapshot.snapshotToken();
+        }
+
+        FulfillmentReceivedReturnCohortPage firstPage = fulfillment.searchReceivedReturnCohort(actor, entityId,
+                snapshotToken, 0, SALES_REPORT_SOURCE_PAGE_SIZE);
+        validateReceivedReturnPage(firstPage, entityId, startsAt, endsAt, generatedAt, 0, -1, -1, -1,
+                snapshotToken);
+        if (!firstPage.complete()) {
+            return SalesReceivedReturnSourceRead.unavailable(firstPage.asOf(), firstPage.returnHighWatermark(),
+                    firstPage.historyHighWatermark(), firstPage.snapshotToken(),
+                    "Fulfillment cannot return the complete bounded physical-return cohort.");
+        }
+        long total = firstPage.total();
+        if (total > MAX_SALES_REPORT_SOURCE_ROWS) {
+            return SalesReceivedReturnSourceRead.unavailable(firstPage.asOf(), firstPage.returnHighWatermark(),
+                    firstPage.historyHighWatermark(), firstPage.snapshotToken(),
+                    "The selected physical return cohort exceeds the bounded report capacity.");
+        }
+        List<FulfillmentReceivedReturn> entries = new ArrayList<>((int) total);
+        Set<Long> returnIds = new HashSet<>();
+        FulfillmentReceivedReturn previous = null;
+        for (int pageNumber = 0; ; pageNumber++) {
+            FulfillmentReceivedReturnCohortPage sourcePage = pageNumber == 0 ? firstPage
+                    : fulfillment.searchReceivedReturnCohort(actor, entityId, snapshotToken, pageNumber,
+                            SALES_REPORT_SOURCE_PAGE_SIZE);
+            validateReceivedReturnPage(sourcePage, entityId, startsAt, endsAt, generatedAt, pageNumber, total,
+                    firstPage.returnHighWatermark(), firstPage.historyHighWatermark(), snapshotToken);
+            if (!sourcePage.complete()) {
+                return SalesReceivedReturnSourceRead.unavailable(firstPage.asOf(), firstPage.returnHighWatermark(),
+                        firstPage.historyHighWatermark(), snapshotToken,
+                        "Fulfillment returned an incomplete physical-return page.");
+            }
+            for (FulfillmentReceivedReturn receipt : sourcePage.entries()) {
+                validateReceivedReturn(receipt, startsAt, endsAt, generatedAt, firstPage.returnHighWatermark());
+                if (previous != null && RECEIVED_RETURN_ORDER.compare(previous, receipt) >= 0
+                        || !returnIds.add(receipt.returnId())) {
+                    throw new IllegalStateException("Fulfillment returned duplicate or unordered received returns.");
+                }
+                entries.add(receipt);
+                previous = receipt;
+            }
+            if (!sourcePage.hasNext()) {
+                break;
+            }
+            if (pageNumber == MAX_DETAIL_PAGE) {
+                throw new IllegalStateException("Fulfillment did not finish the bounded received-return cohort.");
             }
         }
-        List<SalesPostedInvoiceGroup> allGroups = aggregation.groups();
-        if (allGroups.size() > MAX_SALES_REPORT_GROUPS) {
-            throw new IllegalArgumentException("The selected posted Sales report has too many dimension groups; "
-                    + "narrow the date range.");
+        if (entries.size() != total) {
+            throw new IllegalStateException("Fulfillment returned an incomplete received-return cohort.");
         }
-        long offset = (long) page * size;
-        int firstIndex = (int) Math.min(allGroups.size(), offset);
-        int lastIndex = Math.min(allGroups.size(), firstIndex + size);
-        List<SalesPostedInvoiceGroup> displayedGroups = allGroups.subList(firstIndex, lastIndex);
-        boolean hasNext = page < MAX_DETAIL_PAGE && (long) firstIndex + displayedGroups.size() < allGroups.size();
-        SalesPostedInvoiceStatus status = source.documents().isEmpty()
-                ? SalesPostedInvoiceStatus.NO_ACTIVITY : SalesPostedInvoiceStatus.CALCULATED;
-        return new SalesPostedInvoiceReport(status, aggregation.currencyTotals(), allGroups.size(), page, size,
-                hasNext, displayedGroups, source.sourceGeneratedAt(), "");
+        return new SalesReceivedReturnSourceRead(entries, firstPage.asOf(), firstPage.returnHighWatermark(),
+                firstPage.historyHighWatermark(), snapshotToken, "");
+    }
+
+    private static void validateReceivedReturnPage(FulfillmentReceivedReturnCohortPage source, long entityId,
+            Instant startsAt, Instant endsAt, Instant generatedAt, int pageNumber, long expectedTotal,
+            long expectedReturnHighWatermark, long expectedHistoryHighWatermark, String expectedToken) {
+        if (source == null || source.entityId() != entityId || !startsAt.equals(source.startsAtInclusive())
+                || !endsAt.equals(source.endsAtExclusive()) || !generatedAt.equals(source.asOf())
+                || source.returnHighWatermark() < 0 || source.historyHighWatermark() < 0
+                || blank(source.snapshotToken()) || !expectedToken.equals(source.snapshotToken())
+                || source.page() != pageNumber || source.size() != SALES_REPORT_SOURCE_PAGE_SIZE
+                || source.total() < 0 || source.entries().size() > SALES_REPORT_SOURCE_PAGE_SIZE
+                || expectedTotal >= 0 && source.total() != expectedTotal
+                || expectedReturnHighWatermark >= 0 && source.returnHighWatermark() != expectedReturnHighWatermark
+                || expectedHistoryHighWatermark >= 0 && source.historyHighWatermark() != expectedHistoryHighWatermark) {
+            throw new IllegalStateException("Fulfillment returned a missing or out-of-scope received-return page.");
+        }
+        long offset = (long) pageNumber * SALES_REPORT_SOURCE_PAGE_SIZE;
+        int expectedEntries = (int) Math.min(SALES_REPORT_SOURCE_PAGE_SIZE,
+                Math.max(0, source.total() - offset));
+        boolean expectedHasNext = pageNumber < MAX_DETAIL_PAGE && offset + expectedEntries < source.total();
+        if (source.entries().size() != expectedEntries || source.hasNext() != expectedHasNext) {
+            throw new IllegalStateException("Fulfillment returned an incomplete or inconsistent return page.");
+        }
+    }
+
+    private static void validateReceivedReturn(FulfillmentReceivedReturn receipt, Instant startsAt, Instant endsAt,
+            Instant generatedAt, long returnHighWatermark) {
+        if (receipt == null || receipt.returnId() < 1 || receipt.returnId() > returnHighWatermark
+                || blank(receipt.reference()) || receipt.salesReturnId() < 1
+                || blank(receipt.salesReturnReference()) || receipt.salesOrderId() < 1 || blank(receipt.status())
+                || receipt.receivedAt() == null || receipt.receivedAt().isBefore(startsAt)
+                || !receipt.receivedAt().isBefore(endsAt) || receipt.receivedAt().isAfter(generatedAt)
+                || receipt.lines().isEmpty()) {
+            throw new IllegalStateException("Fulfillment returned invalid or out-of-period receipt evidence.");
+        }
+        Set<Integer> receiptLineNumbers = new HashSet<>();
+        Set<Integer> salesLineNumbers = new HashSet<>();
+        for (FulfillmentReceivedReturnLine line : receipt.lines()) {
+            if (line == null || line.receiptLineNumber() < 1 || line.salesLineNumber() < 1
+                    || blank(line.skuCode()) || blank(line.description()) || blank(line.unitCode())
+                    || line.quantity() == null || line.quantity().signum() <= 0
+                    || !receiptLineNumbers.add(line.receiptLineNumber())
+                    || !salesLineNumbers.add(line.salesLineNumber())) {
+                throw new IllegalStateException("Fulfillment returned invalid or duplicate receipt-line evidence.");
+            }
+        }
+    }
+
+    private Map<Long, SalesOrder> readSalesOrders(Actor actor, long entityId,
+            List<FulfillmentReceivedReturn> receipts) {
+        Set<Long> requestedIds = new LinkedHashSet<>();
+        receipts.forEach(receipt -> requestedIds.add(receipt.salesOrderId()));
+        Map<Long, SalesOrder> orders = new HashMap<>();
+        for (long orderId : requestedIds.stream().sorted().toList()) {
+            SalesOrder order = sales.order(actor, entityId, orderId);
+            if (order == null || order.id() != orderId || order.entityId() != entityId || order.accountId() < 1
+                    || blank(order.reference()) || blank(order.accountName()) || order.lines().isEmpty()) {
+                return null;
+            }
+            orders.put(orderId, order);
+        }
+        return orders;
+    }
+
+
+    private static boolean matchesReceivedReturnLine(FulfillmentReceivedReturnLine receiptLine,
+            SalesOrderLine salesLine) {
+        return salesLine != null && salesLine.lineNumber() == receiptLine.salesLineNumber() && salesLine.skuId() > 0
+                && !blank(salesLine.skuCode()) && !blank(salesLine.description()) && !blank(salesLine.unitCode())
+                && salesLine.skuCode().equals(receiptLine.skuCode())
+                && salesLine.description().equals(receiptLine.description())
+                && salesLine.unitCode().equals(receiptLine.unitCode());
+    }
+
+    private static SalesReceivedReturnReport unavailableReceivedReturnReport(int page, int size,
+            SalesReceivedReturnSourceRead source, String limitationNote) {
+        return new SalesReceivedReturnReport(SalesReceivedReturnStatus.UNAVAILABLE, 0, 0, page, size, false,
+                List.of(), source == null ? null : source.sourceAsOf(),
+                source == null ? -1 : source.returnHighWatermark(),
+                source == null ? -1 : source.historyHighWatermark(),
+                source == null ? null : source.snapshotToken(), limitationNote);
     }
 
     private SalesDocumentRead readPostedSalesDocuments(Actor actor, long entityId, LocalDate startsOn,
@@ -1397,6 +1632,15 @@ public class ReportingServiceImpl implements ReportingService {
         return value == null || value.isBlank();
     }
 
+    private static SalesReportRatio dimensionSharePercent(BigDecimal amount, BigDecimal denominator) {
+        if (denominator.signum() <= 0) {
+            return SalesReportRatio.notApplicable();
+        }
+        BigDecimal percentage = amount.multiply(BigDecimal.valueOf(100)).divide(denominator, DISPLAY_PERCENT_SCALE,
+                RoundingMode.HALF_UP);
+        return SalesReportRatio.calculated(percentage);
+    }
+
     private static void validateSalesReportRequest(long entityId, SalesChannelCustomerProductReportRequest request) {
         if (entityId < 1 || request == null || request.startsOn() == null || request.endsOn() == null
                 || request.startsOn().isAfter(request.endsOn())
@@ -1407,9 +1651,12 @@ public class ReportingServiceImpl implements ReportingService {
                     + "and a report page from 0 to 1000 with a size from 1 to 100.");
         }
         boolean newSnapshot = request.generatedAt() == null;
-        if (newSnapshot && (request.cohortSnapshotToken() != null || request.adjustmentSnapshotToken() != null)
-                || !newSnapshot && (blank(request.cohortSnapshotToken()) || blank(request.adjustmentSnapshotToken()))) {
-            throw new IllegalArgumentException("Continue a Sales report with its generation instant and both source tokens.");
+        if (newSnapshot && (request.cohortSnapshotToken() != null || request.adjustmentSnapshotToken() != null
+                || request.receivedReturnSnapshotToken() != null)
+                || !newSnapshot && (blank(request.cohortSnapshotToken()) || blank(request.adjustmentSnapshotToken())
+                        || request.receivedReturnSnapshotToken() != null
+                                && blank(request.receivedReturnSnapshotToken()))) {
+            throw new IllegalArgumentException("Continue a Sales report with its generation instant and source tokens.");
         }
     }
 
@@ -1433,6 +1680,24 @@ public class ReportingServiceImpl implements ReportingService {
     private record SalesDocumentIdentity(ReceivableSalesDocumentType type, long id) {}
 
     private record SalesInvoiceGroupKey(SalesPostedInvoiceDimension dimension, String dimensionId, String currency) {}
+
+    private record SalesReceivedReturnGroupKey(SalesReceivedReturnDimension dimension, String dimensionId,
+            String unitCode) {}
+
+    private record SalesReceivedReturnSourceRead(List<FulfillmentReceivedReturn> entries, Instant sourceAsOf,
+            long returnHighWatermark, long historyHighWatermark, String snapshotToken, String limitationNote) {
+        private SalesReceivedReturnSourceRead {
+            entries = List.copyOf(entries);
+            limitationNote = blank(limitationNote) ? "" : limitationNote;
+        }
+
+        private static SalesReceivedReturnSourceRead unavailable(Instant sourceAsOf, long returnHighWatermark,
+                long historyHighWatermark, String snapshotToken, String limitationNote) {
+            return new SalesReceivedReturnSourceRead(List.of(), sourceAsOf, returnHighWatermark,
+                    historyHighWatermark, snapshotToken,
+                    blank(limitationNote) ? "Fulfillment received-return evidence is unavailable." : limitationNote);
+        }
+    }
 
     private record SalesDocumentRead(List<ReceivableSalesDocument> documents,
                                      Map<Long, SalesOrderOriginSnapshot> origins,
@@ -1568,10 +1833,13 @@ public class ReportingServiceImpl implements ReportingService {
         }
 
         private List<SalesOrderIntakeGroup> groups() {
-            return groups.entrySet().stream().map(entry -> new SalesOrderIntakeGroup(
-                    entry.getKey().dimension(), entry.getKey().dimensionId(), entry.getValue().reference,
-                    entry.getValue().name, entry.getKey().currency(), entry.getValue().metrics()))
-                    .sorted(GROUP_ORDER).toList();
+            return groups.entrySet().stream().map(entry -> {
+                String currency = entry.getKey().currency();
+                SalesIntakeAccumulator total = currencies.get(currency);
+                return new SalesOrderIntakeGroup(entry.getKey().dimension(), entry.getKey().dimensionId(),
+                        entry.getValue().reference, entry.getValue().name, currency, entry.getValue().metrics(),
+                        dimensionSharePercent(entry.getValue().submittedOrderNetAmount, total.submittedOrderNetAmount));
+            }).sorted(GROUP_ORDER).toList();
         }
     }
 
@@ -1581,10 +1849,14 @@ public class ReportingServiceImpl implements ReportingService {
         private BigDecimal postedCreditNetAmount = ZERO_AMOUNT;
         private BigDecimal postedDebitNetAmount = ZERO_AMOUNT;
         private BigDecimal reversalNetAmountEffect = ZERO_AMOUNT;
+        private final Set<Long> postedInvoiceIds = new HashSet<>();
         private String reference;
         private String name;
 
-        private void add(ReceivableSalesDocumentType type, BigDecimal amount, boolean reversal) {
+        private void add(ReceivableSalesDocumentType type, long documentId, BigDecimal amount, boolean reversal) {
+            if (!reversal && type == ReceivableSalesDocumentType.INVOICE) {
+                postedInvoiceIds.add(documentId);
+            }
             if (reversal) {
                 reversalNetAmountEffect = switch (type) {
                     case INVOICE, DEBIT_NOTE -> reversalNetAmountEffect.subtract(amount);
@@ -1613,6 +1885,10 @@ public class ReportingServiceImpl implements ReportingService {
             return new SalesPostedInvoiceMetrics(postedInvoiceNetAmount, postedCreditNetAmount,
                     postedDebitNetAmount, reversalNetAmountEffect, netSales);
         }
+
+        private long postedInvoiceCount() {
+            return postedInvoiceIds.size();
+        }
     }
 
     private static final class SalesPostedInvoiceAggregation {
@@ -1627,20 +1903,21 @@ public class ReportingServiceImpl implements ReportingService {
         private void addDocument(ReceivableSalesDocument document, SalesOrderChannelOrigin channelOrigin,
                 boolean reversal) {
             currencies.computeIfAbsent(document.currency(), ignored -> new SalesPostedInvoiceAccumulator())
-                    .add(document.documentType(), document.netAmount(), reversal);
+                    .add(document.documentType(), document.id(), document.netAmount(), reversal);
             for (ReceivableSalesDocumentLine line : document.lines()) {
                 addGroup(SalesPostedInvoiceDimension.CHANNEL, channelOrigin.name(), channelOrigin.name(),
-                        channelOrigin.name(), document.currency()).add(document.documentType(), line.netAmount(), reversal);
+                        channelOrigin.name(), document.currency()).add(document.documentType(), document.id(),
+                                line.netAmount(), reversal);
                 addGroup(SalesPostedInvoiceDimension.CUSTOMER, Long.toString(document.customerAccountId()),
                         document.customerReference(), document.customerName(), document.currency())
-                        .add(document.documentType(), line.netAmount(), reversal);
+                        .add(document.documentType(), document.id(), line.netAmount(), reversal);
                 if (line.bucket() == ReceivableSalesDocumentLine.Bucket.NON_PRODUCT) {
                     addGroup(SalesPostedInvoiceDimension.PRODUCT, "NON_PRODUCT", "NON_PRODUCT", "Non-product",
-                            document.currency()).add(document.documentType(), line.netAmount(), reversal);
+                            document.currency()).add(document.documentType(), document.id(), line.netAmount(), reversal);
                 } else {
                     addGroup(SalesPostedInvoiceDimension.PRODUCT, Long.toString(line.skuId()), line.skuCode(),
                             line.description(), document.currency())
-                            .add(document.documentType(), line.netAmount(), reversal);
+                            .add(document.documentType(), document.id(), line.netAmount(), reversal);
                 }
             }
         }
@@ -1656,14 +1933,75 @@ public class ReportingServiceImpl implements ReportingService {
 
         private List<SalesPostedInvoiceCurrencyTotal> currencyTotals() {
             return currencies.entrySet().stream()
-                    .map(entry -> new SalesPostedInvoiceCurrencyTotal(entry.getKey(), entry.getValue().metrics()))
+                    .map(entry -> new SalesPostedInvoiceCurrencyTotal(entry.getKey(),
+                            entry.getValue().postedInvoiceCount(), entry.getValue().metrics()))
                     .toList();
         }
 
         private List<SalesPostedInvoiceGroup> groups() {
-            return groups.entrySet().stream().map(entry -> new SalesPostedInvoiceGroup(
-                    entry.getKey().dimension(), entry.getKey().dimensionId(), entry.getValue().reference,
-                    entry.getValue().name, entry.getKey().currency(), entry.getValue().metrics()))
+            return groups.entrySet().stream().map(entry -> {
+                SalesPostedInvoiceMetrics metrics = entry.getValue().metrics();
+                BigDecimal totalNetSales = currencies.get(entry.getKey().currency()).metrics().postedNetSales();
+                return new SalesPostedInvoiceGroup(entry.getKey().dimension(), entry.getKey().dimensionId(),
+                        entry.getValue().reference, entry.getValue().name, entry.getKey().currency(), metrics,
+                        dimensionSharePercent(metrics.postedNetSales(), totalNetSales));
+            }).sorted(GROUP_ORDER).toList();
+        }
+    }
+
+    private static final class SalesReceivedReturnAccumulator {
+        private final Set<Long> returnIds = new HashSet<>();
+        private BigDecimal receivedQuantity = BigDecimal.ZERO;
+        private String reference;
+        private String name;
+
+        private void add(FulfillmentReceivedReturn receipt, BigDecimal quantity, String newReference,
+                String newName) {
+            returnIds.add(receipt.returnId());
+            receivedQuantity = receivedQuantity.add(quantity);
+            reference = newReference;
+            name = newName;
+        }
+
+        private SalesReceivedReturnGroup group(SalesReceivedReturnGroupKey key) {
+            return new SalesReceivedReturnGroup(key.dimension(), key.dimensionId(), reference, name,
+                    key.unitCode(), returnIds.size(), receivedQuantity);
+        }
+    }
+
+    private static final class SalesReceivedReturnAggregation {
+        private static final Comparator<SalesReceivedReturnGroup> GROUP_ORDER = Comparator
+                .comparing(SalesReceivedReturnGroup::dimension)
+                .thenComparing(SalesReceivedReturnGroup::unitCode)
+                .thenComparing(SalesReceivedReturnGroup::reference)
+                .thenComparing(SalesReceivedReturnGroup::dimensionId);
+        private final Set<Long> returnIds = new HashSet<>();
+        private final Map<SalesReceivedReturnGroupKey, SalesReceivedReturnAccumulator> groups = new HashMap<>();
+
+        private void add(FulfillmentReceivedReturn receipt, SalesOrder order,
+                FulfillmentReceivedReturnLine receiptLine, SalesOrderLine salesLine) {
+            returnIds.add(receipt.returnId());
+            String unitCode = salesLine.unitCode();
+            addGroup(SalesReceivedReturnDimension.CUSTOMER, Long.toString(order.accountId()), unitCode)
+                    .add(receipt, receiptLine.quantity(), Long.toString(order.accountId()), order.accountName());
+            addGroup(SalesReceivedReturnDimension.ORDER, Long.toString(order.id()), unitCode)
+                    .add(receipt, receiptLine.quantity(), order.reference(), order.reference());
+            addGroup(SalesReceivedReturnDimension.PRODUCT, Long.toString(salesLine.skuId()), unitCode)
+                    .add(receipt, receiptLine.quantity(), salesLine.skuCode(), salesLine.description());
+        }
+
+        private SalesReceivedReturnAccumulator addGroup(SalesReceivedReturnDimension dimension, String dimensionId,
+                String unitCode) {
+            return groups.computeIfAbsent(new SalesReceivedReturnGroupKey(dimension, dimensionId, unitCode),
+                    ignored -> new SalesReceivedReturnAccumulator());
+        }
+
+        private long receivedReturnCount() {
+            return returnIds.size();
+        }
+
+        private List<SalesReceivedReturnGroup> groups() {
+            return groups.entrySet().stream().map(entry -> entry.getValue().group(entry.getKey()))
                     .sorted(GROUP_ORDER).toList();
         }
     }

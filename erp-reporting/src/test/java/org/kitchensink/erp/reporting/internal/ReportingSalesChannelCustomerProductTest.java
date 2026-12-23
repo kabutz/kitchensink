@@ -6,8 +6,10 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.mock;
@@ -25,12 +27,19 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturn;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnCohortPage;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnLine;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnSnapshot;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.LegalEntity;
@@ -52,11 +61,20 @@ import org.kitchensink.erp.reporting.api.SalesOrderIntakeGroup;
 import org.kitchensink.erp.reporting.api.SalesOrderIntakeReport;
 import org.kitchensink.erp.reporting.api.SalesOrderIntakeStatus;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceDimension;
+import org.kitchensink.erp.reporting.api.SalesPostedInvoiceCurrencyTotal;
+import org.kitchensink.erp.reporting.api.SalesPostedInvoiceGroup;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceMetrics;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceReport;
 import org.kitchensink.erp.reporting.api.SalesPostedInvoiceStatus;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnDimension;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnGroup;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnReport;
+import org.kitchensink.erp.reporting.api.SalesReceivedReturnStatus;
+import org.kitchensink.erp.reporting.api.SalesReportRatioStatus;
 import org.kitchensink.erp.risk.api.RiskService;
+import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderChannelOrigin;
+import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderOriginSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -80,6 +98,9 @@ class ReportingSalesChannelCustomerProductTest {
     private static final LocalDate END = LocalDate.of(2032, 1, 2);
     private static final Instant GENERATED_AT = Instant.parse("2032-01-03T00:30:00Z");
     private static final ZoneId ENTITY_ZONE = ZoneId.of("Europe/Berlin");
+    private static final LocalDate MARCH_START = LocalDate.of(2026, 3, 1);
+    private static final LocalDate MARCH_END = LocalDate.of(2026, 3, 31);
+    private static final Instant MARCH_GENERATED_AT = Instant.parse("2026-04-01T10:00:00Z");
     private static final String COHORT_TOKEN = "sales-cohort-snapshot";
     private static final String ADJUSTMENT_TOKEN = "sales-adjustment-snapshot";
     private static final int SOURCE_PAGE_SIZE = 100;
@@ -87,6 +108,8 @@ class ReportingSalesChannelCustomerProductTest {
     private final PlatformService platform = mock(PlatformService.class);
     private final SalesService sales = mock(SalesService.class);
     private final ReceivablesService receivables = mock(ReceivablesService.class);
+    private final FulfillmentService fulfillment = mock(FulfillmentService.class);
+    private final Map<String, FulfillmentReceivedReturnSnapshot> returnSnapshots = new HashMap<>();
     private ReportingServiceImpl reporting;
 
     /** Creates the report service with deterministic source and entity time. */
@@ -95,14 +118,32 @@ class ReportingSalesChannelCustomerProductTest {
         when(platform.legalEntity(ADMIN, ENTITY_ID))
                 .thenReturn(new LegalEntity(ENTITY_ID, "SALES", "Sales Test Entity", "EUR"));
         when(platform.entityTimeZone(ADMIN, ENTITY_ID)).thenReturn(ENTITY_ZONE.getId());
+        when(fulfillment.openReceivedReturnCohortSnapshot(eq(ADMIN), eq(ENTITY_ID), any(Instant.class),
+                any(Instant.class), any(Instant.class)))
+                .thenAnswer(invocation -> {
+                    Instant startsAt = invocation.getArgument(2);
+                    Instant endsAt = invocation.getArgument(3);
+                    Instant asOf = invocation.getArgument(4);
+                    String token = "return-snapshot-" + startsAt + "-" + endsAt;
+                    FulfillmentReceivedReturnSnapshot snapshot = new FulfillmentReceivedReturnSnapshot(ENTITY_ID,
+                            startsAt, endsAt, asOf, 0, 0, token);
+                    returnSnapshots.put(token, snapshot);
+                    return snapshot;
+                });
+        when(fulfillment.searchReceivedReturnCohort(eq(ADMIN), eq(ENTITY_ID), anyString(), anyInt(),
+                anyInt())).thenAnswer(invocation -> emptyReturnPage(returnSnapshots.get(invocation.getArgument(2)),
+                        invocation.getArgument(3), invocation.getArgument(4)));
         when(receivables.searchPostedSalesDocuments(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), anyInt(),
                 eq(SOURCE_PAGE_SIZE)))
                 .thenAnswer(invocation -> emptyReceivablePage(START, END, invocation.getArgument(4)));
-        reporting = new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
+        reporting = reporting(Clock.fixed(GENERATED_AT, ZoneOffset.UTC));
+    }
+
+    private ReportingServiceImpl reporting(Clock clock) {
+        return new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), sales, receivables,
-                mock(ProcurementService.class), mock(PayablesService.class),
-                Clock.fixed(GENERATED_AT, ZoneOffset.UTC));
+                fulfillment, mock(ProcurementService.class), mock(PayablesService.class), clock);
     }
 
     /** Reads both complete Sales sources and keeps three displayed pages on the original source snapshots. */
@@ -164,6 +205,8 @@ class ReportingSalesChannelCustomerProductTest {
         assertEquals(100, eur.metrics().submittedOrderCount());
         assertEquals(100, eur.metrics().submittedLineCount());
         assertEquals(new BigDecimal("5950.00"), eur.metrics().submittedOrderNetAmount());
+        assertEquals(SalesReportRatioStatus.CALCULATED, eur.averageSubmittedOrderNet().status());
+        assertEquals(new BigDecimal("59.50"), eur.averageSubmittedOrderNet().value());
         assertEquals(25, eur.unclassifiedSubmittedOrderCount());
         assertEquals(1, eur.metrics().amendmentEventCount());
         assertEquals(new BigDecimal("5.00"), eur.metrics().amendmentNetAmountDelta());
@@ -172,6 +215,7 @@ class ReportingSalesChannelCustomerProductTest {
         assertEquals(1, usd.metrics().submittedOrderCount());
         assertEquals(1, usd.metrics().submittedLineCount());
         assertEquals(new BigDecimal("110.00"), usd.metrics().submittedOrderNetAmount());
+        assertEquals(new BigDecimal("110.00"), usd.averageSubmittedOrderNet().value());
         assertEquals(1, usd.metrics().orderCancellationEventCount());
         assertEquals(new BigDecimal("-10.00"), usd.metrics().orderCancellationNetAmountDelta());
 
@@ -182,6 +226,7 @@ class ReportingSalesChannelCustomerProductTest {
         assertEquals(1, amendedCustomer.metrics().submittedOrderCount());
         SalesOrderIntakeGroup product = group(allGroups, SalesOrderIntakeDimension.PRODUCT, "1000", "EUR");
         assertEquals(new BigDecimal("10.00"), product.metrics().submittedOrderNetAmount());
+        assertEquals(new BigDecimal("0.17"), product.dimensionSharePercent().value());
         assertEquals(1, product.metrics().amendmentEventCount());
 
         ArgumentCaptor<String> cohortTokens = ArgumentCaptor.forClass(String.class);
@@ -216,6 +261,181 @@ class ReportingSalesChannelCustomerProductTest {
         assertTrue(result.groups().isEmpty());
         assertFalse(result.hasNext());
         assertEquals(SalesPostedInvoiceStatus.NO_ACTIVITY, report(0, null).postedInvoiceSales().status());
+        assertEquals(SalesReceivedReturnStatus.NO_ACTIVITY, report(0, null).receivedReturns().status());
+    }
+
+    /** Keeps physical returns as a separate required basis from order intake and posted invoices. */
+    @Test
+    void includesSeparatePhysicalReturnSection() {
+        stubEmptySalesSources(START, END);
+
+        var result = report(0, null);
+        assertEquals(3, result.sections().size());
+        assertEquals(0, result.receivedReturns().receivedReturnCount());
+        assertTrue(result.receivedReturns().groups().isEmpty());
+    }
+
+    /** Applies HALF_UP exactly once to currency averages and same-currency dimension shares. */
+    @Test
+    void roundsAveragesAndDimensionSharesHalfUp() {
+        List<SalesSubmittedOrderCohort> cohort = List.of(
+                submittedOrder(1000, "SO-100", 2000, "CUST-1", "Customer 1", SalesOrderChannelOrigin.DIRECT,
+                        START, "SKU-10", "Product 10", 10, BigDecimal.ONE, new BigDecimal("1.00")),
+                submittedOrder(1001, "SO-101", 2001, "CUST-2", "Customer 2", SalesOrderChannelOrigin.DIRECT,
+                        END, "SKU-11", "Product 11", 11, BigDecimal.ONE, new BigDecimal("31.00")));
+        stubEmptySalesSources(START, END);
+        when(sales.searchSubmittedOrderCohort(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), eq(GENERATED_AT),
+                nullable(String.class), eq(0), eq(SOURCE_PAGE_SIZE))).thenReturn(cohortPage(cohort, 0));
+
+        SalesChannelCustomerProductReport result = report(0, null);
+        SalesOrderIntakeCurrencyTotal intake = currency(result.orderIntake(), "EUR");
+        SalesOrderIntakeGroup smallProduct = group(result.orderIntake().groups(), SalesOrderIntakeDimension.PRODUCT,
+                "10", "EUR");
+        SalesOrderIntakeGroup largeProduct = group(result.orderIntake().groups(), SalesOrderIntakeDimension.PRODUCT,
+                "11", "EUR");
+        SalesPostedInvoiceCurrencyTotal invoiceTotal = new SalesPostedInvoiceCurrencyTotal("EUR", 2,
+                new SalesPostedInvoiceMetrics(new BigDecimal("10.01"), BigDecimal.ZERO, BigDecimal.ZERO,
+                        BigDecimal.ZERO, new BigDecimal("10.01")));
+
+        assertEquals(new BigDecimal("16.00"), intake.averageSubmittedOrderNet().value());
+        assertEquals(new BigDecimal("3.13"), smallProduct.dimensionSharePercent().value());
+        assertEquals(new BigDecimal("96.88"), largeProduct.dimensionSharePercent().value());
+        assertEquals(new BigDecimal("5.01"), invoiceTotal.averagePostedInvoiceNet().value());
+    }
+
+    /** Does not invent a first-submission average when adjustment activity has no submitted-order denominator. */
+    @Test
+    void marksSubmittedAverageNotApplicableWithoutSubmittedOrders() {
+        List<SalesSubmittedOrderAdjustmentEvent> events = adjustments();
+        stubEmptySalesSources(START, END);
+        when(sales.searchSubmittedOrderAdjustmentEvents(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END),
+                eq(GENERATED_AT), nullable(String.class), eq(0), eq(SOURCE_PAGE_SIZE)))
+                .thenReturn(adjustmentPage(List.of(events.getFirst()), 0));
+
+        SalesChannelCustomerProductReport result = report(0, null);
+        SalesOrderIntakeCurrencyTotal eur = currency(result.orderIntake(), "EUR");
+        SalesOrderIntakeGroup product = group(result.orderIntake().groups(), SalesOrderIntakeDimension.PRODUCT,
+                "1000", "EUR");
+
+        assertEquals(0, eur.metrics().submittedOrderCount());
+        assertEquals(SalesReportRatioStatus.NOT_APPLICABLE, eur.averageSubmittedOrderNet().status());
+        assertEquals(SalesReportRatioStatus.NOT_APPLICABLE, product.dimensionSharePercent().status());
+    }
+
+    /** Reconciles the March example using separate intake, invoice, credit/debit, and physical receipt bases. */
+    @Test
+    void reportsWorkedMarchExampleAcrossPublicOwnerSnapshots() {
+        reporting = reporting(Clock.fixed(MARCH_GENERATED_AT, ZoneOffset.UTC));
+        Instant startsAt = MARCH_START.atStartOfDay(ENTITY_ZONE).toInstant();
+        Instant endsAt = MARCH_END.plusDays(1).atStartOfDay(ENTITY_ZONE).toInstant();
+        String returnToken = "march-return-snapshot";
+        FulfillmentReceivedReturnSnapshot returnSnapshot = new FulfillmentReceivedReturnSnapshot(ENTITY_ID,
+                startsAt, endsAt, MARCH_GENERATED_AT, 700, 900, returnToken);
+        returnSnapshots.put(returnToken, returnSnapshot);
+        when(fulfillment.openReceivedReturnCohortSnapshot(ADMIN, ENTITY_ID, startsAt, endsAt, MARCH_GENERATED_AT))
+                .thenReturn(returnSnapshot);
+
+        SalesSubmittedOrderCohort redOrder = submittedOrder(1000, "SO-100", 2000, "CUST-1", "Customer 1",
+                SalesOrderChannelOrigin.STOREFRONT_CHECKOUT, MARCH_START.plusDays(9), "SKU-RED", "Red widget", 10,
+                new BigDecimal("2.00"), new BigDecimal("100.00"));
+        SalesSubmittedOrderCohort blueOrder = submittedOrder(1001, "SO-101", 2001, "CUST-2", "Customer 2",
+                SalesOrderChannelOrigin.DIRECT, MARCH_START.plusDays(11), "SKU-BLUE", "Blue widget", 11,
+                BigDecimal.ONE, new BigDecimal("80.00"));
+        List<SalesSubmittedOrderCohort> cohort = List.of(redOrder, blueOrder);
+        when(sales.searchSubmittedOrderCohort(ADMIN, ENTITY_ID, MARCH_START, MARCH_END, MARCH_GENERATED_AT,
+                null, 0, SOURCE_PAGE_SIZE)).thenReturn(new SalesSubmittedOrderCohortPage(cohort, MARCH_START,
+                        MARCH_END, ENTITY_ZONE.getId(), MARCH_GENERATED_AT, 73, COHORT_TOKEN, 0, SOURCE_PAGE_SIZE,
+                        cohort.size(), false));
+        when(sales.searchSubmittedOrderAdjustmentEvents(ADMIN, ENTITY_ID, MARCH_START, MARCH_END,
+                MARCH_GENERATED_AT, null, 0, SOURCE_PAGE_SIZE))
+                .thenReturn(new SalesSubmittedOrderAdjustmentEventPage(List.of(), MARCH_START, MARCH_END,
+                        ENTITY_ZONE.getId(), MARCH_GENERATED_AT, 91, ADJUSTMENT_TOKEN, 0, SOURCE_PAGE_SIZE, 0, false));
+
+        Instant postedAt = MARCH_GENERATED_AT.minusSeconds(60);
+        List<ReceivableSalesDocument> documents = List.of(
+                postedSalesDocument(1003, ReceivableSalesDocumentType.DEBIT_NOTE, "DN-1003",
+                        MARCH_START.plusDays(24), new BigDecimal("10.00"), 1002, "INV-1002", 1001, 2001,
+                        "CUST-2", "Customer 2", 2003, 11, "SKU-BLUE", "Blue widget", BigDecimal.ONE, postedAt),
+                postedSalesDocument(1002, ReceivableSalesDocumentType.CREDIT_NOTE, "CN-1002",
+                        MARCH_START.plusDays(21), new BigDecimal("50.00"), 1000, "INV-1000", 1000, 2000,
+                        "CUST-1", "Customer 1", 2002, 10, "SKU-RED", "Red widget", BigDecimal.ONE, postedAt),
+                postedSalesDocument(1001, ReceivableSalesDocumentType.INVOICE, "INV-1001",
+                        MARCH_START.plusDays(14), new BigDecimal("80.00"), 1001, "INV-1001", 1001, 2001,
+                        "CUST-2", "Customer 2", 2001, 11, "SKU-BLUE", "Blue widget", BigDecimal.ONE, postedAt),
+                postedSalesDocument(1000, ReceivableSalesDocumentType.INVOICE, "INV-1000",
+                        MARCH_START.plusDays(11), new BigDecimal("100.00"), 1000, "INV-1000", 1000, 2000,
+                        "CUST-1", "Customer 1", 2000, 10, "SKU-RED", "Red widget", new BigDecimal("2.00"),
+                        postedAt));
+        when(receivables.searchPostedSalesDocuments(ADMIN, ENTITY_ID, MARCH_START, MARCH_END, 0, SOURCE_PAGE_SIZE))
+                .thenReturn(new ReceivableSalesDocumentPage(ENTITY_ID, MARCH_START, MARCH_END, 0, SOURCE_PAGE_SIZE,
+                        MARCH_GENERATED_AT, documents, documents.size(), false,
+                        ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, ""));
+        when(sales.orderOriginSnapshots(eq(ADMIN), eq(ENTITY_ID), anyList())).thenAnswer(invocation -> {
+            @SuppressWarnings("unchecked")
+            List<Long> orderIds = invocation.getArgument(2);
+            return orderIds.stream().map(orderId -> new SalesOrderOriginSnapshot(orderId,
+                    orderId == 1000 ? SalesOrderChannelOrigin.STOREFRONT_CHECKOUT : SalesOrderChannelOrigin.DIRECT,
+                    MARCH_START.atStartOfDay(ENTITY_ZONE).toInstant())).toList();
+        });
+        SalesOrderLine redLine = salesOrderLine(10, "SKU-RED", "Red widget", new BigDecimal("2.00"),
+                new BigDecimal("100.00"));
+        when(sales.order(ADMIN, ENTITY_ID, 1000)).thenReturn(salesOrder(1000, "SO-100", 2000, "Customer 1",
+                MARCH_START.plusDays(9), redLine));
+        FulfillmentReceivedReturn receipt = new FulfillmentReceivedReturn(700, "RCV-700", 400, "RET-400", 1000,
+                "INSPECTED", MARCH_START.plusDays(19).atTime(10, 0).atZone(ENTITY_ZONE).toInstant(),
+                List.of(new FulfillmentReceivedReturnLine(1, 1, "SKU-RED", "Red widget", "EA",
+                        new BigDecimal("1.00"))));
+        when(fulfillment.searchReceivedReturnCohort(ADMIN, ENTITY_ID, returnToken, 0, SOURCE_PAGE_SIZE))
+                .thenReturn(new FulfillmentReceivedReturnCohortPage(ENTITY_ID, startsAt, endsAt,
+                        MARCH_GENERATED_AT, 700, 900, returnToken, 0, SOURCE_PAGE_SIZE, 1, false, true,
+                        List.of(receipt)));
+
+        SalesChannelCustomerProductReport result = reporting.salesChannelCustomerProductReport(ADMIN, ENTITY_ID,
+                request(MARCH_START, MARCH_END, 0, 100));
+
+        assertEquals(2, result.orderIntake().submittedOrderCount());
+        assertEquals(new BigDecimal("180.00"), currency(result.orderIntake(), "EUR").metrics()
+                .submittedOrderNetAmount());
+        assertEquals(new BigDecimal("90.00"), currency(result.orderIntake(), "EUR")
+                .averageSubmittedOrderNet().value());
+        SalesPostedInvoiceCurrencyTotal eurInvoices = postedTotal(result.postedInvoiceSales(), "EUR");
+        assertEquals(2, eurInvoices.postedInvoiceCount());
+        assertEquals(new BigDecimal("90.00"), eurInvoices.averagePostedInvoiceNet().value());
+        assertEquals(new BigDecimal("140.00"), eurInvoices.metrics().postedNetSales());
+        var redGroup = result.postedInvoiceSales().groups().stream()
+                .filter(group -> group.dimension() == SalesPostedInvoiceDimension.PRODUCT
+                        && group.dimensionId().equals("10"))
+                .findFirst().orElseThrow();
+        var blueGroup = result.postedInvoiceSales().groups().stream()
+                .filter(group -> group.dimension() == SalesPostedInvoiceDimension.PRODUCT
+                        && group.dimensionId().equals("11"))
+                .findFirst().orElseThrow();
+        assertEquals(new BigDecimal("50.00"), redGroup.metrics().postedNetSales());
+        assertEquals(new BigDecimal("35.71"), redGroup.dimensionSharePercent().value());
+        assertEquals(new BigDecimal("90.00"), blueGroup.metrics().postedNetSales());
+        assertEquals(new BigDecimal("64.29"), blueGroup.dimensionSharePercent().value());
+        var redCustomerGroup = postedGroup(result, SalesPostedInvoiceDimension.CUSTOMER, "2000");
+        var redChannelGroup = postedGroup(result, SalesPostedInvoiceDimension.CHANNEL, "STOREFRONT_CHECKOUT");
+        var blueCustomerGroup = postedGroup(result, SalesPostedInvoiceDimension.CUSTOMER, "2001");
+        var blueChannelGroup = postedGroup(result, SalesPostedInvoiceDimension.CHANNEL, "DIRECT");
+        assertEquals(new BigDecimal("35.71"), redCustomerGroup.dimensionSharePercent().value());
+        assertEquals(new BigDecimal("35.71"), redChannelGroup.dimensionSharePercent().value());
+        assertEquals(new BigDecimal("64.29"), blueCustomerGroup.dimensionSharePercent().value());
+        assertEquals(new BigDecimal("64.29"), blueChannelGroup.dimensionSharePercent().value());
+        assertEquals(SalesReceivedReturnStatus.CALCULATED, result.receivedReturns().status());
+        assertEquals(1, result.receivedReturns().receivedReturnCount());
+        assertEquals(MARCH_GENERATED_AT, result.receivedReturns().sourceAsOf());
+        SalesReceivedReturnGroup returnedSku = result.receivedReturns().groups().stream()
+                .filter(group -> group.dimension() == SalesReceivedReturnDimension.PRODUCT
+                        && group.dimensionId().equals("10"))
+                .findFirst().orElseThrow();
+        assertEquals("EA", returnedSku.unitCode());
+        assertEquals(1, returnedSku.receivedReturnCount());
+        assertEquals(new BigDecimal("1.00"), returnedSku.receivedQuantity());
+        assertEquals(new BigDecimal("1.00"), receivedGroup(result, SalesReceivedReturnDimension.CUSTOMER,
+                "2000").receivedQuantity());
+        assertEquals(new BigDecimal("1.00"), receivedGroup(result, SalesReceivedReturnDimension.ORDER,
+                "1000").receivedQuantity());
     }
 
     /** Keeps invoice, credit, debit and reversal-date effects separate across report periods and dimensions. */
@@ -235,17 +455,23 @@ class ReportingSalesChannelCustomerProductTest {
         SalesPostedInvoiceReport fullPeriod = report(0, null).postedInvoiceSales();
         var fullMetrics = fullPeriod.currencyTotals().getFirst().metrics();
         assertEquals(SalesPostedInvoiceStatus.CALCULATED, fullPeriod.status());
+        assertEquals(1, fullPeriod.currencyTotals().getFirst().postedInvoiceCount());
+        assertEquals(new BigDecimal("100.00"), fullPeriod.currencyTotals().getFirst()
+                .averagePostedInvoiceNet().value());
         assertEquals(new BigDecimal("100.00"), fullMetrics.postedInvoiceNetAmount());
         assertEquals(new BigDecimal("20.00"), fullMetrics.postedCreditNetAmount());
         assertEquals(new BigDecimal("10.00"), fullMetrics.postedDebitNetAmount());
         assertEquals(new BigDecimal("-90.00"), fullMetrics.reversalNetAmountEffect());
         assertEquals(BigDecimal.ZERO.setScale(2), fullMetrics.postedNetSales());
         assertEquals(4, fullPeriod.groupCount());
+        assertEquals(SalesReportRatioStatus.NOT_APPLICABLE, fullPeriod.groups().getFirst()
+                .dimensionSharePercent().status());
         var nonProduct = fullPeriod.groups().stream()
                 .filter(group -> group.dimension() == SalesPostedInvoiceDimension.PRODUCT
                         && group.dimensionId().equals("NON_PRODUCT"))
                 .findFirst().orElseThrow();
         assertEquals(BigDecimal.ZERO.setScale(2), nonProduct.metrics().postedNetSales());
+        assertEquals(SalesReportRatioStatus.NOT_APPLICABLE, nonProduct.dimensionSharePercent().status());
 
         SalesPostedInvoiceReport reversalPeriod = reporting.salesChannelCustomerProductReport(ADMIN, ENTITY_ID,
                 request(END, END, 0, 100)).postedInvoiceSales();
@@ -255,6 +481,11 @@ class ReportingSalesChannelCustomerProductTest {
         assertEquals(BigDecimal.ZERO.setScale(2), reversalMetrics.postedDebitNetAmount());
         assertEquals(new BigDecimal("-90.00"), reversalMetrics.reversalNetAmountEffect());
         assertEquals(new BigDecimal("-90.00"), reversalMetrics.postedNetSales());
+        assertEquals(0, reversalPeriod.currencyTotals().getFirst().postedInvoiceCount());
+        assertEquals(SalesReportRatioStatus.NOT_APPLICABLE, reversalPeriod.currencyTotals().getFirst()
+                .averagePostedInvoiceNet().status());
+        assertEquals(SalesReportRatioStatus.NOT_APPLICABLE, reversalPeriod.groups().getFirst()
+                .dimensionSharePercent().status());
     }
 
     /** Keeps whole-cohort currency totals stable while channel, customer and product groups are paged. */
@@ -289,6 +520,10 @@ class ReportingSalesChannelCustomerProductTest {
         assertEquals(first.currencyTotals(), second.currencyTotals());
         assertEquals(new BigDecimal("255.00"), postedCurrency(first, "USD").postedInvoiceNetAmount());
         assertEquals(new BigDecimal("250.00"), postedCurrency(first, "EUR").postedInvoiceNetAmount());
+        assertEquals(51, postedTotal(first, "USD").postedInvoiceCount());
+        assertEquals(50, postedTotal(first, "EUR").postedInvoiceCount());
+        assertEquals(new BigDecimal("5.00"), postedTotal(first, "USD").averagePostedInvoiceNet().value());
+        assertEquals(new BigDecimal("5.00"), postedTotal(first, "EUR").averagePostedInvoiceNet().value());
         verify(sales, times(4)).orderOriginSnapshots(eq(ADMIN), eq(ENTITY_ID), anyList());
     }
 
@@ -392,7 +627,10 @@ class ReportingSalesChannelCustomerProductTest {
         assertThrows(IllegalArgumentException.class, () -> reporting.salesChannelCustomerProductReport(ADMIN,
                 ENTITY_ID, new SalesChannelCustomerProductReportRequest(START, END, 1, 100, GENERATED_AT,
                         COHORT_TOKEN, null)));
-        verifyNoInteractions(platform, sales);
+        assertThrows(IllegalArgumentException.class, () -> reporting.salesChannelCustomerProductReport(ADMIN,
+                ENTITY_ID, new SalesChannelCustomerProductReportRequest(START, END, 1, 100, GENERATED_AT,
+                        COHORT_TOKEN, ADJUSTMENT_TOKEN, " ")));
+        verifyNoInteractions(platform, sales, fulfillment);
     }
 
     /** Rejects a future entity-local end date and preserves Platform's selected-entity authorization failure. */
@@ -400,28 +638,76 @@ class ReportingSalesChannelCustomerProductTest {
     void rejectsFutureDatesAndDeniedEntityAccessBeforeReadingSales() {
         assertThrows(IllegalArgumentException.class, () -> reporting.salesChannelCustomerProductReport(ADMIN,
                 ENTITY_ID, request(START, END.plusDays(2), 0, 100)));
-        verifyNoInteractions(sales);
+        verifyNoInteractions(sales, fulfillment);
 
         when(platform.legalEntity(ADMIN, ENTITY_ID)).thenThrow(new SecurityException("Entity access denied."));
         assertThrows(SecurityException.class, () -> report(0, null));
-        verifyNoInteractions(sales);
+        verifyNoInteractions(sales, fulfillment);
     }
 
     /** Does not treat a missing Sales source page as an empty cohort. */
     @Test
-    void rejectsMissingOrOutOfScopeSalesEvidence() {
+    void rejectsMissingSalesSourcePage() {
         when(sales.searchSubmittedOrderCohort(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), eq(GENERATED_AT),
                 nullable(String.class), eq(0), eq(SOURCE_PAGE_SIZE))).thenReturn(null);
 
         assertThrows(IllegalStateException.class, () -> report(0, null));
+
         verify(sales).searchSubmittedOrderCohort(eq(ADMIN), eq(ENTITY_ID), eq(START), eq(END), eq(GENERATED_AT),
                 nullable(String.class), eq(0), eq(SOURCE_PAGE_SIZE));
+    }
+
+    /** Does not publish a prefix when the physical return source cannot supply its first page. */
+    @Test
+    void reportsUnavailableWithoutPartialReceivedReturnTotals() {
+        stubEmptySalesSources(START, END);
+        when(fulfillment.searchReceivedReturnCohort(eq(ADMIN), eq(ENTITY_ID), anyString(), eq(0),
+                eq(SOURCE_PAGE_SIZE))).thenReturn(null);
+
+        SalesChannelCustomerProductReport result = report(0, null);
+
+        assertEquals(SalesOrderIntakeStatus.NO_ACTIVITY, result.orderIntake().status());
+        assertEquals(SalesPostedInvoiceStatus.NO_ACTIVITY, result.postedInvoiceSales().status());
+        assertEquals(SalesReceivedReturnStatus.UNAVAILABLE, result.receivedReturns().status());
+        assertEquals(0, result.receivedReturns().receivedReturnCount());
+        assertEquals(0, result.receivedReturns().groupCount());
+        assertTrue(result.receivedReturns().groups().isEmpty());
+        assertFalse(result.receivedReturns().hasNext());
+    }
+
+    /** Discards all receipt groups when a physical line cannot be linked to its Sales order. */
+    @Test
+    void reportsUnavailableWithoutPartialReturnsWhenSalesOrderIsMissing() {
+        stubEmptySalesSources(START, END);
+        Instant startsAt = START.atStartOfDay(ENTITY_ZONE).toInstant();
+        Instant endsAt = END.plusDays(1).atStartOfDay(ENTITY_ZONE).toInstant();
+        String token = "missing-sales-order-return-snapshot";
+        FulfillmentReceivedReturnSnapshot snapshot = new FulfillmentReceivedReturnSnapshot(ENTITY_ID, startsAt,
+                endsAt, GENERATED_AT, 1, 1, token);
+        when(fulfillment.openReceivedReturnCohortSnapshot(ADMIN, ENTITY_ID, startsAt, endsAt, GENERATED_AT))
+                .thenReturn(snapshot);
+        FulfillmentReceivedReturn receipt = new FulfillmentReceivedReturn(1, "RCV-1", 1, "RET-1", 9999,
+                "INSPECTED", START.plusDays(1).atTime(10, 0).atZone(ENTITY_ZONE).toInstant(),
+                List.of(new FulfillmentReceivedReturnLine(1, 1, "SKU-10", "Product 10", "EA",
+                        new BigDecimal("1.00"))));
+        when(fulfillment.searchReceivedReturnCohort(ADMIN, ENTITY_ID, token, 0, SOURCE_PAGE_SIZE))
+                .thenReturn(new FulfillmentReceivedReturnCohortPage(ENTITY_ID, startsAt, endsAt, GENERATED_AT,
+                        1, 1, token, 0, SOURCE_PAGE_SIZE, 1, false, true, List.of(receipt)));
+
+        SalesReceivedReturnReport result = report(0, null).receivedReturns();
+
+        assertEquals(SalesReceivedReturnStatus.UNAVAILABLE, result.status());
+        assertEquals(0, result.receivedReturnCount());
+        assertEquals(0, result.groupCount());
+        assertTrue(result.groups().isEmpty());
+        assertFalse(result.hasNext());
     }
 
     private SalesChannelCustomerProductReport report(int page, SalesChannelCustomerProductReport previous) {
         SalesChannelCustomerProductReportRequest request = previous == null ? request(START, END, page, 100)
                 : new SalesChannelCustomerProductReportRequest(START, END, page, 100, previous.generatedAt(),
-                        previous.orderIntake().cohortSnapshotToken(), previous.orderIntake().adjustmentSnapshotToken());
+                        previous.orderIntake().cohortSnapshotToken(), previous.orderIntake().adjustmentSnapshotToken(),
+                        previous.receivedReturns().snapshotToken());
         return reporting.salesChannelCustomerProductReport(ADMIN, ENTITY_ID, request);
     }
 
@@ -444,6 +730,58 @@ class ReportingSalesChannelCustomerProductTest {
     private static ReceivableSalesDocumentPage emptyReceivablePage(LocalDate startsOn, LocalDate endsOn, int page) {
         return new ReceivableSalesDocumentPage(ENTITY_ID, startsOn, endsOn, page, SOURCE_PAGE_SIZE, GENERATED_AT,
                 List.of(), 0, false, ReceivableSalesDocumentPage.EvidenceAvailability.AVAILABLE, "");
+    }
+
+    private static FulfillmentReceivedReturnCohortPage emptyReturnPage(FulfillmentReceivedReturnSnapshot snapshot,
+            int page, int size) {
+        if (snapshot == null) {
+            return null;
+        }
+        return new FulfillmentReceivedReturnCohortPage(snapshot.entityId(), snapshot.startsAtInclusive(),
+                snapshot.endsAtExclusive(), snapshot.asOf(), snapshot.returnHighWatermark(),
+                snapshot.historyHighWatermark(), snapshot.snapshotToken(), page, size, 0, false, true, List.of());
+    }
+
+    private static SalesSubmittedOrderCohort submittedOrder(long orderId, String orderReference, long accountId,
+            String accountReference, String accountName, SalesOrderChannelOrigin channelOrigin, LocalDate orderDate,
+            String skuCode, String description, long skuId, BigDecimal quantity, BigDecimal netAmount) {
+        Instant submittedAt = orderDate.atTime(10, 0).atZone(ENTITY_ZONE).toInstant();
+        SalesSubmittedOrderCohortLine line = new SalesSubmittedOrderCohortLine(1, skuId, skuCode, description, "EA",
+                quantity, netAmount);
+        return new SalesSubmittedOrderCohort(orderId, orderReference, accountId, accountReference, accountName,
+                "EUR", orderDate, submittedAt, SalesOrderStatus.OPEN, channelOrigin, List.of(line), List.of());
+    }
+
+    private static SalesOrder salesOrder(long orderId, String reference, long accountId, String accountName,
+            LocalDate orderDate, SalesOrderLine line) {
+        return new SalesOrder(orderId, ENTITY_ID, reference, accountId, accountName, SalesOrderStatus.OPEN, "EUR",
+                orderDate, 1, null, null, null, "CURRENT", null, null, BigDecimal.ZERO, BigDecimal.ZERO,
+                line.netAmount(), line.taxAmount(), line.grossAmount(),
+                orderDate.atTime(10, 0).atZone(ENTITY_ZONE).toInstant(), List.of(line));
+    }
+
+    private static SalesOrderLine salesOrderLine(long skuId, String skuCode, String description, BigDecimal quantity,
+            BigDecimal netAmount) {
+        BigDecimal zero = new BigDecimal("0.00");
+        BigDecimal unitPrice = netAmount.divide(quantity, 2, java.math.RoundingMode.HALF_UP);
+        return new SalesOrderLine(1, skuId, skuCode, description, "EA", quantity, quantity, zero, quantity, zero,
+                zero, quantity, zero, unitPrice, netAmount, zero, netAmount, zero, netAmount, "NONE", zero, false,
+                "PRICE_BOOK", null, null);
+    }
+
+    private static ReceivableSalesDocument postedSalesDocument(long id, ReceivableSalesDocumentType type,
+            String reference, LocalDate documentDate, BigDecimal netAmount, long invoiceId, String invoiceReference,
+            long salesOrderId, long customerAccountId, String customerReference, String customerName, long journalId,
+            long skuId, String skuCode, String description, BigDecimal quantity, Instant postedAt) {
+        ReceivableSalesDocumentLine line = new ReceivableSalesDocumentLine(1, 1, 1, null, skuId, skuCode,
+                description, quantity, netAmount, BigDecimal.ZERO, netAmount,
+                ReceivableSalesDocumentLine.Bucket.PRODUCT);
+        ReceivableSalesJournalEvidence evidence = new ReceivableSalesJournalEvidence(journalId, "J-" + journalId,
+                "RECEIVABLES_SALES", reference, documentDate, "EUR", JournalStatus.POSTED, postedAt,
+                null, null, null, null, null, null);
+        return new ReceivableSalesDocument(id, ENTITY_ID, type, reference, documentDate, "EUR", netAmount,
+                BigDecimal.ZERO, netAmount, invoiceId, invoiceReference, salesOrderId, customerAccountId,
+                customerReference, customerName, List.of(line), journalId, evidence);
     }
 
     private static ReceivableSalesDocumentPage postedSalesPage(LocalDate startsOn, LocalDate endsOn,
@@ -491,6 +829,25 @@ class ReportingSalesChannelCustomerProductTest {
     private static SalesPostedInvoiceMetrics postedCurrency(SalesPostedInvoiceReport report, String currency) {
         return report.currencyTotals().stream().filter(total -> total.currency().equals(currency))
                 .findFirst().orElseThrow().metrics();
+    }
+
+    private static SalesPostedInvoiceCurrencyTotal postedTotal(SalesPostedInvoiceReport report, String currency) {
+        return report.currencyTotals().stream().filter(total -> total.currency().equals(currency))
+                .findFirst().orElseThrow();
+    }
+
+    private static SalesPostedInvoiceGroup postedGroup(SalesChannelCustomerProductReport report,
+            SalesPostedInvoiceDimension dimension, String dimensionId) {
+        return report.postedInvoiceSales().groups().stream()
+                .filter(group -> group.dimension() == dimension && group.dimensionId().equals(dimensionId))
+                .findFirst().orElseThrow();
+    }
+
+    private static SalesReceivedReturnGroup receivedGroup(SalesChannelCustomerProductReport report,
+            SalesReceivedReturnDimension dimension, String dimensionId) {
+        return report.receivedReturns().groups().stream()
+                .filter(group -> group.dimension() == dimension && group.dimensionId().equals(dimensionId))
+                .findFirst().orElseThrow();
     }
 
     private static ReceivableSalesDocumentLine productLine(int lineNumber, BigDecimal netAmount) {

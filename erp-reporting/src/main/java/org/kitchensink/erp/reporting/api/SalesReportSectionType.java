@@ -7,5 +7,7 @@ public enum SalesReportSectionType {
     /** Immutable net amount captured when an order was first submitted, with later changes shown separately. */
     ORDER_INTAKE,
     /** Posted Sales invoices and linked posted adjustments, including separately dated reversals. */
-    POSTED_INVOICE
+    POSTED_INVOICE,
+    /** Physical return receipts and received quantities, separate from invoice credits. */
+    RECEIVED_RETURN
 }
