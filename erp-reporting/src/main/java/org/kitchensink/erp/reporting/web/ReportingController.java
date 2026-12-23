@@ -25,6 +25,8 @@ import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.QuoteConversionOrderPage;
 import org.kitchensink.erp.reporting.api.QuoteConversionReport;
 import org.kitchensink.erp.reporting.api.ReportingService;
+import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReport;
+import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReportRequest;
 import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
@@ -35,6 +37,7 @@ import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
 import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
 import org.kitchensink.erp.reporting.internal.QuoteConversionCsv;
+import org.kitchensink.erp.reporting.internal.SalesChannelCustomerProductCsv;
 import org.kitchensink.erp.reporting.internal.ServiceSlaExposureCsv;
 import org.kitchensink.erp.reporting.internal.WorkforceUtilizationCsv;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -57,6 +60,7 @@ public class ReportingController {
                                         Instant asOf, LocalDateTime asOfUtc) {}
     private record WorkforceUtilizationView(WorkforceUtilizationReport report,
                                             WorkforceUtilizationDetailPage detailPage) {}
+    private static final int SALES_REPORT_PAGE_SIZE = 25;
     private final ReportingService reporting;
     private final PlatformService platform;
     private final Clock reportingClock;
@@ -175,6 +179,70 @@ public class ReportingController {
         try {
             model.addAttribute("procurementSpendReport", queryProcurementSpend(session, fromDate, toDate, page));
             return "reporting/procurement-spend-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows submitted order intake, posted Sales net, and physical returns for one administrator-selected entity. */
+    @GetMapping("/reporting/sales-channel-customer-product")
+    public String salesChannelCustomerProduct(@RequestParam(required = false) LocalDate startsOn,
+            @RequestParam(required = false) LocalDate endsOn, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) Instant generatedAt,
+            @RequestParam(required = false) String cohortSnapshotToken,
+            @RequestParam(required = false) String adjustmentSnapshotToken,
+            @RequestParam(required = false) String receivedReturnSnapshotToken,
+            HttpSession session, Model model) {
+        try {
+            model.addAttribute("salesReport", querySalesChannelCustomerProduct(session, startsOn, endsOn, page,
+                    generatedAt, cohortSnapshotToken, adjustmentSnapshotToken, receivedReturnSnapshotToken));
+            return "reporting/sales-channel-customer-product";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same aggregate Sales result and selected detail pages shown by the report. */
+    @GetMapping("/reporting/sales-channel-customer-product.csv")
+    public ResponseEntity<String> exportSalesChannelCustomerProduct(@RequestParam(required = false) LocalDate startsOn,
+            @RequestParam(required = false) LocalDate endsOn, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) Instant generatedAt,
+            @RequestParam(required = false) String cohortSnapshotToken,
+            @RequestParam(required = false) String adjustmentSnapshotToken,
+            @RequestParam(required = false) String receivedReturnSnapshotToken, HttpSession session) {
+        try {
+            SalesChannelCustomerProductReport report = querySalesChannelCustomerProduct(session, startsOn, endsOn,
+                    page, generatedAt, cohortSnapshotToken, adjustmentSnapshotToken, receivedReturnSnapshotToken);
+            return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("sales-channel-customer-product.csv").build().toString())
+                    .body(SalesChannelCustomerProductCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same selected Sales report result. */
+    @StandalonePrintView
+    @GetMapping("/reporting/sales-channel-customer-product/print")
+    public String printSalesChannelCustomerProduct(@RequestParam(required = false) LocalDate startsOn,
+            @RequestParam(required = false) LocalDate endsOn, @RequestParam(defaultValue = "0") int page,
+            @RequestParam(required = false) Instant generatedAt,
+            @RequestParam(required = false) String cohortSnapshotToken,
+            @RequestParam(required = false) String adjustmentSnapshotToken,
+            @RequestParam(required = false) String receivedReturnSnapshotToken,
+            HttpSession session, Model model) {
+        try {
+            model.addAttribute("salesReport", querySalesChannelCustomerProduct(session, startsOn, endsOn, page,
+                    generatedAt, cohortSnapshotToken, adjustmentSnapshotToken, receivedReturnSnapshotToken));
+            return "reporting/sales-channel-customer-product-print";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -699,6 +767,12 @@ public class ReportingController {
         }
     }
 
+    private static void requireSalesReportAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view Sales reports.");
+        }
+    }
+
     private ProcurementSpendReport queryProcurementSpend(HttpSession session, LocalDate fromDate,
                                                           LocalDate toDate, int page) {
         Actor actor = actor(session);
@@ -707,6 +781,26 @@ public class ReportingController {
         LocalDate reportToDate = toDate == null ? LocalDate.now(zone) : toDate;
         LocalDate reportFromDate = fromDate == null ? reportToDate.withDayOfYear(1) : fromDate;
         return reporting.procurementSpend(actor, entityId, reportFromDate, reportToDate, page);
+    }
+
+    private SalesChannelCustomerProductReport querySalesChannelCustomerProduct(HttpSession session,
+            LocalDate startsOn, LocalDate endsOn, int page, Instant generatedAt, String cohortSnapshotToken,
+            String adjustmentSnapshotToken, String receivedReturnSnapshotToken) {
+        Actor actor = actor(session);
+        requireSalesReportAdministrator(actor);
+        long entityId = entityId(session);
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        LocalDate reportEndsOn = endsOn == null ? LocalDate.now(reportingClock.withZone(zone)) : endsOn;
+        LocalDate reportStartsOn = startsOn == null ? reportEndsOn.withDayOfYear(1) : startsOn;
+        SalesChannelCustomerProductReportRequest request = new SalesChannelCustomerProductReportRequest(
+                reportStartsOn, reportEndsOn, page, SALES_REPORT_PAGE_SIZE, generatedAt,
+                nullableToken(cohortSnapshotToken), nullableToken(adjustmentSnapshotToken),
+                nullableToken(receivedReturnSnapshotToken));
+        return reporting.salesChannelCustomerProductReport(actor, entityId, request);
+    }
+
+    private static String nullableToken(String token) {
+        return token == null || token.isBlank() ? null : token;
     }
 
     private static void addWorkforceUtilizationModel(WorkforceUtilizationView view, Model model) {

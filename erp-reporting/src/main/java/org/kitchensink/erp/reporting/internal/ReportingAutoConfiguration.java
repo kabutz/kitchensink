@@ -84,7 +84,7 @@ public class ReportingAutoConfiguration {
                         "/reporting/inventory-aging", "/reporting/overdue-balances",
                         "/reporting/manufacturing-yield", "/reporting/procurement-spend",
                         "/reporting/workforce-utilization", "/reporting/service-sla", "/reporting/quote-conversion",
-                        "/reporting/quote-conversion/orders"),
+                        "/reporting/quote-conversion/orders", "/reporting/sales-channel-customer-product"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }

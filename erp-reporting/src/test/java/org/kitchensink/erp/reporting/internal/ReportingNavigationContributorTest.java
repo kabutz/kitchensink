@@ -26,7 +26,8 @@ class ReportingNavigationContributorTest {
             "/reporting/financial-dashboard", "/reporting/inventory-aging", "/reporting/overdue-balances",
             "/reporting/manufacturing-yield", "/reporting/procurement-spend",
             "/reporting/workforce-utilization", "/reporting/service-sla",
-            "/reporting/quote-conversion", "/reporting/quote-conversion/orders");
+            "/reporting/quote-conversion", "/reporting/quote-conversion/orders",
+            "/reporting/sales-channel-customer-product");
 
     /** Registers only shell pages, excluding the Reporting print and CSV companions. */
     @Test
