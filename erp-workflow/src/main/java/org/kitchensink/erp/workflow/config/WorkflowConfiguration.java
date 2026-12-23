@@ -32,6 +32,7 @@ import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkflowFinishedOutputService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
@@ -47,6 +48,7 @@ import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.FixedAssetDepreciationJobServiceImpl;
 import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CheckoutWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.JdbcWorkflowFinishedOutputService;
 import org.kitchensink.erp.workflow.internal.CustomerReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SupplierReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
@@ -309,6 +311,21 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, InventoryService inventory, WorkOrderService workOrders,
             WorkOrderProductionService production, JdbcInventoryWipSourceVerifier wipSources) {
         return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production, wipSources);
+    }
+
+    /** Creates the atomic accepted-Manufacturing-output to Inventory receipt coordinator.
+     * @param jdbc transaction-aware access to Workflow-owned source-to-result links
+     * @param platform entity authorization, functional currency and audit trail
+     * @param production owner of immutable accepted output reports
+     * @param catalog owner of active SKU, tracking and unit-conversion evidence
+     * @param inventory owner of physical receipts and movements
+     * @return public accepted-output posting operation
+     */
+    @Bean
+    public WorkflowFinishedOutputService workflowFinishedOutputService(
+            JdbcTemplate jdbc, PlatformService platform, WorkOrderProductionService production,
+            CatalogService catalog, InventoryService inventory) {
+        return new JdbcWorkflowFinishedOutputService(jdbc, platform, production, catalog, inventory);
     }
   
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it

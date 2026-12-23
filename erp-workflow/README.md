@@ -358,6 +358,36 @@ atomic output-report orchestration remains a later slice.
 | `WF-MFG-WIP-ALLOC-03` Inventory authorizes only the exact persisted event while original run/source provenance remains unchanged | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay` |
 | `WF-MFG-WIP-ALLOC-04` entity isolation, file-H2 reload and migration upgrade preserve event identity | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay`; `ProductionRunWipSourceRestartTest.sourceLinkSurvivesFileDatabaseRestartAndExactRetry`; `ProductionRunWipSourceRestartTest.allocationMigrationUpgradesExistingWipSourcesAndKeepsEventIdsDistinct` |
 
+## Accepted finished-output receipt posting
+
+`WorkflowFinishedOutputService.postAcceptedOutput` consumes one immutable Manufacturing output-report ID and posts
+all of its good lines into one active Inventory bin. It reads the event through `WorkOrderProductionService`, rejects
+unavailable value or missing tracking evidence before creating any draft, and never derives a value from a BOM,
+standard cost, or current stock valuation. Scrap and rework remain outside finished-goods stock, and an existing
+Manufacturing receipt link is never adopted by a new Workflow posting.
+
+Bulk and lot output keep one Inventory request line per stable accepted report line. Workflow rounds accepted total
+value per base quantity to six-place unit cost and verifies Inventory's cent-rounded extension; if the value cannot
+be represented safely, it rejects the event rather than inventing a split. Serial output sorts its captured serials,
+allocates cents cumulatively with HALF_UP, and groups only serials whose resulting per-unit costs are equal. Workflow
+preflights the complete request against Catalog, active storage, exact base-unit conversion and Inventory's 100-line
+limit before drafting.
+
+The event hash binds the report fingerprint, stable output-line-to-receipt-line associations, accepted values and
+tracking identities, destination and date. One REQUIRED transaction covers receipt creation, posting, movement
+verification, durable Workflow links and audit. Exact retries return the saved receipt and movement-line mappings
+without another Inventory or audit effect; changed payloads and unmapped deterministic-reference collisions fail
+closed. Workflow migration `V23019__finished_output_receipt_posting.sql` owns the posting and per-movement-line links;
+Manufacturing reports remain immutable.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-MFG-FIN-OUTPUT-01` only accepted good lines post; unavailable value, missing tracking, existing receipt links and foreign/viewer calls fail before a draft | `WorkflowFinishedOutputPostingTest.preflightRejectsUnavailableOrAlreadyReceivedGoodOutput`; `WorkflowFinishedOutputPostingTest.deniesViewerAndForeignEntityRequests` |
+| `WF-MFG-FIN-OUTPUT-02` bulk/lot extensions preserve accepted cents and source/base units; serial costs use cumulative cent allocation and retain each serial link | `WorkflowFinishedOutputPostingTest.postsBulkLotAndSerialOutputWithStableLineLinks`; `WorkflowFinishedOutputPostingTest.preservesSourceUnitWhileCostingExactBaseQuantity` |
+| `WF-MFG-FIN-OUTPUT-03` exact retry returns the saved mapping; changed destination/date, unrepresentable totals, over-limit lines and reference collisions have no partial effects | `WorkflowFinishedOutputPostingTest.exactRetryReturnsPersistedLinksAndChangedRequestsConflict`; `WorkflowFinishedOutputPostingTest.rejectsUnrepresentableAndOverLimitOutputBeforeDraft`; `WorkflowFinishedOutputPostingTest.refusesAnUnmappedInventoryReferenceCollision` |
+| `WF-MFG-FIN-OUTPUT-04` Inventory or audit failure rolls back the receipt, movement, mapping and audit together | `WorkflowFinishedOutputPostingTest.auditFailureRollsBackReceiptMovementAndWorkflowLinks` |
+| `WF-MFG-FIN-OUTPUT-05` fresh, upgraded and restarted databases preserve the Workflow mapping schema | `WorkflowServiceRegistrationTest.canonicalApplicationRegistersWorkflowAndItsMigration` |
+
 ## Procurement receipt valuation and accrual posting
 
 `PurchaseReceiptPostingWorkflowService.postReceipt` coordinates a same-entity
