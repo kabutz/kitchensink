@@ -17,6 +17,8 @@ import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.SupplierPayablesHistoryPart;
 import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.internal.CustomerReturnHistoryPart;
+import org.kitchensink.erp.demodata.internal.RetailSupplyChainHistoryPart;
+import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
@@ -238,6 +240,18 @@ public class DemoDataConfiguration {
                 procurement, receiptPosting, receivables);
     }
 
+    /** Registers Retail's late-delivery and repeated-stockout history before receipt-matched payables. */
+    @Bean
+    @Order(403)
+    public DemoPart retailSupplyChainHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, ProcurementService procurement,
+            SalesService sales, FulfillmentService fulfillment,
+            PurchaseReceiptPostingWorkflowService receiptPosting, ShipmentPostingWorkflowService shipmentPosting,
+            ReceivablesService receivables) {
+        return new RetailSupplyChainHistoryPart(platform, crm, catalog, pricing, inventory, procurement,
+                sales, fulfillment, receiptPosting, shipmentPosting, receivables);
+    }
+
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */
     @Bean
     @Order(480)
@@ -266,6 +280,14 @@ public class DemoDataConfiguration {
             WorkflowService workflow) {
         return new SupplierPayablesHistoryPart("DEMO-RETAIL", "RTL", platform, procurement, payables,
                 accounting, treasury, workflow);
+    }
+
+    /** Registers a Wholesale customer who paid older invoices and then stopped paying. */
+    @Bean
+    @Order(479)
+    public DemoPart wholesaleStoppedPayingHistory(PlatformService platform, CrmService crm,
+                                                  ReceivablesService receivables) {
+        return new WholesaleStoppedPayingHistoryPart(platform, crm, receivables);
     }
 
     /** Registers Manufacturing's fixed-asset acquisition, depreciation and impairment history. */

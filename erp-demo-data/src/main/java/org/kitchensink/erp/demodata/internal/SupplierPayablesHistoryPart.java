@@ -135,7 +135,10 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
             var receipts = procurement.searchReceipts(actor, entity.id(), "", page, 100);
             for (var receipt : receipts.entries()) {
                 PurchaseOrder order = procurement.purchaseOrder(actor, entity.id(), receipt.purchaseOrderId());
-                if (!order.reference().startsWith("DEMO-PO-HIST-" + shortCode + "-")) continue;
+                boolean purchaseHistoryOrder = order.reference().startsWith("DEMO-PO-HIST-" + shortCode + "-");
+                boolean retailLateDeliveryOrder = companyCode.equals("DEMO-RETAIL")
+                        && order.reference().startsWith("DEMO-PO-LATE-RTL-");
+                if (!purchaseHistoryOrder && !retailLateDeliveryOrder) continue;
                 PurchaseReceiptMatchingSnapshot snapshot = procurement.receiptMatchingSnapshot(
                         actor, entity.id(), receipt.id());
                 if (!entity.currency().equals(order.currency()) || !entity.currency().equals(snapshot.currency())) {

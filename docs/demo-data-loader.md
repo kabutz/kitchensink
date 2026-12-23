@@ -91,11 +91,11 @@ Workflow owns that checkout handoff. Retail's 45% allocation is spread across th
 history months, includes weekend dates and gives December a visible pre-Christmas
 peak. It posts one Receivables invoice per completed shipment, reconciles the
 subledger to account `1100`, and leaves loadable Small/Medium profiles with
-balances in all five aging buckets and 20% overdue. Tiny pays its invoices in full.
+balances in all five aging buckets and 20% overdue for the original B2C history. Tiny pays its invoices in full.
 Stock receipts cover planned Retail demand and a three-month reserve; each receipt
 has a separate dated Inventory opening balance. Retail shipment costs are posted through the same
-Workflow movement-line COGS path as B2B. Supplier invoices are recorded later only
-for posted purchase-history receipts.
+Workflow movement-line COGS path as B2B. Supplier invoices are recorded later for
+posted purchase-history and late-delivery receipts.
 
 `RiskContentPart` runs at orders 350–352 after Sales history and before purchase
 history. Per company it creates two open risk items, two OPEN incidents with severity
@@ -119,8 +119,20 @@ ratios and verify two-to-four months of stock and four-to-eight weeks outstandin
 These receipts are invoiced in the following supplier-payables part; Inventory
 debits and receipt-accrual credits are relieved by the matched invoices.
 
+`RetailSupplyChainHistoryPart` runs at order 403 after purchase history. It
+registers one existing Retail supplier's item with a 14-day lead time, creates
+three dated purchase orders, and receives one unit 1, 8 and 15 days after each
+order-date-plus-lead-time promise. A deterministic priced bulk SKU with no prior
+movements is selected. Three Sales orders wait unreserved until each Procurement
+receipt posts through Workflow; each is then reserved, picked, shipped with COGS,
+invoiced and paid through the owning APIs. The SKU returns to zero available after
+each cycle, and a final open backorder remains visible against reorder point 2.
+The three late receipts are included in the following PO-matched supplier-payables
+settlement and in the per-profile record counts.
+
 `SupplierPayablesHistoryPart` runs at orders 480–482, after purchase-history
-receipts, fixed assets and Subscription billing. It invoices only `DEMO-PO-HIST-*` receipts, using each
+receipts, fixed assets and Subscription billing. It invoices `DEMO-PO-HIST-*`
+receipts and the Retail `DEMO-PO-LATE-RTL-*` story receipts, using each
 Procurement matching snapshot's immutable receipt-line and base-quantity
 allocations through `PayablesService`. Matched invoices are approved and posted
 through Payables; the oldest half by invoice date is grouped into payment
@@ -171,6 +183,14 @@ current-boundary rate change and Wholesale's first contract receives a same-day
 cancellation; a second catch-up preview captures that cancellation's partial
 period. The loader does not edit Subscriptions tables or backdate API commands.
 
+`WholesaleStoppedPayingHistoryPart` runs at order 479, after Subscription billing
+and before Treasury settlement. It selects a deterministically ordered existing
+Wholesale customer outside the B2B/subscription cohorts with no prior payments,
+posts two older manual invoices and fully allocates their payments, then posts four
+later manual invoices left fully open 15, 45, 75 and 120 days past due at `endDate`.
+The customer is placed on CRM credit hold. These Receivables invoices use the
+normal dated Pricing tax rules and are counted separately from Sales-origin invoices.
+
 `QuotationHistoryPart` runs at orders 320–322 after B2B/Retail Sales history and before
 Risk content. It creates five stable references per company: a DRAFT quote, a
 SUBMITTED quote, an APPROVED then ACCEPTED quote, an APPROVED then EXPIRED quote,
@@ -193,10 +213,10 @@ approval purchase orders are additional to the profile's purchase-history target
 and are included in totals.
 | Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
-| Sales orders across all three entities | 48 | 1,503 | 7,503 |
-| Posted Sales invoices (B2B and Retail) | 37 | 1,471 | 7,375 |
-| Allocated Sales customer payments | 37 | date-dependent | date-dependent |
-| Posted PO-matched supplier invoices | 3 | 60 | 300 |
+| Sales orders across all three entities | 52 | 1,507 | 7,507 |
+| Posted non-subscription customer invoices | 46 | 1,480 | 7,384 |
+| Allocated customer payments | 42 | date-dependent | date-dependent |
+| Posted PO-matched supplier invoices | 6 | 63 | 303 |
 | Executed supplier payments | 3 | 3 | 3 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
 | Historical quotations | 15 | 15 | 15 |
@@ -204,17 +224,21 @@ and are included in totals.
 | Posted Subscription invoices | date-dependent | date-dependent | date-dependent |
 | Allocated Subscription payments | 0 | date-dependent | date-dependent |
 | Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
-| Purchase orders (all statuses) | 15 | 306 | 1,506 |
-| Physical inventory movement rows | 106 | 1,599 | 7,743 |
+| Purchase orders (all statuses) | 18 | 309 | 1,509 |
+| Physical inventory movement rows | 112 | 1,605 | 7,749 |
 
-Small/Medium Sales payment totals vary with the chosen end date because current
+Small/Medium customer payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; Subscription invoices are
 separately paid through Receivables. Supplier invoices are deterministic per
-receipt, with half paid through one or more batch payments per company. Recipe `loader-engine-v23` adds
-15 date-bounded historical quotations across the three entities, covering draft,
-submitted, accepted-and-converted, expired, and rejected states. It preserves the
-previous recipe's registered and capitalized fixed assets with Workflow-posted depreciation and
-impairment, plus contract/usage history and Workflow-posted Subscription invoices.
+receipt, with half paid through one or more batch payments per company. Recipe
+`loader-engine-v23` adds 15 date-bounded historical quotations across the three entities,
+covering draft, submitted, accepted-and-converted, expired, and rejected states.
+`loader-engine-v24` adds deterministic Retail/Wholesale customer returns, physical
+dispositions and allocated-payment refunds with separate manifest counts.
+`loader-engine-v25` adds three delayed Retail replenishments with repeated stockout
+cycles and a Wholesale paid-then-stopped customer with four aged open invoices. The
+recipe preserves fixed-asset depreciation/impairment and contract/usage history with
+Workflow-posted Subscription invoices.
 It also retains #1442's correction to Manufacturing's supplemental stock target
 and inclusion of pending approval purchase orders in purchase-history coverage.
 Migrations `V25005` and `V25006` add fixed-asset and Subscription manifest/payment counts;
@@ -237,9 +261,9 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 100.023 s |
-| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 182.600 s total |
-| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 356.789 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 120.667 s |
+| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 279.319 s total |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 615.345 s |
 
 Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
 container; they include the stated assertions and are not isolated seed-only timings.

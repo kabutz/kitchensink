@@ -62,7 +62,8 @@ final class PurchaseHistoryAssertions {
         List<String> ratioFailures = new ArrayList<>();
         for (int entityIndex = 0; entityIndex < entities.size(); entityIndex++) {
             LegalEntity entity = entities.get(entityIndex);
-            List<PurchaseOrder> orders = purchaseOrders(actor, entity.id(), procurement);
+            List<PurchaseOrder> orders = purchaseOrders(actor, entity.id(), procurement).stream()
+                    .filter(order -> !order.reference().startsWith("DEMO-PO-LATE-RTL-")).toList();
             List<PurchaseOrder> historyOrders = orders.stream()
                     .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")).toList();
             Set<Long> seededPurchaseOrderIds = historyOrders.stream()

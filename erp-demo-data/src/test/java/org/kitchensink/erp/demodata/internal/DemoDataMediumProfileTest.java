@@ -88,6 +88,8 @@ class DemoDataMediumProfileTest {
                 procurement, fulfillment, receivables, payables, customerReturnPosting, accounting);
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
                 payables, treasury, accounting);
+        var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
+                sales, receivables);
         FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
         var subscriptionHistory = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
                 subscriptions, subscriptionBilling, receivables, accounting, false);
@@ -98,6 +100,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
+        reporter.publishEntry("medium-operational-stories", String.join("\n", storySummaries));
         reporter.publishEntry("medium-subscription-history", String.join("\n", subscriptionHistory));
         reporter.publishEntry("medium-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
@@ -105,16 +108,16 @@ class DemoDataMediumProfileTest {
                 + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
                 + "; Inventory movements=" + run.movements());
 
-        assertEquals("loader-engine-v24", run.version());
+        assertEquals("loader-engine-v25", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
         assertEquals(4_000, run.skus());
         assertEquals(2_500, run.customers());
         assertEquals(200, run.suppliers());
-        assertEquals(7_503, run.salesOrders());
-        assertEquals(7_375, run.receivableInvoices());
-        assertEquals(300, run.payableInvoices());
+        assertEquals(7_507, run.salesOrders());
+        assertEquals(7_384, run.receivableInvoices());
+        assertEquals(303, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(250, run.fixedAssets());
         assertEquals(250, run.subscriptions());
@@ -123,8 +126,8 @@ class DemoDataMediumProfileTest {
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertTrue(run.movements() > 7_743, "customer-return dispositions add Inventory movements");
-        assertEquals(1_506, run.purchaseOrders());
-        assertEquals(27, run.scenarios().size());
+        assertEquals(1_509, run.purchaseOrders());
+        assertEquals(30, run.scenarios().size());
         assertTrue(run.salesReturns() > 0);
         assertEquals(run.salesReturns(), jdbc.queryForObject("SELECT COUNT(*) FROM sales_return_authorization", Integer.class));
         assertEquals(run.fulfillmentReturns(), jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_return_receipt", Integer.class));
@@ -164,7 +167,7 @@ class DemoDataMediumProfileTest {
         assertEquals(run.receivablePayments() + run.subscriptionPayments(),
                 paymentCounts.values().stream().mapToInt(Integer::intValue).sum());
         assertEquals(3, supplierPayables.size());
-        assertEquals(300, run.payableInvoices());
+        assertEquals(303, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         reporter.publishEntry("medium-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
@@ -189,8 +192,9 @@ class DemoDataMediumProfileTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-001' AND status = 'DRAFT'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001' AND status = 'ON_HOLD'", Integer.class));
-        assertEquals(7_381, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
-        assertEquals(run.receivableInvoices(), jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
+        assertEquals(7_384, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_reservation", Integer.class));
+        assertEquals(run.receivableInvoices() - 6,
+                jdbc.queryForObject("SELECT COUNT(*) FROM sales_invoice_allocation", Integer.class));
         assertEquals(run.receivableInvoices() + run.subscriptionInvoices(),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
         assertEquals(run.receivablePayments() + run.subscriptionPayments(),
@@ -206,9 +210,9 @@ class DemoDataMediumProfileTest {
         assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
-        assertEquals(27, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
-        assertEquals(27, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 
     private void assertRiskCustomerLookupRequiresLaterPage() {

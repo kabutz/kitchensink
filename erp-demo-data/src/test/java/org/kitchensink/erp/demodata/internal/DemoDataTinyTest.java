@@ -84,7 +84,7 @@ class DemoDataTinyTest {
                             List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
                             List<String> fixedAssetSummary, List<String> subscriptionSummary,
-                            List<String> quotationHistory) {}
+                            List<String> quotationHistory, List<String> storySummaries) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -134,6 +134,10 @@ class DemoDataTinyTest {
                     receivables);
             List<String> retailCatalog = DemoDataTestAssertions.assertRetailCatalogHasPricesAndStock(ADMIN, run,
                     platform, storefront, pricing);
+            List<String> storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform,
+                    context.getBean(org.kitchensink.erp.crm.api.CrmService.class),
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    sales, receivables);
             DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
             assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(ADMIN, run, platform, receivables),
                     DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice"));
@@ -142,8 +146,8 @@ class DemoDataTinyTest {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
             }
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), counts.get("receivables_payment"));
-            assertEquals(12, counts.get("payables_invoice"));
-            assertEquals(3, counts.get("payables_invoice_receipt_allocation"));
+            assertEquals(15, counts.get("payables_invoice"));
+            assertEquals(6, counts.get("payables_invoice_receipt_allocation"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
             assertEquals(run.salesReturns(), counts.get("sales_return_authorization"));
             assertEquals(run.fulfillmentReturns(), counts.get("fulfillment_return_receipt"));
@@ -170,16 +174,16 @@ class DemoDataTinyTest {
             assertEquals(run.fixedAssets() + counts.get("assets_depreciation_preview") + 3,
                     counts.get("assets_ledger_posting_evidence"));
             assertEquals(run.payablePayments(), counts.get("payables_payment"));
-            assertEquals(3, counts.get("payables_payment_allocation"));
+            assertEquals(4, counts.get("payables_payment_allocation"));
             assertEquals(3, counts.get("payables_payment_proposal"));
-            assertEquals(3, counts.get("payables_payment_proposal_line"));
+            assertEquals(4, counts.get("payables_payment_proposal_line"));
             assertEquals(3, counts.get("treasury_bank_account"));
             assertEquals(3, counts.get("treasury_statement"));
             assertEquals(3, counts.get("treasury_statement_line"));
             assertEquals(3, counts.get("treasury_match_group"));
             assertEquals(3, counts.get("treasury_executable_payment_batch"));
             assertEquals(3, counts.get("treasury_executable_payment_batch_line"));
-            assertEquals(run.receivableInvoices(), counts.get("sales_invoice_allocation"));
+            assertEquals(run.receivableInvoices() - 6, counts.get("sales_invoice_allocation"));
             LocalDate last = jdbc.queryForObject("SELECT MAX(movement_date) FROM inventory_movement", LocalDate.class);
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
@@ -195,7 +199,7 @@ class DemoDataTinyTest {
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
             return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth,
                     retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary,
-                    subscriptionSummary, quotationHistory);
+                    subscriptionSummary, quotationHistory, storySummaries);
         }
     }
 
@@ -261,30 +265,32 @@ class DemoDataTinyTest {
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
-        assertEquals("loader-engine-v24", first.run().version());
+        assertEquals(first.storySummaries(), second.storySummaries());
+        assertEquals("loader-engine-v25", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
         assertEquals(21, first.counts().get("quotation_quote"));
-        assertEquals(48, first.run().salesOrders());
-        assertEquals(37, first.run().receivableInvoices());
-        assertEquals(37, first.run().receivablePayments());
-        assertEquals(3, first.run().payableInvoices());
+        assertEquals(52, first.run().salesOrders());
+        assertEquals(46, first.run().receivableInvoices());
+        assertEquals(42, first.run().receivablePayments());
+        assertEquals(6, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(3, first.run().fixedAssets());
         assertEquals(3, first.run().subscriptions());
         assertEquals(first.run().subscriptionInvoices(), second.run().subscriptionInvoices());
         assertEquals(0, first.run().subscriptionPayments());
         assertTrue(first.run().movements() > 106, "restockable returns add Inventory movements");
-        assertEquals(15, first.run().purchaseOrders());
+        assertEquals(18, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
                 first.counts().get("receivables_invoice"));
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
-        assertEquals(27, first.run().scenarios().size());
+        assertEquals(30, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
+        reporter.publishEntry("tiny-operational-stories", String.join("\n", first.storySummaries()));
         reporter.publishEntry("tiny-customer-return-counts", "Sales returns=" + first.run().salesReturns()
                 + "; Fulfillment receipts=" + first.run().fulfillmentReturns()
                 + "; posted dispositions=" + first.run().customerReturnDispositions()
@@ -305,10 +311,12 @@ class DemoDataTinyTest {
                         + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE",
                 first.partStatuses());

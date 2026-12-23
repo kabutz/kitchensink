@@ -7,8 +7,8 @@ import java.util.List;
  * Immutable completed seed manifest; counts are records created, not current live balances.
  * {@code referenceDate} is the end date of the 24-month history.
  * @param salesOrders direct Sales orders created by the recipe
- * @param receivableInvoices posted Sales invoices created by the recipe
- * @param receivablePayments posted Sales payments created by the recipe
+ * @param receivableInvoices posted non-Subscription customer invoices created by the recipe
+ * @param receivablePayments posted customer payments created by the recipe
  * @param payableInvoices posted purchase-order supplier invoices created by the recipe
  * @param payablePayments executed supplier payments created by the recipe
  * @param subscriptions customer contracts created by the recipe
