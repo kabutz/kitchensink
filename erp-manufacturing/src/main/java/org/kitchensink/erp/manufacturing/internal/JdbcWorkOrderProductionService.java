@@ -4,6 +4,10 @@ package org.kitchensink.erp.manufacturing.internal;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -39,6 +43,7 @@ import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
+import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
 import org.kitchensink.erp.manufacturing.api.OutputDisposition;
 import org.kitchensink.erp.manufacturing.api.OutputReport;
 import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocation;
@@ -48,6 +53,7 @@ import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptLink;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
+import org.kitchensink.erp.manufacturing.api.OutputTrackingIdentityRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -244,6 +250,18 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
 
     /** {@inheritDoc} */
     @Override
+    @Transactional(readOnly = true)
+    public String outputReportRequestFingerprint(Actor actor, long entityId, long workOrderId,
+                                                OutputReportRequest request) {
+        requireAdministrator(actor);
+        requireEntityAccess(actor, entityId);
+        requirePositiveWorkOrderId(workOrderId);
+        Objects.requireNonNull(request, "request");
+        return outputReportFingerprintV2(entityId, workOrderId, request);
+    }
+
+    /** {@inheritDoc} */
+    @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
     public OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId,
                                            OutputReportRequest request) {
@@ -251,18 +269,18 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         requireEntityAccess(actor, entityId);
         requirePositiveWorkOrderId(workOrderId);
         Objects.requireNonNull(request, "request");
-        String fingerprint = outputReportFingerprint(entityId, workOrderId, request);
+        String fingerprint = outputReportFingerprintV2(entityId, workOrderId, request);
 
         OutputReport existing = findOutputReportByRequestKey(entityId, request.requestKey());
         if (existing != null) {
-            return requireMatchingOutputReportRetry(existing, workOrderId, fingerprint);
+            return requireMatchingOutputReportRetry(existing, entityId, workOrderId, fingerprint, request);
         }
 
         List<ResolvedReceipt> receipts = verifiedReceiptLinks(actor, entityId, request);
         WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
         existing = findOutputReportByRequestKey(entityId, request.requestKey());
         if (existing != null) {
-            return requireMatchingOutputReportRetry(existing, workOrderId, fingerprint);
+            return requireMatchingOutputReportRetry(existing, entityId, workOrderId, fingerprint, request);
         }
         if (workOrder.operations().isEmpty()) {
             throw new IllegalStateException("A work order without frozen operations cannot report production output");
@@ -1120,13 +1138,20 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         return ids.isEmpty() ? null : loadOutputReport(entityId, ids.getFirst());
     }
 
-    /** Rejects a used key unless both work-order identity and canonical payload are unchanged. */
-    private OutputReport requireMatchingOutputReportRetry(OutputReport existing, long workOrderId,
-                                                          String fingerprint) {
-        if (existing.workOrderId() != workOrderId || !existing.requestFingerprint().equals(fingerprint)) {
+    /** Rejects changed payloads while retaining replay support for immutable reports written with v1 fingerprints. */
+    private OutputReport requireMatchingOutputReportRetry(OutputReport existing, long entityId, long workOrderId,
+                                                          String fingerprint, OutputReportRequest request) {
+        if (existing.workOrderId() != workOrderId) {
             throw new IllegalArgumentException("Output-report request key was already used with different content");
         }
-        return existing;
+        if (existing.requestFingerprint().equals(fingerprint)) {
+            return existing;
+        }
+        if (hasNoAcceptedOutputEvidence(request)
+                && existing.requestFingerprint().equals(outputReportFingerprintV1(entityId, workOrderId, request))) {
+            return existing;
+        }
+        throw new IllegalArgumentException("Output-report request key was already used with different content");
     }
 
     /** Resolves receipt facts through the Workflow-supplied Inventory evidence port before locking the work order. */
@@ -1494,8 +1519,145 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                 header.recordedBy(), operationAllocationIds, lines);
     }
 
-    /** Hashes the section-7 canonical report payload and the section-8 source-to-receipt associations. */
-    private String outputReportFingerprint(long entityId, long workOrderId, OutputReportRequest request) {
+    /** Hashes the complete canonical v2 request payload without idempotency or generated values. */
+    private String outputReportFingerprintV2(long entityId, long workOrderId, OutputReportRequest request) {
+        StringBuilder content = new StringBuilder();
+        appendFingerprintRecord(content, "schemaVersion", "2");
+        appendFingerprintRecord(content, "entityId", Long.toString(entityId));
+        appendFingerprintRecord(content, "workOrderId", Long.toString(workOrderId));
+        appendFingerprintRecord(content, "businessDate", request.businessDate().toString());
+        appendFingerprintRecord(content, "lineCount", Integer.toString(request.lines().size()));
+        for (int lineIndex = 0; lineIndex < request.lines().size(); lineIndex++) {
+            OutputReportLineRequest line = request.lines().get(lineIndex);
+            String prefix = "line[" + (lineIndex + 1) + "].";
+            appendFingerprintRecord(content, prefix + "skuId", Long.toString(line.skuId()));
+            appendFingerprintStringRecord(content, prefix + "unitCode", line.unitCode());
+            appendFingerprintRecord(content, prefix + "quantity", canonicalQuantity(line.quantity()));
+            appendFingerprintRecord(content, prefix + "disposition", line.disposition().name());
+            appendFingerprintRecord(content, prefix + "inputCount", Integer.toString(line.inputAllocations().size()));
+            for (int inputIndex = 0; inputIndex < line.inputAllocations().size(); inputIndex++) {
+                OutputReportInputAllocationRequest allocation = line.inputAllocations().get(inputIndex);
+                String inputPrefix = prefix + "input[" + (inputIndex + 1) + "].";
+                appendFingerprintRecord(content, inputPrefix + "issueMovementId", Long.toString(allocation.movementId()));
+                appendFingerprintRecord(content, inputPrefix + "issueLineNumber",
+                        Integer.toString(allocation.movementLineNumber()));
+                appendFingerprintRecord(content, inputPrefix + "productionRunId",
+                        Long.toString(allocation.productionRunId()));
+                appendFingerprintRecord(content, inputPrefix + "productionRunLineNumber",
+                        Integer.toString(allocation.productionRunLineNumber()));
+                appendFingerprintRecord(content, inputPrefix + "quantity", canonicalQuantity(allocation.quantity()));
+            }
+            appendFingerprintRecord(content, prefix + "receiptCount", Integer.toString(line.receipts().size()));
+            for (int receiptIndex = 0; receiptIndex < line.receipts().size(); receiptIndex++) {
+                OutputReportReceiptRequest receipt = line.receipts().get(receiptIndex);
+                String receiptPrefix = prefix + "receipt[" + (receiptIndex + 1) + "].";
+                appendFingerprintRecord(content, receiptPrefix + "movementId", Long.toString(receipt.movementId()));
+                appendFingerprintRecord(content, receiptPrefix + "movementLineNumber",
+                        Integer.toString(receipt.movementLineNumber()));
+            }
+            appendFingerprintRecord(content, prefix + "operationCostShareCount",
+                    Integer.toString(line.operationCostShares().size()));
+            for (int shareIndex = 0; shareIndex < line.operationCostShares().size(); shareIndex++) {
+                OutputOperationCostShareRequest share = line.operationCostShares().get(shareIndex);
+                appendFingerprintOperationCostShare(content,
+                        prefix + "operationCostShare[" + (shareIndex + 1) + "].", share);
+            }
+            appendFingerprintIdentity(content, prefix + "producedIdentity.", line.producedIdentity());
+        }
+        appendFingerprintRecord(content, "operationAllocationCount",
+                Integer.toString(request.operationAllocationIds().size()));
+        for (int allocationIndex = 0; allocationIndex < request.operationAllocationIds().size(); allocationIndex++) {
+            appendFingerprintRecord(content, "operationAllocation[" + (allocationIndex + 1) + "].id",
+                    Long.toString(request.operationAllocationIds().get(allocationIndex)));
+        }
+        appendFingerprintRecord(content, "residualWipOperationCostShareCount",
+                Integer.toString(request.residualWipOperationCostShares().size()));
+        for (int shareIndex = 0; shareIndex < request.residualWipOperationCostShares().size(); shareIndex++) {
+            OutputOperationCostShareRequest share = request.residualWipOperationCostShares().get(shareIndex);
+            appendFingerprintOperationCostShare(content,
+                    "residualWipOperationCostShare[" + (shareIndex + 1) + "].", share);
+        }
+        return sha256Fingerprint(content.toString());
+    }
+
+    /** Appends the canonical produced-identity presence and value records. */
+    private void appendFingerprintIdentity(StringBuilder content, String prefix,
+                                           OutputTrackingIdentityRequest identity) {
+        appendFingerprintRecord(content, prefix + "lotCode.present", identity.lotCode().isPresent() ? "1" : "0");
+        identity.lotCode().ifPresent(value -> appendFingerprintStringRecord(content, prefix + "lotCode", value));
+        appendFingerprintRecord(content, prefix + "expiryDate.present", identity.expiryDate().isPresent() ? "1" : "0");
+        identity.expiryDate().ifPresent(value -> appendFingerprintRecord(content, prefix + "expiryDate", value.toString()));
+        appendFingerprintRecord(content, prefix + "serialCount", Integer.toString(identity.serialCodes().size()));
+        for (int serialIndex = 0; serialIndex < identity.serialCodes().size(); serialIndex++) {
+            appendFingerprintStringRecord(content, prefix + "serialCode[" + (serialIndex + 1) + "]",
+                    identity.serialCodes().get(serialIndex));
+        }
+    }
+
+    /** Appends one operation-cost share using its exact integer-cent representation. */
+    private void appendFingerprintOperationCostShare(StringBuilder content, String prefix,
+                                                     OutputOperationCostShareRequest share) {
+        appendFingerprintRecord(content, prefix + "allocationId", Long.toString(share.allocationId()));
+        appendFingerprintRecord(content, prefix + "amountCents",
+                share.amount().movePointRight(2).toBigIntegerExact().toString());
+    }
+
+    /** Appends one fixed-name, single-line record terminated by exactly one LF byte. */
+    private void appendFingerprintRecord(StringBuilder content, String name, String value) {
+        content.append(name).append('=').append(value).append('\n');
+    }
+
+    /** Percent-encodes UTF-8 bytes except the canonical unreserved ASCII characters. */
+    private void appendFingerprintStringRecord(StringBuilder content, String name, String value) {
+        ByteBuffer encoded;
+        try {
+            encoded = StandardCharsets.UTF_8.newEncoder()
+                    .onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT)
+                    .encode(CharBuffer.wrap(value));
+        } catch (CharacterCodingException exception) {
+            throw new IllegalArgumentException("Fingerprint string contains malformed Unicode", exception);
+        }
+        StringBuilder escaped = new StringBuilder(encoded.remaining());
+        while (encoded.hasRemaining()) {
+            int octet = encoded.get() & 0xff;
+            if (octet >= 'A' && octet <= 'Z' || octet >= 'a' && octet <= 'z'
+                    || octet >= '0' && octet <= '9' || octet == '-' || octet == '.' || octet == '_' || octet == '~') {
+                escaped.append((char) octet);
+            } else {
+                escaped.append('%').append("0123456789ABCDEF".charAt(octet >>> 4))
+                        .append("0123456789ABCDEF".charAt(octet & 0x0f));
+            }
+        }
+        appendFingerprintRecord(content, name, escaped.toString());
+    }
+
+    /** Hashes canonical bytes as lowercase hexadecimal SHA-256. */
+    private String sha256Fingerprint(String content) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest);
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    /** Determines whether a request contains only fields representable in the historical v1 encoding. */
+    private boolean hasNoAcceptedOutputEvidence(OutputReportRequest request) {
+        if (!request.residualWipOperationCostShares().isEmpty()) {
+            return false;
+        }
+        for (OutputReportLineRequest line : request.lines()) {
+            if (!line.operationCostShares().isEmpty()
+                    || !line.producedIdentity().equals(OutputTrackingIdentityRequest.empty())) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Preserves the original v1 bytes to recognize retries of immutable reports written before v2. */
+    private String outputReportFingerprintV1(long entityId, long workOrderId, OutputReportRequest request) {
         StringBuilder content = new StringBuilder("schemaVersion=1\nentityId=").append(entityId)
                 .append("\nworkOrderId=").append(workOrderId).append("\nbusinessDate=")
                 .append(request.businessDate()).append('\n');
@@ -1519,13 +1681,7 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         for (long allocationId : request.operationAllocationIds()) {
             content.append("operationAllocation=").append(allocationId).append('\n');
         }
-        try {
-            byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.toString()
-                    .getBytes(StandardCharsets.UTF_8));
-            return HexFormat.of().formatHex(digest);
-        } catch (NoSuchAlgorithmException exception) {
-            throw new IllegalStateException("SHA-256 is unavailable", exception);
-        }
+        return sha256Fingerprint(content.toString());
     }
 
     /** Canonicalizes a decimal without exponent notation or insignificant trailing zeroes. */

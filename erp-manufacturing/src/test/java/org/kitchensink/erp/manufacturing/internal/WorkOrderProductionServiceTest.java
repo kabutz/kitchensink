@@ -13,13 +13,17 @@ import static org.mockito.Mockito.mock;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -49,6 +53,7 @@ import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
+import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
 import org.kitchensink.erp.manufacturing.api.OutputDisposition;
 import org.kitchensink.erp.manufacturing.api.OutputReport;
 import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
@@ -56,6 +61,7 @@ import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptLink;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
+import org.kitchensink.erp.manufacturing.api.OutputTrackingIdentityRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -1125,6 +1131,8 @@ class WorkOrderProductionServiceTest {
         assertEquals(1, report.sequenceNumber());
         assertEquals("OUTPUT-ONE", report.requestKey());
         assertTrue(report.requestFingerprint().matches("[0-9a-f]{64}"));
+        assertEquals(production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
+                request), report.requestFingerprint());
         assertEquals(1, report.lines().size());
         assertEquals(fixture.workOrder().order().skuId(), report.lines().getFirst().skuId());
         assertEquals(List.of(inputAllocation(fixture.run(), "1").productionRunId()),
@@ -1154,6 +1162,211 @@ class WorkOrderProductionServiceTest {
                 fixture.workOrder().order().id(), request));
         assertEquals(report, production.outputReport(VIEWER, ENTITY_ID, report.id()));
         assertThrows(IllegalArgumentException.class, () -> production.outputReport(ADMIN, 9999, report.id()));
+    }
+
+    /** Stores the public v2 digest for typed accepted-output evidence and rejects a changed retry under its key. */
+    @Test
+    void recordsTypedOutputRequestWithV2FingerprintAndRejectsChangedEvidenceRetry() {
+        ReportFixture fixture = createReportFixture("2", "2");
+        List<Long> operationIds = allocationIds(fixture.confirmation());
+        OutputReportLineRequest line = fingerprintLine(fixture.workOrder().order().skuId(),
+                fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
+                List.of(inputAllocation(fixture.run(), "1")), List.of(), List.of(costShare(operationIds.getFirst(), "1.20")),
+                new OutputTrackingIdentityRequest(Optional.of("LOT-TYPED"), Optional.empty(), List.of()));
+        OutputReportRequest request = fingerprintRequest("OUTPUT-TYPED-" + suffix, ISSUE_DATE, List.of(line),
+                operationIds, List.of(costShare(operationIds.getLast(), "0.80")));
+        OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request);
+        long auditsAfterCreate = auditCount();
+        OutputReportLineRequest changedLine = fingerprintLine(fixture.workOrder().order().skuId(),
+                fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
+                List.of(inputAllocation(fixture.run(), "1")), List.of(), List.of(costShare(operationIds.getFirst(), "1.20")),
+                new OutputTrackingIdentityRequest(Optional.of("LOT-CHANGED"), Optional.empty(), List.of()));
+        OutputReportRequest changed = fingerprintRequest(request.requestKey(), ISSUE_DATE, List.of(changedLine),
+                operationIds, List.of(costShare(operationIds.getLast(), "0.80")));
+
+        assertEquals(production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
+                request), report.requestFingerprint());
+        assertEquals(report, production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request));
+        assertEquals(auditsAfterCreate, auditCount());
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), changed));
+        assertEquals(1, count("manufacturing_output_report"));
+        assertEquals(auditsAfterCreate, auditCount());
+    }
+
+    /** Matches the accepted v2 worked digest and excludes the separate idempotency key and actor identity. */
+    @Test
+    void fingerprintsOutputReportRequestUsingCanonicalV2Example() {
+        OutputReportLineRequest line = fingerprintLine(52, "EA", new BigDecimal("1.25"), OutputDisposition.GOOD,
+                List.of(new OutputReportInputAllocationRequest(41, 3, 701, 4, new BigDecimal("1.25"))), List.of(),
+                List.of(costShare(91, "1.20")), OutputTrackingIdentityRequest.empty());
+        OutputReportRequest request = fingerprintRequest("OUTPUT-1", LocalDate.of(2026, 3, 17), List.of(line),
+                List.of(91L), List.of());
+        String expected = "6b0fdea1ff6087d817dc83f8d6a50a4f49129885645218fba2f82975746d7f13";
+
+        assertEquals(expected, production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 8, request));
+        assertEquals(expected, production.outputReportRequestFingerprint(secondAdmin, ENTITY_ID, 8,
+                fingerprintRequest("DIFFERENT-KEY", request.businessDate(), request.lines(),
+                        request.operationAllocationIds(), request.residualWipOperationCostShares())));
+    }
+
+    /** Percent-escapes reserved and multibyte UTF-8 bytes before hashing string payload values. */
+    @Test
+    void percentEscapesOutputFingerprintStringsAsCanonicalUtf8() throws NoSuchAlgorithmException {
+        OutputReportLineRequest line = fingerprintLine(52, "EA", BigDecimal.ONE, OutputDisposition.GOOD,
+                List.of(), List.of(), List.of(),
+                new OutputTrackingIdentityRequest(Optional.of("LOT /é"), Optional.empty(), List.of()));
+        OutputReportRequest request = fingerprintRequest("OUTPUT-1", LocalDate.of(2026, 3, 17), List.of(line),
+                List.of(91L), List.of());
+        String expectedPreimage = String.join("\n", List.of(
+                "schemaVersion=2",
+                "entityId=1",
+                "workOrderId=8",
+                "businessDate=2026-03-17",
+                "lineCount=1",
+                "line[1].skuId=52",
+                "line[1].unitCode=EA",
+                "line[1].quantity=1",
+                "line[1].disposition=GOOD",
+                "line[1].inputCount=0",
+                "line[1].receiptCount=0",
+                "line[1].operationCostShareCount=0",
+                "line[1].producedIdentity.lotCode.present=1",
+                "line[1].producedIdentity.lotCode=LOT%20%2F%C3%A9",
+                "line[1].producedIdentity.expiryDate.present=0",
+                "line[1].producedIdentity.serialCount=0",
+                "operationAllocationCount=1",
+                "operationAllocation[1].id=91",
+                "residualWipOperationCostShareCount=0")) + "\n";
+        String expected = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(expectedPreimage.getBytes(StandardCharsets.UTF_8)));
+
+        assertEquals(expected, production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 8, request));
+    }
+
+    /** Binds every caller payload field, enforces authorization, and has no production or audit side effects. */
+    @Test
+    void outputReportFingerprintChangesWithPayloadAndIsReadOnly() {
+        LocalDate businessDate = LocalDate.of(2026, 3, 17);
+        OutputReportInputAllocationRequest input = new OutputReportInputAllocationRequest(41, 3, 701, 4,
+                new BigDecimal("1.25"));
+        OutputOperationCostShareRequest share = costShare(91, "1.20");
+        OutputReportLineRequest baseLine = fingerprintLine(52, "EA", new BigDecimal("1.25"),
+                OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                OutputTrackingIdentityRequest.empty());
+        OutputReportRequest baseline = fingerprintRequest("OUTPUT-1", businessDate, List.of(baseLine), List.of(91L),
+                List.of());
+        String baselineFingerprint = production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 8, baseline);
+        long workOrdersBefore = count("manufacturing_work_order");
+        long reportsBefore = count("manufacturing_output_report");
+        long auditsBefore = auditCount();
+
+        List<OutputReportRequest> changedRequests = List.of(
+                fingerprintRequest("OUTPUT-1", businessDate.plusDays(1), List.of(baseLine), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(53, "EA", new BigDecimal("1.25"),
+                        OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                        OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "BOX",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                        OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.5"), OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                        OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.SCRAP, List.of(input), List.of(), List.of(share),
+                        OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD,
+                        List.of(new OutputReportInputAllocationRequest(42, 3, 701, 4, new BigDecimal("1.25"))),
+                        List.of(), List.of(share), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD,
+                        List.of(new OutputReportInputAllocationRequest(41, 4, 701, 4, new BigDecimal("1.25"))),
+                        List.of(), List.of(share), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD,
+                        List.of(new OutputReportInputAllocationRequest(41, 3, 702, 4, new BigDecimal("1.25"))),
+                        List.of(), List.of(share), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD,
+                        List.of(new OutputReportInputAllocationRequest(41, 3, 701, 5, new BigDecimal("1.25"))),
+                        List.of(), List.of(share), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD,
+                        List.of(new OutputReportInputAllocationRequest(41, 3, 701, 4, new BigDecimal("1.5"))),
+                        List.of(), List.of(share), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input),
+                        List.of(new OutputReportReceiptRequest(701, 4)), List.of(share),
+                        OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input), List.of(),
+                        List.of(costShare(92, "1.20")), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input), List.of(),
+                        List.of(costShare(91, "1.21")), OutputTrackingIdentityRequest.empty())), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                        new OutputTrackingIdentityRequest(Optional.of("LOT /é"), Optional.empty(), List.of()))),
+                        List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                        new OutputTrackingIdentityRequest(Optional.empty(),
+                                Optional.of(LocalDate.of(2026, 12, 31)), List.of()))), List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(fingerprintLine(52, "EA",
+                        new BigDecimal("1.25"), OutputDisposition.GOOD, List.of(input), List.of(), List.of(share),
+                        new OutputTrackingIdentityRequest(Optional.empty(), Optional.empty(), List.of("SER-01")))),
+                        List.of(91L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(baseLine), List.of(92L), List.of()),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(baseLine), List.of(91L),
+                        List.of(costShare(91, "0.10"))),
+                fingerprintRequest("OUTPUT-1", businessDate, List.of(baseLine), List.of(91L),
+                        List.of(costShare(92, "0.10"))),
+                fingerprintRequest("OUTPUT-1", businessDate,
+                        List.of(baseLine, fingerprintLine(53, "EA", BigDecimal.ONE, OutputDisposition.GOOD,
+                                List.of(), List.of(), List.of(), OutputTrackingIdentityRequest.empty())),
+                        List.of(91L), List.of()));
+
+        for (OutputReportRequest changed : changedRequests) {
+            assertNotEquals(baselineFingerprint, production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 8, changed));
+        }
+        assertNotEquals(baselineFingerprint, production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 9, baseline));
+        assertThrows(SecurityException.class,
+                () -> production.outputReportRequestFingerprint(VIEWER, ENTITY_ID, 8, baseline));
+        assertThrows(IllegalArgumentException.class,
+                () -> production.outputReportRequestFingerprint(ADMIN, 9999, 8, baseline));
+        assertThrows(IllegalArgumentException.class,
+                () -> production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 0, baseline));
+        OutputReportLineRequest malformedUnicodeLine = fingerprintLine(52, "EA", BigDecimal.ONE,
+                OutputDisposition.GOOD, List.of(), List.of(), List.of(),
+                new OutputTrackingIdentityRequest(Optional.of("\uD800"), Optional.empty(), List.of()));
+        OutputReportRequest malformedUnicode = fingerprintRequest("OUTPUT-1", businessDate,
+                List.of(malformedUnicodeLine), List.of(91L), List.of());
+        assertThrows(IllegalArgumentException.class,
+                () -> production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, 8, malformedUnicode));
+        assertEquals(workOrdersBefore, count("manufacturing_work_order"));
+        assertEquals(reportsBefore, count("manufacturing_output_report"));
+        assertEquals(auditsBefore, auditCount());
+    }
+
+    /** Keeps historical v1 report fingerprints replayable without rewriting their stored immutable header. */
+    @Test
+    void retriesAnExistingOutputReportWithItsStoredV1Fingerprint() throws NoSuchAlgorithmException {
+        ReportFixture fixture = createReportFixture("2", "2");
+        OutputReportRequest request = new OutputReportRequest("OUTPUT-V1-" + suffix, ISSUE_DATE,
+                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.GOOD,
+                        List.of(inputAllocation(fixture.run(), "1")), List.of())),
+                allocationIds(fixture.confirmation()));
+        OutputReport created = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request);
+        String v1Fingerprint = legacyOutputReportFingerprint(ENTITY_ID, fixture.workOrder().order().id(), request);
+        jdbc.update("UPDATE manufacturing_output_report SET request_fingerprint = ? WHERE entity_id = ? AND id = ?",
+                v1Fingerprint, ENTITY_ID, created.id());
+        OutputReport legacy = production.outputReport(ADMIN, ENTITY_ID, created.id());
+        long auditsBeforeRetry = auditCount();
+
+        assertEquals(v1Fingerprint, legacy.requestFingerprint());
+        assertEquals(legacy, production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request));
+        assertEquals(auditsBeforeRetry, auditCount());
     }
 
     /** Aggregates cumulative reports by captured SKU/unit with inclusive dates and one recorded-at cutoff. */
@@ -1671,6 +1884,63 @@ class WorkOrderProductionServiceTest {
                                                List<OutputReportReceiptRequest> receipts) {
         return new OutputReportLineRequest(fixture.order().skuId(), fixture.order().unitCode(),
                 new BigDecimal(quantity), disposition, allocations, receipts);
+    }
+
+    private OutputReportLineRequest fingerprintLine(long skuId, String unitCode, BigDecimal quantity,
+                                                    OutputDisposition disposition,
+                                                    List<OutputReportInputAllocationRequest> inputAllocations,
+                                                    List<OutputReportReceiptRequest> receipts,
+                                                    List<OutputOperationCostShareRequest> operationCostShares,
+                                                    OutputTrackingIdentityRequest producedIdentity) {
+        return new OutputReportLineRequest(skuId, unitCode, quantity, disposition, inputAllocations, receipts,
+                operationCostShares, producedIdentity);
+    }
+
+    private OutputReportRequest fingerprintRequest(String requestKey, LocalDate businessDate,
+                                                   List<OutputReportLineRequest> lines,
+                                                   List<Long> operationAllocationIds,
+                                                   List<OutputOperationCostShareRequest> residualShares) {
+        return new OutputReportRequest(requestKey, businessDate, lines, operationAllocationIds, residualShares);
+    }
+
+    private OutputOperationCostShareRequest costShare(long allocationId, String amount) {
+        return new OutputOperationCostShareRequest(allocationId, new BigDecimal(amount));
+    }
+
+    /** Reproduces the immutable pre-v2 encoding to model reports already persisted by the integrated service. */
+    private String legacyOutputReportFingerprint(long entityId, long workOrderId, OutputReportRequest request)
+            throws NoSuchAlgorithmException {
+        StringBuilder content = new StringBuilder("schemaVersion=1\nentityId=").append(entityId)
+                .append("\nworkOrderId=").append(workOrderId).append("\nbusinessDate=")
+                .append(request.businessDate()).append('\n');
+        for (int lineIndex = 0; lineIndex < request.lines().size(); lineIndex++) {
+            OutputReportLineRequest line = request.lines().get(lineIndex);
+            content.append("line=").append(lineIndex + 1).append('\n').append("skuId=").append(line.skuId())
+                    .append('\n').append("unitCode=").append(line.unitCode()).append('\n').append("quantity=")
+                    .append(canonicalFingerprintQuantity(line.quantity())).append('\n').append("disposition=")
+                    .append(line.disposition().name()).append('\n');
+            for (OutputReportInputAllocationRequest allocation : line.inputAllocations()) {
+                content.append("input=").append(allocation.movementId()).append(':')
+                        .append(allocation.movementLineNumber()).append(':').append(allocation.productionRunId())
+                        .append(':').append(allocation.productionRunLineNumber()).append(':')
+                        .append(canonicalFingerprintQuantity(allocation.quantity())).append('\n');
+            }
+            for (OutputReportReceiptRequest receipt : line.receipts()) {
+                content.append("receipt=").append(lineIndex + 1).append(':').append(receipt.movementId())
+                        .append(':').append(receipt.movementLineNumber()).append('\n');
+            }
+        }
+        for (long allocationId : request.operationAllocationIds()) {
+            content.append("operationAllocation=").append(allocationId).append('\n');
+        }
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.toString()
+                .getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest);
+    }
+
+    private String canonicalFingerprintQuantity(BigDecimal quantity) {
+        BigDecimal normalized = quantity.stripTrailingZeros();
+        return normalized.signum() == 0 ? "0" : normalized.toPlainString();
     }
 
     /** Builds a validated idempotent confirmation request. */

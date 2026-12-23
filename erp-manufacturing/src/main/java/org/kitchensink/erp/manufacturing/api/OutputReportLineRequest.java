@@ -17,11 +17,15 @@ import java.util.Set;
  * @param disposition output disposition
  * @param inputAllocations exact source run lines and quantities attributed to this output line
  * @param receipts posted Inventory receipt lines supplied by Workflow, if already available
+ * @param operationCostShares explicit operation-cost shares assigned to this output line
+ * @param producedIdentity caller-supplied produced lot, expiry and serial identities
  */
 public record OutputReportLineRequest(long skuId, String unitCode, BigDecimal quantity,
                                       OutputDisposition disposition,
                                       List<OutputReportInputAllocationRequest> inputAllocations,
-                                      List<OutputReportReceiptRequest> receipts) {
+                                      List<OutputReportReceiptRequest> receipts,
+                                      List<OutputOperationCostShareRequest> operationCostShares,
+                                      OutputTrackingIdentityRequest producedIdentity) {
     private static final Comparator<OutputReportInputAllocationRequest> INPUT_ORDER = Comparator
             .comparingLong(OutputReportInputAllocationRequest::movementId)
             .thenComparingInt(OutputReportInputAllocationRequest::movementLineNumber)
@@ -30,6 +34,8 @@ public record OutputReportLineRequest(long skuId, String unitCode, BigDecimal qu
     private static final Comparator<OutputReportReceiptRequest> RECEIPT_ORDER = Comparator
             .comparingLong(OutputReportReceiptRequest::movementId)
             .thenComparingInt(OutputReportReceiptRequest::movementLineNumber);
+    private static final Comparator<OutputOperationCostShareRequest> COST_SHARE_ORDER = Comparator
+            .comparingLong(OutputOperationCostShareRequest::allocationId);
 
     /** Validates and snapshots the request links in stable source-identity order. */
     public OutputReportLineRequest {
@@ -38,9 +44,12 @@ public record OutputReportLineRequest(long skuId, String unitCode, BigDecimal qu
         Objects.requireNonNull(disposition, "disposition");
         Objects.requireNonNull(inputAllocations, "inputAllocations");
         Objects.requireNonNull(receipts, "receipts");
+        Objects.requireNonNull(operationCostShares, "operationCostShares");
+        Objects.requireNonNull(producedIdentity, "producedIdentity");
         unitCode = BomComponent.normalizeUnitCode(unitCode);
         inputAllocations = List.copyOf(inputAllocations).stream().sorted(INPUT_ORDER).toList();
         receipts = List.copyOf(receipts).stream().sorted(RECEIPT_ORDER).toList();
+        operationCostShares = List.copyOf(operationCostShares).stream().sorted(COST_SHARE_ORDER).toList();
         if (skuId < 1 || unitCode.length() > 12 || quantity.signum() <= 0) {
             throw new IllegalArgumentException("Output-report line is invalid");
         }
@@ -58,5 +67,19 @@ public record OutputReportLineRequest(long skuId, String unitCode, BigDecimal qu
                 throw new IllegalArgumentException("A receipt movement line can appear only once per output line");
             }
         }
+        Set<Long> operationAllocationIds = new HashSet<>();
+        for (OutputOperationCostShareRequest share : operationCostShares) {
+            if (!operationAllocationIds.add(share.allocationId())) {
+                throw new IllegalArgumentException("An operation allocation can appear only once per output line");
+            }
+        }
+    }
+
+    /** Preserves the original request shape for existing callers without accepted-output evidence. */
+    public OutputReportLineRequest(long skuId, String unitCode, BigDecimal quantity, OutputDisposition disposition,
+                                   List<OutputReportInputAllocationRequest> inputAllocations,
+                                   List<OutputReportReceiptRequest> receipts) {
+        this(skuId, unitCode, quantity, disposition, inputAllocations, receipts, List.of(),
+                OutputTrackingIdentityRequest.empty());
     }
 }
