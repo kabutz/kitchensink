@@ -41,6 +41,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
                 + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+                + "classpath:META-INF/kitchensink/service/db/migration,"
                 + "classpath:META-INF/kitchensink/workflow/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true"})
@@ -109,9 +110,9 @@ class DemoDataTinyPageTest {
         var run = demo.current(ADMIN).orElseThrow();
         assertEquals(defaultEndDate, run.endDate());
         assertEquals(66, run.skus());
-        assertEquals(52, run.salesOrders());
-        assertEquals(46, run.receivableInvoices());
-        assertEquals(42, run.receivablePayments());
+        assertEquals(54, run.salesOrders());
+        assertEquals(48, run.receivableInvoices());
+        assertEquals(44, run.receivablePayments());
         assertEquals(6, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(3, run.fixedAssets());
@@ -148,7 +149,7 @@ class DemoDataTinyPageTest {
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("30 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("32 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
@@ -156,8 +157,8 @@ class DemoDataTinyPageTest {
         assertTrue(done.contains("3 subscriptions"), done);
         assertTrue(done.contains(run.subscriptionInvoices() + " posted subscription invoices"), done);
         assertTrue(done.contains(run.subscriptionPayments() + " allocated Subscription payments"), done);
-        assertTrue(done.contains("52 Sales orders") && done.contains("46 posted customer invoices")
-                && done.contains("42 allocated customer payments")
+        assertTrue(done.contains("54 Sales orders") && done.contains("48 posted customer invoices")
+                && done.contains("44 allocated customer payments")
                 && done.contains("7 Sales return authorizations")
                 && done.contains("7 Fulfillment return receipts")
                 && done.contains("5 posted return dispositions")

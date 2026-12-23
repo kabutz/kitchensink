@@ -61,6 +61,7 @@ class DemoDataLegacyRecipeTest {
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/service/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 

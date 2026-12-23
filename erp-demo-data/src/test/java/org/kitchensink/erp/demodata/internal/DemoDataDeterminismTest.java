@@ -47,6 +47,7 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/service/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
@@ -59,6 +60,8 @@ class DemoDataDeterminismTest {
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
             "sales_return_authorization", "fulfillment_return_receipt", "workflow_customer_return_posting",
+            "service_asset_entity_write_lock", "service_installed_asset", "service_installed_asset_exclusion",
+            "service_installed_asset_event",
             "receivables_credit_note", "receivables_allocated_payment_refund", "receivables_payment_refund",
             "fulfillment_document_history", "projects_project", "projects_task",
             "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
@@ -150,7 +153,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v25", first.run().version());
+        assertEquals("loader-engine-v26", first.run().version());
         assertEquals(63, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -186,7 +189,7 @@ class DemoDataDeterminismTest {
                         + "SUBSCRIPTION-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE",
+                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE",
                 first.partStatuses());
     }
 }

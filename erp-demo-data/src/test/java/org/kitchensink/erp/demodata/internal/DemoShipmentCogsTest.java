@@ -43,7 +43,8 @@ class DemoShipmentCogsTest {
             + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
             + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
-            + "classpath:META-INF/kitchensink/workflow/db/migration,classpath:META-INF/kitchensink/demodata/db/migration";
+            + "classpath:META-INF/kitchensink/service/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     /** A failed COGS journal rolls back its demo part, and retry posts each shipment cost once. */
     @Test
@@ -68,7 +69,7 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v25", run.version());
+            assertEquals("loader-engine-v26", run.version());
             assertEquals(3, run.fixedAssets());
             assertEquals(3, run.subscriptions());
             assertTrue(run.subscriptionInvoices() > 0);
@@ -101,8 +102,10 @@ class DemoShipmentCogsTest {
             for (Shipment shipment : shipments(actor, fulfillment, entity.id())) {
                 boolean recurringStockoutSale = entity.code().equals("DEMO-RETAIL")
                         && shipment.salesOrderReference().startsWith("DEMO-OUT-RTL-ORDER-");
-                if (!shipment.salesOrderReference().startsWith(orderPrefix) && !recurringStockoutSale) continue;
-                assertEquals("IN_TRANSIT", shipment.status(), shipment.reference());
+                boolean serialHistorySale = shipment.salesOrderReference().startsWith("DEMO-SS-ORDER-");
+                if (!shipment.salesOrderReference().startsWith(orderPrefix)
+                        && !recurringStockoutSale && !serialHistorySale) continue;
+                assertEquals(serialHistorySale ? "DELIVERED" : "IN_TRANSIT", shipment.status(), shipment.reference());
                 for (var effect : fulfillment.shipmentStockEffects(actor, entity.id(), shipment.id())) {
                     BigDecimal cogsAmount = effect.stockValueChange().negate();
                     var source = accounting.sourceJournals(actor, entity.id(), "SHIPMENT_COGS",

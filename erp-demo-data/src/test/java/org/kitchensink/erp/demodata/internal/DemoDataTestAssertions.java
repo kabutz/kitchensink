@@ -425,7 +425,9 @@ final class DemoDataTestAssertions {
                 }
                 if (!page.hasNext()) break;
             }
-            int expectedB2bOrders = expected.get(entity.code()).values().stream().mapToInt(Integer::intValue).sum() - 3;
+            int companyIndex = entity.code().equals("DEMO-MFG") ? 0 : 1;
+            int expectedB2bOrders = expectedB2bSalesOrders(b2bOrderTarget(run.profile(), companyIndex)).values()
+                    .stream().mapToInt(Integer::intValue).sum() - 3;
             assertEquals(expectedB2bOrders, b2bOrders, entity.code() + " B2B order count");
             evidence.add(entity.code() + ": " + b2bOrders + " B2B orders inside history dates on weekdays");
         }
@@ -439,16 +441,21 @@ final class DemoDataTestAssertions {
         retail.put(SalesOrderStatus.ON_HOLD, 2);
         retail.put(SalesOrderStatus.FULFILLED, retailOrderTarget(profile) + 1);
         retail.put(SalesOrderStatus.OPEN, 1);
-        return Map.of("DEMO-MFG", expectedB2bSalesOrders(b2bOrderTarget(profile, 0)),
-                "DEMO-WHOLESALE", expectedB2bSalesOrders(b2bOrderTarget(profile, 1)),
+        Map<SalesOrderStatus, Integer> manufacturing = expectedB2bSalesOrders(b2bOrderTarget(profile, 0));
+        Map<SalesOrderStatus, Integer> wholesale = expectedB2bSalesOrders(b2bOrderTarget(profile, 1));
+        manufacturing = withAdditionalFulfilled(manufacturing, SerialSalesAssetHistoryPart.serialOrderCount(profile));
+        wholesale = withAdditionalFulfilled(wholesale, SerialSalesAssetHistoryPart.serialOrderCount(profile));
+        return Map.of("DEMO-MFG", manufacturing,
+                "DEMO-WHOLESALE", wholesale,
                 "DEMO-RETAIL", java.util.Collections.unmodifiableMap(retail));
     }
 
     /** Expected customer invoices by company, including manual stopped-payer and posted Subscription invoices. */
     static Map<String, Integer> expectedReceivableInvoiceCounts(Actor actor, DemoRun run,
             PlatformService platform, ReceivablesService receivables) {
-        Map<String, Integer> result = new TreeMap<>(Map.of("DEMO-MFG", completedB2bOrders(run, 0),
-                "DEMO-WHOLESALE", completedB2bOrders(run, 1) + 6,
+        int serialOrders = SerialSalesAssetHistoryPart.serialOrderCount(run.profile());
+        Map<String, Integer> result = new TreeMap<>(Map.of("DEMO-MFG", completedB2bOrders(run, 0) + serialOrders,
+                "DEMO-WHOLESALE", completedB2bOrders(run, 1) + 6 + serialOrders,
                 "DEMO-RETAIL", retailOrderTarget(run.profile()) + 1));
         long subscriptionInvoices = 0;
         for (LegalEntity entity : platform.legalEntities(actor).stream()
@@ -497,6 +504,14 @@ final class DemoDataTestAssertions {
             counts.put(SalesOrderStatus.OPEN, openOrders);
         }
         counts.put(SalesOrderStatus.FULFILLED, fulfilled);
+        return java.util.Collections.unmodifiableMap(counts);
+    }
+
+    private static Map<SalesOrderStatus, Integer> withAdditionalFulfilled(Map<SalesOrderStatus, Integer> current,
+                                                                           int additional) {
+        Map<SalesOrderStatus, Integer> counts = new EnumMap<>(SalesOrderStatus.class);
+        counts.putAll(current);
+        counts.merge(SalesOrderStatus.FULFILLED, additional, Integer::sum);
         return java.util.Collections.unmodifiableMap(counts);
     }
 

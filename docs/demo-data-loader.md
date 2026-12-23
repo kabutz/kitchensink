@@ -191,6 +191,18 @@ later manual invoices left fully open 15, 45, 75 and 120 days past due at `endDa
 The customer is placed on CRM credit hold. These Receivables invoices use the
 normal dated Pricing tax rules and are counted separately from Sales-origin invoices.
 
+`SerialSalesAssetHistoryPart` runs at order 490 after supplier settlement. It
+reuses the existing active serial SKU, current trade book and an approved buyer
+in Manufacturing and Wholesale; Wholesale uses a different buyer from the stopped-
+paying story. Tiny seeds one, Small three and Medium six serial orders per company.
+Each order reserves a serial from a posted opening receipt, completes picking and
+shipment, posts movement-line COGS through Workflow, records dated delivery proof,
+posts a Sales invoice, fully allocates its customer payment and matches that payment
+to a deterministic Treasury statement line. Each delivered serial is registered as
+one installed asset from shipment evidence, with a two-year warranty and stable
+exclusion codes. The part reconciles customer receipts to the Cash ledger and adds
+no service tickets or new producer APIs.
+
 `QuotationHistoryPart` runs at orders 320–322 after B2B/Retail Sales history and before
 Risk content. It creates five stable references per company: a DRAFT quote, a
 SUBMITTED quote, an APPROVED then ACCEPTED quote, an APPROVED then EXPIRED quote,
@@ -213,19 +225,20 @@ approval purchase orders are additional to the profile's purchase-history target
 and are included in totals.
 | Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
-| Sales orders across all three entities | 52 | 1,507 | 7,507 |
-| Posted non-subscription customer invoices | 46 | 1,480 | 7,384 |
-| Allocated customer payments | 42 | date-dependent | date-dependent |
+| Sales orders across all three entities | 54 | 1,513 | 7,519 |
+| Posted non-subscription customer invoices | 48 | 1,486 | 7,396 |
+| Allocated customer payments | 44 | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 6 | 63 | 303 |
 | Executed supplier payments | 3 | 3 | 3 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
+| Serial sales orders / installed assets | 2 / 2 | 6 / 6 | 12 / 12 |
 | Historical quotations | 15 | 15 | 15 |
 | Subscription contracts | 3 | 50 | 250 |
 | Posted Subscription invoices | date-dependent | date-dependent | date-dependent |
 | Allocated Subscription payments | 0 | date-dependent | date-dependent |
-| Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 | 3 / 3 |
+| Simulated Treasury settlement accounts / statements | 3 / 5 | 3 / 5 | 3 / 5 |
 | Purchase orders (all statuses) | 18 | 309 | 1,509 |
-| Physical inventory movement rows | 112 | 1,605 | 7,749 |
+| Physical inventory movement rows | 116 | 1,613 | 7,763 |
 
 Small/Medium customer payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; Subscription invoices are
@@ -239,6 +252,8 @@ dispositions and allocated-payment refunds with separate manifest counts.
 cycles and a Wholesale paid-then-stopped customer with four aged open invoices. The
 recipe preserves fixed-asset depreciation/impairment and contract/usage history with
 Workflow-posted Subscription invoices.
+`loader-engine-v26` adds bounded Manufacturing and Wholesale serial sales, full
+customer-receipt reconciliation through Treasury, and source-linked installed assets.
 It also retains #1442's correction to Manufacturing's supplemental stock target
 and inclusion of pending approval purchase orders in purchase-history coverage.
 Migrations `V25005` and `V25006` add fixed-asset and Subscription manifest/payment counts;
