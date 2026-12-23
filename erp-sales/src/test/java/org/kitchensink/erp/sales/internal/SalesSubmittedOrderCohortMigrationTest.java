@@ -79,7 +79,8 @@ class SalesSubmittedOrderCohortMigrationTest {
                 "LEGACY-UNKNOWN");
 
         int appliedBeforeUpgrade = beforeUpgrade.info().applied().length;
-        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("09006")).load();
         assertEquals(1, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
@@ -104,6 +105,12 @@ class SalesSubmittedOrderCohortMigrationTest {
                 BigDecimal.class, amendedAndCancelled));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order_cancellation_line "
                 + "WHERE entity_id = 1 AND order_id = ?", Integer.class, ambiguousCancellation));
+
+        Flyway laterUpgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        assertEquals(1, laterUpgrade.info().pending().length);
+        laterUpgrade.migrate();
+        laterUpgrade.validate();
+        assertEquals(appliedBeforeUpgrade + 2, laterUpgrade.info().applied().length);
     }
 
     private long legacyOrder(JdbcTemplate jdbc, String reference, String sourceType, String status,
