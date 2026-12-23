@@ -34,7 +34,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.catalog.api.CatalogSku;
+import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.manufacturing.api.AcceptedOutputValue;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueRunRequest;
 import org.kitchensink.erp.manufacturing.api.ComponentIssueSelection;
 import org.kitchensink.erp.manufacturing.api.CostKind;
@@ -43,8 +47,11 @@ import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
-import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
 import org.kitchensink.erp.manufacturing.api.OutputDisposition;
+import org.kitchensink.erp.manufacturing.api.OutputMaterialDispositionEvidence;
+import org.kitchensink.erp.manufacturing.api.OutputMaterialDispositionEvidenceRef;
+import org.kitchensink.erp.manufacturing.api.OutputOperationCostShare;
+import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReport;
 import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocation;
 import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
@@ -53,7 +60,9 @@ import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptLink;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
+import org.kitchensink.erp.manufacturing.api.OutputTrackingEvidence;
 import org.kitchensink.erp.manufacturing.api.OutputTrackingIdentityRequest;
+import org.kitchensink.erp.manufacturing.api.OutputValueAvailability;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
@@ -61,6 +70,9 @@ import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
 import org.kitchensink.erp.manufacturing.api.ProductionRunLine;
 import org.kitchensink.erp.manufacturing.api.ProductionRunPage;
+import org.kitchensink.erp.manufacturing.api.ProductionWipDispositionKind;
+import org.kitchensink.erp.manufacturing.api.ProductionWipDispositionOutcome;
+import org.kitchensink.erp.manufacturing.api.ProductionWipDispositionSnapshot;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRate;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
 import org.kitchensink.erp.manufacturing.api.WorkOrder;
@@ -132,6 +144,7 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
+    private final CatalogService catalog;
     private final WorkOrderService workOrders;
     private final WorkCenterRateService rates;
     private final ObjectProvider<ProductionIssueEvidence> evidenceProvider;
@@ -140,16 +153,18 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     /** Creates the production service with local persistence and the optional Workflow-supplied evidence port.
      * @param jdbc transaction-aware Manufacturing persistence
      * @param platform entity access and shared audit
+     * @param catalog effective SKU tracking policy
      * @param workOrders public immutable work-order snapshots
      * @param rates effective-dated work-center cost rates
      * @param evidenceProvider optional Inventory evidence port, bound by Workflow in a later slice
      * @param clock deterministic UTC timestamp source
      */
-    public JdbcWorkOrderProductionService(JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
-                                          WorkCenterRateService rates,
+    public JdbcWorkOrderProductionService(JdbcTemplate jdbc, PlatformService platform, CatalogService catalog,
+                                          WorkOrderService workOrders, WorkCenterRateService rates,
                                           ObjectProvider<ProductionIssueEvidence> evidenceProvider, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc, "jdbc");
         this.platform = Objects.requireNonNull(platform, "platform");
+        this.catalog = Objects.requireNonNull(catalog, "catalog");
         this.workOrders = Objects.requireNonNull(workOrders, "workOrders");
         this.rates = Objects.requireNonNull(rates, "rates");
         this.evidenceProvider = Objects.requireNonNull(evidenceProvider, "evidenceProvider");
@@ -265,22 +280,61 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
     public OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId,
                                            OutputReportRequest request) {
+        return recordOutputReportInternal(actor, entityId, workOrderId, request, null, List.of(), false);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
+    public OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId,
+                                           OutputReportRequest request, String expectedRequestFingerprint,
+                                           List<OutputMaterialDispositionEvidenceRef> materialDispositionEvidence) {
+        return recordOutputReportInternal(actor, entityId, workOrderId, request, expectedRequestFingerprint,
+                materialDispositionEvidence, true);
+    }
+
+    /** Records a report after resolving Inventory evidence, then locks its work order and persists one snapshot. */
+    private OutputReport recordOutputReportInternal(Actor actor, long entityId, long workOrderId,
+                                                    OutputReportRequest request, String expectedRequestFingerprint,
+                                                    List<OutputMaterialDispositionEvidenceRef> evidenceReferences,
+                                                    boolean workflowEvidenceHandoff) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         requirePositiveWorkOrderId(workOrderId);
         Objects.requireNonNull(request, "request");
         String fingerprint = outputReportFingerprintV2(entityId, workOrderId, request);
+        if (workflowEvidenceHandoff && (!fingerprint.equals(expectedRequestFingerprint)
+                || expectedRequestFingerprint == null || !expectedRequestFingerprint.matches("[0-9a-f]{64}"))) {
+            throw new IllegalArgumentException("Output-report parent fingerprint does not match the request");
+        }
+        if (workflowEvidenceHandoff) {
+            evidenceReferences = List.copyOf(Objects.requireNonNull(evidenceReferences,
+                    "materialDispositionEvidence"));
+        }
 
         OutputReport existing = findOutputReportByRequestKey(entityId, request.requestKey());
         if (existing != null) {
-            return requireMatchingOutputReportRetry(existing, entityId, workOrderId, fingerprint, request);
+            OutputReport retry = requireMatchingOutputReportRetry(existing, entityId, workOrderId, fingerprint,
+                    request);
+            if (workflowEvidenceHandoff) {
+                requireMatchingMaterialEvidenceRetry(retry, evidenceReferences);
+            }
+            return retry;
         }
 
         List<ResolvedReceipt> receipts = verifiedReceiptLinks(actor, entityId, request);
+        List<ResolvedMaterialDisposition> materialEvidence = workflowEvidenceHandoff
+                ? verifiedMaterialDispositionEvidence(actor, entityId, request, fingerprint, evidenceReferences)
+                : List.of();
         WorkOrder workOrder = lockWorkOrder(actor, entityId, workOrderId);
         existing = findOutputReportByRequestKey(entityId, request.requestKey());
         if (existing != null) {
-            return requireMatchingOutputReportRetry(existing, entityId, workOrderId, fingerprint, request);
+            OutputReport retry = requireMatchingOutputReportRetry(existing, entityId, workOrderId, fingerprint,
+                    request);
+            if (workflowEvidenceHandoff) {
+                requireMatchingMaterialEvidenceRetry(retry, evidenceReferences);
+            }
+            return retry;
         }
         if (workOrder.operations().isEmpty()) {
             throw new IllegalStateException("A work order without frozen operations cannot report production output");
@@ -289,9 +343,18 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
             throw new IllegalArgumentException("Only an in-progress work order can report production output");
         }
 
-        validateOutputReportLines(workOrder, request, receipts);
+        List<OutputTrackingEvidence> trackingEvidence = validateOutputReportLines(actor, entityId, workOrder, request,
+                receipts);
         validateInputAllocations(entityId, workOrder, request);
-        validateOperationAllocations(entityId, workOrderId, request.operationAllocationIds());
+        String currency = platform.legalEntity(actor, entityId).currency();
+        Map<Long, ProductionCostAllocation> operationAllocations = validateOperationAllocations(entityId,
+                workOrderId, request.operationAllocationIds(), currency);
+        boolean operationSharesComplete = validateOperationCostShares(request, operationAllocations,
+                workflowEvidenceHandoff);
+        List<OutputLineEvidence> outputLineEvidence = outputLineEvidence(request, materialEvidence, trackingEvidence,
+                currency, operationSharesComplete, workflowEvidenceHandoff);
+        List<OutputOperationCostShare> residualShares = request.residualWipOperationCostShares().stream()
+                .map(this::persistedCostShare).toList();
         validateCumulativeOutputQuantity(entityId, workOrder, request);
 
         int sequenceNumber = nextOutputReportSequence(entityId, workOrderId);
@@ -300,9 +363,10 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         try {
             reportId = insertOutputReport(entityId, workOrderId, sequenceNumber, request, fingerprint,
                     recordedAt, actor.id());
-            insertOutputReportLines(entityId, workOrder, reportId, request, receipts);
             insertOutputReportOperationAllocations(entityId, workOrderId, reportId,
                     request.operationAllocationIds());
+            insertOutputReportLines(entityId, workOrder, reportId, request, receipts, outputLineEvidence);
+            insertOutputReportResidualOperationShares(entityId, workOrderId, reportId, residualShares);
         } catch (DataIntegrityViolationException exception) {
             throw new IllegalArgumentException("Output report conflicts with an existing key or evidence link",
                     exception);
@@ -1154,6 +1218,42 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         throw new IllegalArgumentException("Output-report request key was already used with different content");
     }
 
+    /** Requires a Workflow retry to present the exact event/source/hash references already stored on the report. */
+    private void requireMatchingMaterialEvidenceRetry(OutputReport report,
+                                                      List<OutputMaterialDispositionEvidenceRef> references) {
+        Comparator<OutputMaterialDispositionEvidenceRef> order = Comparator
+                .comparingInt(OutputMaterialDispositionEvidenceRef::outputLineNumber)
+                .thenComparingLong(OutputMaterialDispositionEvidenceRef::issueMovementId)
+                .thenComparingInt(OutputMaterialDispositionEvidenceRef::issueLineNumber)
+                .thenComparing(OutputMaterialDispositionEvidenceRef::requestHash)
+                .thenComparingLong(OutputMaterialDispositionEvidenceRef::workflowEventId);
+        List<OutputMaterialDispositionEvidenceRef> expected = references.stream().sorted(order).toList();
+        List<OutputMaterialDispositionEvidenceRef> persisted = new ArrayList<>();
+        for (OutputReportLine line : report.lines()) {
+            for (OutputMaterialDispositionEvidence evidence : line.materialDispositionEvidence()) {
+                persisted.add(new OutputMaterialDispositionEvidenceRef(line.lineNumber(), evidence.workflowEventId(),
+                        evidence.issueMovementId(), evidence.issueLineNumber(), evidence.quantity(),
+                        evidence.requestHash()));
+            }
+        }
+        persisted.sort(order);
+        if (persisted.size() != expected.size()) {
+            throw new IllegalArgumentException("Output-report retry changes its Workflow material evidence");
+        }
+        for (int index = 0; index < persisted.size(); index++) {
+            OutputMaterialDispositionEvidenceRef saved = persisted.get(index);
+            OutputMaterialDispositionEvidenceRef requested = expected.get(index);
+            if (saved.outputLineNumber() != requested.outputLineNumber()
+                    || saved.workflowEventId() != requested.workflowEventId()
+                    || saved.issueMovementId() != requested.issueMovementId()
+                    || saved.issueLineNumber() != requested.issueLineNumber()
+                    || saved.baseQuantity().compareTo(requested.baseQuantity()) != 0
+                    || !saved.requestHash().equals(requested.requestHash())) {
+                throw new IllegalArgumentException("Output-report retry changes its Workflow material evidence");
+            }
+        }
+    }
+
     /** Resolves receipt facts through the Workflow-supplied Inventory evidence port before locking the work order. */
     private List<ResolvedReceipt> verifiedReceiptLinks(Actor actor, long entityId, OutputReportRequest request) {
         TreeSet<Long> movementIds = new TreeSet<>();
@@ -1216,13 +1316,113 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         return List.copyOf(resolved);
     }
 
-    /** Verifies the frozen finished SKU and constrains receipt links to the good quantity on their line. */
-    private void validateOutputReportLines(WorkOrder workOrder, OutputReportRequest request,
-                                           List<ResolvedReceipt> receipts) {
+    /** Reads and verifies each Workflow reference against its exact Inventory production disposition before locking. */
+    private List<ResolvedMaterialDisposition> verifiedMaterialDispositionEvidence(
+            Actor actor, long entityId, OutputReportRequest request, String parentFingerprint,
+            List<OutputMaterialDispositionEvidenceRef> evidenceReferences) {
+        List<MaterialAllocationTarget> targets = new ArrayList<>();
+        for (int lineIndex = 0; lineIndex < request.lines().size(); lineIndex++) {
+            int reportLineNumber = lineIndex + 1;
+            for (OutputReportInputAllocationRequest allocation : request.lines().get(lineIndex).inputAllocations()) {
+                targets.add(new MaterialAllocationTarget(reportLineNumber,
+                        request.lines().get(lineIndex).disposition(), allocation));
+            }
+        }
+        if (evidenceReferences.size() != targets.size()) {
+            throw new IllegalArgumentException("Workflow material evidence must match every input allocation exactly");
+        }
+        if (evidenceReferences.isEmpty()) {
+            return List.of();
+        }
+        ProductionIssueEvidence evidence = evidenceProvider.getIfAvailable();
+        if (evidence == null) {
+            throw new IllegalStateException("Inventory material-disposition evidence is unavailable");
+        }
+
+        List<OutputMaterialDispositionEvidenceRef> orderedReferences = evidenceReferences.stream()
+                .sorted(Comparator.comparingInt(OutputMaterialDispositionEvidenceRef::outputLineNumber)
+                        .thenComparingLong(OutputMaterialDispositionEvidenceRef::issueMovementId)
+                        .thenComparingInt(OutputMaterialDispositionEvidenceRef::issueLineNumber)
+                        .thenComparing(OutputMaterialDispositionEvidenceRef::requestHash)
+                        .thenComparingLong(OutputMaterialDispositionEvidenceRef::workflowEventId))
+                .toList();
+        Set<Long> workflowEventIds = new HashSet<>();
+        List<ResolvedMaterialDisposition> resolved = new ArrayList<>(orderedReferences.size());
+        for (OutputMaterialDispositionEvidenceRef reference : orderedReferences) {
+            List<MaterialAllocationTarget> matches = targets.stream()
+                    .filter(target -> target.outputLineNumber() == reference.outputLineNumber()
+                            && target.allocation().movementId() == reference.issueMovementId()
+                            && target.allocation().movementLineNumber() == reference.issueLineNumber()
+                            && target.allocation().quantity().compareTo(reference.baseQuantity()) == 0)
+                    .filter(target -> outputMaterialDispositionHash(parentFingerprint, target.outputLineNumber(),
+                            target.disposition(), target.allocation()).equals(reference.requestHash()))
+                    .toList();
+            if (matches.size() != 1 || !workflowEventIds.add(reference.workflowEventId())) {
+                throw new IllegalArgumentException("Workflow material evidence does not match an input allocation");
+            }
+            MaterialAllocationTarget target = matches.getFirst();
+            targets.remove(target);
+            String expectedHash = reference.requestHash();
+            Optional<ProductionWipDispositionSnapshot> inventoryEvent = Objects.requireNonNull(
+                    evidence.wipDispositionEvent(actor, entityId, reference.workflowEventId(),
+                            reference.issueMovementId(), reference.issueLineNumber()), "Inventory evidence result");
+            if (inventoryEvent.isEmpty()) {
+                resolved.add(new ResolvedMaterialDisposition(reference.outputLineNumber(),
+                        new OutputMaterialDispositionEvidence(reference.workflowEventId(), reference.issueMovementId(),
+                                reference.issueLineNumber(), Optional.empty(), reference.baseQuantity(),
+                                reference.requestHash(), Optional.empty())));
+                continue;
+            }
+            ProductionWipDispositionSnapshot event = inventoryEvent.get();
+            if (event.entityId() != entityId || event.workflowEventId() != reference.workflowEventId()
+                    || event.issueMovementId() != reference.issueMovementId()
+                    || event.issueLineNumber() != reference.issueLineNumber()
+                    || event.kind() != ProductionWipDispositionKind.PRODUCTION
+                    || event.outcome() != ProductionWipDispositionOutcome.ALLOCATED || event.movementId() != null
+                    || event.quantity().compareTo(reference.baseQuantity()) != 0
+                    || !event.requestHash().equals(expectedHash)) {
+                throw new IllegalStateException("Inventory material-disposition event does not match Workflow evidence");
+            }
+            OutputMaterialDispositionEvidence persisted = new OutputMaterialDispositionEvidence(
+                    event.workflowEventId(), event.issueMovementId(), event.issueLineNumber(),
+                    Optional.of(event.sequence()), event.quantity(), event.requestHash(),
+                    Optional.of(event.allocatedSourceCost()));
+            resolved.add(new ResolvedMaterialDisposition(reference.outputLineNumber(), persisted));
+        }
+        if (!targets.isEmpty()) {
+            throw new IllegalArgumentException("Workflow material evidence omits an input allocation");
+        }
+        return List.copyOf(resolved);
+    }
+
+    /** Hashes one fixed ASCII per-allocation preimage bound to the complete canonical report request. */
+    private String outputMaterialDispositionHash(String parentFingerprint, int outputLineNumber,
+                                                 OutputDisposition disposition,
+                                                 OutputReportInputAllocationRequest allocation) {
+        StringBuilder content = new StringBuilder();
+        appendFingerprintRecord(content, "schemaVersion", "1");
+        appendFingerprintRecord(content, "reportRequestFingerprint", parentFingerprint);
+        appendFingerprintRecord(content, "outputLineNumber", Integer.toString(outputLineNumber));
+        appendFingerprintRecord(content, "disposition", disposition.name());
+        appendFingerprintRecord(content, "productionRunId", Long.toString(allocation.productionRunId()));
+        appendFingerprintRecord(content, "productionRunLineNumber",
+                Integer.toString(allocation.productionRunLineNumber()));
+        appendFingerprintRecord(content, "issueMovementId", Long.toString(allocation.movementId()));
+        appendFingerprintRecord(content, "issueLineNumber", Integer.toString(allocation.movementLineNumber()));
+        appendFingerprintRecord(content, "baseQuantity", canonicalQuantity(allocation.quantity()));
+        return sha256Fingerprint(content.toString());
+    }
+
+    /** Verifies frozen SKU identity and returns the effective Catalog policy with each pre-receipt identity. */
+    private List<OutputTrackingEvidence> validateOutputReportLines(Actor actor, long entityId, WorkOrder workOrder,
+                                                                    OutputReportRequest request,
+                                                                    List<ResolvedReceipt> receipts) {
         Map<Integer, BigDecimal> receivedByLine = new HashMap<>();
         for (ResolvedReceipt receipt : receipts) {
             receivedByLine.merge(receipt.reportLineNumber(), receipt.link().quantity(), BigDecimal::add);
         }
+        Set<String> reportSerialCodes = new HashSet<>();
+        List<OutputTrackingEvidence> trackingEvidence = new ArrayList<>(request.lines().size());
         for (int index = 0; index < request.lines().size(); index++) {
             OutputReportLineRequest line = request.lines().get(index);
             if (line.skuId() != workOrder.skuId() || !line.unitCode().equals(workOrder.unitCode())) {
@@ -1231,6 +1431,56 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
             BigDecimal received = receivedByLine.getOrDefault(index + 1, BigDecimal.ZERO);
             if (received.compareTo(line.quantity()) > 0) {
                 throw new IllegalArgumentException("Linked receipt quantity exceeds reported good output");
+            }
+            CatalogSku sku = catalog.sku(actor, entityId, line.skuId());
+            OutputTrackingIdentityRequest identity = line.producedIdentity();
+            OutputTrackingEvidence tracking = new OutputTrackingEvidence(sku.trackingPolicy(), identity.lotCode(),
+                    identity.expiryDate(), identity.serialCodes());
+            if (sku.trackingPolicy() == TrackingPolicy.SERIAL) {
+                int serialCount;
+                try {
+                    serialCount = line.quantity().intValueExact();
+                } catch (ArithmeticException exception) {
+                    throw new IllegalArgumentException("Serial-tracked output quantity must be a whole number", exception);
+                }
+                if (tracking.serialCodes().size() != serialCount) {
+                    throw new IllegalArgumentException("Every serial-tracked output unit requires one serial identity");
+                }
+                for (String serialCode : tracking.serialCodes()) {
+                    if (!reportSerialCodes.add(serialCode)) {
+                        throw new IllegalArgumentException("A produced serial identity can appear only once per report");
+                    }
+                }
+            }
+            validateReceiptTracking(index + 1, tracking, receipts);
+            trackingEvidence.add(tracking);
+        }
+        return List.copyOf(trackingEvidence);
+    }
+
+    /** Prevents already-posted receipt links from contradicting the captured produced identity. */
+    private void validateReceiptTracking(int reportLineNumber, OutputTrackingEvidence tracking,
+                                         List<ResolvedReceipt> receipts) {
+        Set<String> expectedSerials = new HashSet<>(tracking.serialCodes());
+        Set<String> linkedSerials = new HashSet<>();
+        for (ResolvedReceipt receipt : receipts) {
+            if (receipt.reportLineNumber() != reportLineNumber) {
+                continue;
+            }
+            OutputReportReceiptLink link = receipt.link();
+            if (tracking.policy() == TrackingPolicy.BULK
+                    && (!"@BULK".equals(link.batchCode()) || link.serialCode() != null)) {
+                throw new IllegalArgumentException("Bulk receipt identity does not match the output SKU policy");
+            }
+            if (tracking.policy() == TrackingPolicy.LOT
+                    && (!tracking.lotCode().orElseThrow().equals(link.batchCode()) || link.serialCode() != null)) {
+                throw new IllegalArgumentException("Lot receipt identity does not match the produced output lot");
+            }
+            if (tracking.policy() == TrackingPolicy.SERIAL
+                    && (link.serialCode() == null || !expectedSerials.contains(link.serialCode())
+                    || !link.serialCode().equals(link.batchCode())
+                    || !linkedSerials.add(link.serialCode()) || link.quantity().compareTo(BigDecimal.ONE) != 0)) {
+                throw new IllegalArgumentException("Serial receipt identity does not match the produced output serials");
             }
         }
     }
@@ -1284,11 +1534,15 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         return matches.getFirst();
     }
 
-    /** Requires distinct, active operation allocations that no earlier report has referenced. */
-    private void validateOperationAllocations(long entityId, long workOrderId, List<Long> allocationIds) {
+    /** Requires distinct, active, same-currency operation allocations not referenced by an earlier report. */
+    private Map<Long, ProductionCostAllocation> validateOperationAllocations(long entityId, long workOrderId,
+                                                                             List<Long> allocationIds,
+                                                                             String functionalCurrency) {
+        Map<Long, ProductionCostAllocation> allocations = new HashMap<>();
         for (long allocationId : allocationIds) {
             ProductionCostAllocation allocation = loadAllocation(entityId, workOrderId, allocationId);
-            if (allocation.reversed() || allocation.workflowReference().isPresent()) {
+            if (allocation.reversed() || allocation.workflowReference().isPresent()
+                    || !allocation.currency().equals(functionalCurrency)) {
                 throw new IllegalArgumentException("Output report must reference active, unconsumed operation costs");
             }
             Integer count = jdbc.queryForObject("SELECT COUNT(*) FROM"
@@ -1298,7 +1552,85 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
             if (count != null && count > 0) {
                 throw new IllegalArgumentException("Operation allocation is already linked to an output report");
             }
+            allocations.put(allocationId, allocation);
         }
+        return Map.copyOf(allocations);
+    }
+
+    /** Conserves every referenced operation allocation across output lines and residual WIP exactly. */
+    private boolean validateOperationCostShares(OutputReportRequest request,
+                                                Map<Long, ProductionCostAllocation> allocations,
+                                                boolean workflowEvidenceHandoff) {
+        boolean hasShares = !request.residualWipOperationCostShares().isEmpty()
+                || request.lines().stream().anyMatch(line -> !line.operationCostShares().isEmpty());
+        if (!hasShares && !workflowEvidenceHandoff) {
+            return request.operationAllocationIds().isEmpty();
+        }
+        Map<Long, BigDecimal> amountsByAllocation = new HashMap<>();
+        Set<Long> referencedIds = new HashSet<>();
+        for (OutputReportLineRequest line : request.lines()) {
+            for (OutputOperationCostShareRequest share : line.operationCostShares()) {
+                referencedIds.add(share.allocationId());
+                amountsByAllocation.merge(share.allocationId(), share.amount(), BigDecimal::add);
+            }
+        }
+        for (OutputOperationCostShareRequest share : request.residualWipOperationCostShares()) {
+            referencedIds.add(share.allocationId());
+            amountsByAllocation.merge(share.allocationId(), share.amount(), BigDecimal::add);
+        }
+        if (!referencedIds.equals(new HashSet<>(request.operationAllocationIds()))) {
+            throw new IllegalArgumentException("Operation-allocation IDs must exactly match all cost-share references");
+        }
+        for (long allocationId : request.operationAllocationIds()) {
+            ProductionCostAllocation allocation = allocations.get(allocationId);
+            BigDecimal allocated = amountsByAllocation.get(allocationId);
+            if (allocation == null || allocated == null || allocated.compareTo(allocation.amount()) != 0) {
+                throw new IllegalArgumentException("Operation-cost shares must conserve the authoritative allocation");
+            }
+        }
+        return true;
+    }
+
+    /** Builds immutable per-line values from only verified source costs and validated operation shares. */
+    private List<OutputLineEvidence> outputLineEvidence(OutputReportRequest request,
+                                                        List<ResolvedMaterialDisposition> materialEvidence,
+                                                        List<OutputTrackingEvidence> trackingEvidence,
+                                                        String functionalCurrency, boolean operationSharesComplete,
+                                                        boolean workflowEvidenceHandoff) {
+        List<OutputLineEvidence> results = new ArrayList<>(request.lines().size());
+        for (int lineIndex = 0; lineIndex < request.lines().size(); lineIndex++) {
+            OutputReportLineRequest line = request.lines().get(lineIndex);
+            int reportLineNumber = lineIndex + 1;
+            List<OutputMaterialDispositionEvidence> lineMaterialEvidence = materialEvidence.stream()
+                    .filter(evidence -> evidence.reportLineNumber() == reportLineNumber)
+                    .map(ResolvedMaterialDisposition::evidence).toList();
+            boolean materialEvidenceComplete = line.inputAllocations().isEmpty()
+                    || workflowEvidenceHandoff && lineMaterialEvidence.size() == line.inputAllocations().size();
+            boolean materialCostComplete = lineMaterialEvidence.stream()
+                    .allMatch(evidence -> evidence.allocatedSourceCost().isPresent());
+            boolean available = line.disposition() == OutputDisposition.GOOD && materialEvidenceComplete
+                    && materialCostComplete && operationSharesComplete;
+            BigDecimal acceptedAmount = lineMaterialEvidence.stream()
+                    .flatMap(evidence -> evidence.allocatedSourceCost().stream())
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            List<OutputOperationCostShare> operationShares = line.operationCostShares().stream()
+                    .map(this::persistedCostShare).toList();
+            for (OutputOperationCostShare share : operationShares) {
+                acceptedAmount = acceptedAmount.add(share.amount());
+            }
+            Optional<AcceptedOutputValue> acceptedValue = available
+                    ? Optional.of(new AcceptedOutputValue(functionalCurrency, acceptedAmount.setScale(2)))
+                    : Optional.empty();
+            results.add(new OutputLineEvidence(available ? OutputValueAvailability.AVAILABLE
+                    : OutputValueAvailability.UNAVAILABLE, acceptedValue, trackingEvidence.get(lineIndex),
+                    lineMaterialEvidence, operationShares));
+        }
+        return List.copyOf(results);
+    }
+
+    /** Converts a validated exact-cent request share to its canonical two-decimal persisted value. */
+    private OutputOperationCostShare persistedCostShare(OutputOperationCostShareRequest share) {
+        return new OutputOperationCostShare(share.allocationId(), share.amount().setScale(2));
     }
 
     /** Counts good, scrap, and rework once against the planned output quantity. */
@@ -1351,17 +1683,27 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         return generatedId.longValue();
     }
 
-    /** Persists report lines, exact input links, and only Inventory-provided receipt costs. */
+    /** Persists report lines and immutable source, value, tracking and optional receipt evidence. */
     private void insertOutputReportLines(long entityId, WorkOrder workOrder, long reportId,
-                                         OutputReportRequest request, List<ResolvedReceipt> receipts) {
+                                         OutputReportRequest request, List<ResolvedReceipt> receipts,
+                                         List<OutputLineEvidence> outputLineEvidence) {
         for (int index = 0; index < request.lines().size(); index++) {
             int reportLineNumber = index + 1;
             OutputReportLineRequest line = request.lines().get(index);
+            OutputLineEvidence lineEvidence = outputLineEvidence.get(index);
+            OutputTrackingEvidence tracking = lineEvidence.trackingEvidence();
+            AcceptedOutputValue acceptedValue = lineEvidence.acceptedValue().orElse(null);
             jdbc.update("INSERT INTO manufacturing_output_report_line"
                             + " (entity_id, work_order_id, output_report_id, line_number, sku_id, sku_code, unit_code,"
-                            + " quantity, disposition) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                            + " quantity, disposition, value_availability, accepted_value_currency,"
+                            + " accepted_value_amount, tracking_policy, tracking_lot_code, tracking_expiry_date)"
+                            + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     entityId, workOrder.id(), reportId, reportLineNumber, workOrder.skuId(), workOrder.skuCode(),
-                    workOrder.unitCode(), line.quantity().toPlainString(), line.disposition().name());
+                    workOrder.unitCode(), line.quantity().toPlainString(), line.disposition().name(),
+                    lineEvidence.valueAvailability().name(), acceptedValue == null ? null
+                            : acceptedValue.functionalCurrency(), acceptedValue == null ? null
+                            : acceptedValue.amount().toPlainString(), tracking.policy().name(),
+                    tracking.lotCode().orElse(null), tracking.expiryDate().map(Date::valueOf).orElse(null));
             for (int allocationIndex = 0; allocationIndex < line.inputAllocations().size(); allocationIndex++) {
                 OutputReportInputAllocationRequest allocation = line.inputAllocations().get(allocationIndex);
                 jdbc.update("INSERT INTO manufacturing_output_report_input_allocation"
@@ -1371,6 +1713,35 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                         entityId, workOrder.id(), reportId, reportLineNumber, allocationIndex + 1,
                         allocation.productionRunId(), allocation.productionRunLineNumber(), allocation.movementId(),
                         allocation.movementLineNumber(), allocation.quantity().toPlainString());
+            }
+            for (int evidenceIndex = 0; evidenceIndex < lineEvidence.materialDispositionEvidence().size();
+                 evidenceIndex++) {
+                OutputMaterialDispositionEvidence evidence = lineEvidence.materialDispositionEvidence()
+                        .get(evidenceIndex);
+                jdbc.update("INSERT INTO manufacturing_output_report_material_evidence"
+                                + " (entity_id, work_order_id, output_report_id, report_line_number, evidence_number,"
+                                + " workflow_event_id, issue_movement_id, issue_line_number, inventory_sequence,"
+                                + " quantity, request_hash, allocated_source_cost)"
+                                + " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        entityId, workOrder.id(), reportId, reportLineNumber, evidenceIndex + 1,
+                        evidence.workflowEventId(), evidence.issueMovementId(), evidence.issueLineNumber(),
+                        evidence.inventorySequence().orElse(null), evidence.quantity().toPlainString(),
+                        evidence.requestHash(),
+                        evidence.allocatedSourceCost().map(BigDecimal::toPlainString).orElse(null));
+            }
+            for (OutputOperationCostShare share : lineEvidence.operationCostShares()) {
+                jdbc.update("INSERT INTO manufacturing_output_report_operation_cost_share"
+                                + " (entity_id, work_order_id, output_report_id, report_line_number,"
+                                + " operation_allocation_id, amount) VALUES (?, ?, ?, ?, ?, ?)",
+                        entityId, workOrder.id(), reportId, reportLineNumber, share.allocationId(),
+                        share.amount().toPlainString());
+            }
+            for (int serialIndex = 0; serialIndex < tracking.serialCodes().size(); serialIndex++) {
+                jdbc.update("INSERT INTO manufacturing_output_report_serial_identity"
+                                + " (entity_id, work_order_id, output_report_id, report_line_number, serial_number,"
+                                + " sku_id, serial_code) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        entityId, workOrder.id(), reportId, reportLineNumber, serialIndex + 1,
+                        workOrder.skuId(), tracking.serialCodes().get(serialIndex));
             }
         }
         for (ResolvedReceipt receipt : receipts) {
@@ -1395,6 +1766,17 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
             jdbc.update("INSERT INTO manufacturing_output_report_operation_allocation"
                             + " (entity_id, work_order_id, output_report_id, operation_allocation_id)"
                             + " VALUES (?, ?, ?, ?)", entityId, workOrderId, reportId, allocationId);
+        }
+    }
+
+    /** Persists exact operation-cost amounts that remain in residual WIP after this output report. */
+    private void insertOutputReportResidualOperationShares(long entityId, long workOrderId, long reportId,
+                                                           List<OutputOperationCostShare> residualShares) {
+        for (OutputOperationCostShare share : residualShares) {
+            jdbc.update("INSERT INTO manufacturing_output_report_residual_operation_cost_share"
+                            + " (entity_id, work_order_id, output_report_id, operation_allocation_id, amount)"
+                            + " VALUES (?, ?, ?, ?, ?)",
+                    entityId, workOrderId, reportId, share.allocationId(), share.amount().toPlainString());
         }
     }
 
@@ -1479,7 +1861,9 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                         + " WHERE entity_id = ? AND output_report_id = ? ORDER BY operation_allocation_id",
                 (rs, row) -> rs.getLong("operation_allocation_id"), entityId, reportId);
         List<OutputReportLine> lines = jdbc.query("SELECT line_number, sku_id, sku_code, unit_code, quantity,"
-                        + " disposition FROM manufacturing_output_report_line WHERE entity_id = ?"
+                        + " disposition, value_availability, accepted_value_currency, accepted_value_amount,"
+                        + " tracking_policy, tracking_lot_code, tracking_expiry_date"
+                        + " FROM manufacturing_output_report_line WHERE entity_id = ?"
                         + " AND output_report_id = ? ORDER BY line_number",
                 (rs, row) -> {
                     int lineNumber = rs.getInt("line_number");
@@ -1510,13 +1894,79 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                                     receiptRs.getLong("destination_bin_id"),
                                     receiptRs.getString("destination_bin_code"), receiptRs.getString("batch_code"),
                                     receiptRs.getString("serial_code")), entityId, reportId, lineNumber);
+                    List<OutputMaterialDispositionEvidence> materialEvidence = jdbc.query(
+                            "SELECT workflow_event_id, issue_movement_id, issue_line_number, inventory_sequence,"
+                                    + " quantity, request_hash,"
+                                    + " allocated_source_cost FROM manufacturing_output_report_material_evidence"
+                                    + " WHERE entity_id = ? AND output_report_id = ? AND report_line_number = ?"
+                                    + " ORDER BY evidence_number",
+                            (evidenceRs, evidenceRow) -> new OutputMaterialDispositionEvidence(
+                                    evidenceRs.getLong("workflow_event_id"),
+                                    evidenceRs.getLong("issue_movement_id"), evidenceRs.getInt("issue_line_number"),
+                                    Optional.ofNullable(evidenceRs.getObject("inventory_sequence", Integer.class)),
+                                    new BigDecimal(evidenceRs.getString("quantity")),
+                                    evidenceRs.getString("request_hash"),
+                                    Optional.ofNullable(evidenceRs.getString("allocated_source_cost"))
+                                            .map(BigDecimal::new)),
+                            entityId, reportId, lineNumber);
+                    List<OutputOperationCostShare> operationShares = jdbc.query(
+                            "SELECT operation_allocation_id, amount"
+                                    + " FROM manufacturing_output_report_operation_cost_share"
+                                    + " WHERE entity_id = ? AND output_report_id = ? AND report_line_number = ?"
+                                    + " ORDER BY operation_allocation_id",
+                            (shareRs, shareRow) -> new OutputOperationCostShare(
+                                    shareRs.getLong("operation_allocation_id"),
+                                    new BigDecimal(shareRs.getString("amount"))), entityId, reportId, lineNumber);
+                    List<String> serialCodes = jdbc.query("SELECT serial_code"
+                                    + " FROM manufacturing_output_report_serial_identity"
+                                    + " WHERE entity_id = ? AND output_report_id = ? AND report_line_number = ?"
+                                    + " ORDER BY serial_number",
+                            (serialRs, serialRow) -> serialRs.getString("serial_code"), entityId, reportId, lineNumber);
+                    OutputValueAvailability valueAvailability;
+                    try {
+                        valueAvailability = OutputValueAvailability.valueOf(rs.getString("value_availability"));
+                    } catch (IllegalArgumentException exception) {
+                        throw new IllegalStateException("Persisted output value availability is invalid", exception);
+                    }
+                    String acceptedCurrency = rs.getString("accepted_value_currency");
+                    String acceptedAmount = rs.getString("accepted_value_amount");
+                    Optional<AcceptedOutputValue> acceptedValue = valueAvailability == OutputValueAvailability.AVAILABLE
+                            ? Optional.of(new AcceptedOutputValue(acceptedCurrency, new BigDecimal(acceptedAmount)))
+                            : Optional.empty();
+                    Optional<OutputTrackingEvidence> tracking = loadOutputTrackingEvidence(
+                            rs.getString("tracking_policy"), rs.getString("tracking_lot_code"),
+                            rs.getDate("tracking_expiry_date"), serialCodes);
                     return new OutputReportLine(lineNumber, rs.getLong("sku_id"), rs.getString("sku_code"),
                             rs.getString("unit_code"), new BigDecimal(rs.getString("quantity")),
-                            OutputDisposition.valueOf(rs.getString("disposition")), inputAllocations, receiptLinks);
+                            OutputDisposition.valueOf(rs.getString("disposition")), inputAllocations, receiptLinks,
+                            valueAvailability, acceptedValue, tracking, materialEvidence, operationShares);
                 }, entityId, reportId);
+        List<OutputOperationCostShare> residualShares = jdbc.query("SELECT operation_allocation_id, amount"
+                        + " FROM manufacturing_output_report_residual_operation_cost_share"
+                        + " WHERE entity_id = ? AND output_report_id = ? ORDER BY operation_allocation_id",
+                (shareRs, shareRow) -> new OutputOperationCostShare(shareRs.getLong("operation_allocation_id"),
+                        new BigDecimal(shareRs.getString("amount"))), entityId, reportId);
         return new OutputReport(header.id(), header.entityId(), header.workOrderId(), header.sequenceNumber(),
                 header.requestKey(), header.requestFingerprint(), header.businessDate(), header.recordedAt(),
-                header.recordedBy(), operationAllocationIds, lines);
+                header.recordedBy(), operationAllocationIds, lines, residualShares);
+    }
+
+    /** Rehydrates a saved policy-specific identity, leaving only pre-migration rows without tracking evidence. */
+    private Optional<OutputTrackingEvidence> loadOutputTrackingEvidence(String policyName, String lotCode,
+                                                                       Date expiryDate, List<String> serialCodes) {
+        if (policyName == null) {
+            if (lotCode != null || expiryDate != null || !serialCodes.isEmpty()) {
+                throw new IllegalStateException("Legacy output line contains partial tracking evidence");
+            }
+            return Optional.empty();
+        }
+        try {
+            TrackingPolicy policy = TrackingPolicy.valueOf(policyName);
+            return Optional.of(new OutputTrackingEvidence(policy, Optional.ofNullable(lotCode),
+                    Optional.ofNullable(expiryDate).map(Date::toLocalDate), serialCodes));
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("Persisted output tracking evidence is invalid", exception);
+        }
     }
 
     /** Hashes the complete canonical v2 request payload without idempotency or generated values. */
@@ -1808,4 +2258,27 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
 
     /** Verified receipt snapshot associated with one one-based output-report line. */
     private record ResolvedReceipt(int reportLineNumber, OutputReportReceiptLink link) {}
+
+    /** Request allocation and disposition bound to one Workflow material-evidence reference. */
+    private record MaterialAllocationTarget(int outputLineNumber, OutputDisposition disposition,
+                                            OutputReportInputAllocationRequest allocation) {}
+
+    /** Verified Inventory source-cost evidence associated with one report line. */
+    private record ResolvedMaterialDisposition(int reportLineNumber,
+                                               OutputMaterialDispositionEvidence evidence) {}
+
+    /** Complete immutable evidence prepared for one output line before database insertion. */
+    private record OutputLineEvidence(OutputValueAvailability valueAvailability,
+                                      Optional<AcceptedOutputValue> acceptedValue,
+                                      OutputTrackingEvidence trackingEvidence,
+                                      List<OutputMaterialDispositionEvidence> materialDispositionEvidence,
+                                      List<OutputOperationCostShare> operationCostShares) {
+        private OutputLineEvidence {
+            Objects.requireNonNull(valueAvailability, "valueAvailability");
+            Objects.requireNonNull(acceptedValue, "acceptedValue");
+            Objects.requireNonNull(trackingEvidence, "trackingEvidence");
+            materialDispositionEvidence = List.copyOf(materialDispositionEvidence);
+            operationCostShares = List.copyOf(operationCostShares);
+        }
+    }
 }

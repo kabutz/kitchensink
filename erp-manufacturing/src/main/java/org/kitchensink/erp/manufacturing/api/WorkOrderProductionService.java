@@ -64,6 +64,20 @@ public interface WorkOrderProductionService {
      */
     OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId, OutputReportRequest request);
 
+    /** Records a Workflow-authorized report after verifying its Inventory material-disposition evidence.
+     * The expected fingerprint and evidence references are separate from caller-controlled request data.
+     * @param actor administrator authorized for the entity
+     * @param entityId owning legal entity
+     * @param workOrderId positive work-order identifier
+     * @param request complete output-report request
+     * @param expectedRequestFingerprint v2 parent fingerprint computed by this service before Inventory effects
+     * @param materialDispositionEvidence exact Workflow-generated references for every input allocation
+     * @return the immutable saved report, including verified value and tracking evidence
+     */
+    OutputReport recordOutputReport(Actor actor, long entityId, long workOrderId, OutputReportRequest request,
+                                    String expectedRequestFingerprint,
+                                    List<OutputMaterialDispositionEvidenceRef> materialDispositionEvidence);
+
     /** Reads one persisted entity-owned output report and its immutable genealogy links.
      * @param actor persona with access to the entity
      * @param entityId owning legal entity

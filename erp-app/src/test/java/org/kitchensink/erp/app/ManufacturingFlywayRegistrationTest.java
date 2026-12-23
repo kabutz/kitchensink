@@ -34,7 +34,8 @@ class ManufacturingFlywayRegistrationTest {
     private static final String MANUFACTURING_LOCATION =
             "classpath:META-INF/kitchensink/manufacturing/db/migration";
     private static final Set<String> MANUFACTURING_VERSIONS = Set.of(
-            "14001", "14002", "14003", "14004", "14005", "14006", "14007", "14008", "14009", "14010");
+            "14001", "14002", "14003", "14004", "14005", "14006", "14007", "14008", "14009", "14010",
+            "14011", "14012");
 
     @TempDir
     Path temporary;

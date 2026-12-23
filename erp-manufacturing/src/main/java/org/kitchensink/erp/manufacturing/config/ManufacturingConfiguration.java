@@ -129,11 +129,12 @@ public class ManufacturingConfiguration {
      */
     @Bean
     public WorkOrderProductionService workOrderProductionService(JdbcTemplate jdbc, PlatformService platform,
+                                                                 CatalogService catalog,
                                                                  WorkOrderService workOrders,
                                                                  WorkCenterRateService rates,
                                                                  ObjectProvider<ProductionIssueEvidence> evidence,
                                                                  @Qualifier("manufacturingClock") Clock clock) {
-        return new JdbcWorkOrderProductionService(jdbc, platform, workOrders, rates, evidence, clock);
+        return new JdbcWorkOrderProductionService(jdbc, platform, catalog, workOrders, rates, evidence, clock);
     }
 
     /**
