@@ -19,6 +19,7 @@ import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.web.ReportingController;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
@@ -41,6 +42,7 @@ public class ReportingAutoConfiguration {
      * @param manufacturing Manufacturing output-yield source snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
+     * @param receivables posted Sales document and Accounting reversal evidence
      * @param serviceTickets Service-owned aggregate SLA source
      * @param procurement current pipeline and receipt-source evidence
      * @param payables posted PO invoice and credit aggregates
@@ -51,10 +53,11 @@ public class ReportingAutoConfiguration {
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
             RiskService risk, ProjectsService projects, WorkforceService workforce,
             WorkOrderProductionService manufacturing,
-            QuotationService quotations, SalesService sales, ServiceTicketService serviceTickets,
+            QuotationService quotations, SalesService sales, ReceivablesService receivables,
+            ServiceTicketService serviceTickets,
             ProcurementService procurement, PayablesService payables, @Qualifier("reportingClock") Clock clock) {
         return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, serviceTickets,
-                quotations, sales, procurement, payables, clock);
+                quotations, sales, receivables, procurement, payables, clock);
     }
 
     /** Supplies a UTC clock for quote-report snapshot generation.

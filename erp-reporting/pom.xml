@@ -19,6 +19,7 @@
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-projects</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-quotations</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-sales</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-receivables</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-workforce</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-service</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-manufacturing</artifactId><version>${project.version}</version></dependency>

@@ -30,6 +30,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReportRow;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReportStatus;
 import org.kitchensink.erp.risk.api.RiskService;
@@ -59,7 +60,7 @@ class ReportingManufacturingYieldTest {
         reporting = new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), manufacturing,
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class),
-                mock(ProcurementService.class), mock(PayablesService.class),
+                mock(ReceivablesService.class), mock(ProcurementService.class), mock(PayablesService.class),
                 Clock.fixed(GENERATED_AT, ZoneOffset.UTC));
     }
 

@@ -46,6 +46,7 @@ import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
@@ -435,7 +436,7 @@ class ReportingProcurementSpendTest {
         return new ReportingServiceImpl(testPlatform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(ServiceTicketService.class),
-                mock(QuotationService.class), mock(SalesService.class), testProcurement,
+                mock(QuotationService.class), mock(SalesService.class), mock(ReceivablesService.class), testProcurement,
                 testPayables, Clock.fixed(Instant.parse("2032-01-01T00:00:00Z"), java.time.ZoneOffset.UTC));
     }
 

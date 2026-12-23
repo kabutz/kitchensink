@@ -195,17 +195,20 @@ public interface ReportingService {
             LocalDate fromDate, LocalDate toDate, int page);
 
     /**
-     * Reports first-submission order intake and separately dated amendment/cancellation changes. Each Sales source
-     * read is token-bound independently; pass the returned generation instant and both tokens in the next request
-     * to keep report pages on those same source snapshots. Currency totals cover the whole cohort, while groups are
+     * Reports operational first-submission order intake separately from primary financial posted Sales net. The
+     * invoice basis includes posted Sales invoices and linked posted credits/debits on their own document dates,
+     * plus signed linked Accounting reversal effects on reversal dates. An incomplete Receivables evidence page or
+     * missing immutable Sales origin is reported as unavailable, never as partial totals. Each Sales source read is
+     * token-bound independently; pass the returned generation instant and both tokens in the next request to keep
+     * order-intake pages on those same source snapshots. Currency totals cover each whole cohort, while groups are
      * independently paged and remain separated by channel, customer, product, and source currency.
      *
      * @param actor administrator requesting the entity report
      * @param entityId accessible legal entity
      * @param request inclusive entity-local date range, page bounds, and optional Sales snapshot continuation
-     * @return report metadata and an extensible typed order-intake section
+     * @return report metadata and typed order-intake and posted-invoice sections
      * @throws IllegalArgumentException if the dates, page, continuation, or bounded source cohort is invalid
-     * @throws IllegalStateException if Platform or Sales returns missing or inconsistent source evidence
+     * @throws IllegalStateException if Platform, Sales, or Receivables returns missing or inconsistent source evidence
      * @throws SecurityException if the actor is not an administrator or cannot access the entity
      */
     SalesChannelCustomerProductReport salesChannelCustomerProductReport(Actor actor, long entityId,
