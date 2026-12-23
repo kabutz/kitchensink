@@ -146,6 +146,21 @@ class DemoDataServiceTest {
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
         assertEquals(run.receivablePayments() + run.subscriptionPayments(),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
+        assertEquals(run.salesReturns(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM sales_return_authorization", Integer.class));
+        assertEquals(run.fulfillmentReturns(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_return_receipt", Integer.class));
+        assertEquals(run.customerReturnDispositions(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM workflow_customer_return_posting", Integer.class));
+        assertEquals(run.receivableCredits(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_credit_note", Integer.class));
+        assertEquals(run.receivableRefunds(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_allocated_payment_refund", Integer.class));
+        assertEquals(run.receivableRefunds(),
+                jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_refund", Integer.class));
+        assertTrue(run.salesReturns() > run.customerReturnDispositions());
+        assertEquals(run.customerReturnDispositions(), run.receivableCredits());
+        assertEquals(run.receivableCredits(), run.receivableRefunds());
         assertEquals(DemoDataTestAssertions.activePaymentAllocationCount(ADMIN, platform, receivables),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
         assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
