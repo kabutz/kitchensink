@@ -15,14 +15,33 @@ import java.util.List;
  * @param subscriptionInvoices posted subscription invoices created through Workflow
  * @param subscriptionPayments allocated Receivables payments for subscription invoices
  * @param fixedAssets registered and capitalized fixed assets created by the recipe
+ * @param salesReturns approved Sales return authorizations
+ * @param fulfillmentReturns received Fulfillment return receipts
+ * @param customerReturnDispositions posted Workflow customer-return dispositions
+ * @param receivableCredits posted Receivables credit notes
+ * @param receivableRefunds posted allocated-payment refunds
  */
 public record DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                       int entities, int skus, int customers, int suppliers, int warehouses,
                       int storeLocations, int movements, int purchaseOrders, int salesOrders,
                       int receivableInvoices, int receivablePayments, int payableInvoices,
                       int payablePayments, int subscriptions, int subscriptionInvoices, int subscriptionPayments,
-                      int fixedAssets,
+                      int fixedAssets, int salesReturns, int fulfillmentReturns, int customerReturnDispositions,
+                      int receivableCredits, int receivableRefunds,
                       List<DemoScenario> scenarios) {
+    /** Retains the manifest constructor before customer-return counts were added. */
+    public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
+                   int entities, int skus, int customers, int suppliers, int warehouses,
+                   int storeLocations, int movements, int purchaseOrders, int salesOrders,
+                   int receivableInvoices, int receivablePayments, int payableInvoices,
+                   int payablePayments, int subscriptions, int subscriptionInvoices, int subscriptionPayments,
+                   int fixedAssets, List<DemoScenario> scenarios) {
+        this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
+                storeLocations, movements, purchaseOrders, salesOrders, receivableInvoices, receivablePayments,
+                payableInvoices, payablePayments, subscriptions, subscriptionInvoices, subscriptionPayments,
+                fixedAssets, 0, 0, 0, 0, 0, scenarios);
+    }
+
     /** Retains the manifest constructor before subscription counts were added. */
     public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                    int entities, int skus, int customers, int suppliers, int warehouses,
@@ -31,7 +50,7 @@ public record DemoRun(String version, DemoProfile profile, LocalDate referenceDa
                    int payablePayments, int fixedAssets, List<DemoScenario> scenarios) {
         this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
                 storeLocations, movements, purchaseOrders, salesOrders, receivableInvoices, receivablePayments,
-                payableInvoices, payablePayments, 0, 0, 0, fixedAssets, scenarios);
+                payableInvoices, payablePayments, 0, 0, 0, fixedAssets, 0, 0, 0, 0, 0, scenarios);
     }
 
     /** Retains the manifest constructor before fixed-asset counts were added. */
@@ -42,7 +61,7 @@ public record DemoRun(String version, DemoProfile profile, LocalDate referenceDa
                    int payablePayments, List<DemoScenario> scenarios) {
         this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
                 storeLocations, movements, purchaseOrders, salesOrders, receivableInvoices, receivablePayments,
-                payableInvoices, payablePayments, 0, 0, 0, 0, scenarios);
+                payableInvoices, payablePayments, 0, 0, 0, 0, 0, 0, 0, 0, 0, scenarios);
     }
     /** Retains the transaction-count constructor used before supplier invoice and payment counts were added. */
     public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
@@ -51,7 +70,7 @@ public record DemoRun(String version, DemoProfile profile, LocalDate referenceDa
                    int receivableInvoices, int receivablePayments, List<DemoScenario> scenarios) {
         this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
                 storeLocations, movements, purchaseOrders, salesOrders, receivableInvoices, receivablePayments,
-                0, 0, 0, 0, 0, 0, scenarios);
+                0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, scenarios);
     }
 
     /** Retains the original constructor for manifest readers without transaction-count fields. */
@@ -59,7 +78,8 @@ public record DemoRun(String version, DemoProfile profile, LocalDate referenceDa
                    int entities, int skus, int customers, int suppliers, int warehouses,
                    int storeLocations, int movements, int purchaseOrders, List<DemoScenario> scenarios) {
         this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
-                storeLocations, movements, purchaseOrders, 0, 0, 0, 0, 0, 0, 0, 0, 0, scenarios);
+                storeLocations, movements, purchaseOrders, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                scenarios);
     }
     /** Defensively captures the scenario list. */
     public DemoRun { scenarios = List.copyOf(scenarios); }

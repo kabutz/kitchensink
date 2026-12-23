@@ -16,6 +16,7 @@ import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.SupplierPayablesHistoryPart;
 import org.kitchensink.erp.demodata.internal.RiskContentPart;
+import org.kitchensink.erp.demodata.internal.CustomerReturnHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
@@ -44,6 +45,7 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
@@ -160,6 +162,26 @@ public class DemoDataConfiguration {
             ReceivablesService receivables, AccountingService accounting) {
         return new RetailSalesHistoryPart(platform, crm, catalog, pricing, inventory, storefront, sales, fulfillment,
                 shipmentPosting, receivables, accounting);
+    }
+
+    /** Registers Retail's high-frequency linked return, disposition, credit and refund history. */
+    @Bean
+    @Order(310)
+    public DemoPart retailCustomerReturnHistory(PlatformService platform, SalesService sales,
+            FulfillmentService fulfillment, InventoryService inventory, ReceivablesService receivables,
+            CustomerReturnPostingWorkflowService returnPosting) {
+        return new CustomerReturnHistoryPart("DEMO-RETAIL", "RTL", true, platform, sales, fulfillment, inventory,
+                receivables, returnPosting);
+    }
+
+    /** Registers Wholesale's lower-frequency linked return, disposition, credit and refund history. */
+    @Bean
+    @Order(311)
+    public DemoPart wholesaleCustomerReturnHistory(PlatformService platform, SalesService sales,
+            FulfillmentService fulfillment, InventoryService inventory, ReceivablesService receivables,
+            CustomerReturnPostingWorkflowService returnPosting) {
+        return new CustomerReturnHistoryPart("DEMO-WHOLESALE", "WHL", false, platform, sales, fulfillment,
+                inventory, receivables, returnPosting);
     }
 
     /** Registers Manufacturing's historical quotation lifecycles after Sales history. */

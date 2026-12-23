@@ -226,9 +226,11 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v23` adds the date-bounded quotation lifecycle examples and does
-not upgrade or reseed a database containing an earlier recipe; preserve that run and
-use a separate fresh database to load the updated recipe.
+Recipe `loader-engine-v23` adds the date-bounded quotation lifecycle examples. Recipe
+`loader-engine-v24` adds deterministic Retail/Wholesale customer returns, physical
+dispositions and allocated-payment refunds with separate manifest counts. Neither recipe
+upgrades or reseeds a database containing an earlier completed recipe; preserve that run
+and use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
 

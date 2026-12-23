@@ -52,7 +52,9 @@ class PurchaseHistoryBehaviorTest {
             var evidence = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(org.kitchensink.erp.fulfillment.api.FulfillmentService.class),
                     context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
+                    context.getBean(org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService.class),
                     context.getBean(AccountingService.class));
             assertEquals(3, run.payableInvoices());
             assertEquals(3, run.payablePayments());

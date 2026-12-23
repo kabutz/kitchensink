@@ -122,7 +122,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(25, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(27, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1503, run.salesOrders());
         assertEquals(1471, run.receivableInvoices());
@@ -131,7 +131,12 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v23", run.version());
+        assertEquals("loader-engine-v24", run.version());
+        reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
+                + "; Fulfillment receipts=" + run.fulfillmentReturns()
+                + "; posted dispositions=" + run.customerReturnDispositions()
+                + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
+                + "; Inventory movements=" + run.movements());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
@@ -141,7 +146,7 @@ class DemoDataServiceTest {
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_invoice", Integer.class));
         assertEquals(run.receivablePayments() + run.subscriptionPayments(),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
-        assertEquals(run.receivablePayments() + run.subscriptionPayments(),
+        assertEquals(DemoDataTestAssertions.activePaymentAllocationCount(ADMIN, platform, receivables),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
         assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
         assertEquals(60, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));

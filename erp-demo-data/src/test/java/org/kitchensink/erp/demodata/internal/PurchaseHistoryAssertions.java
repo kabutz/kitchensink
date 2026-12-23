@@ -16,6 +16,7 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.demodata.api.DemoTargets;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -27,6 +28,8 @@ import org.kitchensink.erp.procurement.api.PurchaseReceipt;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingResult;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -47,7 +50,8 @@ final class PurchaseHistoryAssertions {
     /** Asserts public Procurement and Inventory behavior and reports measured coverage for each demo company. */
     static Evidence assertHistory(Actor actor, DemoRun run, PlatformService platform, CatalogService catalog,
                                   InventoryService inventory, ProcurementService procurement,
-                                  ReceivablesService receivables, PayablesService payables,
+                                  FulfillmentService fulfillment, ReceivablesService receivables,
+                                  PayablesService payables, CustomerReturnPostingWorkflowService returnPosting,
                                   AccountingService accounting) {
         List<LegalEntity> entities = platform.legalEntities(actor).stream()
                 .filter(entity -> entity.code().startsWith("DEMO-"))
@@ -93,12 +97,13 @@ final class PurchaseHistoryAssertions {
             BigDecimal invoicedReceiptValue = invoicedReceiptValue(actor, entity.id(), seededPurchaseOrderIds, payables);
             BigDecimal shipmentCogsValue = postedShipmentCogs(actor, entity.id(), run.endDate(), inventory);
             assertTrue(shipmentCogsValue.signum() > 0, entity.code() + " has posted shipment COGS");
+            BigDecimal returnCogsValue = postedCustomerReturnCogs(actor, entity.id(), fulfillment, returnPosting);
             var valuation = inventory.valuation(actor, entity.id(), null);
             BigDecimal inTransitValue = inTransitValue(actor, entity.id(), inventory);
             assertTrue(inTransitValue.signum() > 0, entity.code() + " has owned stock in transit");
             BigDecimal ownedInventoryValue = valuation.totalValue().add(inTransitValue);
             assertReceiptLedger(actor, entity, run.endDate(), purchaseReceiptValue, invoicedReceiptValue,
-                    shipmentCogsValue, ownedInventoryValue, accounting);
+                    shipmentCogsValue, returnCogsValue, ownedInventoryValue, accounting);
             Set<String> stockedCategories = new HashSet<>();
             valuation.rows().stream().filter(row -> row.quantity().signum() > 0)
                     .forEach(row -> stockedCategories.add(catalog.sku(actor, entity.id(), row.skuId()).categoryCode()));
@@ -131,6 +136,7 @@ final class PurchaseHistoryAssertions {
             documents.addAll(documentEvidence(entity, orders, receipts, valuation.rows()));
             documents.add("PURCHASE-LEDGER|" + entity.code() + "|" + purchaseReceiptValue);
             documents.add("INVENTORY-LEDGER|" + entity.code() + "|" + ownedInventoryValue);
+            documents.add("RETURN-COGS-LEDGER|" + entity.code() + "|" + returnCogsValue);
         }
         assertTrue(ratioFailures.isEmpty(), String.join("\n", ratioFailures));
         return new Evidence(documents, ratios);
@@ -212,6 +218,21 @@ final class PurchaseHistoryAssertions {
         }
     }
 
+    /** Sums Workflow's public source-cost reversals for the demo customer-return receipts. */
+    private static BigDecimal postedCustomerReturnCogs(Actor actor, long entityId, FulfillmentService fulfillment,
+                                                       CustomerReturnPostingWorkflowService returnPosting) {
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        for (int page = 0; ; page++) {
+            var receipts = fulfillment.searchReturns(actor, entityId, "DEMO-RET-FUL-", "POSTED", page, 100);
+            for (var receipt : receipts.entries()) {
+                CustomerReturnPostingResult result = returnPosting.customerReturnPostingResult(
+                        actor, entityId, receipt.id());
+                if (result.returnCogsJournalId() != null) value = value.add(result.inventoryValueRestored());
+            }
+            if (!receipts.hasNext()) return value;
+        }
+    }
+
     /** Sums dispatched transfer-out movement values that remain owned in transit. */
     private static BigDecimal inTransitValue(Actor actor, long entityId, InventoryService inventory) {
         BigDecimal value = BigDecimal.ZERO;
@@ -242,12 +263,13 @@ final class PurchaseHistoryAssertions {
      * @param purchaseReceiptValue posted purchase-receipt source value
      * @param invoicedReceiptValue receipt value relieved by posted supplier invoices
      * @param shipmentCogsValue posted shipment COGS from public Inventory movement snapshots
+     * @param returnCogsValue posted customer-return COGS reversals from public Workflow results
      * @param ownedInventoryValue on-hand FIFO value plus dispatched in-transit movement value
      * @param accounting public source of mapped accounts and the trial balance
      */
     private static void assertReceiptLedger(Actor actor, LegalEntity entity, LocalDate asOf,
                                             BigDecimal purchaseReceiptValue, BigDecimal invoicedReceiptValue,
-                                            BigDecimal shipmentCogsValue,
+                                            BigDecimal shipmentCogsValue, BigDecimal returnCogsValue,
                                             BigDecimal ownedInventoryValue,
                                             AccountingService accounting) {
         long inventoryId = accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).id();
@@ -261,8 +283,8 @@ final class PurchaseHistoryAssertions {
         var accrual = trialBalance.stream().filter(row -> row.accountId() == accrualId).findFirst()
                 .orElseThrow(() -> new AssertionError(entity.code() + " receipt-accrual account is in the trial balance"));
         BigDecimal postedCogsBalance = cogs.debitBalance().subtract(cogs.creditBalance());
-        assertEquals(0, postedCogsBalance.compareTo(shipmentCogsValue), entity.code()
-                + " Inventory movement costs reconcile to posted shipment COGS");
+        assertEquals(0, postedCogsBalance.compareTo(shipmentCogsValue.subtract(returnCogsValue)), entity.code()
+                + " shipment COGS less public return reversals reconcile to the COGS account");
         BigDecimal ledgerInventoryValue = inventory.debitBalance().subtract(inventory.creditBalance());
         assertEquals(0, ledgerInventoryValue.compareTo(ownedInventoryValue), entity.code()
                 + " on-hand plus in-transit Inventory value reconciles to the net Inventory account balance");

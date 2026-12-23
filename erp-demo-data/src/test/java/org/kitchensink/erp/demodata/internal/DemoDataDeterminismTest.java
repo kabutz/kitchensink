@@ -58,6 +58,8 @@ class DemoDataDeterminismTest {
             "procurement_supplier_acknowledgment", "procurement_receipt", "procurement_receipt_line",
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
             "fulfillment_shipment_line", "fulfillment_parcel", "fulfillment_parcel_line", "fulfillment_rate_quote",
+            "sales_return_authorization", "fulfillment_return_receipt", "workflow_customer_return_posting",
+            "receivables_credit_note", "receivables_allocated_payment_refund", "receivables_payment_refund",
             "fulfillment_document_history", "projects_project", "projects_task",
             "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
             "assets_ledger_posting_evidence", "assets_history", "subscription_plan", "subscription_contract",
@@ -94,7 +96,9 @@ class DemoDataDeterminismTest {
             PurchaseHistoryAssertions.Evidence purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     platform, context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(org.kitchensink.erp.fulfillment.api.FulfillmentService.class),
                     context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
+                    context.getBean(org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService.class),
                     context.getBean(AccountingService.class));
             List<String> supplierPayablesSummary = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(ProcurementService.class),
@@ -141,7 +145,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
-        assertEquals("loader-engine-v23", first.run().version());
+        assertEquals("loader-engine-v24", first.run().version());
         assertEquals(60, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -163,6 +167,7 @@ class DemoDataDeterminismTest {
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "CUSTOMER-RETURNS-RTL:COMPLETE,CUSTOMER-RETURNS-WHL:COMPLETE,"
                         + "QUOTATION-HISTORY-DEMO-MFG:COMPLETE,QUOTATION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "QUOTATION-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"

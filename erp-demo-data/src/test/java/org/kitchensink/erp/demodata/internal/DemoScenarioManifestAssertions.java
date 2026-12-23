@@ -86,22 +86,36 @@ final class DemoScenarioManifestAssertions {
                         "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory"),
                 new ExpectedScenario("Unstocked online product",
                         "Published SKU 21 has a reorder shortage; catalog publication does not invent availability.",
-                        "/catalog/sku/[1-9][0-9]*"));
+                        "/catalog/sku/[1-9][0-9]*"),
+                new ExpectedScenario("A customer who returns goods unusually often",
+                        "<named customer> has <count> posted return credits; "
+                                + "other Retail customers each have at most one.",
+                        "/sales/returns/[1-9][0-9]*"),
+                new ExpectedScenario("Recent customer return awaiting inspection",
+                        "The latest available Retail shipment has an approved return in Fulfillment quarantine; "
+                                + "it has no stock disposition, credit or cash refund.",
+                        "/fulfillment/returns/[1-9][0-9]*"));
 
         assertEquals(expected.size(), run.scenarios().size());
         long scenarioEntity = run.scenarios().getFirst().entityId();
-        assertTrue(scenarioEntity > 0);
+        long retailScenarioEntity = run.scenarios().get(25).entityId();
+        assertTrue(scenarioEntity > 0 && retailScenarioEntity > 0 && scenarioEntity != retailScenarioEntity);
         for (int index = 0; index < expected.size(); index++) {
             ExpectedScenario expectation = expected.get(index);
             DemoScenario actual = run.scenarios().get(index);
             assertEquals(index + 1, actual.number());
-            assertEquals(scenarioEntity, actual.entityId());
+            assertEquals(index < 25 ? scenarioEntity : retailScenarioEntity, actual.entityId());
             assertEquals(expectation.title(), actual.title());
-            assertEquals(expectation.expected(), actual.expected());
+            if (expectation.expected().startsWith("<named customer>")) {
+                assertTrue(actual.expected().matches(
+                        ".+ has [0-9]+ posted return credits; other Retail customers each have at most one."));
+            } else {
+                assertEquals(expectation.expected(), actual.expected());
+            }
             assertTrue(actual.path().matches(expectation.pathPattern()),
                     () -> "Unexpected destination for scenario " + actual.number() + ": " + actual.path());
         }
-        assertEquals(1L, run.scenarios().stream().map(DemoScenario::entityId).distinct().count());
+        assertEquals(2L, run.scenarios().stream().map(DemoScenario::entityId).distinct().count());
         assertThrows(UnsupportedOperationException.class, () -> run.scenarios().clear());
     }
 

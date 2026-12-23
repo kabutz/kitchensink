@@ -35,6 +35,7 @@ import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
+import org.kitchensink.erp.receivables.api.ReceivablePayment;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
@@ -72,6 +73,25 @@ final class DemoDataTestAssertions {
             while (rs.next()) counts.put(rs.getString("code"), rs.getInt("record_count"));
             return java.util.Collections.unmodifiableMap(counts);
         });
+    }
+
+    /** Counts active payment allocations through the public Receivables payment snapshots.
+     * @param actor authorized demo operator
+     * @param platform entity directory owner
+     * @param receivables payment and active-allocation owner
+     * @return the number of active invoice allocations across the three seeded entities
+     */
+    static int activePaymentAllocationCount(Actor actor, PlatformService platform, ReceivablesService receivables) {
+        int count = 0;
+        for (LegalEntity entity : platform.legalEntities(actor).stream()
+                .filter(row -> row.code().startsWith("DEMO-")).toList()) {
+            for (int page = 0; ; page++) {
+                var payments = receivables.searchPayments(actor, entity.id(), "", null, page, 100);
+                count += payments.entries().stream().mapToInt(payment -> payment.allocations().size()).sum();
+                if (!payments.hasNext()) break;
+            }
+        }
+        return count;
     }
 
     /** Counts customers or suppliers for each seeded company. */
