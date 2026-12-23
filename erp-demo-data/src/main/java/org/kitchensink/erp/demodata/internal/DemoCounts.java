@@ -13,8 +13,8 @@ package org.kitchensink.erp.demodata.internal;
  * @param movements inventory movements
  * @param purchaseOrders purchase orders
  * @param salesOrders direct Sales orders
- * @param receivableInvoices posted Sales invoices
- * @param receivablePayments posted Sales payments
+ * @param receivableInvoices posted non-Subscription customer invoices
+ * @param receivablePayments posted customer payments
  * @param payableInvoices posted purchase-order supplier invoices
  * @param payablePayments executed supplier payments
  * @param subscriptions customer contracts created by the recipe
@@ -44,8 +44,8 @@ public record DemoCounts(int entities, int skus, int customers, int suppliers, i
      * @param movements inventory movements
      * @param purchaseOrders purchase orders
      * @param salesOrders direct Sales orders
-     * @param receivableInvoices posted Sales invoices
-     * @param receivablePayments posted Sales payments
+     * @param receivableInvoices posted non-Subscription customer invoices
+     * @param receivablePayments posted customer payments
      * @param payableInvoices posted purchase-order supplier invoices
      * @param payablePayments executed supplier payments
      * @param subscriptions customer contracts

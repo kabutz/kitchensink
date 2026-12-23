@@ -17,10 +17,13 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 48 Sales orders, 37
-Sales Receivables invoices/payments, 3 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets and 3 subscriptions with catch-up billing). TINY keeps subscription invoices open for the normal-build billing example. The service rejects it unless `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
+The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 52 Sales orders, 46
+customer invoices, 42 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets
+and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
+and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
+`kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 25 scenarios, rejection without the
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 30 scenarios, rejection without the
 property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -49,12 +52,12 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,599 | 7,743 |
-| Purchase orders (all statuses) | 306 | 1,506 |
-| Sales orders (all statuses) | 1,503 | 7,503 |
-| Posted B2B and Retail receivable invoices | 1,471 | 7,375 |
-| Allocated Sales customer payments | date-dependent | date-dependent |
-| Posted PO-matched supplier invoices | 60 | 300 |
+| Physical inventory movement rows | 1,605 | 7,749 |
+| Purchase orders (all statuses) | 309 | 1,509 |
+| Sales orders (all statuses) | 1,507 | 7,507 |
+| Posted non-subscription customer invoices | 1,480 | 7,384 |
+| Allocated customer payments | date-dependent | date-dependent |
+| Posted PO-matched supplier invoices | 63 | 303 |
 | Executed supplier payments | 3 | 3 |
 | Registered/capitalized fixed assets | 50 | 250 |
 | Subscription contracts | 50 | 250 |
@@ -72,19 +75,19 @@ The first usable spec 25 slice includes:
 | Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 25 | 25 |
+| Discoverable guided scenarios | 30 | 30 |
 
-| Profile | Entity | Sales orders | Posted Sales invoices | Allocated Sales payments |
+| Profile | Entity | Sales orders | Posted customer invoices | Allocated customer payments |
 | --- | --- | ---: | ---: | ---: |
 | Tiny | Manufacturing | 8 | 4 | 4 |
-| Tiny | Wholesale | 19 | 15 | 15 |
-| Tiny | Retail | 21 | 18 | 18 |
+| Tiny | Wholesale | 19 | 21 | 17 |
+| Tiny | Retail | 25 | 21 | 21 |
 | Small | Manufacturing | 226 | 217 | 157 |
-| Small | Wholesale | 601 | 581 | 479 |
-| Small | Retail | 676 | 673 | date-dependent |
+| Small | Wholesale | 601 | 587 | 481 |
+| Small | Retail | 680 | 676 | date-dependent |
 | Medium | Manufacturing | 1,126 | 1,091 | 812 |
-| Medium | Wholesale | 3,001 | 2,911 | 2,411 |
-| Medium | Retail | 3,376 | 3,373 | date-dependent |
+| Medium | Wholesale | 3,001 | 2,917 | 2,413 |
+| Medium | Retail | 3,380 | 3,376 | date-dependent |
 
 Small and Medium have posted B2B and Retail invoices in each intersecting
 calendar-month bucket; the inclusive 24-month date window intersects 24 or 25
@@ -143,10 +146,17 @@ The B2B history uses 15% of each profile's order target for Manufacturing and 40
 for Wholesale. Manufacturing plans two months of stock cover; Wholesale plans three.
 Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
 shipment and three months of planned stock; its public Storefront price previews do
-not consume pending checkout simulations. Each B2B company has a two-week open-order
+not consume pending checkout simulations. A further three Retail orders await supplier
+replenishment, receive one unit 1, 8 and 15 days after the 14-day lead-time promise,
+and are fulfilled and invoiced through the owner APIs; after each cycle the SKU returns
+to zero available stock against reorder point 2, with a final unreserved backorder.
+Wholesale adds two older, fully allocated manual Receivables invoices and four later
+unpaid invoices 15, 45, 75 and 120 days past due; the existing CRM account is placed on
+credit hold. Both paid invoices are more than a year old, and the story is included in
+Receivables aging without creating substitute Sales orders. Each B2B company has a two-week open-order
 horizon, a small draft set and one posted invoice per completed shipment. Loadable
-profiles leave posted B2B/Retail invoice balances in all five AR aging buckets,
-with 20% of open Receivables overdue. TINY pays its Sales invoices in full for the
+profiles leave posted customer invoice balances in all five AR aging buckets,
+with 10–30% of open Receivables overdue. TINY pays its Sales invoices in full for the
 normal-build determinism fixture; its Subscription invoices remain open.
 Purchase orders extend the original partial supplier-delivery example to the profile
 targets. They use active bulk SKUs across all six categories, date acknowledgments and
@@ -228,7 +238,9 @@ SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
 Recipe `loader-engine-v23` adds the date-bounded quotation lifecycle examples. Recipe
 `loader-engine-v24` adds deterministic Retail/Wholesale customer returns, physical
-dispositions and allocated-payment refunds with separate manifest counts. Neither recipe
+dispositions and allocated-payment refunds with separate manifest counts. Recipe
+`loader-engine-v25` adds three delayed Retail replenishments with repeated stockout cycles
+and a Wholesale paid-then-stopped customer with four aged open invoices. Neither recipe
 upgrades or reseeds a database containing an earlier completed recipe; preserve that run
 and use a separate fresh database to load the updated recipe.
 
@@ -254,7 +266,7 @@ per-receipt opening operation; no receivable, payable or bank balance is fabrica
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, an open count and an
-unstocked reorder shortage. Twenty-five named scenarios link real
+unstocked reorder shortage. Thirty named scenarios link real
 records, including both quotation states, a Sales draft, a credit-held Sales order,
 a planned customer project, and the fictional employee directory. Their initial-state
 text does not claim that later operator changes are reflected. Follow the scenario's
@@ -273,7 +285,16 @@ reserved sink, transfer valve or FIFO seal-kit examples. Sales invoices and paym
 through Receivables; supplier invoices and payments clear a selected share of those
 receipt accruals through Payables and Treasury. Shipment COGS posts through Workflow;
 opening and supplemental Sales stock receipts each post a separate Inventory opening
-balance from their own movement value and receipt date.
+balance from their own movement value and receipt date. The three new Retail stockout
+receipts are posted through the shared Procurement, Inventory and Workflow APIs, and
+each depleted source SKU is sold before its delayed supplier arrival. Retail orders
+remain open until receipt, then complete through reservation, pick, parcel, shipment COGS,
+invoice and allocated payment. The final backorder remains unreserved at zero available
+against its reorder point. The Wholesale stopped-payer story uses two older fully
+allocated manual invoices and four later manual invoices with due dates 15, 45, 75 and
+120 days before the selected end date; its existing CRM account is left on credit hold.
+These manually entered invoice records are counted in customer receivables, not as
+Sales-origin invoices.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

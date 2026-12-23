@@ -122,16 +122,16 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(27, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(30, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
-        assertEquals(1503, run.salesOrders());
-        assertEquals(1471, run.receivableInvoices());
-        assertEquals(60, run.payableInvoices());
+        assertEquals(1507, run.salesOrders());
+        assertEquals(1480, run.receivableInvoices());
+        assertEquals(63, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v24", run.version());
+        assertEquals("loader-engine-v25", run.version());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
                 + "; posted dispositions=" + run.customerReturnDispositions()
@@ -189,6 +189,8 @@ class DemoDataServiceTest {
         var retailHistory = DemoDataTestAssertions.assertRetailSalesHistory(ADMIN, run, platform, sales, receivables);
         var retailCatalog = DemoDataTestAssertions.assertRetailCatalogHasPricesAndStock(ADMIN, run, platform,
                 storefront, pricing);
+        var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
+                sales, receivables);
         DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
         DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
         assertEquals(java.util.Map.of("DEMO-MFG", 400, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);
@@ -207,6 +209,7 @@ class DemoDataServiceTest {
         reporter.publishEntry("small-master-counts-by-company", "SKUs " + productCounts + "; customers "
                 + customerCounts + "; suppliers " + supplierCounts + "; employees " + employeeCounts
                 + "; categories " + categoryCounts);
+        reporter.publishEntry("small-operational-stories", String.join("\n", storySummaries));
         reporter.publishEntry("small-sales-counts-by-company", "Sales orders " + salesOrderCounts
                 + "; invoices " + invoiceCounts + "; payments " + paymentCounts + "; aging " + agingSummary);
         reporter.publishEntry("small-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
@@ -321,7 +324,7 @@ class DemoDataServiceTest {
         assertTrue(seededText.contains(run.movements() + " physical movements"), seededText);
         assertTrue(seededText.contains(run.purchaseOrders() + " purchase orders"), seededText);
         assertTrue(seededText.contains(run.salesOrders() + " Sales orders"), seededText);
-        assertTrue(seededText.contains(run.receivableInvoices() + " posted Sales invoices"), seededText);
+        assertTrue(seededText.contains(run.receivableInvoices() + " posted customer invoices"), seededText);
         assertTrue(seededText.contains(run.subscriptionInvoices() + " posted subscription invoices"), seededText);
         assertTrue(seededText.contains(run.subscriptionPayments() + " allocated Subscription payments"), seededText);
         assertTrue(seededText.contains(run.receivablePayments() + " allocated customer payments"), seededText);

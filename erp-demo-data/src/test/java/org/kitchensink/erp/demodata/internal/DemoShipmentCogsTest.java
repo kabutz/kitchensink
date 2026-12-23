@@ -68,7 +68,7 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v24", run.version());
+            assertEquals("loader-engine-v25", run.version());
             assertEquals(3, run.fixedAssets());
             assertEquals(3, run.subscriptions());
             assertTrue(run.subscriptionInvoices() > 0);
@@ -99,7 +99,9 @@ class DemoShipmentCogsTest {
             int expectedJournalCount = 0;
             String orderPrefix = entity.code().equals("DEMO-RETAIL") ? "RETAIL-WEB-" : "B2B-";
             for (Shipment shipment : shipments(actor, fulfillment, entity.id())) {
-                if (!shipment.salesOrderReference().startsWith(orderPrefix)) continue;
+                boolean recurringStockoutSale = entity.code().equals("DEMO-RETAIL")
+                        && shipment.salesOrderReference().startsWith("DEMO-OUT-RTL-ORDER-");
+                if (!shipment.salesOrderReference().startsWith(orderPrefix) && !recurringStockoutSale) continue;
                 assertEquals("IN_TRANSIT", shipment.status(), shipment.reference());
                 for (var effect : fulfillment.shipmentStockEffects(actor, entity.id(), shipment.id())) {
                     BigDecimal cogsAmount = effect.stockValueChange().negate();

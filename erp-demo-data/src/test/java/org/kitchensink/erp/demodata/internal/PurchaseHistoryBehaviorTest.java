@@ -48,7 +48,7 @@ class PurchaseHistoryBehaviorTest {
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false",
                         "kitchensink.demo.allow-tiny=true").run()) {
             var run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals(DemoProfile.TINY.targets().purchaseOrders() + 6, run.purchaseOrders());
+            assertEquals(DemoProfile.TINY.targets().purchaseOrders() + 9, run.purchaseOrders());
             var evidence = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
@@ -56,7 +56,7 @@ class PurchaseHistoryBehaviorTest {
                     context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
                     context.getBean(org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService.class),
                     context.getBean(AccountingService.class));
-            assertEquals(3, run.payableInvoices());
+            assertEquals(6, run.payableInvoices());
             assertEquals(3, run.payablePayments());
             assertEquals(3, SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(ProcurementService.class),

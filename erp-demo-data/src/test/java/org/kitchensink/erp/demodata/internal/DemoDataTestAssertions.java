@@ -157,12 +157,19 @@ final class DemoDataTestAssertions {
             if (run.profile().testOnly()) {
                 List<ReceivableInvoice> openInvoices = invoicesForEntity(actor, receivables, entity.id()).stream()
                         .filter(invoice -> invoice.openBalance().signum() > 0).toList();
-                assertEquals(subInvoices.size(), openInvoices.size(), entity.code() + " open subscription invoices");
+                List<ReceivableInvoice> stoppedPayerInvoices = openInvoices.stream()
+                        .filter(invoice -> invoice.reference().startsWith("DEMO-AR-STOP-WHL-OPEN-")).toList();
+                int expectedStoppedPayerInvoices = entity.code().equals("DEMO-WHOLESALE") ? 4 : 0;
+                assertEquals(subInvoices.size() + expectedStoppedPayerInvoices, openInvoices.size(), entity.code()
+                        + " open subscription and stopped-payer invoices");
+                assertEquals(expectedStoppedPayerInvoices, stoppedPayerInvoices.size(),
+                        entity.code() + " stopped-payer invoices remain open");
                 assertTrue(openInvoices.stream().allMatch(invoice -> invoice.sourceType()
-                        == ReceivableInvoiceSourceType.SUBSCRIPTION), entity.code() + " only subscriptions remain open");
+                                == ReceivableInvoiceSourceType.SUBSCRIPTION || stoppedPayerInvoices.contains(invoice)),
+                        entity.code() + " only expected Tiny examples remain open");
                 assertEquals(openInvoices.size(), buckets.values().stream().mapToInt(AgingBucket::invoiceCount).sum(),
                         entity.code() + " subscription aging invoice count");
-                summary.add(entity.code() + ": " + openInvoices.size() + " open subscription invoices; "
+                summary.add(entity.code() + ": " + openInvoices.size() + " open subscription/stopped-payer invoices; "
                         + "receivable control balance " + ledgerReceivables);
                 continue;
             }
@@ -173,7 +180,7 @@ final class DemoDataTestAssertions {
             assertTrue(overdue.multiply(BigDecimal.valueOf(100)).compareTo(open.multiply(BigDecimal.TEN)) >= 0,
                     entity.code() + " minimum overdue share");
             assertTrue(overdue.multiply(BigDecimal.valueOf(100)).compareTo(open.multiply(BigDecimal.valueOf(30))) <= 0,
-                    entity.code() + " maximum overdue share");
+                    entity.code() + " maximum overdue share: overdue=" + overdue + ", totalOpen=" + open);
             assertTrue(buckets.values().stream().allMatch(bucket -> bucket.invoiceCount() > 0),
                     entity.code() + " must populate every standard AR aging bucket");
             summary.add(entity.code() + ": " + buckets + "; total open " + open + " " + entity.currency()
@@ -430,18 +437,19 @@ final class DemoDataTestAssertions {
         Map<SalesOrderStatus, Integer> retail = emptySalesOrderCounts();
         retail.put(SalesOrderStatus.DRAFT, 1);
         retail.put(SalesOrderStatus.ON_HOLD, 2);
-        retail.put(SalesOrderStatus.FULFILLED, retailOrderTarget(profile) - 2);
+        retail.put(SalesOrderStatus.FULFILLED, retailOrderTarget(profile) + 1);
+        retail.put(SalesOrderStatus.OPEN, 1);
         return Map.of("DEMO-MFG", expectedB2bSalesOrders(b2bOrderTarget(profile, 0)),
                 "DEMO-WHOLESALE", expectedB2bSalesOrders(b2bOrderTarget(profile, 1)),
                 "DEMO-RETAIL", java.util.Collections.unmodifiableMap(retail));
     }
 
-    /** Expected per-company Sales invoice counts plus posted Subscription invoices from the public owner API. */
+    /** Expected customer invoices by company, including manual stopped-payer and posted Subscription invoices. */
     static Map<String, Integer> expectedReceivableInvoiceCounts(Actor actor, DemoRun run,
             PlatformService platform, ReceivablesService receivables) {
         Map<String, Integer> result = new TreeMap<>(Map.of("DEMO-MFG", completedB2bOrders(run, 0),
-                "DEMO-WHOLESALE", completedB2bOrders(run, 1),
-                "DEMO-RETAIL", retailOrderTarget(run.profile()) - 2));
+                "DEMO-WHOLESALE", completedB2bOrders(run, 1) + 6,
+                "DEMO-RETAIL", retailOrderTarget(run.profile()) + 1));
         long subscriptionInvoices = 0;
         for (LegalEntity entity : platform.legalEntities(actor).stream()
                 .filter(row -> row.code().startsWith("DEMO-")).toList()) {
