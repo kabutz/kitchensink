@@ -10,6 +10,7 @@ import org.kitchensink.erp.demodata.internal.FixedAssetHistoryPart;
 import org.kitchensink.erp.demodata.internal.SubscriptionHistoryPart;
 import org.kitchensink.erp.demodata.internal.JdbcDemoDataService;
 import org.kitchensink.erp.demodata.internal.MasterDataPart;
+import org.kitchensink.erp.demodata.internal.QuotationHistoryPart;
 import org.kitchensink.erp.demodata.internal.B2BSalesHistoryPart;
 import org.kitchensink.erp.demodata.internal.PurchaseHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSalesHistoryPart;
@@ -28,6 +29,7 @@ import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quotations.api.QuotationService;
+import org.kitchensink.erp.quotations.loader.QuotationLoaderService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
@@ -158,6 +160,30 @@ public class DemoDataConfiguration {
             ReceivablesService receivables, AccountingService accounting) {
         return new RetailSalesHistoryPart(platform, crm, catalog, pricing, inventory, storefront, sales, fulfillment,
                 shipmentPosting, receivables, accounting);
+    }
+
+    /** Registers Manufacturing's historical quotation lifecycles after Sales history. */
+    @Bean
+    @Order(320)
+    public DemoPart manufacturingQuotationHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, QuotationService quotations, QuotationLoaderService quotationLoader) {
+        return new QuotationHistoryPart(0, platform, crm, catalog, pricing, quotations, quotationLoader);
+    }
+
+    /** Registers Wholesale's historical quotation lifecycles after Sales history. */
+    @Bean
+    @Order(321)
+    public DemoPart wholesaleQuotationHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, QuotationService quotations, QuotationLoaderService quotationLoader) {
+        return new QuotationHistoryPart(1, platform, crm, catalog, pricing, quotations, quotationLoader);
+    }
+
+    /** Registers Retail's historical quotation lifecycles after Sales history. */
+    @Bean
+    @Order(322)
+    public DemoPart retailQuotationHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, QuotationService quotations, QuotationLoaderService quotationLoader) {
+        return new QuotationHistoryPart(2, platform, crm, catalog, pricing, quotations, quotationLoader);
     }
 
     /** Registers Manufacturing's purchase orders and physical supplier receipts after Sales history. */

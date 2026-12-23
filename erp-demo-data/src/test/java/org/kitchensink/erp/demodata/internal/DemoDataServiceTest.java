@@ -131,7 +131,7 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v22", run.version());
+        assertEquals("loader-engine-v23", run.version());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
         assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));

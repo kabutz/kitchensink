@@ -96,7 +96,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
         reporter.publishEntry("medium-subscription-history", String.join("\n", subscriptionHistory));
 
-        assertEquals("loader-engine-v22", run.version());
+        assertEquals("loader-engine-v23", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -167,7 +167,7 @@ class DemoDataMediumProfileTest {
         assertEquals(360, jdbc.queryForObject("SELECT COUNT(*) FROM crm_contact", Integer.class));
         assertEquals(300, jdbc.queryForObject("SELECT COUNT(*) FROM crm_address", Integer.class));
         assertEquals(run.movements(), jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
-        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_quote", Integer.class));
+        assertEquals(21, jdbc.queryForObject("SELECT COUNT(*) FROM quotation_quote", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-001'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-001' AND status = 'DRAFT'", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM sales_order WHERE reference = 'DEMO-SO-CREDIT-001'", Integer.class));

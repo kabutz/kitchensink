@@ -214,7 +214,7 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(skus(), count(jdbc, "catalog_sku"));
                 assertEquals(accounts(), count(jdbc, "crm_account"));
                 assertEquals(run.movements(), count(jdbc, "inventory_movement"));
-                assertEquals(6, count(jdbc, "quotation_quote"));
+                assertEquals(21, count(jdbc, "quotation_quote"));
                 assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
                 assertEquals(25, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));

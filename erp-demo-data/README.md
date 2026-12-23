@@ -67,6 +67,7 @@ The first usable spec 25 slice includes:
 | Payables control/input VAT/variance accounts | 9 | 9 |
 | Cash/equity opening-balance journals | 3 | 3 |
 | Customer quotations (draft / submitted for review) | 3 / 3 | 3 / 3 |
+| Historical quotation lifecycle fixtures (five per entity) | 15 | 15 |
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
@@ -110,6 +111,14 @@ journal. Both quote valid-through dates are at least 30 days after the quotation
 service's current UTC date so the quotes remain actionable even when the selected
 historical seed date is in the past; other scenario dates still derive from the
 requested reference date.
+`QuotationHistoryPart` runs after Sales history and creates five additional dated
+records per entity: an open draft, an open submitted revision, an accepted quote
+with one conversion-eligibility record, an expired approved revision, and a rejected
+revision. Creation and lifecycle business dates fall within the 24-month window and
+never after the selected end date. Expiry uses the normal quotation service, and
+the conversion record creates no Sales order, reservation, inventory movement, or
+journal. These parts are committed independently, so retrying the same seed does
+not duplicate completed quotation histories.
 After Sales history and before purchase history, each company receives two open risk
 items and two open incidents with severity values 2 and 4. Payables creates two
 pending, unposted expense invoices; Procurement creates two submitted purchase
@@ -217,8 +226,9 @@ channel-ready SKUs and detailed contact/address records for the first 100 custom
 per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
-Recipe `loader-engine-v22` does not upgrade or reseed a database containing an earlier
-recipe; preserve that run and use a separate fresh database to load the updated recipe.
+Recipe `loader-engine-v23` adds the date-bounded quotation lifecycle examples and does
+not upgrade or reseed a database containing an earlier recipe; preserve that run and
+use a separate fresh database to load the updated recipe.
 
 ## Fiscal periods and opening balances
 

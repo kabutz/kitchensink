@@ -17,6 +17,7 @@ import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -49,7 +50,10 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
-            "inventory_movement", "quotation_quote", "sales_order", "sales_order_line", "sales_order_reservation",
+            "inventory_movement", "quotation_quote", "quotation_revision", "quotation_line",
+            "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
+            "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
+            "sales_order_reservation",
             "procurement_supplier_catalog", "procurement_purchase_order", "procurement_purchase_order_line",
             "procurement_supplier_acknowledgment", "procurement_receipt", "procurement_receipt_line",
             "sales_order_history", "sales_invoice_allocation", "fulfillment_pick_wave", "fulfillment_pick_wave_line", "fulfillment_shipment",
@@ -71,7 +75,8 @@ class DemoDataDeterminismTest {
                             List<String> openingSummary, List<String> salesOrderDateSummary,
                             PurchaseHistoryAssertions.Evidence purchaseHistory,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
-                            List<String> fixedAssetSummary, List<String> subscriptionSummary) {}
+                            List<String> fixedAssetSummary, List<String> subscriptionSummary,
+                            List<String> quotationHistory) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -79,12 +84,15 @@ class DemoDataDeterminismTest {
                         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false").run()) {
             DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.SMALL, END);
+            PlatformService platform = context.getBean(PlatformService.class);
+            List<String> quotationHistory = QuotationHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(QuotationService.class));
             List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
-                    context.getBean(PlatformService.class), context.getBean(AccountingService.class));
+                    platform, context.getBean(AccountingService.class));
             List<String> salesOrderDateSummary = DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run,
-                    context.getBean(PlatformService.class), context.getBean(SalesService.class));
+                    platform, context.getBean(SalesService.class));
             PurchaseHistoryAssertions.Evidence purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run,
-                    context.getBean(PlatformService.class), context.getBean(CatalogService.class),
+                    platform, context.getBean(CatalogService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
                     context.getBean(ReceivablesService.class), context.getBean(PayablesService.class),
                     context.getBean(AccountingService.class));
@@ -112,7 +120,8 @@ class DemoDataDeterminismTest {
             String statuses = String.join(",", jdbc.queryForList(
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
             return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory,
-                    riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary, subscriptionSummary);
+                    riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary, subscriptionSummary,
+                    quotationHistory);
         }
     }
 
@@ -131,7 +140,8 @@ class DemoDataDeterminismTest {
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
-        assertEquals("loader-engine-v22", first.run().version());
+        assertEquals(first.quotationHistory(), second.quotationHistory());
+        assertEquals("loader-engine-v23", first.run().version());
         assertEquals(60, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -139,6 +149,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.run().subscriptionInvoices(), first.run().subscriptionPayments());
         assertTrue(first.run().subscriptionInvoices() > 0);
         assertEquals(1_200, first.counts().get("catalog_sku"));
+        assertEquals(21, first.counts().get("quotation_quote"));
         assertEquals(first.run().subscriptions(), first.counts().get("subscription_contract"));
         assertEquals(first.run().subscriptionInvoices(), first.counts().get("workflow_subscription_billing"));
         assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
@@ -152,6 +163,8 @@ class DemoDataDeterminismTest {
                         + "FISCAL-OPEN-DEMO-MFG:COMPLETE,FISCAL-OPEN-DEMO-WHOLESALE:COMPLETE,"
                         + "FISCAL-OPEN-DEMO-RETAIL:COMPLETE,B2B-HISTORY-DEMO-MFG:COMPLETE,"
                         + "B2B-HISTORY-DEMO-WHOLESALE:COMPLETE,RETAIL-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "QUOTATION-HISTORY-DEMO-MFG:COMPLETE,QUOTATION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
+                        + "QUOTATION-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-MFG:COMPLETE,RISK-APPROVALS-DEMO-WHOLESALE:COMPLETE,"
                         + "RISK-APPROVALS-DEMO-RETAIL:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
