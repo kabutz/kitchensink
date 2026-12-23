@@ -16,4 +16,19 @@ public interface ProductionIssueEvidence {
      * @throws SecurityException when the actor cannot read the entity
      */
     Optional<ProductionIssueSnapshot> issueMovement(Actor actor, long entityId, long movementId);
+
+    /** Reads one persisted Inventory WIP disposition through the Workflow-supplied evidence port.
+     * @param actor persona with access to the entity
+     * @param entityId owning legal entity
+     * @param workflowEventId stable Workflow allocation event
+     * @param issueMovementId Inventory issue movement
+     * @param issueLineNumber one-based Inventory issue line
+     * @return the matching disposition, or empty when no exact event exists
+     */
+    default Optional<ProductionWipDispositionSnapshot> wipDispositionEvent(Actor actor, long entityId,
+                                                                           long workflowEventId,
+                                                                           long issueMovementId,
+                                                                           int issueLineNumber) {
+        return Optional.empty();
+    }
 }

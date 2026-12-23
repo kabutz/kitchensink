@@ -53,8 +53,9 @@ import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmation;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OperationReversal;
-import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
 import org.kitchensink.erp.manufacturing.api.OutputDisposition;
+import org.kitchensink.erp.manufacturing.api.OutputMaterialDispositionEvidenceRef;
+import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReport;
 import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
@@ -62,12 +63,16 @@ import org.kitchensink.erp.manufacturing.api.OutputReportReceiptLink;
 import org.kitchensink.erp.manufacturing.api.OutputReportReceiptRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
 import org.kitchensink.erp.manufacturing.api.OutputTrackingIdentityRequest;
+import org.kitchensink.erp.manufacturing.api.OutputValueAvailability;
 import org.kitchensink.erp.manufacturing.api.ProductionCostAllocation;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueLineSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
 import org.kitchensink.erp.manufacturing.api.ProductionRunPage;
+import org.kitchensink.erp.manufacturing.api.ProductionWipDispositionKind;
+import org.kitchensink.erp.manufacturing.api.ProductionWipDispositionOutcome;
+import org.kitchensink.erp.manufacturing.api.ProductionWipDispositionSnapshot;
 import org.kitchensink.erp.manufacturing.api.RoutingOperation;
 import org.kitchensink.erp.manufacturing.api.RoutingRevision;
 import org.kitchensink.erp.manufacturing.api.RoutingRevisionRequest;
@@ -151,6 +156,10 @@ class WorkOrderProductionServiceTest {
     @BeforeEach
     void setUp() {
         testClock.setInstant(NOW);
+        jdbc.update("DELETE FROM manufacturing_output_report_serial_identity");
+        jdbc.update("DELETE FROM manufacturing_output_report_material_evidence");
+        jdbc.update("DELETE FROM manufacturing_output_report_operation_cost_share");
+        jdbc.update("DELETE FROM manufacturing_output_report_residual_operation_cost_share");
         jdbc.update("DELETE FROM manufacturing_output_report_receipt_link");
         jdbc.update("DELETE FROM manufacturing_output_report_input_allocation");
         jdbc.update("DELETE FROM manufacturing_output_report_operation_allocation");
@@ -973,8 +982,8 @@ class WorkOrderProductionServiceTest {
         long auditsBefore = auditCount();
         ObjectProvider<ProductionIssueEvidence> missingProvider = mock(ObjectProvider.class);
         doReturn(null).when(missingProvider).getIfAvailable();
-        WorkOrderProductionService missingPort = new JdbcWorkOrderProductionService(jdbc, platform, workOrders,
-                rates, missingProvider, Clock.fixed(NOW, ZoneOffset.UTC));
+        WorkOrderProductionService missingPort = new JdbcWorkOrderProductionService(jdbc, platform, catalog,
+                workOrders, rates, missingProvider, Clock.fixed(NOW, ZoneOffset.UTC));
         assertThrows(IllegalStateException.class, () -> missingPort.recordComponentIssueRun(ADMIN, ENTITY_ID,
                 fixture.order().id(), runRequest("NOPORT", ISSUE_DATE,
                         new ComponentIssueSelection(1, 8200, 1))));
@@ -1135,6 +1144,10 @@ class WorkOrderProductionServiceTest {
                 request), report.requestFingerprint());
         assertEquals(1, report.lines().size());
         assertEquals(fixture.workOrder().order().skuId(), report.lines().getFirst().skuId());
+        assertEquals(OutputValueAvailability.UNAVAILABLE, report.lines().getFirst().valueAvailability());
+        assertTrue(report.lines().getFirst().acceptedValue().isEmpty());
+        assertEquals(TrackingPolicy.BULK,
+                report.lines().getFirst().trackingEvidence().orElseThrow().policy());
         assertEquals(List.of(inputAllocation(fixture.run(), "1").productionRunId()),
                 report.lines().getFirst().inputAllocations().stream()
                         .map(allocation -> allocation.productionRunId()).toList());
@@ -1171,18 +1184,20 @@ class WorkOrderProductionServiceTest {
         List<Long> operationIds = allocationIds(fixture.confirmation());
         OutputReportLineRequest line = fingerprintLine(fixture.workOrder().order().skuId(),
                 fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
-                List.of(inputAllocation(fixture.run(), "1")), List.of(), List.of(costShare(operationIds.getFirst(), "1.20")),
-                new OutputTrackingIdentityRequest(Optional.of("LOT-TYPED"), Optional.empty(), List.of()));
+                List.of(inputAllocation(fixture.run(), "1")), List.of(), List.of(costShare(operationIds.getFirst(), "40.00"),
+                        costShare(operationIds.getLast(), "10.00")), OutputTrackingIdentityRequest.empty());
         OutputReportRequest request = fingerprintRequest("OUTPUT-TYPED-" + suffix, ISSUE_DATE, List.of(line),
-                operationIds, List.of(costShare(operationIds.getLast(), "0.80")));
+                operationIds, List.of(costShare(operationIds.getFirst(), "8.00"),
+                        costShare(operationIds.getLast(), "2.00")));
         OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request);
         long auditsAfterCreate = auditCount();
         OutputReportLineRequest changedLine = fingerprintLine(fixture.workOrder().order().skuId(),
                 fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
-                List.of(inputAllocation(fixture.run(), "1")), List.of(), List.of(costShare(operationIds.getFirst(), "1.20")),
-                new OutputTrackingIdentityRequest(Optional.of("LOT-CHANGED"), Optional.empty(), List.of()));
+                List.of(inputAllocation(fixture.run(), "1")), List.of(), List.of(costShare(operationIds.getFirst(), "39.99"),
+                        costShare(operationIds.getLast(), "10.00")), OutputTrackingIdentityRequest.empty());
         OutputReportRequest changed = fingerprintRequest(request.requestKey(), ISSUE_DATE, List.of(changedLine),
-                operationIds, List.of(costShare(operationIds.getLast(), "0.80")));
+                operationIds, List.of(costShare(operationIds.getFirst(), "8.01"),
+                        costShare(operationIds.getLast(), "2.00")));
 
         assertEquals(production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
                 request), report.requestFingerprint());
@@ -1194,9 +1209,186 @@ class WorkOrderProductionServiceTest {
         assertEquals(auditsAfterCreate, auditCount());
     }
 
+    /** Persists Inventory's allocated source cents and explicit operation shares as one immutable output value. */
+    @Test
+    void recordsVerifiedMaterialCostAndOperationShares() throws NoSuchAlgorithmException {
+        ReportFixture fixture = createReportFixture("2", "2");
+        List<Long> operationIds = allocationIds(fixture.confirmation());
+        OutputReportInputAllocationRequest input = inputAllocation(fixture.run(), "1");
+        OutputReportLineRequest line = fingerprintLine(fixture.workOrder().order().skuId(),
+                fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
+                List.of(input), List.of(), List.of(costShare(operationIds.getFirst(), "40.00"),
+                        costShare(operationIds.getLast(), "10.00")), OutputTrackingIdentityRequest.empty());
+        OutputReportRequest request = fingerprintRequest("OUTPUT-VERIFIED-" + suffix, ISSUE_DATE, List.of(line),
+                operationIds, List.of(costShare(operationIds.getFirst(), "8.00"),
+                        costShare(operationIds.getLast(), "2.00")));
+        String parentFingerprint = production.outputReportRequestFingerprint(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), request);
+        String allocationHash = materialDispositionHash(parentFingerprint, 1, OutputDisposition.GOOD, input);
+        long workflowEventId = 70_000L + suffix;
+        long issueMovementId = input.movementId();
+        int issueLineNumber = input.movementLineNumber();
+        BigDecimal allocatedQuantity = input.quantity();
+        issueEvidence.putDisposition(new ProductionWipDispositionSnapshot(ENTITY_ID, issueMovementId,
+                issueLineNumber, workflowEventId, 1, ProductionWipDispositionKind.PRODUCTION, allocatedQuantity,
+                new BigDecimal("11.55"), ProductionWipDispositionOutcome.ALLOCATED, null, allocationHash));
+        OutputMaterialDispositionEvidenceRef reference = new OutputMaterialDispositionEvidenceRef(1,
+                workflowEventId, issueMovementId, issueLineNumber, allocatedQuantity, allocationHash);
+
+        OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
+                request, parentFingerprint, List.of(reference));
+
+        assertEquals(OutputValueAvailability.AVAILABLE, report.lines().getFirst().valueAvailability());
+        assertEquals(platform.legalEntity(ADMIN, ENTITY_ID).currency(),
+                report.lines().getFirst().acceptedValue().orElseThrow().functionalCurrency());
+        assertEquals(new BigDecimal("61.55"), report.lines().getFirst().acceptedValue().orElseThrow().amount());
+        assertEquals(1, report.lines().getFirst().materialDispositionEvidence().getFirst()
+                .inventorySequence().orElseThrow());
+        assertEquals(new BigDecimal("11.55"), report.lines().getFirst().materialDispositionEvidence().getFirst()
+                .allocatedSourceCost().orElseThrow());
+        assertEquals(2, report.lines().getFirst().operationCostShares().size());
+        assertEquals(new BigDecimal("10.00"), report.residualWipOperationCostShares().stream()
+                .map(share -> share.amount()).reduce(BigDecimal.ZERO, BigDecimal::add));
+        assertEquals(report, production.outputReport(VIEWER, ENTITY_ID, report.id()));
+        assertEquals(report, production.recordOutputReport(secondAdmin, ENTITY_ID,
+                fixture.workOrder().order().id(), request, parentFingerprint, List.of(reference)));
+        assertEquals(1, count("manufacturing_output_report_material_evidence"));
+    }
+
+    /** Keeps a missing Inventory amount unavailable while preserving the original Workflow source reference. */
+    @Test
+    void persistsUnavailableValueWhenInventoryAllocationCostIsMissing() throws NoSuchAlgorithmException {
+        ReportFixture fixture = createReportFixture("2", "2");
+        List<Long> operationIds = allocationIds(fixture.confirmation());
+        OutputReportInputAllocationRequest input = inputAllocation(fixture.run(), "1");
+        OutputReportLineRequest line = fingerprintLine(fixture.workOrder().order().skuId(),
+                fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
+                List.of(input), List.of(), List.of(costShare(operationIds.getFirst(), "40.00"),
+                        costShare(operationIds.getLast(), "10.00")), OutputTrackingIdentityRequest.empty());
+        OutputReportRequest request = fingerprintRequest("OUTPUT-MISSING-COST-" + suffix, ISSUE_DATE, List.of(line),
+                operationIds, List.of(costShare(operationIds.getFirst(), "8.00"),
+                        costShare(operationIds.getLast(), "2.00")));
+        String parentFingerprint = production.outputReportRequestFingerprint(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), request);
+        String allocationHash = materialDispositionHash(parentFingerprint, 1, OutputDisposition.GOOD, input);
+        long workflowEventId = 71_000L + suffix;
+        OutputMaterialDispositionEvidenceRef reference = new OutputMaterialDispositionEvidenceRef(1,
+                workflowEventId, input.movementId(), input.movementLineNumber(), input.quantity(), allocationHash);
+
+        OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(),
+                request, parentFingerprint, List.of(reference));
+
+        assertEquals(OutputValueAvailability.UNAVAILABLE, report.lines().getFirst().valueAvailability());
+        assertTrue(report.lines().getFirst().acceptedValue().isEmpty());
+        assertEquals(workflowEventId,
+                report.lines().getFirst().materialDispositionEvidence().getFirst().workflowEventId());
+        assertTrue(report.lines().getFirst().materialDispositionEvidence().getFirst().inventorySequence().isEmpty());
+        assertTrue(report.lines().getFirst().materialDispositionEvidence().getFirst().allocatedSourceCost().isEmpty());
+        assertEquals(report, production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), request, parentFingerprint, List.of(reference)));
+        assertEquals(1, count("manufacturing_output_report_material_evidence"));
+    }
+
+    /** Rejects cost shares that omit an operation allocation rather than inventing a driver or residual value. */
+    @Test
+    void rejectsOperationCostSharesThatDoNotConserveAllReferencedAllocations() {
+        ReportFixture fixture = createReportFixture("2", "2");
+        List<Long> operationIds = allocationIds(fixture.confirmation());
+        OutputReportLineRequest line = fingerprintLine(fixture.workOrder().order().skuId(),
+                fixture.workOrder().order().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD,
+                List.of(inputAllocation(fixture.run(), "1")), List.of(),
+                List.of(costShare(operationIds.getFirst(), "48.00")), OutputTrackingIdentityRequest.empty());
+        OutputReportRequest request = fingerprintRequest("OUTPUT-UNBALANCED-" + suffix, ISSUE_DATE, List.of(line),
+                operationIds, List.of());
+
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), request));
+        assertEquals(0, count("manufacturing_output_report"));
+        assertEquals(0, count("manufacturing_output_report_operation_allocation"));
+    }
+
+    /** Keeps a fully evidenced zero as AVAILABLE instead of conflating it with missing source value. */
+    @Test
+    void persistsExplicitZeroAcceptedValue() {
+        ConfirmationFixture fixture = createConfirmableWorkOrder("2", "1", BigDecimal.ZERO, BigDecimal.ZERO, true);
+        OperationConfirmation confirmation = confirmReportOperation(fixture.workOrder(), 10);
+        List<Long> operationIds = allocationIds(confirmation);
+        List<OutputOperationCostShareRequest> zeroShares = List.of(costShare(operationIds.getFirst(), "0.00"),
+                costShare(operationIds.getLast(), "0.00"));
+        OutputReportLineRequest goodLine = fingerprintLine(fixture.workOrder().order().skuId(), "EA", BigDecimal.ONE,
+                OutputDisposition.GOOD, List.of(), List.of(), zeroShares, OutputTrackingIdentityRequest.empty());
+        OutputReportLineRequest scrapLine = fingerprintLine(fixture.workOrder().order().skuId(), "EA", BigDecimal.ONE,
+                OutputDisposition.SCRAP, List.of(), List.of(), zeroShares, OutputTrackingIdentityRequest.empty());
+        OutputReportRequest request = fingerprintRequest("OUTPUT-ZERO-" + suffix, ISSUE_DATE,
+                List.of(goodLine, scrapLine), operationIds, List.of());
+
+        OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().order().id(), request);
+
+        assertEquals(OutputValueAvailability.AVAILABLE, report.lines().getFirst().valueAvailability());
+        assertEquals(new BigDecimal("0.00"), report.lines().getFirst().acceptedValue().orElseThrow().amount());
+        assertEquals(OutputValueAvailability.UNAVAILABLE, report.lines().getLast().valueAvailability());
+        assertTrue(report.lines().getLast().acceptedValue().isEmpty());
+    }
+
+    /** Rejects produced identities that do not satisfy the frozen finished SKU tracking policy. */
+    @Test
+    void rejectsMissingLotAndIncompleteSerialIdentity() {
+        ReportFixture lotFixture = createReportFixture("1", "1", "EA", TrackingPolicy.LOT);
+        OutputReportLineRequest lotLine = outputLine(lotFixture.workOrder(), "1", OutputDisposition.GOOD,
+                List.of(inputAllocation(lotFixture.run(), "1")), List.of());
+        OutputReportRequest lotRequest = new OutputReportRequest("OUTPUT-MISSING-LOT-" + suffix, ISSUE_DATE,
+                List.of(lotLine), allocationIds(lotFixture.confirmation()));
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                lotFixture.workOrder().order().id(), lotRequest));
+
+        ReportFixture serialFixture = createReportFixture("2", "2", "EA", TrackingPolicy.SERIAL);
+        OutputReportLineRequest serialLine = fingerprintLine(serialFixture.workOrder().order().skuId(), "EA",
+                new BigDecimal("2"), OutputDisposition.GOOD, List.of(inputAllocation(serialFixture.run(), "2")),
+                List.of(), List.of(), new OutputTrackingIdentityRequest(Optional.empty(), Optional.empty(),
+                        List.of("SER-ONLY-ONE")));
+        OutputReportRequest serialRequest = new OutputReportRequest("OUTPUT-INCOMPLETE-SERIAL-" + suffix,
+                ISSUE_DATE, List.of(serialLine), allocationIds(serialFixture.confirmation()));
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                serialFixture.workOrder().order().id(), serialRequest));
+        assertEquals(0, count("manufacturing_output_report"));
+    }
+
+    /** Snapshots serial identities for the whole line and rejects reuse across immutable output reports. */
+    @Test
+    void persistsSerialTrackingEvidenceAndRejectsDuplicateEntitySerial() {
+        ReportFixture firstFixture = createReportFixture("2", "2", "EA", TrackingPolicy.SERIAL);
+        OutputReportLineRequest firstLine = fingerprintLine(firstFixture.workOrder().order().skuId(), "EA",
+                BigDecimal.ONE, OutputDisposition.GOOD, List.of(inputAllocation(firstFixture.run(), "1")),
+                List.of(), List.of(), new OutputTrackingIdentityRequest(Optional.empty(), Optional.empty(),
+                        List.of("SER-OUTPUT-1")));
+        OutputReportRequest firstRequest = fingerprintRequest("OUTPUT-SERIAL-A-" + suffix, ISSUE_DATE,
+                List.of(firstLine), allocationIds(firstFixture.confirmation()), List.of());
+
+        OutputReport firstReport = production.recordOutputReport(ADMIN, ENTITY_ID,
+                firstFixture.workOrder().order().id(), firstRequest);
+
+        assertEquals(List.of("SER-OUTPUT-1"), firstReport.lines().getFirst().trackingEvidence().orElseThrow()
+                .serialCodes());
+        assertEquals(1, count("manufacturing_output_report_serial_identity"));
+
+        OperationConfirmation secondConfirmation = confirmReportOperation(firstFixture.workOrder(), 20);
+        OutputReportLineRequest secondLine = fingerprintLine(firstFixture.workOrder().order().skuId(), "EA",
+                BigDecimal.ONE, OutputDisposition.GOOD, List.of(inputAllocation(firstFixture.run(), "1")),
+                List.of(), List.of(), new OutputTrackingIdentityRequest(Optional.empty(), Optional.empty(),
+                        List.of("SER-OUTPUT-1")));
+        OutputReportRequest secondRequest = fingerprintRequest("OUTPUT-SERIAL-B-" + suffix, ISSUE_DATE,
+                List.of(secondLine), allocationIds(secondConfirmation), List.of());
+
+        assertThrows(IllegalArgumentException.class, () -> production.recordOutputReport(ADMIN, ENTITY_ID,
+                firstFixture.workOrder().order().id(), secondRequest));
+        assertEquals(1, count("manufacturing_output_report"));
+        assertEquals(1, count("manufacturing_output_report_serial_identity"));
+    }
+
     /** Matches the accepted v2 worked digest and excludes the separate idempotency key and actor identity. */
     @Test
-    void fingerprintsOutputReportRequestUsingCanonicalV2Example() {
+    void fingerprintsOutputReportRequestUsingCanonicalV2Example() throws NoSuchAlgorithmException {
         OutputReportLineRequest line = fingerprintLine(52, "EA", new BigDecimal("1.25"), OutputDisposition.GOOD,
                 List.of(new OutputReportInputAllocationRequest(41, 3, 701, 4, new BigDecimal("1.25"))), List.of(),
                 List.of(costShare(91, "1.20")), OutputTrackingIdentityRequest.empty());
@@ -1208,6 +1400,9 @@ class WorkOrderProductionServiceTest {
         assertEquals(expected, production.outputReportRequestFingerprint(secondAdmin, ENTITY_ID, 8,
                 fingerprintRequest("DIFFERENT-KEY", request.businessDate(), request.lines(),
                         request.operationAllocationIds(), request.residualWipOperationCostShares())));
+        assertEquals("e831ccac68a06a32575882f0fd878840bf1d9b7403884f978178f68b7ca537f8",
+                materialDispositionHash(expected, 1, OutputDisposition.GOOD,
+                        new OutputReportInputAllocationRequest(41, 3, 701, 4, new BigDecimal("1.25"))));
     }
 
     /** Percent-escapes reserved and multibyte UTF-8 bytes before hashing string payload values. */
@@ -1625,7 +1820,7 @@ class WorkOrderProductionServiceTest {
                 unrouted.order().id(), noRouteRequest));
         assertEquals(0, count("manufacturing_output_report"));
 
-        ReportFixture fixture = createReportFixture("2", "2");
+        ReportFixture fixture = createReportFixture("2", "2", "EA", TrackingPolicy.LOT);
         long receiptMovementId = 880_002;
         String skuCode = catalog.sku(ADMIN, ENTITY_ID, fixture.workOrder().order().skuId()).sku();
         ProductionIssueLineSnapshot receiptLine = new ProductionIssueLineSnapshot(1,
@@ -1635,10 +1830,12 @@ class WorkOrderProductionServiceTest {
         issueEvidence.put(receiptMovementId, new ProductionIssueSnapshot(receiptMovementId, ENTITY_ID,
                 "FINISHED-RECEIPT-1", "RECEIPT", "receipt-1", ISSUE_DATE, "POSTED", "Finished output receipt",
                 List.of(receiptLine)));
+        OutputReportLineRequest outputLine = fingerprintLine(fixture.workOrder().order().skuId(), "EA",
+                BigDecimal.ONE, OutputDisposition.GOOD, List.of(inputAllocation(fixture.run(), "1")),
+                List.of(new OutputReportReceiptRequest(receiptMovementId, 1)), List.of(),
+                new OutputTrackingIdentityRequest(Optional.of("OUTPUT-LOT"), Optional.empty(), List.of()));
         OutputReportRequest request = new OutputReportRequest("OUTPUT-RECEIPT", ISSUE_DATE,
-                List.of(outputLine(fixture.workOrder(), "1", OutputDisposition.GOOD,
-                        List.of(inputAllocation(fixture.run(), "1")),
-                        List.of(new OutputReportReceiptRequest(receiptMovementId, 1)))),
+                List.of(outputLine),
                 allocationIds(fixture.confirmation()));
         OutputReport report = production.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().order().id(), request);
         OutputReportReceiptLink receipt = report.lines().getFirst().receipts().getFirst();
@@ -1771,13 +1968,19 @@ class WorkOrderProductionServiceTest {
 
     /** Creates a work-order snapshot for a finished SKU with the selected captured base unit. */
     private WorkOrderFixture createWorkOrder(String outputQuantity, String finishedUnitCode) {
+        return createWorkOrder(outputQuantity, finishedUnitCode, TrackingPolicy.BULK);
+    }
+
+    /** Creates a work-order snapshot for a finished SKU with the selected base unit and tracking policy. */
+    private WorkOrderFixture createWorkOrder(String outputQuantity, String finishedUnitCode,
+                                             TrackingPolicy trackingPolicy) {
         if (jdbc.queryForObject("SELECT COUNT(*) FROM catalog_unit WHERE entity_id = ? AND code = ?",
                 Integer.class, ENTITY_ID, finishedUnitCode) == 0) {
             String name = finishedUnitCode.equals("KG") ? "Kilogram" : "Each";
             String dimension = finishedUnitCode.equals("KG") ? "MASS" : "COUNT";
             catalog.createUnit(ADMIN, ENTITY_ID, finishedUnitCode, name, dimension, BigDecimal.ONE);
         }
-        long finishedSku = createProduct("FG", finishedUnitCode);
+        long finishedSku = createProduct("FG", finishedUnitCode, trackingPolicy);
         long componentSku = createProduct("COMP");
         String bomKey = "PROD-BOM-" + suffix + "-" + nextOrder;
         bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest(bomKey, finishedSku, "A", REQUIRED_ON,
@@ -1821,7 +2024,16 @@ class WorkOrderProductionServiceTest {
     private ConfirmationFixture createConfirmableWorkOrder(String outputQuantity, String issueQuantity,
                                                            BigDecimal hourlyRate, BigDecimal overheadPercent,
                                                            boolean createRate, String finishedUnitCode) {
-        WorkOrderFixture fixture = createWorkOrder(outputQuantity, finishedUnitCode);
+        return createConfirmableWorkOrder(outputQuantity, issueQuantity, hourlyRate, overheadPercent, createRate,
+                finishedUnitCode, TrackingPolicy.BULK);
+    }
+
+    /** Creates an in-progress work order whose finished SKU uses the supplied Catalog tracking policy. */
+    private ConfirmationFixture createConfirmableWorkOrder(String outputQuantity, String issueQuantity,
+                                                           BigDecimal hourlyRate, BigDecimal overheadPercent,
+                                                           boolean createRate, String finishedUnitCode,
+                                                           TrackingPolicy trackingPolicy) {
+        WorkOrderFixture fixture = createWorkOrder(outputQuantity, finishedUnitCode, trackingPolicy);
         WorkCenter center = createWorkCenter("CONFIRM-" + nextOrder, "Confirmation center " + nextOrder);
         createRouting("CONFIRM-" + nextOrder, fixture, "A", REQUIRED_ON, null,
                 new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE),
@@ -1849,8 +2061,14 @@ class WorkOrderProductionServiceTest {
 
     /** Creates a routed, in-progress order with the requested finished-SKU base unit. */
     private ReportFixture createReportFixture(String outputQuantity, String issueQuantity, String finishedUnitCode) {
+        return createReportFixture(outputQuantity, issueQuantity, finishedUnitCode, TrackingPolicy.BULK);
+    }
+
+    /** Creates a report fixture with a selected effective finished-SKU tracking policy. */
+    private ReportFixture createReportFixture(String outputQuantity, String issueQuantity, String finishedUnitCode,
+                                              TrackingPolicy trackingPolicy) {
         ConfirmationFixture routed = createConfirmableWorkOrder(outputQuantity, issueQuantity,
-                new BigDecimal("48.0000"), new BigDecimal("25.0000"), true, finishedUnitCode);
+                new BigDecimal("48.0000"), new BigDecimal("25.0000"), true, finishedUnitCode, trackingPolicy);
         WorkOrderFixture fixture = routed.workOrder();
         ProductionRun run = production.searchProductionRuns(ADMIN, ENTITY_ID, fixture.order().id(), 0, 10)
                 .entries().getFirst();
@@ -1943,6 +2161,22 @@ class WorkOrderProductionServiceTest {
         return normalized.signum() == 0 ? "0" : normalized.toPlainString();
     }
 
+    /** Reproduces the canonical per-allocation preimage documented for the Workflow handoff. */
+    private String materialDispositionHash(String parentFingerprint, int outputLineNumber,
+                                           OutputDisposition disposition,
+                                           OutputReportInputAllocationRequest allocation)
+            throws NoSuchAlgorithmException {
+        String content = "schemaVersion=1\nreportRequestFingerprint=" + parentFingerprint
+                + "\noutputLineNumber=" + outputLineNumber + "\ndisposition=" + disposition.name()
+                + "\nproductionRunId=" + allocation.productionRunId()
+                + "\nproductionRunLineNumber=" + allocation.productionRunLineNumber()
+                + "\nissueMovementId=" + allocation.movementId()
+                + "\nissueLineNumber=" + allocation.movementLineNumber()
+                + "\nbaseQuantity=" + canonicalFingerprintQuantity(allocation.quantity()) + "\n";
+        byte[] digest = MessageDigest.getInstance("SHA-256").digest(content.getBytes(StandardCharsets.UTF_8));
+        return HexFormat.of().formatHex(digest);
+    }
+
     /** Builds a validated idempotent confirmation request. */
     private OperationConfirmationRequest confirmationRequest(String key, int operationSequence,
                                                              BigDecimal actualMinutes, LocalDate confirmedOn) {
@@ -1975,9 +2209,14 @@ class WorkOrderProductionServiceTest {
 
     /** Creates one active Catalog SKU in the requested entity base unit. */
     private long createProduct(String kind, String unitCode) {
+        return createProduct(kind, unitCode, TrackingPolicy.BULK);
+    }
+
+    /** Creates one active Catalog SKU with the requested tracking policy. */
+    private long createProduct(String kind, String unitCode, TrackingPolicy trackingPolicy) {
         String code = "MFG-PROD-" + suffix + "-" + kind + "-" + ++nextProduct;
         long skuId = catalog.createProduct(ADMIN, ENTITY_ID, code, code, familyCode, categoryCode, unitCode,
-                TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "", java.util.Map.of());
+                trackingPolicy, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "", java.util.Map.of());
         catalog.changeLifecycle(ADMIN, ENTITY_ID, skuId, CatalogLifecycle.ACTIVE);
         return skuId;
     }
@@ -2112,6 +2351,8 @@ class WorkOrderProductionServiceTest {
     /** Mutable, entity-keyed Inventory evidence source for isolated production-service tests. */
     static class MutableProductionIssueEvidence implements ProductionIssueEvidence {
         private final ConcurrentHashMap<Long, ProductionIssueSnapshot> movements = new ConcurrentHashMap<>();
+        private final ConcurrentHashMap<DispositionKey, ProductionWipDispositionSnapshot> dispositions =
+                new ConcurrentHashMap<>();
 
         /** Stores a snapshot under the movement identifier requested by a test caller. */
         void put(long requestedMovementId, ProductionIssueSnapshot snapshot) {
@@ -2123,9 +2364,16 @@ class WorkOrderProductionServiceTest {
             movements.remove(movementId);
         }
 
+        /** Stores an exact Inventory WIP-disposition event for accepted-output evidence tests. */
+        void putDisposition(ProductionWipDispositionSnapshot snapshot) {
+            dispositions.put(new DispositionKey(snapshot.entityId(), snapshot.workflowEventId(),
+                    snapshot.issueMovementId(), snapshot.issueLineNumber()), snapshot);
+        }
+
         /** Clears snapshots between test methods. */
         void clear() {
             movements.clear();
+            dispositions.clear();
         }
 
         /** Reads the test snapshot without inventing evidence for absent movement identifiers. */
@@ -2134,10 +2382,23 @@ class WorkOrderProductionServiceTest {
             return Optional.ofNullable(movements.get(movementId));
         }
 
+        /** Reads the exact source-bound Workflow disposition event without synthesizing absent evidence. */
+        @Override
+        public Optional<ProductionWipDispositionSnapshot> wipDispositionEvent(Actor actor, long entityId,
+                                                                              long workflowEventId,
+                                                                              long issueMovementId,
+                                                                              int issueLineNumber) {
+            return Optional.ofNullable(dispositions.get(new DispositionKey(entityId, workflowEventId,
+                    issueMovementId, issueLineNumber)));
+        }
+
         /** Reads a stored movement snapshot for reference-boundary assertions. */
         Optional<ProductionIssueSnapshot> movement(long movementId) {
             return Optional.ofNullable(movements.get(movementId));
         }
+
+        private record DispositionKey(long entityId, long workflowEventId, long issueMovementId,
+                                      int issueLineNumber) {}
     }
 
     /** Selective audit failures used to verify one-transaction rollback semantics. */

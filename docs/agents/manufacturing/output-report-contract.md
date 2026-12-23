@@ -867,3 +867,44 @@ v2 does not rewrite existing immutable reports or their fingerprints; its
 implementation must preserve exact replay behavior for existing v1 reports
 while using v2 for the typed accepted-output request. No application API,
 migration or service availability is claimed by this documentation change.
+
+### #1206 Manufacturing implementation status (append-only, 2026-12-23)
+
+This status note clarifies the preceding proposal without changing its
+historical baseline or claiming that the complete Workflow/Inventory accepted-
+output flow is integrated. The assigned Manufacturing slices 3 and 4 add the
+following implementation to the existing report contract:
+
+- `OutputReportLine` exposes `valueAvailability`, an optional exact-cent
+  `AcceptedOutputValue`, optional pre-receipt `OutputTrackingEvidence`, verified
+  material-disposition references and operation-cost shares. `OutputReport`
+  also exposes explicit residual-WIP operation-cost shares.
+- `V14012` persists these immutable snapshots. Existing report lines default
+  to `UNAVAILABLE` with no accepted amount or tracking identity; a report is
+  never updated later to make its value available. New reports capture the
+  effective Catalog policy and the supplied produced identity before any
+  receipt link is accepted.
+- A separate Workflow handoff supplies its expected v2 parent fingerprint and
+  one reference per material input allocation. Manufacturing recomputes the
+  parent and allocation hashes, reads Inventory's entity-scoped disposition
+  event before locking the work order, and accepts only matching production
+  allocations. Verified event sequence, source identity, quantity, hash and
+  amount are persisted. Missing event value remains `UNAVAILABLE`; a missing
+  evidence provider or contradictory returned event fails closed. No
+  caller-supplied cost is accepted.
+- Operation allocation IDs must exactly match their line and residual shares;
+  each share set must conserve the authoritative allocation in the entity's
+  functional currency. Material costs come only from Inventory events.
+  Accepted values are recorded only for good lines and sum exact evidenced
+  amounts, including explicit zero only when all assigned sources are
+  evidenced. Missing material cost makes the affected good line unavailable;
+  scrap and rework lines retain shares/evidence but have no accepted value.
+- Tracking validation uses the frozen output SKU and effective Catalog policy:
+  bulk identities are empty, lot identities require a canonical lot code, and
+  serial identities cover the whole base quantity. Serial identities are
+  unique per entity and SKU. Existing receipt links must agree with the
+  captured identity; no receipt link or report line is appended after creation.
+
+This implementation does not add the separate Workflow atomic producer
+orchestration or finished-goods receipt-posting flow. The remaining proposed
+consumer and orchestration work stays subject to its own issue assignments.
