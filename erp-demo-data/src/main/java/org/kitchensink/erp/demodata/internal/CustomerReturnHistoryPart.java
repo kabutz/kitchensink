@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.SplittableRandom;
 import java.util.TreeMap;
 import org.kitchensink.erp.demodata.api.DemoScenario;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -117,7 +118,7 @@ public final class CustomerReturnHistoryPart implements DemoPart {
         LegalEntity entity = platform.legalEntities(actor).stream().filter(row -> row.code().equals(entityCode))
                 .findFirst().orElseThrow(() -> new IllegalStateException("Demo entity does not exist: " + entityCode));
         List<ReturnCandidate> candidates = returnCandidates(actor, entity, context.endDate());
-        ReturnPlan plan = planReturns(candidates);
+        ReturnPlan plan = planReturns(candidates, context.random(key()));
         InventoryBin destination = inventory.bins(actor, entity.id()).stream()
                 .filter(bin -> bin.code().equals("DEMO-RACK"))
                 .findFirst().orElseThrow(() -> new IllegalStateException("Main demo return bin is missing."));
@@ -215,7 +216,7 @@ public final class CustomerReturnHistoryPart implements DemoPart {
                 .findFirst().orElse(null);
     }
 
-    private ReturnPlan planReturns(List<ReturnCandidate> candidates) {
+    private ReturnPlan planReturns(List<ReturnCandidate> candidates, SplittableRandom random) {
         int minimum = retail ? 5 : 2;
         if (candidates.size() < minimum) {
             throw new IllegalStateException(entityCode + " has only " + candidates.size()
@@ -229,43 +230,54 @@ public final class CustomerReturnHistoryPart implements DemoPart {
                 .filter(candidate -> candidate.order().id() != pending.order().id()).toList();
         int postedCount = returnCount - 1;
         if (!retail) {
-            return new ReturnPlan(evenlySpread(postedSources, postedCount), pending, 0);
+            return new ReturnPlan(randomSample(postedSources, postedCount, random), pending, 0);
         }
 
         Map<Long, List<ReturnCandidate>> byCustomer = new TreeMap<>();
         for (ReturnCandidate candidate : postedSources) {
             byCustomer.computeIfAbsent(candidate.order().accountId(), ignored -> new ArrayList<>()).add(candidate);
         }
-        Map.Entry<Long, List<ReturnCandidate>> frequentCustomer = byCustomer.entrySet().stream()
-                .filter(entry -> entry.getValue().size() >= 3)
-                .max(Comparator.<Map.Entry<Long, List<ReturnCandidate>>>comparingInt(entry -> entry.getValue().size())
-                        .thenComparing(entry -> -entry.getKey()))
-                .orElseThrow(() -> new IllegalStateException("Retail history has no customer with three eligible returns."));
-        int frequentCount = Math.min(postedCount, Math.max(3, (int) Math.round(postedCount * 0.60)));
-        List<ReturnCandidate> frequent = evenlySpread(frequentCustomer.getValue(), frequentCount);
+        List<Map.Entry<Long, List<ReturnCandidate>>> frequentCustomers = byCustomer.entrySet().stream()
+                .filter(entry -> entry.getValue().size() >= 3).toList();
+        if (frequentCustomers.isEmpty()) {
+            throw new IllegalStateException("Retail history has no customer with three eligible returns.");
+        }
+        int desiredFrequentCount = Math.min(postedCount, Math.max(3, (int) Math.round(postedCount * 0.60)));
+        Map.Entry<Long, List<ReturnCandidate>> frequentCustomer =
+                frequentCustomers.get(random.nextInt(frequentCustomers.size()));
+        int frequentCount = Math.min(desiredFrequentCount, frequentCustomer.getValue().size());
+        List<ReturnCandidate> frequent = randomSample(frequentCustomer.getValue(), frequentCount, random);
         int otherCount = postedCount - frequent.size();
-        Map<Long, ReturnCandidate> onePerOtherCustomer = new TreeMap<>();
+        Map<Long, List<ReturnCandidate>> otherCustomers = new TreeMap<>();
         for (ReturnCandidate candidate : postedSources) {
             if (candidate.order().accountId() != frequentCustomer.getKey()) {
-                onePerOtherCustomer.putIfAbsent(candidate.order().accountId(), candidate);
+                otherCustomers.computeIfAbsent(candidate.order().accountId(), ignored -> new ArrayList<>())
+                        .add(candidate);
             }
         }
-        List<ReturnCandidate> otherCustomers = evenlySpread(
-                List.copyOf(onePerOtherCustomer.values()), Math.min(otherCount, onePerOtherCustomer.size()));
+        List<Long> otherAccountIds = randomSample(List.copyOf(otherCustomers.keySet()),
+                Math.min(otherCount, otherCustomers.size()), random);
+        List<ReturnCandidate> otherReturns = new ArrayList<>();
+        for (Long accountId : otherAccountIds) {
+            otherReturns.add(randomSample(otherCustomers.get(accountId), 1, random).getFirst());
+        }
         List<ReturnCandidate> posted = new ArrayList<>(frequent);
-        posted.addAll(otherCustomers);
+        posted.addAll(otherReturns);
         return new ReturnPlan(List.copyOf(posted), pending, frequent.size());
     }
 
-    private List<ReturnCandidate> evenlySpread(List<ReturnCandidate> candidates, int count) {
-        if (count < 1) return List.of();
-        if (count > candidates.size()) {
+    private <T> List<T> randomSample(List<T> candidates, int count, SplittableRandom random) {
+        if (count < 0 || count > candidates.size()) {
             throw new IllegalStateException("Return plan exceeds available source orders.");
         }
-        List<ReturnCandidate> result = new ArrayList<>(count);
+        List<T> remaining = new ArrayList<>(candidates);
+        List<T> result = new ArrayList<>(count);
         for (int index = 0; index < count; index++) {
-            int candidateIndex = index * candidates.size() / count;
-            result.add(candidates.get(candidateIndex));
+            int selectedIndex = random.nextInt(index, remaining.size());
+            T selected = remaining.get(selectedIndex);
+            remaining.set(selectedIndex, remaining.get(index));
+            remaining.set(index, selected);
+            result.add(remaining.get(index));
         }
         return List.copyOf(result);
     }
