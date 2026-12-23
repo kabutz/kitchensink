@@ -98,17 +98,19 @@ public class WorkflowConfiguration {
      * @param sales owner of Sales order snapshots and Inventory reservations
      * @param fulfillment owner of pick, pack and shipment records
      * @param shipmentPosting atomic shipment confirmation and COGS posting owner
-     * @param receivables owner of Sales invoices, payments and allocations
-     * @return public approved-checkout consumption and settlement commands
+     * @param returnPosting owner of the inspected return disposition and stock-cost reversal
+     * @param receivables owner of Sales invoices, payments, credits and allocations
+     * @return public approved-checkout consumption, settlement and return/refund commands
      */
     @Bean
     @ConditionalOnBean({StorefrontService.class, SalesService.class, FulfillmentService.class,
             ReceivablesService.class})
     public CheckoutWorkflowService checkoutWorkflowService(JdbcTemplate jdbc, PlatformService platform,
             StorefrontService storefront, SalesService sales, FulfillmentService fulfillment,
-            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables) {
+            ShipmentPostingWorkflowService shipmentPosting, CustomerReturnPostingWorkflowService returnPosting,
+            ReceivablesService receivables) {
         return new CheckoutWorkflowServiceImpl(jdbc, platform, storefront, sales, fulfillment, shipmentPosting,
-                receivables, Clock.systemUTC());
+                returnPosting, receivables, Clock.systemUTC());
     }
 
     /** Creates shipment posting orchestration on the shared transaction-aware JDBC connection.

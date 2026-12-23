@@ -3,21 +3,38 @@
 package org.kitchensink.erp.workflow.internal;
 
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.sql.Timestamp;
+import java.sql.Types;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
+import java.util.HashSet;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
+import java.util.TreeMap;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentReturn;
 import org.kitchensink.erp.fulfillment.api.PickWave;
 import org.kitchensink.erp.fulfillment.api.PickWaveLine;
+import org.kitchensink.erp.fulfillment.api.ReturnCondition;
+import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.fulfillment.api.ShippingRate;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedPaymentRefund;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedRefundRequest;
+import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableCreditNote;
+import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePayment;
@@ -32,6 +49,9 @@ import org.kitchensink.erp.sales.api.SalesOrderAddressSnapshot;
 import org.kitchensink.erp.sales.api.SalesOrderLine;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesReservation;
+import org.kitchensink.erp.sales.api.SalesReturnAuthorization;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.api.SalesShippingSnapshot;
 import org.kitchensink.erp.storefront.api.StorefrontAddressSnapshot;
@@ -40,15 +60,21 @@ import org.kitchensink.erp.storefront.api.StorefrontCheckoutSourceLine;
 import org.kitchensink.erp.storefront.api.StorefrontCheckoutStatus;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.CheckoutConsumptionResult;
+import org.kitchensink.erp.workflow.api.CheckoutRefundLineRequest;
+import org.kitchensink.erp.workflow.api.CheckoutRefundRequest;
+import org.kitchensink.erp.workflow.api.CheckoutRefundResult;
 import org.kitchensink.erp.workflow.api.CheckoutSettlementResult;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingResult;
+import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentCostPostingRun;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.SqlParameterValue;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Consumes complete Storefront source snapshots into Sales and optionally settles them across adjacent owners. */
+/** Coordinates Storefront checkout consumption, settlement, and transactional partial return/refund workflows. */
 public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
     private static final int SUPPORTED_SOURCE_VERSION = 1;
     private static final int MAX_ORDER_REFERENCE = 30;
@@ -58,6 +84,9 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
     private static final BigDecimal PARCEL_LENGTH_CM = new BigDecimal("30.00");
     private static final BigDecimal PARCEL_WIDTH_CM = new BigDecimal("20.00");
     private static final BigDecimal PARCEL_HEIGHT_CM = new BigDecimal("15.00");
+    private static final int MAX_RETURN_LINES = 25;
+
+    private record StoredCheckoutRefund(CheckoutRefundResult result, String requestHash) {}
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -65,6 +94,7 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
     private final SalesService sales;
     private final FulfillmentService fulfillment;
     private final ShipmentPostingWorkflowService shipmentPosting;
+    private final CustomerReturnPostingWorkflowService returnPosting;
     private final ReceivablesService receivables;
     private final Clock clock;
 
@@ -81,6 +111,7 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
     public CheckoutWorkflowServiceImpl(JdbcTemplate jdbc, PlatformService platform, StorefrontService storefront,
                                        SalesService sales, FulfillmentService fulfillment,
                                        ShipmentPostingWorkflowService shipmentPosting,
+                                       CustomerReturnPostingWorkflowService returnPosting,
                                        ReceivablesService receivables, Clock clock) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
@@ -88,6 +119,7 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
         this.sales = Objects.requireNonNull(sales);
         this.fulfillment = Objects.requireNonNull(fulfillment);
         this.shipmentPosting = Objects.requireNonNull(shipmentPosting);
+        this.returnPosting = Objects.requireNonNull(returnPosting);
         this.receivables = Objects.requireNonNull(receivables);
         this.clock = Objects.requireNonNull(clock);
     }
@@ -247,6 +279,89 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
         return result;
     }
 
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(propagation = Propagation.REQUIRED)
+    public CheckoutRefundResult returnAndRefundCheckout(
+            Actor actor, long entityId, long checkoutId, CheckoutRefundRequest request) {
+        requireAdministrator(actor);
+        requirePositive(entityId, "Legal entity");
+        requirePositive(checkoutId, "Checkout");
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        StorefrontCheckoutSource source = storefront.checkoutSource(actor, entityId, checkoutId);
+        validateSource(actor, entity, source, checkoutId);
+
+        CheckoutSettlementResult settlement = storedSettlement(entityId, checkoutId);
+        if (settlement == null) {
+            throw new IllegalArgumentException("Only a settled checkout can be returned and refunded.");
+        }
+        if (!settlement.sourceActorId().equals(actor.id())
+                || !settlement.processedByActorId().equals(actor.id())
+                || !settlement.sourceActorId().equals(source.sourceActorId())
+                || settlement.sourceSnapshotVersion() != source.snapshotVersion()
+                || !settlement.currency().equals(source.currency())
+                || settlement.grossAmount().compareTo(source.total()) != 0) {
+            throw new IllegalArgumentException("Checkout settlement no longer matches its authorized source.");
+        }
+        CheckoutRefundRequest normalized = normalizeRefundRequest(request, source, settlement);
+        String requestHash = checkoutRefundHash(actor, entityId, checkoutId, normalized);
+
+        lockSettlement(entityId, checkoutId);
+        StoredCheckoutRefund prior = storedCheckoutRefund(entityId, normalized.refundReference());
+        if (prior != null) return exactRefund(prior, entityId, checkoutId, requestHash);
+
+        List<SalesReturnLineRequest> salesLines = normalized.lines().stream()
+                .map(line -> new SalesReturnLineRequest(line.salesLineNumber(), line.quantity())).toList();
+        long salesReturnId = sales.requestReturn(actor, entityId, settlement.salesOrderId(),
+                normalized.salesReturnReference(), normalized.salesReturnSourceKey(), normalized.reason(), salesLines);
+        SalesReturnAuthorization authorization = sales.returnAuthorization(actor, entityId, salesReturnId);
+        validateSalesReturn(authorization, settlement, normalized);
+        if (authorization.status() == SalesReturnStatus.REQUESTED) {
+            sales.decideReturn(actor, entityId, salesReturnId, true, normalized.reason());
+            authorization = sales.returnAuthorization(actor, entityId, salesReturnId);
+        }
+        if (authorization.status() != SalesReturnStatus.APPROVED) {
+            throw new IllegalArgumentException("Checkout refund requires an approved Sales return.");
+        }
+
+        List<ReturnLineRequest> fulfillmentLines = normalized.lines().stream()
+                .map(line -> new ReturnLineRequest(line.salesLineNumber(), line.quantity())).toList();
+        long fulfillmentReturnId = fulfillment.receiveReturn(actor, entityId,
+                normalized.fulfillmentReturnReference(), salesReturnId, fulfillmentLines);
+        inspectAndValidateReturn(actor, entityId, fulfillmentReturnId, salesReturnId, normalized);
+
+        CustomerReturnPostingResult disposition = returnPosting.postReturnDispositionAndReverseCogs(
+                actor, entityId, fulfillmentReturnId, normalized.destinationBinId(), normalized.refundDate());
+        validateReturnDisposition(disposition, entityId, settlement, salesReturnId, fulfillmentReturnId, normalized);
+
+        List<ReceivableCreditLineRequest> creditLines = normalized.lines().stream()
+                .map(line -> new ReceivableCreditLineRequest(line.salesLineNumber(), line.quantity())).toList();
+        ReceivableAllocatedRefundRequest refundRequest = new ReceivableAllocatedRefundRequest(
+                settlement.paymentId(), settlement.invoiceId(), settlement.allocationReference(),
+                salesReturnId, fulfillmentReturnId, normalized.creditNoteReference(), normalized.refundDate(),
+                normalized.reason(), creditLines);
+        ReceivableAllocatedPaymentRefund refund = receivables.refundAllocatedPayment(
+                actor, entityId, normalized.refundReference(), refundRequest);
+        ReceivableCreditNote credit = receivables.creditNote(actor, entityId, refund.creditNoteId());
+        validateAllocatedRefund(actor, refund, credit, entity, settlement, salesReturnId,
+                fulfillmentReturnId, normalized);
+
+        Instant recordedAt = Instant.now(clock).truncatedTo(ChronoUnit.MICROS);
+        CheckoutRefundResult result = new CheckoutRefundResult(entityId, checkoutId,
+                settlement.salesOrderId(), settlement.salesOrderReference(), settlement.shipmentId(),
+                settlement.shipmentReference(), settlement.invoiceId(), settlement.invoiceReference(),
+                settlement.paymentId(), settlement.paymentReference(), settlement.allocationReference(),
+                salesReturnId, normalized.salesReturnReference(), normalized.salesReturnSourceKey(),
+                fulfillmentReturnId, normalized.fulfillmentReturnReference(), credit.id(), credit.reference(),
+                refund.id(), refund.reference(), refund.creditJournalId(), refund.refundJournalId(),
+                disposition.returnCogsJournalId(), normalized.destinationBinId(), normalized.refundDate(),
+                refund.currency(), refund.amount(), disposition.inventoryValueRestored(),
+                source.sourceActorId(), actor.id(), source.snapshotVersion(), recordedAt);
+        persistCheckoutRefund(result, requestHash);
+        platform.recordAuditEvent(actor, refundAuditDescription(checkoutId, normalized));
+        return result;
+    }
+
     private ShipmentCostPostingRun confirmAndPostShipment(Actor actor, StorefrontCheckoutSource source,
                                                           SalesOrder order, String shipmentReference,
                                                           LocalDate shippedOn) {
@@ -396,6 +511,285 @@ public class CheckoutWorkflowServiceImpl implements CheckoutWorkflowService {
             throw new IllegalArgumentException(label + " must contain 1-40 letters, digits or hyphens.");
         }
         return normalized;
+    }
+
+    private CheckoutRefundRequest normalizeRefundRequest(CheckoutRefundRequest request,
+                                                         StorefrontCheckoutSource source,
+                                                         CheckoutSettlementResult settlement) {
+        if (request == null) throw new IllegalArgumentException("Checkout refund request is required.");
+        String salesReturnReference = settlementReference(request.salesReturnReference(), "Sales return reference");
+        String salesReturnSourceKey = sourceKey(request.salesReturnSourceKey());
+        String reason = request.reason() == null ? "" : request.reason().trim();
+        if (reason.isEmpty() || reason.length() > 240) {
+            throw new IllegalArgumentException("Checkout return reason must contain 1-240 characters.");
+        }
+        String fulfillmentReference = settlementReference(
+                request.fulfillmentReturnReference(), "Fulfillment return reference");
+        String creditReference = settlementReference(request.creditNoteReference(), "Credit-note reference");
+        String refundReference = settlementReference(request.refundReference(), "Refund reference");
+        requirePositive(request.destinationBinId(), "Destination bin");
+        if (request.refundDate() == null || request.refundDate().isBefore(settlement.settlementDate())) {
+            throw new IllegalArgumentException("Checkout refund date cannot precede the settlement date.");
+        }
+        if (request.lines() == null || request.lines().isEmpty() || request.lines().size() > MAX_RETURN_LINES) {
+            throw new IllegalArgumentException("Checkout refund must contain between one and 25 return lines.");
+        }
+        TreeMap<Integer, CheckoutRefundLineRequest> orderedLines = new TreeMap<>();
+        Set<Integer> sourceLines = new HashSet<>();
+        for (StorefrontCheckoutSourceLine sourceLine : source.lines()) {
+            sourceLines.add(sourceLine.lineNumber());
+        }
+        for (CheckoutRefundLineRequest line : request.lines()) {
+            if (line == null || line.salesLineNumber() < 1 || !sourceLines.contains(line.salesLineNumber())
+                    || line.quantity() == null || line.quantity().signum() <= 0 || line.quantity().scale() > 6
+                    || line.condition() == null || line.condition() == ReturnCondition.PENDING
+                    || line.inspectionNotes() == null || line.inspectionNotes().isBlank()
+                    || line.inspectionNotes().length() > 240) {
+                throw new IllegalArgumentException("Checkout refund line is incomplete or invalid.");
+            }
+            StorefrontCheckoutSourceLine sourceLine = source.lines().stream()
+                    .filter(candidate -> candidate.lineNumber() == line.salesLineNumber())
+                    .findFirst().orElseThrow();
+            if (line.quantity().compareTo(sourceLine.quantity()) > 0) {
+                throw new IllegalArgumentException("Checkout refund quantity exceeds its captured Sales line.");
+            }
+            if (orderedLines.putIfAbsent(line.salesLineNumber(), line) != null) {
+                throw new IllegalArgumentException("A checkout Sales line may appear only once per refund.");
+            }
+        }
+        return new CheckoutRefundRequest(salesReturnReference, salesReturnSourceKey, reason,
+                fulfillmentReference, creditReference, refundReference, request.destinationBinId(),
+                request.refundDate(), List.copyOf(orderedLines.values()));
+    }
+
+    private String sourceKey(String value) {
+        String normalized = value == null ? "" : value.trim().toUpperCase(Locale.ROOT);
+        if (normalized.isEmpty() || normalized.length() > 60 || !normalized.matches("[A-Z0-9][A-Z0-9-]*")) {
+            throw new IllegalArgumentException("Sales return source key must contain 1-60 letters, digits or hyphens.");
+        }
+        return normalized;
+    }
+
+    private void validateSalesReturn(SalesReturnAuthorization authorization, CheckoutSettlementResult settlement,
+                                     CheckoutRefundRequest request) {
+        if (authorization.orderId() != settlement.salesOrderId()
+                || !authorization.reference().equals(request.salesReturnReference())
+                || !authorization.sourceKey().equals(request.salesReturnSourceKey())
+                || !authorization.reason().equals(request.reason())
+                || authorization.lines().size() != request.lines().size()) {
+            throw new IllegalArgumentException("Sales return does not match the settled checkout request.");
+        }
+        Map<Integer, BigDecimal> quantities = new TreeMap<>();
+        for (var line : authorization.lines()) {
+            if (quantities.putIfAbsent(line.lineNumber(), line.authorizedQuantity()) != null) {
+                throw new IllegalStateException("Sales return contains duplicate line evidence.");
+            }
+        }
+        for (CheckoutRefundLineRequest line : request.lines()) {
+            BigDecimal authorized = quantities.get(line.salesLineNumber());
+            if (authorized == null || authorized.compareTo(line.quantity()) != 0) {
+                throw new IllegalArgumentException("Sales return quantity differs from the checkout refund request.");
+            }
+        }
+    }
+
+    private FulfillmentReturn inspectAndValidateReturn(Actor actor, long entityId, long fulfillmentReturnId,
+                                                       long salesReturnId, CheckoutRefundRequest request) {
+        FulfillmentReturn receipt = fulfillment.returnDocument(actor, entityId, fulfillmentReturnId);
+        if (receipt.entityId() != entityId || receipt.id() != fulfillmentReturnId
+                || receipt.salesReturnId() != salesReturnId
+                || !receipt.reference().equals(request.fulfillmentReturnReference())
+                || receipt.lines().size() != request.lines().size()) {
+            throw new IllegalArgumentException("Fulfillment return does not match the approved checkout Sales return.");
+        }
+        Map<Integer, CheckoutRefundLineRequest> requestedBySalesLine = new TreeMap<>();
+        for (CheckoutRefundLineRequest line : request.lines()) {
+            requestedBySalesLine.put(line.salesLineNumber(), line);
+        }
+        for (var receiptLine : receipt.lines()) {
+            CheckoutRefundLineRequest requested = requestedBySalesLine.get(receiptLine.salesLineNumber());
+            if (requested == null || receiptLine.quantity().compareTo(requested.quantity()) != 0) {
+                throw new IllegalArgumentException("Fulfillment receipt quantity differs from the checkout request.");
+            }
+            fulfillment.inspectReturnLine(actor, entityId, fulfillmentReturnId, receiptLine.lineNumber(),
+                    requested.condition(), requested.inspectionNotes());
+        }
+        receipt = fulfillment.returnDocument(actor, entityId, fulfillmentReturnId);
+        if (!"INSPECTED".equals(receipt.status())) {
+            throw new IllegalStateException("Fulfillment did not inspect every checkout return line.");
+        }
+        for (var receiptLine : receipt.lines()) {
+            CheckoutRefundLineRequest requested = requestedBySalesLine.get(receiptLine.salesLineNumber());
+            if (requested == null || receiptLine.quantity().compareTo(requested.quantity()) != 0
+                    || receiptLine.condition() != requested.condition()
+                    || !receiptLine.inspectionNotes().equals(requested.inspectionNotes())) {
+                throw new IllegalStateException("Inspected Fulfillment evidence differs from the checkout request.");
+            }
+        }
+        return receipt;
+    }
+
+    private void validateReturnDisposition(CustomerReturnPostingResult disposition, long entityId,
+                                           CheckoutSettlementResult settlement, long salesReturnId,
+                                           long fulfillmentReturnId, CheckoutRefundRequest request) {
+        if (disposition.entityId() != entityId || disposition.fulfillmentReturnId() != fulfillmentReturnId
+                || !disposition.fulfillmentReturnReference().equals(request.fulfillmentReturnReference())
+                || disposition.salesReturnId() != salesReturnId
+                || !disposition.salesReturnReference().equals(request.salesReturnReference())
+                || disposition.salesOrderId() != settlement.salesOrderId()
+                || !disposition.salesOrderReference().equals(settlement.salesOrderReference())
+                || !disposition.dispositionDate().equals(request.refundDate())
+                || disposition.destinationBinId() != request.destinationBinId()
+                || !disposition.currency().equals(settlement.currency())) {
+            throw new IllegalStateException("Workflow return disposition differs from the settled checkout request.");
+        }
+    }
+
+    private void validateAllocatedRefund(Actor actor, ReceivableAllocatedPaymentRefund refund,
+                                         ReceivableCreditNote credit, LegalEntity entity,
+                                         CheckoutSettlementResult settlement,
+                                         long salesReturnId, long fulfillmentReturnId,
+                                         CheckoutRefundRequest request) {
+        if (refund.entityId() != entity.id() || refund.paymentId() != settlement.paymentId()
+                || refund.invoiceId() != settlement.invoiceId()
+                || !refund.allocationReference().equals(settlement.allocationReference())
+                || refund.salesReturnId() != salesReturnId || refund.fulfillmentReturnId() != fulfillmentReturnId
+                || !refund.reference().equals(request.refundReference())
+                || !refund.creditNoteReference().equals(request.creditNoteReference())
+                || !refund.refundDate().equals(request.refundDate()) || !refund.reason().equals(request.reason())
+                || refund.amount().signum() <= 0 || !refund.currency().equals(settlement.currency())
+                || credit.entityId() != entity.id() || credit.invoiceId() != settlement.invoiceId()
+                || !credit.reference().equals(request.creditNoteReference())
+                || credit.status() != ReceivableCreditStatus.POSTED
+                || !credit.creditDate().equals(request.refundDate())
+                || !credit.currency().equals(settlement.currency())
+                || credit.grossAmount().compareTo(refund.amount()) != 0
+                || credit.journalId() == null || credit.journalId() != refund.creditJournalId()) {
+            throw new IllegalStateException("Receivables credit and refund evidence differs from the checkout request.");
+        }
+        ReceivableInvoice invoice = receivables.invoice(actor, entity.id(), settlement.invoiceId());
+        if (invoice.status() != ReceivableInvoiceStatus.POSTED || invoice.salesOrderId() == null
+                || invoice.salesOrderId() != settlement.salesOrderId()
+                || !invoice.currency().equals(settlement.currency())) {
+            throw new IllegalStateException("Receivables invoice no longer matches the checkout settlement.");
+        }
+        ReceivablePayment payment = receivables.payment(actor, entity.id(), settlement.paymentId());
+        if (payment.amount().compareTo(settlement.grossAmount()) != 0
+                || !payment.currency().equals(settlement.currency())
+                || payment.refundedAmount().compareTo(refund.amount()) < 0) {
+            throw new IllegalStateException("Receivables payment evidence differs from the checkout settlement.");
+        }
+    }
+
+    private String checkoutRefundHash(Actor actor, long entityId, long checkoutId,
+                                      CheckoutRefundRequest request) {
+        StringBuilder canonical = new StringBuilder();
+        appendCanonical(canonical, "CHECKOUT_REFUND_V1");
+        appendCanonical(canonical, Long.toString(entityId));
+        appendCanonical(canonical, Long.toString(checkoutId));
+        appendCanonical(canonical, actor.id());
+        appendCanonical(canonical, request.salesReturnReference());
+        appendCanonical(canonical, request.salesReturnSourceKey());
+        appendCanonical(canonical, request.reason());
+        appendCanonical(canonical, request.fulfillmentReturnReference());
+        appendCanonical(canonical, request.creditNoteReference());
+        appendCanonical(canonical, request.refundReference());
+        appendCanonical(canonical, Long.toString(request.destinationBinId()));
+        appendCanonical(canonical, request.refundDate().toString());
+        appendCanonical(canonical, Integer.toString(request.lines().size()));
+        for (CheckoutRefundLineRequest line : request.lines()) {
+            appendCanonical(canonical, Integer.toString(line.salesLineNumber()));
+            appendCanonical(canonical, decimal(line.quantity()));
+            appendCanonical(canonical, line.condition().name());
+            appendCanonical(canonical, line.inspectionNotes());
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is required for checkout refund idempotency.", exception);
+        }
+    }
+
+    private void appendCanonical(StringBuilder canonical, String value) {
+        canonical.append(value.length()).append(':').append(value).append(';');
+    }
+
+    private String decimal(BigDecimal value) {
+        BigDecimal normalized = value.stripTrailingZeros();
+        return normalized.signum() == 0 ? "0" : normalized.toPlainString();
+    }
+
+    private String refundAuditDescription(long checkoutId, CheckoutRefundRequest request) {
+        return "Storefront checkout " + checkoutId + " return " + request.salesReturnReference()
+                + " credited as " + request.creditNoteReference() + " and refunded as " + request.refundReference();
+    }
+
+    private void lockSettlement(long entityId, long checkoutId) {
+        List<Long> matches = jdbc.query("SELECT checkout_id FROM workflow_checkout_settlement "
+                        + "WHERE entity_id = ? AND checkout_id = ? FOR UPDATE",
+                (rs, row) -> rs.getLong(1), entityId, checkoutId);
+        if (matches.size() != 1) {
+            throw new IllegalArgumentException("A settled checkout is required before return and refund.");
+        }
+    }
+
+    private StoredCheckoutRefund storedCheckoutRefund(long entityId, String refundReference) {
+        List<StoredCheckoutRefund> results = jdbc.query("SELECT * FROM workflow_checkout_refund "
+                        + "WHERE entity_id = ? AND refund_reference = ?",
+                (rs, row) -> {
+                    Long returnCogsJournalId = rs.getObject("return_cogs_journal_id", Long.class);
+                    CheckoutRefundResult result = new CheckoutRefundResult(rs.getLong("entity_id"),
+                            rs.getLong("checkout_id"), rs.getLong("sales_order_id"),
+                            rs.getString("sales_order_reference"), rs.getLong("shipment_id"),
+                            rs.getString("shipment_reference"), rs.getLong("invoice_id"),
+                            rs.getString("invoice_reference"), rs.getLong("payment_id"),
+                            rs.getString("payment_reference"), rs.getString("allocation_reference"),
+                            rs.getLong("sales_return_id"), rs.getString("sales_return_reference"),
+                            rs.getString("sales_return_source_key"), rs.getLong("fulfillment_return_id"),
+                            rs.getString("fulfillment_return_reference"), rs.getLong("credit_note_id"),
+                            rs.getString("credit_note_reference"), rs.getLong("refund_id"),
+                            rs.getString("refund_reference"), rs.getLong("credit_journal_id"),
+                            rs.getLong("refund_journal_id"), returnCogsJournalId, rs.getLong("destination_bin_id"),
+                            rs.getDate("refund_date").toLocalDate(), rs.getString("currency"),
+                            rs.getBigDecimal("refund_amount"), rs.getBigDecimal("inventory_value_restored"),
+                            rs.getString("source_actor_id"), rs.getString("processed_by_actor_id"),
+                            rs.getInt("source_snapshot_version"), rs.getTimestamp("recorded_at").toInstant());
+                    return new StoredCheckoutRefund(result, rs.getString("request_hash"));
+                }, entityId, refundReference);
+        if (results.size() > 1) throw new IllegalStateException("Checkout refund reference is not unique.");
+        return results.isEmpty() ? null : results.getFirst();
+    }
+
+    private CheckoutRefundResult exactRefund(StoredCheckoutRefund prior, long entityId, long checkoutId,
+                                             String requestHash) {
+        if (prior.result().entityId() != entityId || prior.result().checkoutId() != checkoutId
+                || !prior.requestHash().equals(requestHash)) {
+            throw new IllegalArgumentException("Checkout refund reference already belongs to a different request.");
+        }
+        return prior.result();
+    }
+
+    private void persistCheckoutRefund(CheckoutRefundResult result, String requestHash) {
+        jdbc.update("INSERT INTO workflow_checkout_refund (entity_id, refund_reference, checkout_id, "
+                        + "sales_order_id, sales_order_reference, shipment_id, shipment_reference, invoice_id, "
+                        + "invoice_reference, payment_id, payment_reference, allocation_reference, sales_return_id, "
+                        + "sales_return_reference, sales_return_source_key, fulfillment_return_id, "
+                        + "fulfillment_return_reference, credit_note_id, credit_note_reference, refund_id, "
+                        + "credit_journal_id, refund_journal_id, return_cogs_journal_id, destination_bin_id, "
+                        + "refund_date, currency, refund_amount, inventory_value_restored, source_actor_id, "
+                        + "processed_by_actor_id, source_snapshot_version, request_hash, recorded_at) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                result.entityId(), result.refundReference(), result.checkoutId(), result.salesOrderId(),
+                result.salesOrderReference(), result.shipmentId(), result.shipmentReference(), result.invoiceId(),
+                result.invoiceReference(), result.paymentId(), result.paymentReference(), result.allocationReference(),
+                result.salesReturnId(), result.salesReturnReference(), result.salesReturnSourceKey(),
+                result.fulfillmentReturnId(), result.fulfillmentReturnReference(), result.creditNoteId(),
+                result.creditNoteReference(), result.refundId(), result.creditJournalId(), result.refundJournalId(),
+                new SqlParameterValue(Types.BIGINT, result.returnCogsJournalId()), result.destinationBinId(),
+                result.refundDate(), result.currency(), result.refundAmount(), result.inventoryValueRestored(),
+                result.sourceActorId(), result.processedByActorId(), result.sourceSnapshotVersion(), requestHash,
+                Timestamp.from(result.recordedAt()));
     }
 
     private void validateSource(Actor actor, LegalEntity entity, StorefrontCheckoutSource source, long checkoutId) {

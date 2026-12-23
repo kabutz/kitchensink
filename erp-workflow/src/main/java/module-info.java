@@ -6,7 +6,7 @@ module org.kitchensink.erp.workflow {
     requires org.kitchensink.erp.accounting;
     requires org.kitchensink.erp.assets;
     requires org.kitchensink.erp.catalog;
-    requires org.kitchensink.erp.fulfillment;
+    requires transitive org.kitchensink.erp.fulfillment;
     requires org.kitchensink.erp.inventory;
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.platform;

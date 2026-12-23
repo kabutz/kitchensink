@@ -5,7 +5,7 @@ package org.kitchensink.erp.workflow.api;
 import java.time.LocalDate;
 import org.kitchensink.erp.foundation.api.Actor;
 
-/** Coordinates the single-use Storefront checkout-source to Sales order and reservation handoff. */
+/** Coordinates Storefront checkout consumption, settlement and transactional return/refund handoffs. */
 public interface CheckoutWorkflowService {
     /**
      * Consumes one complete approved checkout source into one Sales order and its line reservations atomically.
@@ -47,4 +47,24 @@ public interface CheckoutWorkflowService {
             Actor actor, long entityId, long checkoutId, String salesOrderReference,
             String shipmentReference, String invoiceReference, String paymentReference,
             String allocationReference, LocalDate settlementDate);
+
+    /**
+     * Executes one partial return and allocated-payment refund for a previously settled checkout.
+     * Workflow approves the Sales return, receives and inspects its Fulfillment lines, posts the physical
+     * disposition and any COGS reversal, then lets Receivables calculate a credit from posted invoice-line
+     * snapshots and refund the matching payment allocation. The requested date is shared by the physical
+     * disposition, credit and cash refund; shipping is not prorated. All owner calls and Workflow evidence
+     * join one REQUIRED transaction. The original checkout persona must make the call.
+     *
+     * @param actor original administrator persona that created the checkout source
+     * @param entityId owning legal entity
+     * @param checkoutId entity-scoped Storefront checkout identifier
+     * @param request exact return inspection, disposition and refund request
+     * @return the durable checkout-to-order, return, credit and refund identity
+     * @throws IllegalArgumentException if the checkout is not settled, the request is invalid, a quantity or
+     *         source is inconsistent, or a retry changes its payload
+     * @throws SecurityException if the actor lacks administrator authority or source-actor validation fails
+     */
+    CheckoutRefundResult returnAndRefundCheckout(
+            Actor actor, long entityId, long checkoutId, CheckoutRefundRequest request);
 }
