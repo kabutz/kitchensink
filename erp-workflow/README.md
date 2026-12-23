@@ -338,6 +338,26 @@ Inventory returns are rejected once a line is linked. Migration
 | `WF-MFG-WIP-SOURCE-04` viewers and foreign-entity callers cannot resolve or authorize another entity's source event | `ProductionRunWorkflowTest.sourceVerifierScopesLinksAndDeniesUnauthorizedOrMismatchedEvidence` |
 | `WF-MFG-WIP-SOURCE-05` a file-H2 restart preserves the link and return gate | `ProductionRunWipSourceRestartTest.sourceLinkSurvivesFileDatabaseRestartAndExactRetry` |
 
+## Manufacturing WIP output-allocation authorization
+
+Workflow persists one `workflow_wip_output_allocation_event` for each material allocation to an output-report line.
+Each event retains the report request key and canonical parent fingerprint, output-line number and disposition, exact
+source run and Inventory issue line, quantity, globally unique Workflow event ID and the accepted canonical allocation
+hash. The event references—but does not replace—the original `workflow_wip_source_event`; Inventory's source-link
+resolution therefore continues to report the original work-order, production-run and material-line provenance.
+Inventory authorizes a production disposition only when the exact allocation event ID, source movement/line, kind and
+request hash match. Source and allocation events share one transaction-locked global ID stream so an allocation
+cannot collide with its source event or another entity's source event. Migration
+`V23018__workflow_wip_output_allocation_events.sql` owns this evidence; the separate
+atomic output-report orchestration remains a later slice.
+
+| Rule | Test evidence |
+| --- | --- |
+| `WF-MFG-WIP-ALLOC-01` event hashes match the published canonical vector and bind target, disposition, source and quantity | `ProductionRunWorkflowTest.outputAllocationHashMatchesPublishedCanonicalExample` |
+| `WF-MFG-WIP-ALLOC-02` concurrent exact retries converge on one event set; changed request-key payloads are rejected | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay` |
+| `WF-MFG-WIP-ALLOC-03` Inventory authorizes only the exact persisted event while original run/source provenance remains unchanged | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay` |
+| `WF-MFG-WIP-ALLOC-04` entity isolation, file-H2 reload and migration upgrade preserve event identity | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay`; `ProductionRunWipSourceRestartTest.sourceLinkSurvivesFileDatabaseRestartAndExactRetry`; `ProductionRunWipSourceRestartTest.allocationMigrationUpgradesExistingWipSourcesAndKeepsEventIdsDistinct` |
+
 ## Procurement receipt valuation and accrual posting
 
 `PurchaseReceiptPostingWorkflowService.postReceipt` coordinates a same-entity

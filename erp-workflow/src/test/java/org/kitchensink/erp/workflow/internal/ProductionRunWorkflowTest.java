@@ -36,6 +36,10 @@ import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.manufacturing.api.BomComponent;
 import org.kitchensink.erp.manufacturing.api.BomRevisionRequest;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
+import org.kitchensink.erp.manufacturing.api.OutputDisposition;
+import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueEvidence;
 import org.kitchensink.erp.manufacturing.api.ProductionIssueSnapshot;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
@@ -56,6 +60,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Verifies the atomic, idempotent Workflow production component issue across Inventory and Manufacturing. */
 @SpringBootTest(classes = ProductionRunTestApplication.class, webEnvironment = SpringBootTest.WebEnvironment.NONE)
@@ -98,8 +104,10 @@ class ProductionRunWorkflowTest {
     @Autowired private ProductionIssueEvidence evidence;
     @Autowired private ProductionRunWorkflowService workflow;
     @Autowired private InventoryWipSourceVerifier wipSourceVerifier;
+    @Autowired private JdbcInventoryWipSourceVerifier wipEventStore;
     @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
 
     private int suffix;
     private int counter;
@@ -308,6 +316,133 @@ class ProductionRunWorkflowTest {
                 foreignEntityId, line.movementId(), line.movementLineNumber()).classification());
         assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
                 foreignEntityId, eventId, line.movementId(), line.movementLineNumber(), "PRODUCTION", "a".repeat(64)));
+    }
+
+    /** Each material allocation gets an exact stable event, separate from its original run/source provenance. */
+    @Test
+    void outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay() throws Exception {
+        long component = product("ALLOC");
+        Order order = releasedOrder("5", component);
+        long sourceBin = bin();
+        receive(sourceBin, component, "5", "2.00");
+        ProductionRun run = workflow.issueComponents(ADMIN, ENTITY_ID, order.id(), new ProductionIssueCommand(
+                "ALLOC-ISSUE", ISSUE_DATE, List.of(new ProductionIssueLine(order.line(component), sourceBin,
+                new BigDecimal("5")))));
+        ProductionRunLine sourceLine = run.lines().getFirst();
+        OutputReportRequest request = outputAllocationRequest("ALLOC-REPORT-" + suffix, order, run, sourceLine,
+                new BigDecimal("2"), new BigDecimal("3"));
+        String reportFingerprint = production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, order.id(), request);
+
+        List<List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent>> concurrent =
+                concurrentlyRecordOutputAllocationEvents(request, reportFingerprint);
+        List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent> events = concurrent.getFirst();
+        assertEquals(events.stream().map(JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent::workflowEventId)
+                        .toList(), concurrent.getLast().stream()
+                        .map(JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent::workflowEventId).toList());
+        assertEquals(2, events.size());
+        assertTrue(events.get(0).workflowEventId() != events.get(1).workflowEventId());
+        assertEquals(1, events.getFirst().outputLineNumber());
+        assertEquals(OutputDisposition.GOOD, events.getFirst().disposition());
+        assertEquals(0, new BigDecimal("2").compareTo(events.getFirst().baseQuantity()));
+        assertEquals(2, events.getLast().outputLineNumber());
+        assertEquals(OutputDisposition.SCRAP, events.getLast().disposition());
+        assertEquals(0, new BigDecimal("3").compareTo(events.getLast().baseQuantity()));
+        InventoryWipSourceResolution originalSource = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                sourceLine.movementId(), sourceLine.movementLineNumber());
+        assertEquals(run.id(), originalSource.productionRunId());
+        assertEquals(sourceLine.materialLineNumber(), originalSource.materialLineNumber());
+        for (JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent event : events) {
+            assertEquals(originalSource.workflowEventId(), event.sourceWorkflowEventId());
+            var authorization = wipSourceVerifier.authorizeWipDisposition(ADMIN, ENTITY_ID,
+                    event.workflowEventId(), sourceLine.movementId(), sourceLine.movementLineNumber(),
+                    "PRODUCTION", event.requestHash());
+            assertEquals(event.workflowEventId(), authorization.workflowEventId());
+            assertEquals(event.requestHash(), authorization.requestHash());
+            var disposition = inventory.recordWipProductionDisposition(ADMIN, ENTITY_ID, event.workflowEventId(),
+                    sourceLine.movementId(), sourceLine.movementLineNumber(), event.baseQuantity(), event.requestHash());
+            assertEquals(event.workflowEventId(), disposition.workflowEventId());
+            assertEquals(event.requestHash(), disposition.requestHash());
+            assertEquals(disposition, inventory.recordWipProductionDisposition(ADMIN, ENTITY_ID,
+                    event.workflowEventId(), sourceLine.movementId(), sourceLine.movementLineNumber(),
+                    event.baseQuantity(), event.requestHash()));
+        }
+        assertEquals(List.of(new BigDecimal("4.00"), new BigDecimal("6.00")), events.stream()
+                .map(event -> inventory.wipDispositionEvent(ADMIN, ENTITY_ID, event.workflowEventId(),
+                        sourceLine.movementId(), sourceLine.movementLineNumber()).allocatedSourceCost())
+                .toList());
+        assertEquals(originalSource, wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                sourceLine.movementId(), sourceLine.movementLineNumber()),
+                "allocation authorization must not replace the original work-order/run source link");
+
+        List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent> replay =
+                recordOutputAllocationEvents(ADMIN, request, reportFingerprint);
+        assertEquals(events.stream().map(JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent::workflowEventId)
+                        .toList(), replay.stream()
+                        .map(JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent::workflowEventId).toList());
+        assertEquals(2, count("workflow_wip_output_allocation_event"));
+
+        OutputReportRequest changed = outputAllocationRequest(request.requestKey(), order, run, sourceLine,
+                BigDecimal.ONE, new BigDecimal("4"));
+        String changedFingerprint = production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, order.id(), changed);
+        assertThrows(IllegalArgumentException.class,
+                () -> recordOutputAllocationEvents(ADMIN, changed, changedFingerprint));
+        OutputReportRequest missingSource = new OutputReportRequest("MISSING-ALLOC-" + suffix, ISSUE_DATE,
+                List.of(new OutputReportLineRequest(order.workOrder().skuId(), "EA", BigDecimal.ONE,
+                        OutputDisposition.GOOD, List.of(new OutputReportInputAllocationRequest(run.id(),
+                        sourceLine.lineNumber(), sourceLine.movementId() + 1, sourceLine.movementLineNumber(),
+                        BigDecimal.ONE)), List.of())), List.of(1L));
+        String missingSourceFingerprint = production.outputReportRequestFingerprint(ADMIN, ENTITY_ID, order.id(),
+                missingSource);
+        assertThrows(IllegalArgumentException.class,
+                () -> recordOutputAllocationEvents(ADMIN, missingSource, missingSourceFingerprint));
+        assertEquals(2, count("workflow_wip_output_allocation_event"),
+                "missing source evidence must not persist a partial allocation event set");
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, events.getFirst().workflowEventId(), sourceLine.movementId(),
+                sourceLine.movementLineNumber(), "PRODUCTION", "f".repeat(64)));
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, events.getFirst().workflowEventId(), sourceLine.movementId(),
+                sourceLine.movementLineNumber(), "RETURN", events.getFirst().requestHash()));
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, events.getFirst().workflowEventId(), sourceLine.movementId(),
+                sourceLine.movementLineNumber() + 1, "PRODUCTION", events.getFirst().requestHash()));
+
+        String foreignCode = "WF-PRW-ALLOC-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, foreignCode, "Foreign WIP allocation test", "USD");
+        long foreignEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals(foreignCode)).findFirst().orElseThrow().id();
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                foreignEntityId, events.getFirst().workflowEventId(), sourceLine.movementId(),
+                sourceLine.movementLineNumber(), "PRODUCTION", events.getFirst().requestHash()));
+        assertThrows(IllegalArgumentException.class,
+                () -> recordOutputAllocationEventsForEntity(ADMIN, foreignEntityId, request, reportFingerprint));
+        assertThrows(SecurityException.class, () -> recordOutputAllocationEvents(VIEWER, request, reportFingerprint));
+        assertEquals(2, count("workflow_wip_output_allocation_event"));
+
+        long laterComponent = product("LATER");
+        Order laterOrder = releasedOrder("1", laterComponent);
+        long laterBin = bin();
+        receive(laterBin, laterComponent, "1", "1.00");
+        ProductionRun laterRun = workflow.issueComponents(ADMIN, ENTITY_ID, laterOrder.id(),
+                new ProductionIssueCommand("AFTER-ALLOC", ISSUE_DATE,
+                        List.of(new ProductionIssueLine(laterOrder.line(laterComponent), laterBin, BigDecimal.ONE))));
+        long laterSourceEventId = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                laterRun.lines().getFirst().movementId(), laterRun.lines().getFirst().movementLineNumber())
+                .workflowEventId();
+        assertTrue(laterSourceEventId > events.getLast().workflowEventId(),
+                "new source and allocation events share one global Workflow event-ID stream");
+    }
+
+    /** The canonical allocation hash matches the accepted Manufacturing handoff vector. */
+    @Test
+    void outputAllocationHashMatchesPublishedCanonicalExample() {
+        OutputReportInputAllocationRequest allocation = new OutputReportInputAllocationRequest(41, 3, 701, 4,
+                new BigDecimal("1.2500"));
+
+        assertEquals("e831ccac68a06a32575882f0fd878840bf1d9b7403884f978178f68b7ca537f8",
+                JdbcInventoryWipSourceVerifier.allocationRequestHash(
+                        "6b0fdea1ff6087d817dc83f8d6a50a4f49129885645218fba2f82975746d7f13",
+                        1, OutputDisposition.GOOD, allocation));
     }
 
     /** Invalid requests fail before any Inventory call, so no movement, run or audit appears. */
@@ -525,6 +660,91 @@ class ProductionRunWorkflowTest {
 
     private long product(String kind) {
         return product(kind, TrackingPolicy.BULK);
+    }
+
+    /** Creates two output targets that split one Inventory issue line's source quantity.
+     *
+     * @param requestKey entity-unique report retry key
+     * @param order released work order whose finished SKU is reported
+     * @param run source production run
+     * @param sourceLine issued Inventory line linked to the run
+     * @param firstQuantity quantity assigned to the first output target
+     * @param secondQuantity quantity assigned to the second output target
+     * @return immutable request with distinct target lines
+     */
+    private OutputReportRequest outputAllocationRequest(String requestKey, Order order, ProductionRun run,
+                                                         ProductionRunLine sourceLine, BigDecimal firstQuantity,
+                                                         BigDecimal secondQuantity) {
+        List<OutputReportLineRequest> lines = List.of(
+                new OutputReportLineRequest(order.workOrder().skuId(), "EA", firstQuantity, OutputDisposition.GOOD,
+                        List.of(new OutputReportInputAllocationRequest(run.id(), sourceLine.lineNumber(),
+                                sourceLine.movementId(), sourceLine.movementLineNumber(), firstQuantity)), List.of()),
+                new OutputReportLineRequest(order.workOrder().skuId(), "EA", secondQuantity, OutputDisposition.SCRAP,
+                        List.of(new OutputReportInputAllocationRequest(run.id(), sourceLine.lineNumber(),
+                                sourceLine.movementId(), sourceLine.movementLineNumber(), secondQuantity)), List.of()));
+        return new OutputReportRequest(requestKey, ISSUE_DATE, lines, List.of(1L));
+    }
+
+    /** Persists a request's output-allocation events for the fixture legal entity.
+     *
+     * @param actor authorizing actor
+     * @param request report request to persist
+     * @param fingerprint canonical parent request digest
+     * @return persisted exact event set
+     */
+    private List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent> recordOutputAllocationEvents(
+            Actor actor, OutputReportRequest request, String fingerprint) {
+        return recordOutputAllocationEventsForEntity(actor, ENTITY_ID, request, fingerprint);
+    }
+
+    /** Persists allocation events within the required transaction for a selected entity.
+     *
+     * @param actor authorizing actor
+     * @param entityId owning legal entity
+     * @param request report request to persist
+     * @param fingerprint canonical parent request digest
+     * @return persisted exact event set
+     */
+    private List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent> recordOutputAllocationEventsForEntity(
+            Actor actor, long entityId, OutputReportRequest request, String fingerprint) {
+        return new TransactionTemplate(transactionManager).execute(status ->
+                wipEventStore.recordOutputAllocationEvents(actor, entityId, request, fingerprint));
+    }
+
+    /** Races two exact requests to verify transactional event creation and replay converge.
+     *
+     * @param request report request to persist concurrently
+     * @param fingerprint canonical parent request digest
+     * @return both results in submission order
+     * @throws Exception if either worker fails or does not complete
+     */
+    private List<List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent>> concurrentlyRecordOutputAllocationEvents(
+            OutputReportRequest request, String fingerprint) throws Exception {
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            Future<List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent>> first = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting to start the first exact retry.");
+                }
+                return recordOutputAllocationEvents(ADMIN, request, fingerprint);
+            });
+            Future<List<JdbcInventoryWipSourceVerifier.WipOutputAllocationEvent>> second = executor.submit(() -> {
+                ready.countDown();
+                if (!start.await(10, TimeUnit.SECONDS)) {
+                    throw new IllegalStateException("Timed out waiting to start the second exact retry.");
+                }
+                return recordOutputAllocationEvents(ADMIN, request, fingerprint);
+            });
+            assertTrue(ready.await(10, TimeUnit.SECONDS), "both exact retries should reach the start gate");
+            start.countDown();
+            return List.of(first.get(20, TimeUnit.SECONDS), second.get(20, TimeUnit.SECONDS));
+        } finally {
+            start.countDown();
+            executor.shutdownNow();
+        }
     }
 
     private long product(String kind, TrackingPolicy tracking) {

@@ -21,10 +21,15 @@ import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.manufacturing.api.BomComponent;
 import org.kitchensink.erp.manufacturing.api.BomRevisionRequest;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
+import org.kitchensink.erp.manufacturing.api.OutputDisposition;
+import org.kitchensink.erp.manufacturing.api.OutputReportInputAllocationRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
+import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionRun;
 import org.kitchensink.erp.manufacturing.api.WorkOrderDraftRequest;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.ProductionIssueCommand;
 import org.kitchensink.erp.workflow.api.ProductionIssueLine;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
@@ -32,10 +37,12 @@ import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import static org.junit.jupiter.api.Assertions.*;
 
-/** Verifies Workflow WIP source events and Inventory links survive a real file-database context restart. */
+/** Verifies WIP provenance and allocation events survive file-database restart and migration upgrade. */
 class ProductionRunWipSourceRestartTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final long ENTITY_ID = 1L;
@@ -77,6 +84,9 @@ class ProductionRunWipSourceRestartTest {
         BigDecimal sourceQuantity;
         InventoryWipSourceResolution beforeRestart;
         ProductionIssueCommand command;
+        OutputReportRequest outputRequest;
+        long allocationEventId;
+        String allocationRequestHash;
         int materialLineNumber;
 
         try (ConfigurableApplicationContext first = start(databaseUrl)) {
@@ -116,12 +126,34 @@ class ProductionRunWipSourceRestartTest {
                     .resolveWipSourceLink(ADMIN, ENTITY_ID, movementId, movementLineNumber);
             assertEquals(InventoryWipSourceClassification.LINKED, beforeRestart.classification());
             assertEquals(1, count(jdbc, runId));
+            outputRequest = new OutputReportRequest("WIP-ALLOC-RESTART", DATE,
+                    List.of(new OutputReportLineRequest(released.skuId(), "EA", BigDecimal.ONE,
+                            OutputDisposition.GOOD, List.of(new OutputReportInputAllocationRequest(runId,
+                            line.lineNumber(), movementId, movementLineNumber, BigDecimal.ONE)), List.of())),
+                    List.of(1L));
+            String reportFingerprint = first.getBean(WorkOrderProductionService.class)
+                    .outputReportRequestFingerprint(ADMIN, ENTITY_ID, workOrderId, outputRequest);
+            var allocationEvents = new TransactionTemplate(first.getBean(PlatformTransactionManager.class))
+                    .execute(status -> first.getBean(JdbcInventoryWipSourceVerifier.class)
+                            .recordOutputAllocationEvents(ADMIN, ENTITY_ID, outputRequest, reportFingerprint));
+            allocationEventId = allocationEvents.getFirst().workflowEventId();
+            allocationRequestHash = allocationEvents.getFirst().requestHash();
         }
 
         try (ConfigurableApplicationContext restarted = start(databaseUrl)) {
             InventoryWipSourceVerifier verifier = restarted.getBean(InventoryWipSourceVerifier.class);
             assertEquals(beforeRestart, verifier.resolveWipSourceLink(ADMIN, ENTITY_ID, movementId,
                     movementLineNumber));
+            var replayedEvents = new TransactionTemplate(restarted.getBean(PlatformTransactionManager.class))
+                    .execute(status -> restarted.getBean(JdbcInventoryWipSourceVerifier.class)
+                            .recordOutputAllocationEvents(ADMIN, ENTITY_ID, outputRequest,
+                                    restarted.getBean(WorkOrderProductionService.class)
+                                            .outputReportRequestFingerprint(ADMIN, ENTITY_ID, workOrderId,
+                                                    outputRequest)));
+            assertEquals(allocationEventId, replayedEvents.getFirst().workflowEventId());
+            assertEquals(allocationRequestHash, replayedEvents.getFirst().requestHash());
+            assertEquals(allocationEventId, verifier.authorizeWipDisposition(ADMIN, ENTITY_ID, allocationEventId,
+                    movementId, movementLineNumber, "PRODUCTION", allocationRequestHash).workflowEventId());
             ProductionRun replay = restarted.getBean(ProductionRunWorkflowService.class)
                     .issueComponents(ADMIN, ENTITY_ID, workOrderId, command);
             assertEquals(runId, replay.id());
@@ -135,13 +167,90 @@ class ProductionRunWipSourceRestartTest {
         }
     }
 
+    /** V23018 upgrades a populated Workflow source table and keeps new allocation IDs distinct from source IDs. */
+    @Test
+    void allocationMigrationUpgradesExistingWipSourcesAndKeepsEventIdsDistinct() {
+        String databaseUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("production-run-upgrade").toAbsolutePath()
+                + ";LOCK_TIMEOUT=10000";
+        long sourceEventId = 77L;
+        long foreignSourceEventId = 88L;
+        long issueMovementId = 8801L;
+        long foreignIssueMovementId = 8802L;
+        long foreignEntityId;
+        try (ConfigurableApplicationContext previous = start(databaseUrl, "23017")) {
+            PlatformService platform = previous.getBean(PlatformService.class);
+            String foreignCode = "WF-WIP-UPG-FOREIGN";
+            platform.createLegalEntity(ADMIN, foreignCode, "Foreign WIP upgrade test", "USD");
+            foreignEntityId = platform.legalEntities(ADMIN).stream()
+                    .filter(entity -> entity.code().equals(foreignCode)).findFirst().orElseThrow().id();
+            JdbcTemplate jdbc = previous.getBean(JdbcTemplate.class);
+            jdbc.update("INSERT INTO workflow_wip_source_event (id, entity_id, "
+                            + "issue_movement_id, issue_line_number, work_order_id, production_run_id, "
+                            + "material_line_number, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    sourceEventId, ENTITY_ID, issueMovementId, 1, 1L, 21L, 1, "legacy");
+            jdbc.update("INSERT INTO workflow_wip_source_event (id, entity_id, "
+                            + "issue_movement_id, issue_line_number, work_order_id, production_run_id, "
+                            + "material_line_number, created_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    foreignSourceEventId, foreignEntityId, foreignIssueMovementId, 1, 2L, 22L, 1, "legacy");
+        }
+
+        try (ConfigurableApplicationContext upgraded = start(databaseUrl)) {
+            JdbcTemplate jdbc = upgraded.getBean(JdbcTemplate.class);
+            assertEquals(2L, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_source_event",
+                    Long.class));
+            OutputReportRequest request = new OutputReportRequest("UPGRADE-ALLOC", DATE,
+                    List.of(new OutputReportLineRequest(2L, "EA", BigDecimal.ONE, OutputDisposition.GOOD,
+                            List.of(new OutputReportInputAllocationRequest(21L, 1, issueMovementId, 1,
+                                    BigDecimal.ONE)), List.of())), List.of(1L));
+            String fingerprint = "a".repeat(64);
+            TransactionTemplate transactions = new TransactionTemplate(
+                    upgraded.getBean(PlatformTransactionManager.class));
+            JdbcInventoryWipSourceVerifier store = upgraded.getBean(JdbcInventoryWipSourceVerifier.class);
+            var events = transactions
+                    .execute(status -> store.recordOutputAllocationEvents(ADMIN, ENTITY_ID, request, fingerprint));
+            OutputReportRequest foreignRequest = new OutputReportRequest("UPGRADE-ALLOC-FOREIGN", DATE,
+                    List.of(new OutputReportLineRequest(3L, "EA", BigDecimal.ONE, OutputDisposition.GOOD,
+                            List.of(new OutputReportInputAllocationRequest(22L, 1, foreignIssueMovementId, 1,
+                                    BigDecimal.ONE)), List.of())), List.of(1L));
+            var foreignEvents = transactions.execute(status -> store.recordOutputAllocationEvents(ADMIN,
+                    foreignEntityId, foreignRequest, "b".repeat(64)));
+
+            assertEquals(foreignSourceEventId + 1, events.getFirst().workflowEventId());
+            assertEquals(sourceEventId, events.getFirst().sourceWorkflowEventId());
+            assertEquals(foreignSourceEventId + 2, foreignEvents.getFirst().workflowEventId());
+            assertEquals(foreignSourceEventId, foreignEvents.getFirst().sourceWorkflowEventId());
+            assertEquals(events.getFirst().workflowEventId(),
+                    upgraded.getBean(InventoryWipSourceVerifier.class).authorizeWipDisposition(ADMIN, ENTITY_ID,
+                            events.getFirst().workflowEventId(), issueMovementId, 1, "PRODUCTION",
+                            events.getFirst().requestHash()).workflowEventId());
+            InventoryWipSourceResolution resolution = upgraded.getBean(InventoryWipSourceVerifier.class)
+                    .resolveWipSourceLink(ADMIN, ENTITY_ID, issueMovementId, 1);
+            assertEquals(sourceEventId, resolution.workflowEventId());
+            assertEquals(21L, resolution.productionRunId());
+        }
+    }
+
     private ConfigurableApplicationContext start(String databaseUrl) {
-        return new SpringApplicationBuilder(ProductionRunTestApplication.class).web(WebApplicationType.NONE)
+        return start(databaseUrl, null);
+    }
+
+    /** Starts a database context, optionally limiting Flyway to an earlier schema for migration-upgrade testing.
+     *
+     * @param databaseUrl file-H2 JDBC URL
+     * @param flywayTarget optional last migration version to apply
+     * @return started application context
+     */
+    private ConfigurableApplicationContext start(String databaseUrl, String flywayTarget) {
+        SpringApplicationBuilder builder = new SpringApplicationBuilder(ProductionRunTestApplication.class)
+                .web(WebApplicationType.NONE)
                 .properties("spring.datasource.url=" + databaseUrl, "spring.datasource.username=sa",
                         "spring.datasource.password=", "spring.flyway.locations=" + MIGRATIONS,
                         "spring.flyway.out-of-order=true", "spring.flyway.validate-on-migrate=true",
-                        "spring.aop.proxy-target-class=false")
-                .run();
+                        "spring.aop.proxy-target-class=false");
+        if (flywayTarget != null) {
+            builder.properties("spring.flyway.target=" + flywayTarget);
+        }
+        return builder.run();
     }
 
     private long product(CatalogService catalog, JdbcTemplate jdbc, String code) {
