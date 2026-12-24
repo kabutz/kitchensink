@@ -115,7 +115,10 @@ final class DemoScenarioManifestAssertions {
                 new ExpectedScenario("Wholesale serial sales and installed assets",
                         "Delivered serial-tracked orders are invoiced and paid; every shipped serial has a registered "
                                 + "installed-asset warranty record.",
-                        "/service/assets/[1-9][0-9]*"));
+                        "/service/assets/[1-9][0-9]*"),
+                new ExpectedScenario("A project running over budget",
+                        "<approved Workforce time cost> exceeds the reduced Manufacturing project budget.",
+                        "/projects/[1-9][0-9]*"));
 
         boolean tinyProfile = run.profile().testOnly();
         if (tinyProfile) {
@@ -127,6 +130,7 @@ final class DemoScenarioManifestAssertions {
         long retailScenarioEntity = run.scenarios().get(25).entityId();
         int serialManufacturingIndex = tinyProfile ? 29 : 30;
         int serialWholesaleIndex = tinyProfile ? 30 : 31;
+        int projectHistoryIndex = expected.size() - 1;
         long wholesaleScenarioEntity = run.scenarios().get(tinyProfile ? serialWholesaleIndex : 29).entityId();
         long serialManufacturingEntity = run.scenarios().get(serialManufacturingIndex).entityId();
         long serialWholesaleEntity = run.scenarios().get(serialWholesaleIndex).entityId();
@@ -141,7 +145,8 @@ final class DemoScenarioManifestAssertions {
             assertEquals(index + 1, actual.number());
             long expectedEntityId = index < 25 ? scenarioEntity : index < 29 ? retailScenarioEntity
                     : !tinyProfile && index == 29 ? wholesaleScenarioEntity
-                    : index == serialManufacturingIndex ? serialManufacturingEntity : serialWholesaleEntity;
+                    : index == serialManufacturingIndex ? serialManufacturingEntity
+                    : index == serialWholesaleIndex ? serialWholesaleEntity : scenarioEntity;
             assertEquals(expectedEntityId, actual.entityId());
             assertEquals(expectation.title(), actual.title());
             if (expectation.expected().startsWith("<named customer>")) {
@@ -153,6 +158,11 @@ final class DemoScenarioManifestAssertions {
                             + "open in the 1–30, 31–60, 61–90, 90\\+ day aging buckets\\. Its last payment predates "
                             + "the past year and CRM credit is ON_HOLD\\."));
                 }
+            } else if (expectation.title().equals("A project running over budget")) {
+                assertTrue(actual.expected().matches("Approved Workforce time cost of [0-9]+\\.[0-9]{2} EUR "
+                        + "exceeds the current 700\\.00 EUR budget after an approved 1,800\\.00 EUR reduction "
+                        + "from the 2,500\\.00 EUR baseline\\. No invoice or ledger posting\\."));
+                assertTrue(index == projectHistoryIndex);
             } else {
                 assertEquals(expectation.expected(), actual.expected());
             }

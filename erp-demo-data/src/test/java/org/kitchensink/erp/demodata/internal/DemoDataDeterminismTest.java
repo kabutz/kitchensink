@@ -63,8 +63,11 @@ class DemoDataDeterminismTest {
             "service_asset_entity_write_lock", "service_installed_asset", "service_installed_asset_exclusion",
             "service_installed_asset_event",
             "receivables_credit_note", "receivables_allocated_payment_refund", "receivables_payment_refund",
-            "fulfillment_document_history", "projects_project", "projects_task",
-            "workforce_employee", "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
+            "fulfillment_document_history", "projects_project", "projects_task", "projects_history",
+            "projects_milestone", "projects_milestone_task", "projects_milestone_task_snapshot",
+            "projects_billing_preview", "projects_cost_snapshot", "projects_change_request",
+            "workforce_employee", "workforce_time_entry", "workforce_history",
+            "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
             "assets_ledger_posting_evidence", "assets_history", "subscription_plan", "subscription_contract",
             "subscription_contract_rate", "subscription_usage", "subscription_billing_preview",
             "subscription_history", "workflow_subscription_billing", "demo_seed_scenario", "demo_load_part",
@@ -81,7 +84,8 @@ class DemoDataDeterminismTest {
                             PurchaseHistoryAssertions.Evidence purchaseHistory,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
                             List<String> fixedAssetSummary, List<String> subscriptionSummary,
-                            List<String> quotationHistory, List<String> storySummaries) {}
+                            List<String> quotationHistory, List<String> storySummaries,
+                            List<String> projectHistorySummary) {}
 
     private static Snapshot load(String name) {
         try (var context = new SpringApplicationBuilder(DemoDataTestApplication.class).web(WebApplicationType.NONE)
@@ -122,6 +126,9 @@ class DemoDataDeterminismTest {
                     context.getBean(org.kitchensink.erp.crm.api.CrmService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
                     context.getBean(SalesService.class), context.getBean(ReceivablesService.class));
+            List<String> projectHistorySummary = ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
+                    context.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
             Map<String, Integer> counts = new java.util.TreeMap<>();
             for (String table : TABLES) {
@@ -132,7 +139,7 @@ class DemoDataDeterminismTest {
                     "SELECT part_key || ':' || status FROM demo_load_part ORDER BY ordinal", String.class));
             return new Snapshot(run, counts, last, statuses, openingSummary, salesOrderDateSummary, purchaseHistory,
                     riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary, subscriptionSummary,
-                    quotationHistory, storySummaries);
+                    quotationHistory, storySummaries, projectHistorySummary);
         }
     }
 
@@ -153,7 +160,8 @@ class DemoDataDeterminismTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v26", first.run().version());
+        assertEquals(first.projectHistorySummary(), second.projectHistorySummary());
+        assertEquals("loader-engine-v27", first.run().version());
         assertEquals(63, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -189,7 +197,8 @@ class DemoDataDeterminismTest {
                         + "SUBSCRIPTION-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
-                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE",
+                        + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE,"
+                        + "PROJECT-HISTORY:COMPLETE",
                 first.partStatuses());
     }
 }

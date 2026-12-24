@@ -127,7 +127,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(32, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(33, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1513, run.salesOrders());
         assertEquals(1486, run.receivableInvoices());
@@ -136,7 +136,7 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v26", run.version());
+        assertEquals("loader-engine-v27", run.version());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
                 + "; posted dispositions=" + run.customerReturnDispositions()
@@ -168,8 +168,15 @@ class DemoDataServiceTest {
         assertEquals(run.receivableCredits(), run.receivableRefunds());
         assertEquals(DemoDataTestAssertions.activePaymentAllocationCount(ADMIN, platform, receivables),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
-        assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
-        assertEquals(60, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
+        assertEquals(33, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
+        assertEquals(66, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone", Integer.class));
+        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task", Integer.class));
+        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task_snapshot", Integer.class));
+        assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry", Integer.class));
+        assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM projects_change_request", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
         assertEquals(30, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee", Integer.class));
         var productCounts = DemoDataTestAssertions.countsByCompany(jdbc, "catalog_sku");
@@ -198,6 +205,8 @@ class DemoDataServiceTest {
                 sales, receivables);
         var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales,
                 fulfillment, inventory, receivables, installedAssets, accounting);
+        var projectHistorySummary = ProjectHistoryAssertions.assertHistory(ADMIN, run, platform, projects, workforce);
+        reporter.publishEntry("small-project-history", String.join("\n", projectHistorySummary));
         DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
         DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
         assertEquals(java.util.Map.of("DEMO-MFG", 400, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);

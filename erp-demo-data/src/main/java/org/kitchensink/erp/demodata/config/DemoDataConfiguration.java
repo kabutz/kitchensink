@@ -19,6 +19,7 @@ import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.internal.CustomerReturnHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSupplyChainHistoryPart;
 import org.kitchensink.erp.demodata.internal.SerialSalesAssetHistoryPart;
+import org.kitchensink.erp.demodata.internal.ProjectHistoryPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -293,6 +294,13 @@ public class DemoDataConfiguration {
             AccountingService accounting, TreasuryService treasury, InstalledAssetService installedAssets) {
         return new SerialSalesAssetHistoryPart(platform, crm, catalog, pricing, inventory, sales, fulfillment,
                 shipmentPosting, receivables, accounting, treasury, installedAssets);
+    }
+
+    /** Registers dated Projects/Workforce history after all three companies and employees exist. */
+    @Bean
+    @Order(500)
+    public DemoPart projectHistory(PlatformService platform, ProjectsService projects, WorkforceService workforce) {
+        return new ProjectHistoryPart(platform, projects, workforce);
     }
 
     /** Registers a Wholesale customer who paid older invoices and then stopped paying. */
