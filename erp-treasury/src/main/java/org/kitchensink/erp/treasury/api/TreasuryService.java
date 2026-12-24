@@ -60,8 +60,20 @@ public interface TreasuryService {
     TreasuryPage<BankStatement> searchStatements(Actor actor, long entityId, Long bankAccountId,
                                                  String text, int page, int size);
 
-    /** Suggests AR/AP payments and treasury open items for a statement line. */
+    /** Suggests AR/AP payments, allocated customer refunds, and treasury open items for a statement line. */
     List<MatchSuggestion> suggestMatches(Actor actor, long entityId, long statementLineId);
+
+    /**
+     * Reads active match-group identifiers attached to one entity-owned statement line, ordered by ID.
+     * Each returned group can be passed to {@link #unmatch(Actor, long, long, String)}.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param statementLineId entity-owned statement line
+     * @return active match groups for the line, or an empty list when none remain
+     * @throws IllegalArgumentException if the line does not belong to the entity
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    List<Long> activeMatchGroupIdsForStatementLine(Actor actor, long entityId, long statementLineId);
 
     /**
      * Matches one statement line to one or more targets when absolute amounts sum exactly
@@ -128,9 +140,9 @@ public interface TreasuryService {
 
     /**
      * Bank reconciliation: statement closing vs mapped CASH book balance, unmatched statement
-     * lines and date-bounded open AR/AP payments, charges and transfer legs. Treasury charges and
-     * transfer legs are scoped to the requested bank account and currency; partial matches reduce
-     * their remaining suggested amount.
+     * lines and date-bounded open AR/AP payments, allocated refunds, charges and transfer legs.
+     * Treasury charges and transfer legs are scoped to the requested bank account and currency;
+     * partial matches reduce their remaining suggested amount.
      */
     BankReconciliation reconcileReport(Actor actor, long entityId, long bankAccountId, LocalDate asOf);
 

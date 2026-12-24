@@ -23,22 +23,37 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.AccountType;
 import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.fulfillment.api.ReturnCondition;
+import org.kitchensink.erp.fulfillment.api.ReturnLineRequest;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.payables.api.ExpenseLineRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingChannel;
+import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedPaymentRefund;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedRefundRequest;
+import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableInvoiceLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
+import org.kitchensink.erp.sales.api.SalesOrderLineRequest;
+import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
+import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.treasury.api.BankChargeStatus;
 import org.kitchensink.erp.treasury.api.BankTransfer;
 import org.kitchensink.erp.treasury.api.CashForecast;
 import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchLine;
 import org.kitchensink.erp.treasury.api.ExecutablePaymentBatchStatus;
+import org.kitchensink.erp.treasury.api.MatchSuggestion;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
 import org.kitchensink.erp.treasury.api.StatementCsvPreview;
@@ -86,9 +101,12 @@ class TreasuryServiceTest {
     @Autowired private PlatformService platform;
     @Autowired private CrmService crm;
     @Autowired private CatalogService catalog;
+    @Autowired private FulfillmentService fulfillment;
+    @Autowired private InventoryService inventory;
     @Autowired private PricingService pricing;
     @Autowired private ProcurementService procurement;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private SalesService sales;
 
     private String suffix;
     private long bankId;
@@ -96,6 +114,7 @@ class TreasuryServiceTest {
     private long supplierId;
     private long skuId;
     private String taxCategory;
+
 
     /** Creates bank, customer, supplier, tax and fiscal fixtures. */
     @BeforeEach
@@ -1346,6 +1365,153 @@ class TreasuryServiceTest {
                 () -> treasury.bankAccount(VIEWER, 99999, bankId));
     }
 
+    @Test
+    void allocatedRefundSuggestionsAndActiveGroupsTrackPartialAndManyToOneMatches() {
+        RefundFixture fixture = allocatedRefund("MATCH");
+        ReceivableAllocatedPaymentRefund refund = fixture.refund();
+        assertEquals(refund, receivables.refundAllocatedPayment(ADMIN, 1, refund.reference(), fixture.request()));
+
+        long statementId = importSingleLine(refund.reference(), refund.refundDate().plusDays(1),
+                new BigDecimal("-84.00"), "EUR", "REFUND-PARTIAL");
+        long lineId = treasury.statement(VIEWER, 1, statementId).lines().getFirst().id();
+        assertTrue(treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, lineId).isEmpty());
+        MatchSuggestion suggestion = refundSuggestion(treasury.suggestMatches(VIEWER, 1, lineId), refund.id());
+        assertEquals(new BigDecimal("84.00"), suggestion.amount());
+        assertEquals(refund.refundDate(), suggestion.date());
+        assertEquals(1L, treasury.suggestMatches(VIEWER, 1, lineId).stream()
+                .filter(candidate -> candidate.type() == MatchTargetType.RECEIVABLE_REFUND
+                        && candidate.id() == refund.id()).count());
+        assertEquals(new BigDecimal("84.00"), refundSuggestion(treasury.reconcileReport(
+                VIEWER, 1, bankId, DATE.plusDays(2)).unmatchedBookItems(), refund.id()).amount());
+
+        treasury.matchLines(ADMIN, 1, lineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                refund.id(), new BigDecimal("30.00"))));
+        long firstGroupId = treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, lineId).getFirst();
+        assertEquals(new BigDecimal("54.00"), refundSuggestion(
+                treasury.suggestMatches(VIEWER, 1, lineId), refund.id()).amount());
+        assertEquals(new BigDecimal("54.00"), refundSuggestion(treasury.reconcileReport(
+                VIEWER, 1, bankId, DATE.plusDays(2)).unmatchedBookItems(), refund.id()).amount());
+        treasury.matchLines(ADMIN, 1, lineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                refund.id(), new BigDecimal("10.00"))));
+        long secondGroupId = treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, lineId).getLast();
+        assertEquals(List.of(firstGroupId, secondGroupId),
+                treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, lineId));
+        assertEquals(new BigDecimal("44.00"), refundSuggestion(
+                treasury.suggestMatches(VIEWER, 1, lineId), refund.id()).amount());
+        treasury.unmatch(ADMIN, 1, firstGroupId, "Reconcile the remaining lines separately");
+        assertEquals(List.of(secondGroupId), treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, lineId));
+        assertEquals(new BigDecimal("74.00"), refundSuggestion(
+                treasury.suggestMatches(VIEWER, 1, lineId), refund.id()).amount());
+        treasury.unmatch(ADMIN, 1, secondGroupId, "Release the second partial group");
+        assertTrue(treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, lineId).isEmpty());
+        assertEquals(StatementLineStatus.UNMATCHED,
+                treasury.statement(VIEWER, 1, statementId).lines().getFirst().status());
+        assertEquals(new BigDecimal("84.00"), refundSuggestion(
+                treasury.suggestMatches(VIEWER, 1, lineId), refund.id()).amount());
+
+        long outsideDateStatement = importSingleLine(refund.reference(), refund.refundDate().plusDays(10),
+                new BigDecimal("-84.00"), "EUR", "REFUND-OUTSIDE-DATE");
+        long outsideDateLine = treasury.statement(VIEWER, 1, outsideDateStatement).lines().getFirst().id();
+        assertEquals(refund.id(), refundSuggestion(
+                treasury.suggestMatches(VIEWER, 1, outsideDateLine), refund.id()).id());
+
+        long firstStatementId = importSingleLine(refund.reference(), refund.refundDate().plusDays(1),
+                new BigDecimal("-40.00"), "EUR", "REFUND-MANY-ONE-A");
+        long secondStatementId = importSingleLine(refund.reference(), refund.refundDate().plusDays(1),
+                new BigDecimal("-44.00"), "EUR", "REFUND-MANY-ONE-B");
+        long firstLineId = treasury.statement(VIEWER, 1, firstStatementId).lines().getFirst().id();
+        long secondLineId = treasury.statement(VIEWER, 1, secondStatementId).lines().getFirst().id();
+        treasury.matchManyToOne(ADMIN, 1, List.of(firstLineId, secondLineId),
+                new MatchTarget(MatchTargetType.RECEIVABLE_REFUND, refund.id(), new BigDecimal("84.00")));
+        long manyToOneGroupId = treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, firstLineId).getFirst();
+        assertEquals(List.of(manyToOneGroupId),
+                treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, secondLineId));
+        treasury.unmatch(ADMIN, 1, manyToOneGroupId, "Correct the bank statement allocation");
+        assertEquals(StatementLineStatus.UNMATCHED,
+                treasury.statement(VIEWER, 1, firstStatementId).lines().getFirst().status());
+        assertEquals(StatementLineStatus.UNMATCHED,
+                treasury.statement(VIEWER, 1, secondStatementId).lines().getFirst().status());
+    }
+
+    @Test
+    void allocatedRefundMatchesRejectWrongSignCurrencyEntityAndExcessAmount() {
+        ReceivableAllocatedPaymentRefund refund = allocatedRefund("VALIDATION").refund();
+        MatchTarget target = new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                refund.id(), new BigDecimal("84.00"));
+        long positiveStatement = importSingleLine(refund.reference(), refund.refundDate().plusDays(1),
+                new BigDecimal("84.00"), "EUR", "REFUND-POSITIVE");
+        long positiveLineId = treasury.statement(VIEWER, 1, positiveStatement).lines().getFirst().id();
+        assertFalse(treasury.suggestMatches(VIEWER, 1, positiveLineId).stream()
+                .anyMatch(candidate -> candidate.type() == MatchTargetType.RECEIVABLE_REFUND
+                        && candidate.id() == refund.id()));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchLines(ADMIN, 1, positiveLineId, List.of(target)));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, 1, List.of(positiveLineId), target));
+
+        long excessiveStatement = importSingleLine(refund.reference(), refund.refundDate().plusDays(1),
+                new BigDecimal("-85.00"), "EUR", "REFUND-EXCESSIVE");
+        long excessiveLineId = treasury.statement(VIEWER, 1, excessiveStatement).lines().getFirst().id();
+        MatchTarget excessiveTarget = new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                refund.id(), new BigDecimal("85.00"));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchLines(ADMIN, 1, excessiveLineId, List.of(excessiveTarget)));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, 1, List.of(excessiveLineId), excessiveTarget));
+
+        long gbpBankId = treasury.createBankAccount(ADMIN, 1, "TR-GBP-" + suffix,
+                "Treasury GBP " + suffix, "GBP", "SIM00TRGBP" + suffix + "0000000001");
+        long wrongCurrencyStatement = importSingleLine(1, gbpBankId, refund.reference(),
+                refund.refundDate().plusDays(1), new BigDecimal("-84.00"), "GBP", "REFUND-CURRENCY");
+        long wrongCurrencyLineId = treasury.statement(VIEWER, 1, wrongCurrencyStatement).lines().getFirst().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchLines(ADMIN, 1, wrongCurrencyLineId, List.of(target)));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, 1, List.of(wrongCurrencyLineId), target));
+
+        String otherCode = "TR-REFUND-OTHER-" + suffix;
+        platform.createLegalEntity(ADMIN, otherCode, "Other refund entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherCode);
+        long otherBankId = treasury.createBankAccount(ADMIN, otherEntityId, "TR-OTHER-" + suffix,
+                "Other treasury " + suffix, "EUR", "SIM00TROTHER" + suffix + "0000000001");
+        long otherStatement = importSingleLine(otherEntityId, otherBankId, refund.reference(),
+                refund.refundDate().plusDays(1), new BigDecimal("-84.00"), "EUR", "REFUND-ENTITY");
+        long otherLineId = treasury.statement(VIEWER, otherEntityId, otherStatement).lines().getFirst().id();
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchLines(ADMIN, otherEntityId, otherLineId, List.of(target)));
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.matchManyToOne(ADMIN, otherEntityId, List.of(otherLineId), target));
+        assertTrue(treasury.activeMatchGroupIdsForStatementLine(VIEWER, otherEntityId, otherLineId).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> treasury.activeMatchGroupIdsForStatementLine(VIEWER, 1, Long.MAX_VALUE));
+    }
+
+    @Test
+    void allocatedRefundWithEitherReversedJournalIsNotSuggestedOrMatched() {
+        for (String journalKind : List.of("CREDIT", "REFUND")) {
+            ReceivableAllocatedPaymentRefund refund = allocatedRefund("REVERSED-" + journalKind).refund();
+            long statementId = importSingleLine(refund.reference(), refund.refundDate().plusDays(1),
+                    new BigDecimal("-84.00"), "EUR", "REFUND-REVERSED-" + journalKind);
+            long lineId = treasury.statement(VIEWER, 1, statementId).lines().getFirst().id();
+            long sourceJournalId = journalKind.equals("CREDIT")
+                    ? refund.creditJournalId() : refund.refundJournalId();
+            accounting.reverseJournal(ADMIN, 1, sourceJournalId,
+                    "TR-RV-" + journalKind + "-" + suffix,
+                    DATE.plusDays(2), "Reverse source evidence for Treasury regression coverage");
+
+            assertFalse(treasury.suggestMatches(VIEWER, 1, lineId).stream()
+                    .anyMatch(candidate -> candidate.type() == MatchTargetType.RECEIVABLE_REFUND
+                            && candidate.id() == refund.id()));
+            assertFalse(treasury.reconcileReport(VIEWER, 1, bankId, DATE.plusDays(2)).unmatchedBookItems().stream()
+                    .anyMatch(candidate -> candidate.type() == MatchTargetType.RECEIVABLE_REFUND
+                            && candidate.id() == refund.id()));
+            assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, 1, lineId,
+                    List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                            refund.id(), new BigDecimal("84.00")))));
+        }
+    }
+
     private long createReservedExpenseProposal(String scenario, long proposalSupplierId,
                                                String batchSourceKey) {
         long proposalId = createPostedExpenseProposal(scenario, proposalSupplierId);
@@ -1369,15 +1535,88 @@ class TreasuryServiceTest {
 
     private long importSingleLine(String reference, LocalDate valueDate, BigDecimal amount,
                                   String currency, String externalSuffix) {
+        return importSingleLine(1, bankId, reference, valueDate, amount, currency, externalSuffix);
+    }
+
+    private long importSingleLine(long entityId, long bankAccountId, String reference, LocalDate valueDate,
+                                  BigDecimal amount, String currency, String externalSuffix) {
         String token = suffix + "-" + externalSuffix + "-" + RUN.incrementAndGet();
         String csv = """
                 bookingDate,valueDate,amount,currency,counterparty,reference,externalId
                 %s,%s,%s,%s,Counterparty,%s,EXT-%s
                 """.formatted(valueDate, valueDate, amount.toPlainString(), currency, reference, token);
         BigDecimal opening = new BigDecimal("1000.00");
-        return treasury.importStatement(ADMIN, 1, bankId, "TR-SUGGEST-" + token, valueDate,
+        return treasury.importStatement(ADMIN, entityId, bankAccountId, "TR-SUGGEST-" + token, valueDate,
                 opening, opening.add(amount), csv, "TR-SUGGEST-KEY-" + token);
     }
+
+    private RefundFixture allocatedRefund(String scenario) {
+        String token = suffix + "-" + RUN.incrementAndGet();
+        long priceBookId = pricing.createPriceBook(ADMIN, 1, "TR-BK-" + token,
+                "Treasury refund book " + scenario + " " + token, PricingChannel.B2C, "EUR", null, BigDecimal.ZERO);
+        pricing.setBookItem(ADMIN, 1, priceBookId, skuId, new BigDecimal("70.00"), taxCategory);
+        pricing.changePriceBookStatus(ADMIN, 1, priceBookId, PricingStatus.ACTIVE);
+        long warehouseId = inventory.createWarehouse(ADMIN, 1, "TR-WH-" + token,
+                "Treasury return warehouse " + token, null);
+        long binId = inventory.createBin(ADMIN, 1, warehouseId, "MAIN", "Main bin");
+        long receiptId = inventory.createReceipt(ADMIN, 1, "TR-RCV-" + token, binId,
+                DATE.minusDays(1), "Opening stock for refund matching", List.of(new StockItemRequest(
+                        skuId, new BigDecimal("3"), "EA", new BigDecimal("20.00"), null, null,
+                        List.of(), "Treasury refund matching stock")));
+        inventory.postReceipt(ADMIN, 1, receiptId);
+
+        long orderId = sales.createOrder(ADMIN, 1, "TR-ORD-" + token, customerId, priceBookId,
+                DATE, "DE", List.of(new SalesOrderLineRequest(skuId, new BigDecimal("2"), null, null)));
+        sales.submitOrder(ADMIN, 1, orderId);
+        long reservationId = sales.reserveLine(ADMIN, 1, orderId, 1, "TR-RSV-" + token,
+                new BigDecimal("2"), DATE, null, null);
+        long waveId = fulfillment.createPickWave(ADMIN, 1, "TR-WAVE-" + token, orderId,
+                List.of(reservationId));
+        fulfillment.releasePickWave(ADMIN, 1, waveId);
+        fulfillment.recordPick(ADMIN, 1, waveId, 1, new BigDecimal("2"));
+        long shipmentId = fulfillment.createShipment(ADMIN, 1, "TR-SHIP-" + token, waveId,
+                "Receiving desk", "10 Example Street", "Bonn", "53111", "DE");
+        long parcelId = fulfillment.createParcel(ADMIN, 1, shipmentId, "TR-PARCEL-" + token,
+                "Carton", BigDecimal.ONE, new BigDecimal("30"), new BigDecimal("20"), new BigDecimal("15"));
+        fulfillment.addParcelLine(ADMIN, 1, shipmentId, parcelId, 1, new BigDecimal("2"));
+        var rate = fulfillment.simulateRates(ADMIN, 1, shipmentId, "TR-RATE-" + token).getFirst();
+        fulfillment.selectRate(ADMIN, 1, shipmentId, rate.id());
+        fulfillment.markPacked(ADMIN, 1, shipmentId);
+        fulfillment.confirmShipment(ADMIN, 1, shipmentId);
+        long invoiceId = receivables.createSalesInvoice(ADMIN, 1, "TR-INV-" + token,
+                "TR-INV-KEY-" + token, orderId, DATE,
+                List.of(new ReceivableInvoiceLineRequest(1, new BigDecimal("2"), null)));
+        receivables.postInvoice(ADMIN, 1, invoiceId);
+        long paymentId = receivables.recordPayment(ADMIN, 1, "TR-PAY-" + token,
+                "TR-PAY-KEY-" + token, customerId, new BigDecimal("168.00"), "EUR", DATE);
+        String allocationReference = "TR-ALLOC-" + token;
+        receivables.allocatePayment(ADMIN, 1, paymentId, invoiceId, allocationReference,
+                new BigDecimal("168.00"));
+        long salesReturnId = sales.requestReturn(ADMIN, 1, orderId, "TR-SR-" + token,
+                "TR-SR-KEY-" + token, "Damaged unit returned for Treasury matching",
+                List.of(new SalesReturnLineRequest(1, BigDecimal.ONE)));
+        sales.decideReturn(ADMIN, 1, salesReturnId, true, "Return approved.");
+        long fulfillmentReturnId = fulfillment.receiveReturn(ADMIN, 1, "TR-FRET-" + token,
+                salesReturnId, List.of(new ReturnLineRequest(1, BigDecimal.ONE)));
+        fulfillment.inspectReturnLine(ADMIN, 1, fulfillmentReturnId, 1,
+                ReturnCondition.DAMAGED, "Damaged on arrival.");
+        ReceivableAllocatedRefundRequest request = new ReceivableAllocatedRefundRequest(paymentId, invoiceId,
+                allocationReference, salesReturnId, fulfillmentReturnId, "TR-CREDIT-" + token,
+                DATE.plusDays(1), "Allocated customer refund for damaged return",
+                List.of(new ReceivableCreditLineRequest(1, BigDecimal.ONE)));
+        String refundReference = "TR-REFUND-" + token;
+        ReceivableAllocatedPaymentRefund refund = receivables.refundAllocatedPayment(
+                ADMIN, 1, refundReference, request);
+        return new RefundFixture(refund, request);
+    }
+
+    private MatchSuggestion refundSuggestion(List<MatchSuggestion> suggestions, long refundId) {
+        return suggestions.stream().filter(candidate -> candidate.type() == MatchTargetType.RECEIVABLE_REFUND
+                && candidate.id() == refundId).findFirst().orElseThrow();
+    }
+
+    private record RefundFixture(ReceivableAllocatedPaymentRefund refund,
+                                 ReceivableAllocatedRefundRequest request) {}
 
     private void assertImportRejected(long bankAccountId, String reference, LocalDate statementDate,
                                       BigDecimal openingBalance, BigDecimal closingBalance,
