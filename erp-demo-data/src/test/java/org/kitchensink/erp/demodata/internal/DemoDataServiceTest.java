@@ -127,16 +127,16 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(33, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(34, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
-        assertEquals(1513, run.salesOrders());
-        assertEquals(1486, run.receivableInvoices());
+        assertEquals(1516, run.salesOrders());
+        assertEquals(1489, run.receivableInvoices());
         assertEquals(63, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v27", run.version());
+        assertEquals("loader-engine-v28", run.version());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
                 + "; posted dispositions=" + run.customerReturnDispositions()
@@ -203,7 +203,7 @@ class DemoDataServiceTest {
                 storefront, pricing);
         var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
                 sales, receivables);
-        var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales,
+        var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                 fulfillment, inventory, receivables, installedAssets, accounting);
         var projectHistorySummary = ProjectHistoryAssertions.assertHistory(ADMIN, run, platform, projects, workforce);
         reporter.publishEntry("small-project-history", String.join("\n", projectHistorySummary));

@@ -110,9 +110,9 @@ class DemoDataTinyPageTest {
         var run = demo.current(ADMIN).orElseThrow();
         assertEquals(defaultEndDate, run.endDate());
         assertEquals(66, run.skus());
-        assertEquals(54, run.salesOrders());
-        assertEquals(42, run.receivableInvoices());
-        assertEquals(42, run.receivablePayments());
+        assertEquals(55, run.salesOrders());
+        assertEquals(43, run.receivableInvoices());
+        assertEquals(43, run.receivablePayments());
         assertEquals(6, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(3, run.fixedAssets());
@@ -153,7 +153,7 @@ class DemoDataTinyPageTest {
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("32 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("33 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertFalse(done.contains("A large customer who has stopped paying"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
@@ -162,8 +162,8 @@ class DemoDataTinyPageTest {
         assertTrue(done.contains("3 subscriptions"), done);
         assertTrue(done.contains(run.subscriptionInvoices() + " posted subscription invoices"), done);
         assertTrue(done.contains(run.subscriptionPayments() + " allocated Subscription payments"), done);
-        assertTrue(done.contains("54 Sales orders") && done.contains("42 posted customer invoices")
-                && done.contains("42 allocated customer payments")
+        assertTrue(done.contains("55 Sales orders") && done.contains("43 posted customer invoices")
+                && done.contains("43 allocated customer payments")
                 && done.contains("7 Sales return authorizations")
                 && done.contains("7 Fulfillment return receipts")
                 && done.contains("5 posted return dispositions")

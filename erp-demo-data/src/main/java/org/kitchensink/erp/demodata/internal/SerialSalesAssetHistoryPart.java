@@ -62,13 +62,14 @@ import org.kitchensink.erp.treasury.api.StatementLine;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 
-/** Adds bounded delivered serial sales and installs their warranty-backed assets in Manufacturing and Wholesale. */
+/** Adds bounded delivered serial sales and installs their warranty-backed assets in all three demo companies. */
 public final class SerialSalesAssetHistoryPart implements DemoPart {
     private static final BigDecimal ONE = BigDecimal.ONE;
-    private static final BigDecimal B2B_COST_RATE = new BigDecimal("0.65");
+    private static final BigDecimal SERIAL_SALE_COST_RATE = new BigDecimal("0.65");
     private static final List<Company> COMPANIES = List.of(
-            new Company("DEMO-MFG", "MFG", "Manufacturing"),
-            new Company("DEMO-WHOLESALE", "WHL", "Wholesale"));
+            new Company("DEMO-MFG", "MFG", "Manufacturing", "DEMO-TRADE", PricingChannel.WHOLESALE),
+            new Company("DEMO-WHOLESALE", "WHL", "Wholesale", "DEMO-TRADE", PricingChannel.WHOLESALE),
+            new Company("DEMO-RETAIL", "RTL", "Retail", "DEMO-RETAIL", PricingChannel.B2C));
 
     private final PlatformService platform;
     private final CrmService crm;
@@ -140,16 +141,16 @@ public final class SerialSalesAssetHistoryPart implements DemoPart {
         for (Company company : COMPANIES) {
             LegalEntity entity = entity(actor, company.entityCode());
             CatalogSku sku = serialSku(actor, entity.id());
-            PricingPriceBook book = tradeBook(actor, entity.id());
-            PricingBookItem price = tradePrice(actor, entity.id(), book.id(), sku.id());
+            PricingPriceBook book = salesBook(actor, entity.id(), company);
+            PricingBookItem price = salePrice(actor, entity.id(), book, sku.id());
             String buyerIdentifier = company.code().equals("WHL") ? "DEMO-C-3" : "DEMO-C-2";
             CrmAccount buyer = approvedBuyer(actor, entity.id(), buyerIdentifier);
             CrmAddress address = shippingAddress(actor, entity.id(), buyer);
             InventoryBin bin = mainBin(actor, entity.id());
             BigDecimal openingCashBalance = cashBalance(actor, entity.id(), context.endDate());
-            BigDecimal unitCost = price.unitPrice().multiply(B2B_COST_RATE).setScale(2, RoundingMode.HALF_UP);
+            BigDecimal unitCost = price.unitPrice().multiply(SERIAL_SALE_COST_RATE).setScale(2, RoundingMode.HALF_UP);
             if (unitCost.signum() <= 0 || price.unitPrice().compareTo(unitCost) <= 0) {
-                throw new IllegalStateException("Serial B2B opening cost is invalid for " + company.entityCode());
+                throw new IllegalStateException("Serial opening cost is invalid for " + company.entityCode());
             }
             List<String> serials = IntStream.rangeClosed(1, ordersPerCompany)
                     .mapToObj(number -> serialCode(company, number)).toList();
@@ -210,16 +211,12 @@ public final class SerialSalesAssetHistoryPart implements DemoPart {
         return sku;
     }
 
-    private PricingBookItem tradePrice(Actor actor, long entityId, long priceBookId, long skuId) {
-        PricingPriceBook book = pricing.searchPriceBooks(actor, entityId, "DEMO-TRADE", PricingChannel.WHOLESALE,
-                        PricingStatus.ACTIVE, 0, 10).entries().stream()
-                .filter(candidate -> candidate.id() == priceBookId && candidate.code().equals("DEMO-TRADE"))
-                .findFirst().orElseThrow(() -> new IllegalStateException("Active trade book is missing."));
+    private PricingBookItem salePrice(Actor actor, long entityId, PricingPriceBook book, long skuId) {
         if (!book.currency().equals(platform.legalEntity(actor, entityId).currency())) {
-            throw new IllegalStateException("Trade book currency does not match its legal entity.");
+            throw new IllegalStateException("Serial sales book currency does not match its legal entity.");
         }
         return pricing.bookItems(actor, entityId, book.id()).stream().filter(item -> item.skuId() == skuId)
-                .findFirst().orElseThrow(() -> new IllegalStateException("Trade book omits the serial SKU."));
+                .findFirst().orElseThrow(() -> new IllegalStateException("Serial sales book omits the serial SKU."));
     }
 
     private CrmAccount approvedBuyer(Actor actor, long entityId, String customerIdentifier) {
@@ -431,18 +428,20 @@ public final class SerialSalesAssetHistoryPart implements DemoPart {
         return csv.toString();
     }
 
-    private PricingPriceBook tradeBook(Actor actor, long entityId) {
-        return pricing.searchPriceBooks(actor, entityId, "DEMO-TRADE", PricingChannel.WHOLESALE,
+    private PricingPriceBook salesBook(Actor actor, long entityId, Company company) {
+        return pricing.searchPriceBooks(actor, entityId, company.priceBookCode(), company.priceChannel(),
                         PricingStatus.ACTIVE, 0, 10).entries().stream()
-                .filter(candidate -> candidate.code().equals("DEMO-TRADE"))
-                .findFirst().orElseThrow(() -> new IllegalStateException("Active trade book is missing."));
+                .filter(candidate -> candidate.code().equals(company.priceBookCode()))
+                .findFirst().orElseThrow(() -> new IllegalStateException(
+                        "Active serial sales book is missing: " + company.priceBookCode()));
     }
 
     private static String serialCode(Company company, int number) {
         return "DEMO-SS-" + company.code() + "-" + String.format(java.util.Locale.ROOT, "%03d", number);
     }
 
-    private record Company(String entityCode, String code, String displayName) {}
+    private record Company(String entityCode, String code, String displayName, String priceBookCode,
+                           PricingChannel priceChannel) {}
 
     private record SerialSaleResult(InstalledAsset asset, ReceivablePayment payment) {}
 }
