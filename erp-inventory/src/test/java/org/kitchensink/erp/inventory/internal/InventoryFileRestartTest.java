@@ -27,6 +27,7 @@ import org.kitchensink.erp.inventory.api.InventoryReceipt;
 import org.kitchensink.erp.inventory.api.InventoryReservation;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
+import org.kitchensink.erp.inventory.api.InventoryValuationSeries;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.springframework.boot.WebApplicationType;
@@ -49,6 +50,7 @@ class InventoryFileRestartTest {
     void fileDatabaseReopenPreservesInventoryEvidenceWithoutNewMigrations(@TempDir Path temporaryDirectory) {
         Path database = temporaryDirectory.resolve("inventory-baseline");
         RestartEvidence sourceEvidence;
+        InventoryValuationSeries sourceSeries;
         List<MigrationHistory> sourceHistory;
         long otherEntityId;
 
@@ -90,6 +92,9 @@ class InventoryFileRestartTest {
             sourceEvidence = evidence(inventory, entityId, skuId, warehouseId, binId,
                     receiptId, receiptMovementId, reservationId, issue.id());
             assertExpectedEvidence(sourceEvidence);
+            sourceSeries = inventory.valuationByDay(ADMIN, entityId, DATE, DATE.plusDays(2));
+            assertEquals(new BigDecimal("45.00"), sourceSeries.days().getFirst().value());
+            assertEquals(new BigDecimal("40.50"), sourceSeries.days().getLast().value());
             sourceHistory = migrationHistory(jdbc);
             assertTrue(sourceHistory.stream().anyMatch(row -> INVENTORY_MIGRATION.equals(row.script())));
             assertTrue(sourceHistory.stream().allMatch(MigrationHistory::success));
@@ -112,6 +117,8 @@ class InventoryFileRestartTest {
                     sourceEvidence.receiptMovementId(), sourceEvidence.reservationId(), sourceEvidence.issueMovementId());
             assertEquals(sourceEvidence, targetEvidence);
             assertExpectedEvidence(targetEvidence);
+            assertEquals(sourceSeries, inventory.valuationByDay(ADMIN, sourceEvidence.entityId(),
+                    DATE, DATE.plusDays(2)));
 
             assertEquals(sourceEvidence.receiptMovementId(),
                     inventory.postReceipt(ADMIN, sourceEvidence.entityId(), sourceEvidence.receiptId()));

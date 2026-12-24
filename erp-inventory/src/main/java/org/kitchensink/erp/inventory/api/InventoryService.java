@@ -372,6 +372,23 @@ public interface InventoryService {
     /** Reads FIFO valuation as of current posted movements. */
     InventoryValuation valuation(Actor actor, long entityId, Long warehouseId);
     /**
+     * Reads one entity-wide series of end-of-day on-hand FIFO values for an inclusive interval of at most
+     * 366 calendar days. Values use immutable posted movement costs and the entity's functional currency;
+     * reserved and quality-held stock remain included once, while transfer-in-transit value is excluded.
+     * A COMPLETE result contains one value for every date, including days without movement. INCOMPLETE
+     * means movement evidence cannot be reconciled to current on-hand balances and FIFO layers, or implies
+     * a negative historical position; it contains no daily values rather than a substituted current value.
+     *
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param startsOn inclusive first physical movement date to report
+     * @param endsOn inclusive final physical movement date to report
+     * @return daily FIFO values and whether immutable movement evidence proves them
+     * @throws IllegalArgumentException if either date is missing, the interval is reversed, or it exceeds 366 days
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    InventoryValuationSeries valuationByDay(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
+    /**
      * Reads FIFO carrying value grouped by the current Catalog category assignment, optionally for one
      * warehouse. Category values reconcile exactly to {@link InventoryValuation#totalValue()}; an SKU
      * without a category is grouped under {@code UNCATEGORIZED}. Shares are value ratios rounded to four
