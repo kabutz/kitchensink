@@ -35,7 +35,7 @@ class ServiceFlywayRegistrationTest {
     private static final String SERVICE_LOCATION = "classpath:META-INF/kitchensink/service/db/migration";
     private static final Set<String> SERVICE_VERSIONS =
             Set.of("16001", "16002", "16003", "16004", "16005", "16006", "16007", "16008", "16009",
-                    "16010");
+                    "16010", "16011");
     private static final Pattern SERVICE_VERSION_RANGE = Pattern.compile("16\\d{3}");
 
     @TempDir
