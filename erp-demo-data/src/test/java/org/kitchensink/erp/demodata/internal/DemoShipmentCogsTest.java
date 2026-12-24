@@ -72,7 +72,7 @@ class DemoShipmentCogsTest {
             assertEquals("loader-engine-v26", run.version());
             assertEquals(3, run.fixedAssets());
             assertEquals(3, run.subscriptions());
-            assertTrue(run.subscriptionInvoices() > 0);
+            assertEquals(0, run.subscriptionInvoices());
             assertEquals(0, run.subscriptionPayments());
             assertTrue(assertShipmentCostsPost(ADMIN, run, context.getBean(PlatformService.class),
                     context.getBean(FulfillmentService.class),

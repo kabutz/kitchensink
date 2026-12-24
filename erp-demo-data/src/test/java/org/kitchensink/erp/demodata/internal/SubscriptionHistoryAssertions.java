@@ -141,6 +141,10 @@ final class SubscriptionHistoryAssertions {
         long invoiceCount = 0;
         for (PreviewAtEntity row : allPreviews) {
             SubscriptionBillingPreview preview = row.preview();
+            if (run.profile().testOnly()) {
+                assertEquals("PREVIEW", preview.status(), "Tiny keeps renewal calculations non-posting");
+                continue;
+            }
             SubscriptionBillingResult result = billing.subscriptionBillingResult(actor, row.entityId(), preview.id());
             assertEquals(SubscriptionBillingResult.Outcome.INVOICED, result.outcome());
             assertNotNull(result.invoice());
@@ -152,16 +156,11 @@ final class SubscriptionHistoryAssertions {
             assertEquals(result.source().sourceKey(), result.invoice().sourceKey());
             assertNotNull(result.invoice().journalId());
             assertTrue(!result.invoice().invoiceDate().isAfter(run.endDate()));
-            if (run.profile().testOnly()) {
-                assertEquals(0, result.invoice().openBalance().compareTo(result.invoice().grossAmount()),
-                        "TINY subscription invoice stays open");
-            } else {
-                assertEquals(0, result.invoice().openBalance().signum(), "standard subscription invoice is settled");
-                ReceivablePaymentAllocation allocation = subscriptionAllocations.remove(result.invoice().id());
-                assertNotNull(allocation, result.invoice().reference() + " has a Subscription payment allocation");
-                assertEquals(result.invoice().reference(), allocation.invoiceReference());
-                assertEquals(result.invoice().grossAmount(), allocation.amount());
-            }
+            assertEquals(0, result.invoice().openBalance().signum(), "standard subscription invoice is settled");
+            ReceivablePaymentAllocation allocation = subscriptionAllocations.remove(result.invoice().id());
+            assertNotNull(allocation, result.invoice().reference() + " has a Subscription payment allocation");
+            assertEquals(result.invoice().reference(), allocation.invoiceReference());
+            assertEquals(result.invoice().grossAmount(), allocation.amount());
             invoiceCount++;
             summaries.add("BILL|" + preview.contractReference() + "|" + preview.periodStart() + "|"
                     + preview.dueOn() + "|" + preview.amount() + "|" + result.invoice().reference());
@@ -170,12 +169,14 @@ final class SubscriptionHistoryAssertions {
         assertEquals(run.subscriptionInvoices(), invoiceCount, "manifest subscription-invoice count");
         assertEquals(run.subscriptionPayments(), totalPayments, "manifest subscription-payment count");
         assertTrue(subscriptionAllocations.isEmpty(), "no payment allocation is left outside the posted Subscription invoices");
-        assertEquals(run.profile().testOnly() ? 0 : run.subscriptionInvoices(), totalPayments,
-                "profile-appropriate subscription settlement count");
+        assertEquals(run.subscriptionInvoices(), totalPayments, "every posted subscription invoice is settled");
         if (run.profile().testOnly()) {
-            assertEquals(0, run.subscriptionPayments(), "TINY keeps Subscription invoice payments open");
+            assertEquals(0, invoiceCount, "Tiny keeps subscription billing previews non-posting");
+            assertEquals(0, run.subscriptionPayments(), "Tiny has no subscription payments without invoices");
+            assertTrue(!allPreviews.isEmpty(), "Tiny retains non-posting renewal previews");
+        } else {
+            assertTrue(invoiceCount > 0, "demo subscription history must post invoices");
         }
-        assertTrue(invoiceCount > 0, "demo subscription history must post invoices");
         for (LegalEntity entity : platform.legalEntities(actor).stream().filter(row -> row.code().startsWith("DEMO-"))
                 .toList()) {
             var trialBalance = accounting.trialBalance(actor, entity.id(), run.endDate());
