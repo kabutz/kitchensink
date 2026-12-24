@@ -61,12 +61,32 @@ import org.springframework.jdbc.core.JdbcTemplate;
 class WorkflowServiceRegistrationTest {
     private static final String PROCUREMENT_LOCATION = "classpath:META-INF/kitchensink/procurement/db/migration";
     private static final String WORKFLOW_LOCATION = "classpath:META-INF/kitchensink/workflow/db/migration";
+    private static final Set<String> ACCOUNTING_SCRIPTS = Set.of(
+            "V05001__accounting_general_ledger.sql",
+            "V05002__accounting_account_mappings.sql",
+            "V05003__accounting_posting_batches.sql",
+            "V05004__payroll_and_reimbursement_account_roles.sql",
+            "V05005__fixed_asset_account_roles.sql",
+            "V05006__production_account_roles.sql");
     private static final Set<String> INVENTORY_SCRIPTS = Set.of(
             "V06001__inventory_stock_control.sql",
             "V06002__inventory_quality_hold.sql",
             "V06003__inventory_wip_disposition_state.sql",
             "V06004__inventory_wip_disposition_events.sql",
             "V06005__supplier_return_source_layers.sql");
+    private static final Set<String> MANUFACTURING_SCRIPTS = Set.of(
+            "V14001__manufacturing_bom_revisions.sql",
+            "V14002__manufacturing_routings_and_work_centers.sql",
+            "V14003__manufacturing_draft_work_orders.sql",
+            "V14004__manufacturing_mrp_plans.sql",
+            "V14005__manufacturing_work_order_production_runs.sql",
+            "V14006__manufacturing_work_center_rates.sql",
+            "V14007__manufacturing_work_order_operations.sql",
+            "V14008__manufacturing_operation_confirmations.sql",
+            "V14009__manufacturing_operation_reversals_and_completion.sql",
+            "V14010__manufacturing_output_reports.sql",
+            "V14011__manufacturing_output_report_entity_date_index.sql",
+            "V14012__manufacturing_output_report_accepted_evidence.sql");
     private static final Set<String> PROCUREMENT_SCRIPTS = Set.of(
             "V07001__procurement_sourcing_and_orders.sql",
             "V07002__supplier_return_reversals.sql",
@@ -81,6 +101,8 @@ class WorkflowServiceRegistrationTest {
     private static final String WORKFLOW_SUPPLIER_RETURN_SCRIPT = "V23016__supplier_return_credit_posting.sql";
     private static final String WORKFLOW_FINISHED_OUTPUT_SCRIPT = "V23019__finished_output_receipt_posting.sql";
     private static final String WORKFLOW_OUTPUT_REPORT_SCRIPT = "V23020__workflow_output_report_links.sql";
+    private static final String WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT =
+            "V23021__production_wip_accounting_postings.sql";
     private static final Set<String> WORKFLOW_SCRIPTS = Set.of(
             WORKFLOW_SCRIPT,
             "V23002__subscription_billing_result.sql",
@@ -100,7 +122,8 @@ class WorkflowServiceRegistrationTest {
             "V23017__checkout_allocated_refund.sql",
             "V23018__workflow_wip_output_allocation_events.sql",
             WORKFLOW_FINISHED_OUTPUT_SCRIPT,
-            WORKFLOW_OUTPUT_REPORT_SCRIPT);
+            WORKFLOW_OUTPUT_REPORT_SCRIPT,
+            WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT);
 
     @TempDir
     Path temporary;
@@ -112,7 +135,7 @@ class WorkflowServiceRegistrationTest {
     @Autowired
     private Flyway appFlyway;
 
-    /** The canonical app discovers Procurement and Workflow migrations on fresh and populated file databases. */
+    /** Verifies composed production services, JPMS boundaries and cross-module migrations on fresh and upgraded DBs. */
     @Test
     void canonicalApplicationRegistersWorkflowAndItsMigration() throws Exception {
         FlywaySettings settings = canonicalSettings();
@@ -133,6 +156,9 @@ class WorkflowServiceRegistrationTest {
         Module workflowModule = PurchaseReceiptPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
         assertEquals("org.kitchensink.erp.workflow", workflowModule.getName());
+        assertTrue(workflowModule.isExported("org.kitchensink.erp.workflow.api"));
+        assertTrue(workflowModule.isOpen("org.kitchensink.erp.workflow.config", Autowired.class.getModule()));
+        assertTrue(workflowModule.isOpen("org.kitchensink.erp.workflow.internal", Autowired.class.getModule()));
         assertTrue(workflowModule.canRead(PlatformService.class.getModule()));
         assertTrue(workflowModule.canRead(FulfillmentService.class.getModule()));
         assertTrue(workflowModule.canRead(AccountingService.class.getModule()));
@@ -146,17 +172,23 @@ class WorkflowServiceRegistrationTest {
         assertFalse(AssetService.class.getModule().canRead(workflowModule));
         assertFalse(CatalogService.class.getModule().canRead(workflowModule));
         assertFalse(ProcurementService.class.getModule().canRead(workflowModule));
+        assertFalse(InventoryService.class.getModule().canRead(workflowModule));
         assertTrue(workflowModule.canRead(Actor.class.getModule()));
         assertFalse(workflowModule.canRead(KitchenSinkApplication.class.getModule()));
+        assertModuleMigrations(appFlyway, "05", ACCOUNTING_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(appFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(appFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(appFlyway, "14", MANUFACTURING_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(appFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.SUCCESS);
+        assertCrossModuleMigrationOrder(appFlyway);
         assertEquals(MigrationState.SUCCESS, workflowMigration(appFlyway).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_SUPPLIER_RETURN_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getState());
+        assertEquals(MigrationState.SUCCESS,
+                migration(appFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getState());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_SHIPMENT_COST_POSTING_RUN', 'WORKFLOW_SHIPMENT_COST_POSTING_LINE')", Integer.class));
@@ -177,20 +209,27 @@ class WorkflowServiceRegistrationTest {
                 + "('WORKFLOW_FINISHED_OUTPUT_POSTING', 'WORKFLOW_FINISHED_OUTPUT_POSTING_LINE')", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = 'WORKFLOW_OUTPUT_REPORT_LINK'", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = 'WORKFLOW_WIP_ACCOUNTING_POSTING'", Integer.class));
 
         Path freshDatabase = temporary.resolve("fresh/kitchensink");
         Files.createDirectories(freshDatabase.getParent());
         Flyway freshFlyway = flyway(freshDatabase, settings.locations(), settings);
         freshFlyway.migrate();
+        assertModuleMigrations(freshFlyway, "05", ACCOUNTING_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(freshFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(freshFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(freshFlyway, "14", MANUFACTURING_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(freshFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.SUCCESS);
+        assertCrossModuleMigrationOrder(freshFlyway);
         assertEquals(MigrationState.SUCCESS, workflowMigration(freshFlyway).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_PURCHASE_RECEIPT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_SUPPLIER_RETURN_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getState());
+        assertEquals(MigrationState.SUCCESS,
+                migration(freshFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
 
@@ -207,6 +246,8 @@ class WorkflowServiceRegistrationTest {
                 "The populated upgrade baseline must include Demo Data V25001");
         assertModuleMigrations(baselineFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(baselineFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(baselineFlyway, "05", ACCOUNTING_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(baselineFlyway, "14", MANUFACTURING_SCRIPTS, MigrationState.SUCCESS);
         assertTrue(moduleMigrations(baselineFlyway, "23").isEmpty(),
                 "The Workflow-free upgrade baseline must not contain Workflow migrations");
         Map<String, Integer> baselineChecksums = checksums(baselineFlyway);
@@ -214,9 +255,12 @@ class WorkflowServiceRegistrationTest {
         Flyway upgradedFlyway = flyway(baselineDatabase, settings.locations(), settings);
         upgradedFlyway.migrate();
         upgradedFlyway.validate();
+        assertModuleMigrations(upgradedFlyway, "05", ACCOUNTING_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(upgradedFlyway, "06", INVENTORY_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(upgradedFlyway, "07", PROCUREMENT_SCRIPTS, MigrationState.SUCCESS);
+        assertModuleMigrations(upgradedFlyway, "14", MANUFACTURING_SCRIPTS, MigrationState.SUCCESS);
         assertModuleMigrations(upgradedFlyway, "23", WORKFLOW_SCRIPTS, MigrationState.OUT_OF_ORDER);
+        assertCrossModuleMigrationOrder(upgradedFlyway);
         assertEquals(MigrationState.OUT_OF_ORDER, workflowMigration(upgradedFlyway).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, WORKFLOW_WIP_SOURCE_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER,
@@ -227,6 +271,8 @@ class WorkflowServiceRegistrationTest {
                 migration(upgradedFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER,
                 migration(upgradedFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getState());
+        assertEquals(MigrationState.OUT_OF_ORDER,
+                migration(upgradedFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
@@ -252,6 +298,8 @@ class WorkflowServiceRegistrationTest {
                 migration(restartedFlyway, WORKFLOW_FINISHED_OUTPUT_SCRIPT).getScript());
         assertEquals(WORKFLOW_OUTPUT_REPORT_SCRIPT,
                 migration(restartedFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getScript());
+        assertEquals(WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
+                migration(restartedFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getScript());
     }
 
     private static FlywaySettings canonicalSettings() throws Exception {
@@ -305,6 +353,20 @@ class WorkflowServiceRegistrationTest {
         Map<String, MigrationInfo> migrations = moduleMigrations(flyway, versionPrefix);
         assertEquals(scripts, migrations.keySet());
         migrations.forEach((script, migration) -> assertEquals(expectedState, migration.getState(), script));
+    }
+
+    private static void assertCrossModuleMigrationOrder(Flyway flyway) {
+        List<String> scripts = List.of("V05006__production_account_roles.sql",
+                "V06005__supplier_return_source_layers.sql",
+                "V14012__manufacturing_output_report_accepted_evidence.sql",
+                WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT);
+        int previousInstalledRank = 0;
+        for (String script : scripts) {
+            MigrationInfo migration = migration(flyway, script);
+            assertTrue(migration.getInstalledRank() > previousInstalledRank,
+                    "Cross-module migration order is invalid at " + script);
+            previousInstalledRank = migration.getInstalledRank();
+        }
     }
 
     private static Map<String, Integer> checksums(Flyway flyway) {
