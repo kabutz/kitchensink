@@ -100,6 +100,9 @@ class ReportingTestSupportConfiguration {
                     if (method.getName().equals("profitAndLoss")) {
                         gate.afterProfitAndLoss();
                     }
+                    if (method.getName().equals("trialBalance")) {
+                        gate.afterTrialBalance();
+                    }
                     return result;
                 });
     }
@@ -139,6 +142,11 @@ class ReportingTestSupportConfiguration {
         }
 
         void afterAcceptedQuotePage() {
+            afterSnapshotRead();
+        }
+
+        /** Pauses after the first trial-balance read when a repeatable-read regression is armed. */
+        void afterTrialBalance() {
             afterSnapshotRead();
         }
 

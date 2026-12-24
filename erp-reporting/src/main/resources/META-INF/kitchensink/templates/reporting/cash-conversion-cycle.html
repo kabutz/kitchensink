@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Cash conversion cycle', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cash conversion cycle | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <main id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a> ·
+      <a th:href="@{/reporting/overdue-balances}">Overdue balances</a></nav>
+    <h1>Cash conversion cycle</h1>
+    <p><strong>Entity:</strong> <span th:text="${cashConversionReport.entity().name()}">Legal entity</span>
+      (<span th:text="${cashConversionReport.entity().code()}">ENTITY</span>) · Functional currency
+      <strong th:text="${cashConversionReport.entity().currency()}">EUR</strong></p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/cash-conversion-cycle}">
+      <div class="col-md-4">
+        <label class="form-label" for="startsOn">From (inclusive)</label>
+        <input class="form-control" id="startsOn" name="startsOn" type="date" required
+               th:value="${cashConversionReport.startsOn()}">
+      </div>
+      <div class="col-md-4">
+        <label class="form-label" for="endsOn">Through (inclusive)</label>
+        <input class="form-control" id="endsOn" name="endsOn" type="date" required
+               th:value="${cashConversionReport.endsOn()}">
+      </div>
+      <div class="col-md-4"><button class="btn btn-primary" type="submit">Run report</button></div>
+    </form>
+
+    <p>Period: <strong th:text="${cashConversionReport.startsOn()}">start</strong> through
+      <strong th:text="${cashConversionReport.endsOn()}">end</strong> · Inclusive calendar days, weekends included:
+      <strong th:text="${cashConversionReport.periodDays()}">30</strong> (<code>N</code>) · All amounts are in
+      <strong th:text="${cashConversionReport.entity().currency()}">EUR</strong>.</p>
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/cash-conversion-cycle.csv(
+          startsOn=${cashConversionReport.startsOn()},endsOn=${cashConversionReport.endsOn()})}">Download CSV</a>
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/cash-conversion-cycle/print(
+          startsOn=${cashConversionReport.startsOn()},endsOn=${cashConversionReport.endsOn()})}">Printable view</a>
+    </p>
+
+    <p class="alert alert-info" role="note" th:text="${cashConversionReport.limitationNote()}">
+      Current mappings, functional currency, and ledger-basis limitations.
+    </p>
+    <p>Balances are the arithmetic mean of the mapped ledger balance at the day before the period starts and the
+      balance through the period end. DSO = average gross mapped A/R ÷ gross credit sales × N; gross credit sales
+      are posted customer invoices less posted credit notes by document date. DIO = average mapped Inventory ledger
+      balance ÷ posted COGS net of reversals × N; WIP is excluded. DPO = average gross mapped A/P ÷ gross posted
+      supplier invoices less credits by document date × N; <code>RECEIPT_ACCRUAL</code> is excluded. CCC = DSO + DIO − DPO.
+      Each result is rounded to two decimals using <code>HALF_UP</code>; negative CCC is shown as calculated.</p>
+
+    <div class="table-responsive">
+      <table class="table table-sm">
+        <caption>Cash conversion component inputs and day results</caption>
+        <thead><tr><th scope="col">Measure</th><th scope="col" class="text-end">Opening balance</th>
+          <th scope="col" class="text-end">Closing balance</th><th scope="col" class="text-end">Average balance</th>
+          <th scope="col" class="text-end">Period flow</th><th scope="col" class="text-end">Days</th>
+          <th scope="col">Availability / reason</th></tr></thead>
+        <tbody>
+          <tr>
+            <th scope="row">DSO<br><small>Average gross A/R ÷ gross credit sales × N</small></th>
+            <td class="text-end" th:text="${cashConversionReport.dso().openingBalance() == null ? '—' : cashConversionReport.dso().openingBalance().toPlainString()}">40.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dso().closingBalance() == null ? '—' : cashConversionReport.dso().closingBalance().toPlainString()}">80.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dso().averageBalance() == null ? '—' : cashConversionReport.dso().averageBalance().toPlainString()}">60.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dso().periodFlow() == null ? '—' : cashConversionReport.dso().periodFlow().toPlainString()}">720.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dso().daysOutstanding() == null ? 'UNAVAILABLE' : cashConversionReport.dso().daysOutstanding().toPlainString()}">2.50</td>
+            <td><strong th:text="${cashConversionReport.dso().status().name()}">AVAILABLE</strong>
+              <span th:if="${cashConversionReport.dso().unavailableReason() != null}"
+                    th:text="${cashConversionReport.dso().unavailableReason()}">Reason</span></td>
+          </tr>
+          <tr>
+            <th scope="row">DIO<br><small>Average mapped Inventory ledger ÷ COGS × N</small></th>
+            <td class="text-end" th:text="${cashConversionReport.dio().openingBalance() == null ? '—' : cashConversionReport.dio().openingBalance().toPlainString()}">60.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dio().closingBalance() == null ? '—' : cashConversionReport.dio().closingBalance().toPlainString()}">180.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dio().averageBalance() == null ? '—' : cashConversionReport.dio().averageBalance().toPlainString()}">120.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dio().periodFlow() == null ? '—' : cashConversionReport.dio().periodFlow().toPlainString()}">400.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dio().daysOutstanding() == null ? 'UNAVAILABLE' : cashConversionReport.dio().daysOutstanding().toPlainString()}">9.00</td>
+            <td><strong th:text="${cashConversionReport.dio().status().name()}">AVAILABLE</strong>
+              <span th:if="${cashConversionReport.dio().unavailableReason() != null}"
+                    th:text="${cashConversionReport.dio().unavailableReason()}">Reason</span></td>
+          </tr>
+          <tr>
+            <th scope="row">DPO<br><small>Average gross A/P ÷ gross credit purchases × N</small></th>
+            <td class="text-end" th:text="${cashConversionReport.dpo().openingBalance() == null ? '—' : cashConversionReport.dpo().openingBalance().toPlainString()}">20.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dpo().closingBalance() == null ? '—' : cashConversionReport.dpo().closingBalance().toPlainString()}">40.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dpo().averageBalance() == null ? '—' : cashConversionReport.dpo().averageBalance().toPlainString()}">30.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dpo().periodFlow() == null ? '—' : cashConversionReport.dpo().periodFlow().toPlainString()}">300.00</td>
+            <td class="text-end" th:text="${cashConversionReport.dpo().daysOutstanding() == null ? 'UNAVAILABLE' : cashConversionReport.dpo().daysOutstanding().toPlainString()}">3.00</td>
+            <td><strong th:text="${cashConversionReport.dpo().status().name()}">AVAILABLE</strong>
+              <span th:if="${cashConversionReport.dpo().unavailableReason() != null}"
+                    th:text="${cashConversionReport.dpo().unavailableReason()}">Reason</span></td>
+          </tr>
+          <tr class="table-active">
+            <th scope="row">CCC<br><small>DSO + DIO − DPO</small></th>
+            <td colspan="4" class="text-center">All three components must be available; no partial cycle is shown.</td>
+            <td class="text-end" th:text="${cashConversionReport.cycle().days() == null ? 'UNAVAILABLE' : cashConversionReport.cycle().days().toPlainString()}">8.50</td>
+            <td><strong th:text="${cashConversionReport.cycle().status().name()}">AVAILABLE</strong>
+              <span th:if="${cashConversionReport.cycle().unavailableReason() != null}"
+                    th:text="${cashConversionReport.cycle().unavailableReason()}">Reason</span></td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+  </main>
+</body>
+</html>
