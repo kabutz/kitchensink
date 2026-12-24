@@ -7,10 +7,10 @@ Accounting and tax effects are not inferred from physical inventory movements.
 `erp-inventory` owns physical quantities, FIFO cost layers, valuation and
 movements; Inventory itself does not post receipt accrual, COGS, tax or other
 ledger entries. Workflow prompt 23 is the cross-module integration boundary.
-Selected Procurement-receipt and shipment-COGS paths are integrated, but other
-financial effects remain partial or deferred. The required integration
-contract and mandatory numerical reference case are in
-`specs/00-architecture.md`.
+Selected Procurement-receipt, shipment-COGS, and production WIP/output/scrap
+paths are integrated, but other financial effects remain partial or deferred.
+The required integration contract and mandatory numerical reference case are
+in `specs/00-architecture.md`.
 
 Platform exposes `PlatformService.requireOpenFiscalPeriodForPosting`, an
 administrator-only guard that must run inside the same transaction as the
@@ -205,3 +205,33 @@ they are not inferred from generic `EXPENSE`, trade `ACCOUNTS_PAYABLE` or
 dedicated accounts for entity 1 only; those accounts are not automatically
 mapped. Journal posting, tax, employer contributions and cash settlement remain
 outside this mapping contract.
+
+## Production WIP, output and scrap postings — KS-REC-311
+
+`ProductionRunWorkflowService.issueComponents` records each accepted Inventory
+issue movement once as `MFG-WIP-MATERIAL` / `MOVEMENT:<movementId>`; a positive
+cost posts a journal debiting `WORK_IN_PROGRESS` and crediting `INVENTORY` by
+the movement's authoritative FIFO cost. `OutputReportWorkflowService`
+capitalizes each consumed labor or overhead allocation by debiting WIP and
+crediting the mapped expense account, only when that account has sufficient
+previously recognized debit balance. It does not create a second expense
+debit or invent an offset.
+
+Each positive accepted output report has its own `MFG-WIP-OUTPUT` /
+`OUTPUT-REPORT:<outputReportId>` journal. It debits `INVENTORY` for accepted
+good output and `PRODUCTION_SCRAP_EXPENSE` for accepted scrap, then credits WIP
+for those exact values. Rework, unreported output and residual cost remain in
+WIP; this slice does not post unused-material returns.
+
+Workflow posting rows, source-owner writes, the output-report link when
+applicable, and Accounting journals share the owning transaction.
+`workflow_wip_accounting_posting` stores each event's canonical payload hash
+and journal or durable no-journal result. Exact retries reuse the saved
+event/journal, including after fiscal period close; changed payloads conflict.
+The recorded WIP and Inventory account IDs prevent mid-work-order remapping
+from splitting the same control balance across different accounts.
+New positive journals require explicit same-entity role mappings and an open
+business-date period in Platform and Accounting; material and good-output
+postings require distinct WIP and Inventory accounts. A proven zero-cent event
+is recorded without an empty journal; missing or unavailable cost evidence
+fails closed. Workflow migration `V23021` owns the posting evidence table.

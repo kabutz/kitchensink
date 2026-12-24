@@ -17,8 +17,19 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.MethodOrderer;
+import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestMethodOrder;
 import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountType;
+import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.JournalEntry;
+import org.kitchensink.erp.accounting.api.JournalLine;
+import org.kitchensink.erp.accounting.api.JournalLineRequest;
+import org.kitchensink.erp.accounting.api.JournalStatus;
+import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -30,6 +41,7 @@ import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.manufacturing.api.BomComponent;
 import org.kitchensink.erp.manufacturing.api.BomRevisionRequest;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
+import org.kitchensink.erp.manufacturing.api.CostKind;
 import org.kitchensink.erp.manufacturing.api.OperationConfirmationRequest;
 import org.kitchensink.erp.manufacturing.api.OutputDisposition;
 import org.kitchensink.erp.manufacturing.api.OutputOperationCostShareRequest;
@@ -67,6 +79,7 @@ import org.springframework.test.context.DynamicPropertySource;
 @SpringBootTest(classes = ProductionRunTestApplication.class,
         webEnvironment = SpringBootTest.WebEnvironment.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
+@TestMethodOrder(MethodOrderer.OrderAnnotation.class)
 class OutputReportWorkflowServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final long ENTITY_ID = 1L;
@@ -107,11 +120,14 @@ class OutputReportWorkflowServiceTest {
     @Autowired private WorkOrderProductionService production;
     @Autowired private ProductionRunWorkflowService productionWorkflow;
     @Autowired private OutputReportWorkflowService outputWorkflow;
+    @Autowired private AccountingService accounting;
     @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
 
     private String suffix;
     private Actor secondAdmin;
+    private Map<AccountRole, Long> postingAccounts;
+    private long sourceOffsetAccountId;
     private int productNumber;
     private int documentNumber;
     private String familyCode;
@@ -139,6 +155,11 @@ class OutputReportWorkflowServiceTest {
         secondAdmin = new Actor("second-admin-" + suffix, Actor.Role.ADMIN);
         platform.createLocalPersona(ADMIN, secondAdmin.id(), "Output Workflow administrator " + suffix,
                 Actor.Role.ADMIN);
+        if (platform.fiscalPeriods(ADMIN, ENTITY_ID).stream().noneMatch(period -> period.name().equals("ORW-FY30"))) {
+            platform.createFiscalPeriod(ADMIN, ENTITY_ID, "ORW-FY30", LocalDate.of(2030, 1, 1),
+                    LocalDate.of(2030, 12, 31));
+        }
+        configurePostingAccounts();
         productNumber = 0;
         documentNumber = 0;
         familyCode = "ORW-FAM-" + suffix;
@@ -158,8 +179,75 @@ class OutputReportWorkflowServiceTest {
         ProductionRunTestApplication.clearFault();
     }
 
+    /** Verifies material, operation-cost, and output disposition postings through the Accounting owner. */
+    @Test
+    @Order(1)
+    void postsWipAndOutputJournalsFromAcceptedSourcesAndReplaysExactly() {
+        Fixture fixture = reconciliationFixture();
+        OutputReportRequest request = eur82Request(fixture, "ORW-POST-" + suffix);
+        assertAccountBalance(AccountRole.WORK_IN_PROGRESS, "50.00", "0.00");
+
+        WorkflowOutputReportResult result = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request, fixture.finishedBinId(), REPORT_DATE);
+        long movementId = fixture.run().lines().getFirst().movementId();
+        JournalEntry material = sourceJournal("MFG-WIP-MATERIAL", "MOVEMENT:" + movementId);
+        ProductionCostAllocation laborAllocation = allocation(fixture, CostKind.LABOR);
+        ProductionCostAllocation overheadAllocation = allocation(fixture, CostKind.OVERHEAD);
+        JournalEntry labor = sourceJournal("MFG-WIP-LABOR",
+                "LABOR-ALLOCATION:" + laborAllocation.allocationId());
+        JournalEntry laborOverhead = sourceJournal("MFG-WIP-OVERHEAD",
+                "OVERHEAD-ALLOCATION:" + overheadAllocation.allocationId());
+        JournalEntry output = sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id());
+
+        assertEquals(new BigDecimal("54.00"), result.report().lines().getFirst().acceptedValue().orElseThrow().amount());
+        assertJournalLine(material, AccountRole.WORK_IN_PROGRESS, "50.00", "0.00");
+        assertJournalLine(material, AccountRole.INVENTORY, "0.00", "50.00");
+        assertJournalLine(labor, AccountRole.WORK_IN_PROGRESS, "24.00", "0.00");
+        assertJournalLine(labor, AccountRole.PAYROLL_EXPENSE, "0.00", "24.00");
+        assertJournalLine(laborOverhead, AccountRole.WORK_IN_PROGRESS, "8.00", "0.00");
+        assertJournalLine(laborOverhead, AccountRole.EXPENSE, "0.00", "8.00");
+        assertJournalLine(output, AccountRole.INVENTORY, "54.00", "0.00");
+        assertJournalLine(output, AccountRole.PRODUCTION_SCRAP_EXPENSE, "18.00", "0.00");
+        assertJournalLine(output, AccountRole.WORK_IN_PROGRESS, "0.00", "72.00");
+        assertAccountBalance(AccountRole.WORK_IN_PROGRESS, "10.00", "0.00");
+        assertAccountBalance(AccountRole.INVENTORY, "4.00", "0.00");
+        assertAccountBalance(AccountRole.PRODUCTION_SCRAP_EXPENSE, "18.00", "0.00");
+        assertAccountBalance(AccountRole.PAYROLL_EXPENSE, "0.00", "0.00");
+        assertAccountBalance(AccountRole.EXPENSE, "0.00", "0.00");
+        JournalEntry recognizedCosts = sourceJournal("ORW-COST-SOURCE", "OP-COSTS-" + suffix);
+        assertJournalLine(recognizedCosts, AccountRole.PAYROLL_EXPENSE, "24.00", "0.00");
+        assertJournalLine(recognizedCosts, AccountRole.EXPENSE, "8.00", "0.00");
+        assertEquals(1, count("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? AND source_type = ? "
+                + "AND source_reference = ?", ENTITY_ID, "MFG-WIP-MATERIAL", "MOVEMENT:" + movementId));
+
+        WorkflowOutputReportResult replay = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request, fixture.finishedBinId(), REPORT_DATE);
+        assertEquals(result, replay);
+        assertEquals(material.id(), sourceJournal("MFG-WIP-MATERIAL", "MOVEMENT:" + movementId).id());
+        assertEquals(output.id(), sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id()).id());
+        assertEquals(1, count("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? AND source_type = ? "
+                + "AND source_reference = ?", ENTITY_ID, "MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id()));
+    }
+
+    /** A remapped WIP control account cannot split one work order's source and output postings. */
+    @Test
+    @Order(1)
+    void rejectsWipAccountRemapForAnExistingWorkOrder() {
+        Fixture fixture = reconciliationFixture();
+        OutputReportRequest request = eur82Request(fixture, "ORW-REMAP-" + suffix);
+        long remappedWip = accounting.createAccount(ADMIN, ENTITY_ID, "ORW-" + suffix + "-ALT-WIP",
+                "Output Workflow alternate WIP " + suffix, AccountType.ASSET, null);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.WORK_IN_PROGRESS, remappedWip);
+        Snapshot before = snapshot(fixture);
+
+        assertThrows(IllegalArgumentException.class, () -> outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request, fixture.finishedBinId(), REPORT_DATE));
+        assertEquals(before, snapshot(fixture));
+    }
+
     /** Allocates only GOOD output, preserves scrap/rework and residual cost evidence, and replays without effects. */
     @Test
+    @Order(1)
     void postsGoodOutputAndReplaysTheDurableResultWithoutReversingTheReceipt() {
         Fixture fixture = fixture();
         OutputReportRequest request = mixedRequest(fixture, "ORW-REPORT-" + suffix);
@@ -234,6 +322,7 @@ class OutputReportWorkflowServiceTest {
 
     /** Persists scrap and rework reports without creating finished-goods receipts or movements. */
     @Test
+    @Order(1)
     void reportWithoutGoodOutputLeavesAllOutputOutsideFinishedGoods() {
         Fixture fixture = fixture();
         OutputReportRequest request = scrapAndReworkRequest(fixture, "ORW-NO-GOOD-" + suffix);
@@ -261,6 +350,7 @@ class OutputReportWorkflowServiceTest {
 
     /** A failure after the finished receipt audit rolls back every participant and permits an exact retry. */
     @Test
+    @Order(1)
     void finishedReceiptAuditFailureRollsBackReportAllocationsAndInventory() {
         Fixture fixture = fixture();
         OutputReportRequest request = mixedRequest(fixture, "ORW-ROLLBACK-" + suffix);
@@ -280,7 +370,40 @@ class OutputReportWorkflowServiceTest {
                 ENTITY_ID, request.requestKey()));
     }
 
+    /** A committed output-report retry returns its saved journals after the posting period is closed. */
+    @Test
+    @Order(2)
+    void exactOutputReportRetryReusesSavedJournalsAfterPeriodClose() {
+        Fixture fixture = reconciliationFixture();
+        OutputReportRequest request = eur82Request(fixture, "ORW-CLOSED-RETRY-" + suffix);
+        WorkflowOutputReportResult result = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request, fixture.finishedBinId(), REPORT_DATE);
+        JournalEntry material = sourceJournal("MFG-WIP-MATERIAL",
+                "MOVEMENT:" + fixture.run().lines().getFirst().movementId());
+        JournalEntry output = sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id());
+        long periodId = platform.fiscalPeriods(ADMIN, ENTITY_ID).stream()
+                .filter(period -> period.name().equals("ORW-FY30")).findFirst().orElseThrow().id();
+        platform.closeFiscalPeriod(ADMIN, ENTITY_ID, periodId);
+        Snapshot committed = snapshot(fixture);
+
+        assertEquals(result, outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(), request,
+                fixture.finishedBinId(), REPORT_DATE));
+        assertEquals(committed, snapshot(fixture));
+        assertEquals(material.id(), sourceJournal("MFG-WIP-MATERIAL",
+                "MOVEMENT:" + fixture.run().lines().getFirst().movementId()).id());
+        assertEquals(output.id(), sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id()).id());
+    }
+
     private Fixture fixture() {
+        return fixture("4", "4", "2.00", "48.0000", "25.0000", "60");
+    }
+
+    private Fixture reconciliationFixture() {
+        return fixture("5", "5", "10.00", "24.0000", "33.3333", "60");
+    }
+
+    private Fixture fixture(String plannedQuantity, String issueQuantity, String unitCost, String laborRate,
+                            String overheadPercent, String actualMinutes) {
         long finishedSkuId = product("FG");
         long componentSkuId = product("COMP");
         int number = ++documentNumber;
@@ -289,11 +412,11 @@ class OutputReportWorkflowServiceTest {
                 List.of(new BomComponent(1, componentSkuId, "EA", BigDecimal.ONE, BigDecimal.ZERO))));
         WorkOrder draft = workOrders.createDraft(ADMIN, ENTITY_ID, new WorkOrderDraftRequest(
                 "ORW-ORDER-" + suffix + "-" + number, "ORW-WO-" + suffix + "-" + number,
-                finishedSkuId, new BigDecimal("4"), REQUIRED_ON));
+                finishedSkuId, new BigDecimal(plannedQuantity), REQUIRED_ON));
         WorkCenter center = routings.createWorkCenter(ADMIN, ENTITY_ID,
                 new WorkCenterRequest("ORW-CENTER-" + suffix + "-" + number, "Output report center " + number));
         rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("ORW-RATE-" + suffix + "-" + number,
-                center.id(), RELEASE_DATE, new BigDecimal("48.0000"), new BigDecimal("25.0000")));
+                center.id(), RELEASE_DATE, new BigDecimal(laborRate), new BigDecimal(overheadPercent)));
         routings.createRoutingRevision(ADMIN, ENTITY_ID, new RoutingRevisionRequest(
                 "ORW-ROUTE-" + suffix + "-" + number, finishedSkuId, "A", RELEASE_DATE, null,
                 List.of(new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE))));
@@ -303,16 +426,78 @@ class OutputReportWorkflowServiceTest {
                 "Output workflow component bin " + number);
         long finishedBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId,
                 "ORW-FG-" + suffix + "-" + number, "Output workflow finished bin " + number);
-        receive(sourceBinId, componentSkuId, "4", "2.00");
+        receive(sourceBinId, componentSkuId, issueQuantity, unitCost);
         ProductionRun run = productionWorkflow.issueComponents(ADMIN, ENTITY_ID, released.id(),
                 new ProductionIssueCommand("ORWRUN" + suffix + number, ISSUE_DATE,
-                        List.of(new ProductionIssueLine(1, sourceBinId, new BigDecimal("4")))));
+                        List.of(new ProductionIssueLine(1, sourceBinId, new BigDecimal(issueQuantity)))));
         production.confirmOperation(ADMIN, ENTITY_ID, released.id(), new OperationConfirmationRequest(
-                "ORW-CONF-" + suffix + "-" + number, 10, new BigDecimal("60"), RELEASE_DATE));
+                "ORW-CONF-" + suffix + "-" + number, 10, new BigDecimal(actualMinutes), RELEASE_DATE));
         WorkOrder inProgress = workOrders.workOrder(ADMIN, ENTITY_ID, released.id());
         List<ProductionCostAllocation> costs = production.costAllocations(ADMIN, ENTITY_ID, released.id());
         assertEquals(2, costs.size());
+        postRecognizedOperationCosts(costs);
         return new Fixture(inProgress, finishedSkuId, componentSkuId, finishedBinId, run, costs);
+    }
+
+    private void postRecognizedOperationCosts(List<ProductionCostAllocation> costs) {
+        BigDecimal labor = costs.stream().filter(allocation -> allocation.kind() == CostKind.LABOR)
+                .map(ProductionCostAllocation::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal overhead = costs.stream().filter(allocation -> allocation.kind() == CostKind.OVERHEAD)
+                .map(ProductionCostAllocation::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal total = labor.add(overhead);
+        if (total.signum() == 0) {
+            return;
+        }
+        List<JournalLineRequest> lines = new ArrayList<>();
+        if (labor.signum() > 0) {
+            lines.add(new JournalLineRequest(postingAccounts.get(AccountRole.PAYROLL_EXPENSE), labor,
+                    BigDecimal.ZERO, null, "Previously recognized production labor"));
+        }
+        if (overhead.signum() > 0) {
+            lines.add(new JournalLineRequest(postingAccounts.get(AccountRole.EXPENSE), overhead,
+                    BigDecimal.ZERO, null, "Previously recognized production overhead"));
+        }
+        lines.add(new JournalLineRequest(sourceOffsetAccountId, BigDecimal.ZERO, total, null,
+                "Production cost source offset"));
+        accounting.postBalanced(ADMIN, ENTITY_ID, "ORW-SOURCE-" + suffix, "ORW-COST-SOURCE",
+                "OP-COSTS-" + suffix, REPORT_DATE, "Previously recognized production costs", lines);
+    }
+
+    private void configurePostingAccounts() {
+        Map<AccountRole, Long> accounts = new java.util.EnumMap<>(AccountRole.class);
+        for (AccountRole role : List.of(AccountRole.INVENTORY, AccountRole.WORK_IN_PROGRESS,
+                AccountRole.PRODUCTION_SCRAP_EXPENSE, AccountRole.PAYROLL_EXPENSE, AccountRole.EXPENSE)) {
+            AccountType type = role == AccountRole.INVENTORY || role == AccountRole.WORK_IN_PROGRESS
+                    ? AccountType.ASSET : AccountType.EXPENSE;
+            long accountId = accounting.createAccount(ADMIN, ENTITY_ID, "ORW" + suffix + "-" + role.ordinal(),
+                    "Output Workflow " + role.name() + " " + suffix, type, null);
+            accounting.mapAccount(ADMIN, ENTITY_ID, role, accountId);
+            accounts.put(role, accountId);
+        }
+        sourceOffsetAccountId = accounting.createAccount(ADMIN, ENTITY_ID, "ORW-" + suffix + "-SOURCE-OFFSET",
+                "Output Workflow source offset " + suffix, AccountType.LIABILITY, null);
+        postingAccounts = Map.copyOf(accounts);
+    }
+
+    private JournalEntry sourceJournal(String sourceType, String sourceReference) {
+        return accounting.searchJournals(ADMIN, ENTITY_ID, sourceReference, JournalStatus.POSTED, 0, 100)
+                .entries().stream().filter(journal -> journal.sourceType().equals(sourceType)
+                        && journal.sourceReference().equals(sourceReference)).findFirst().orElseThrow();
+    }
+
+    private void assertJournalLine(JournalEntry journal, AccountRole role, String debit, String credit) {
+        long accountId = postingAccounts.get(role);
+        JournalLine line = journal.lines().stream().filter(row -> row.accountId() == accountId)
+                .findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal(debit).compareTo(line.debit()), role + " debit in " + journal.sourceType());
+        assertEquals(0, new BigDecimal(credit).compareTo(line.credit()), role + " credit in " + journal.sourceType());
+    }
+
+    private void assertAccountBalance(AccountRole role, String debitBalance, String creditBalance) {
+        TrialBalanceRow row = accounting.trialBalance(ADMIN, ENTITY_ID, REPORT_DATE).stream()
+                .filter(balance -> balance.accountId() == postingAccounts.get(role)).findFirst().orElseThrow();
+        assertEquals(0, new BigDecimal(debitBalance).compareTo(row.debitBalance()), role + " debit balance");
+        assertEquals(0, new BigDecimal(creditBalance).compareTo(row.creditBalance()), role + " credit balance");
     }
 
     private OutputReportRequest mixedRequest(Fixture fixture, String requestKey) {
@@ -338,6 +523,29 @@ class OutputReportWorkflowServiceTest {
                 fixture.costs().stream().map(ProductionCostAllocation::allocationId).toList(), residualShares);
     }
 
+    private OutputReportRequest eur82Request(Fixture fixture, String requestKey) {
+        ProductionCostAllocation labor = allocation(fixture, CostKind.LABOR);
+        ProductionCostAllocation overhead = allocation(fixture, CostKind.OVERHEAD);
+        List<OutputOperationCostShareRequest> goodShares = List.of(
+                new OutputOperationCostShareRequest(labor.allocationId(), new BigDecimal("10.00")),
+                new OutputOperationCostShareRequest(overhead.allocationId(), new BigDecimal("4.00")));
+        List<OutputOperationCostShareRequest> scrapShares = List.of(
+                new OutputOperationCostShareRequest(labor.allocationId(), new BigDecimal("6.00")),
+                new OutputOperationCostShareRequest(overhead.allocationId(), new BigDecimal("2.00")));
+        List<OutputOperationCostShareRequest> residualShares = List.of(
+                new OutputOperationCostShareRequest(labor.allocationId(), new BigDecimal("8.00")),
+                new OutputOperationCostShareRequest(overhead.allocationId(), new BigDecimal("2.00")));
+        List<OutputReportLineRequest> lines = List.of(
+                outputLine(fixture, OutputDisposition.GOOD, new BigDecimal("4"), goodShares),
+                outputLine(fixture, OutputDisposition.SCRAP, BigDecimal.ONE, scrapShares));
+        return new OutputReportRequest(requestKey, REPORT_DATE, lines,
+                fixture.costs().stream().map(ProductionCostAllocation::allocationId).toList(), residualShares);
+    }
+
+    private ProductionCostAllocation allocation(Fixture fixture, CostKind kind) {
+        return fixture.costs().stream().filter(row -> row.kind() == kind).findFirst().orElseThrow();
+    }
+
     private OutputReportRequest scrapAndReworkRequest(Fixture fixture, String requestKey) {
         List<OutputOperationCostShareRequest> scrapShares = new ArrayList<>();
         List<OutputOperationCostShareRequest> reworkShares = new ArrayList<>();
@@ -356,11 +564,16 @@ class OutputReportWorkflowServiceTest {
 
     private OutputReportLineRequest outputLine(Fixture fixture, OutputDisposition disposition,
                                                 List<OutputOperationCostShareRequest> costShares) {
+        return outputLine(fixture, disposition, BigDecimal.ONE, costShares);
+    }
+
+    private OutputReportLineRequest outputLine(Fixture fixture, OutputDisposition disposition, BigDecimal quantity,
+                                                List<OutputOperationCostShareRequest> costShares) {
         var source = fixture.run().lines().getFirst();
         return new OutputReportLineRequest(fixture.workOrder().skuId(), fixture.workOrder().unitCode(),
-                BigDecimal.ONE, disposition,
+                quantity, disposition,
                 List.of(new OutputReportInputAllocationRequest(fixture.run().id(), source.lineNumber(),
-                        source.movementId(), source.movementLineNumber(), BigDecimal.ONE)),
+                        source.movementId(), source.movementLineNumber(), quantity)),
                 List.of(), costShares, OutputTrackingIdentityRequest.empty());
     }
 
@@ -398,6 +611,8 @@ class OutputReportWorkflowServiceTest {
                 count("SELECT COUNT(*) FROM workflow_output_report_link WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM workflow_finished_output_posting WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM workflow_finished_output_posting_line WHERE entity_id = ?", ENTITY_ID),
+                count("SELECT COUNT(*) FROM workflow_wip_accounting_posting WHERE entity_id = ?", ENTITY_ID),
+                count("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM organization_audit"),
                 decimal("SELECT COALESCE(SUM(cumulative_quantity), 0) FROM inventory_wip_disposition_state "
                         + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ?",
@@ -434,7 +649,8 @@ class OutputReportWorkflowServiceTest {
     }
 
     private record Snapshot(long receipts, long movements, long fifoLayers, long dispositions,
-                           long workflowAllocations, long reports, long materialEvidence, long markedCosts,
-                           long outputLinks, long finishedOutputPostings, long finishedOutputLines, long audits,
-                           BigDecimal cumulativeWipQuantity, BigDecimal cumulativeWipSourceCost) {}
+                            long workflowAllocations, long reports, long materialEvidence, long markedCosts,
+                            long outputLinks, long finishedOutputPostings, long finishedOutputLines,
+                            long wipAccountingPostings, long accountingJournals, long audits,
+                            BigDecimal cumulativeWipQuantity, BigDecimal cumulativeWipSourceCost) {}
 }

@@ -9,6 +9,9 @@ import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountType;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -79,6 +82,7 @@ class ProductionRunWipSourceRestartTest {
         long workOrderId;
         long runId;
         long movementId;
+        long issueJournalId;
         int movementLineNumber;
         long sourceBinId;
         BigDecimal sourceQuantity;
@@ -93,6 +97,8 @@ class ProductionRunWipSourceRestartTest {
             CatalogService catalog = first.getBean(CatalogService.class);
             InventoryService inventory = first.getBean(InventoryService.class);
             JdbcTemplate jdbc = first.getBean(JdbcTemplate.class);
+            PlatformService platform = first.getBean(PlatformService.class);
+            configureWipAccounting(platform, first.getBean(AccountingService.class));
             long component = product(catalog, jdbc, "WIP-RST-COMPONENT");
             long finished = product(catalog, jdbc, "WIP-RST-FINISHED");
             BomRevisionService bomRevisions = first.getBean(BomRevisionService.class);
@@ -122,6 +128,12 @@ class ProductionRunWipSourceRestartTest {
             var line = run.lines().getFirst();
             movementId = line.movementId();
             movementLineNumber = line.movementLineNumber();
+            issueJournalId = jdbc.queryForObject("SELECT journal_id FROM workflow_wip_accounting_posting "
+                    + "WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?",
+                    Long.class, ENTITY_ID, "MOVEMENT:" + movementId);
+            assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_accounting_posting "
+                    + "WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?",
+                    Long.class, ENTITY_ID, "MOVEMENT:" + movementId));
             beforeRestart = first.getBean(InventoryWipSourceVerifier.class)
                     .resolveWipSourceLink(ADMIN, ENTITY_ID, movementId, movementLineNumber);
             assertEquals(InventoryWipSourceClassification.LINKED, beforeRestart.classification());
@@ -138,6 +150,14 @@ class ProductionRunWipSourceRestartTest {
                             .recordOutputAllocationEvents(ADMIN, ENTITY_ID, outputRequest, reportFingerprint));
             allocationEventId = allocationEvents.getFirst().workflowEventId();
             allocationRequestHash = allocationEvents.getFirst().requestHash();
+            long movementsBeforeReturn = count(jdbc, "inventory_movement");
+            assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, ENTITY_ID,
+                    "WIP-RST-ORDINARY-RETURN", movementId, movementLineNumber, sourceBinId, sourceQuantity,
+                    DATE.plusDays(1), true, "A linked WIP source cannot use an ordinary return."));
+            assertEquals(movementsBeforeReturn, count(jdbc, "inventory_movement"));
+            long periodId = platform.fiscalPeriods(ADMIN, ENTITY_ID).stream()
+                    .filter(period -> period.name().equals("WIP-RST-FY30")).findFirst().orElseThrow().id();
+            platform.closeFiscalPeriod(ADMIN, ENTITY_ID, periodId);
         }
 
         try (ConfigurableApplicationContext restarted = start(databaseUrl)) {
@@ -154,16 +174,31 @@ class ProductionRunWipSourceRestartTest {
             assertEquals(allocationRequestHash, replayedEvents.getFirst().requestHash());
             assertEquals(allocationEventId, verifier.authorizeWipDisposition(ADMIN, ENTITY_ID, allocationEventId,
                     movementId, movementLineNumber, "PRODUCTION", allocationRequestHash).workflowEventId());
+            JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
+            long movementsBeforeClosedIssue = count(jdbc, "inventory_movement");
+            long postingsBeforeClosedIssue = jdbc.queryForObject("SELECT COUNT(*) FROM "
+                    + "workflow_wip_accounting_posting WHERE entity_id = ?", Long.class, ENTITY_ID);
+            long journalsBeforeClosedIssue = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal "
+                    + "WHERE entity_id = ?", Long.class, ENTITY_ID);
+            assertThrows(IllegalArgumentException.class, () -> restarted.getBean(ProductionRunWorkflowService.class)
+                    .issueComponents(ADMIN, ENTITY_ID, workOrderId, new ProductionIssueCommand("WIP-CLOSED",
+                            DATE, List.of(new ProductionIssueLine(materialLineNumber, sourceBinId,
+                                    new BigDecimal("3"))))));
+            assertEquals(movementsBeforeClosedIssue, count(jdbc, "inventory_movement"));
+            assertEquals(postingsBeforeClosedIssue, jdbc.queryForObject("SELECT COUNT(*) FROM "
+                    + "workflow_wip_accounting_posting WHERE entity_id = ?", Long.class, ENTITY_ID));
+            assertEquals(journalsBeforeClosedIssue, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal "
+                    + "WHERE entity_id = ?", Long.class, ENTITY_ID));
             ProductionRun replay = restarted.getBean(ProductionRunWorkflowService.class)
                     .issueComponents(ADMIN, ENTITY_ID, workOrderId, command);
             assertEquals(runId, replay.id());
             assertEquals(1, count(restarted.getBean(JdbcTemplate.class), runId));
-            InventoryService inventory = restarted.getBean(InventoryService.class);
-            long movementsBeforeReturn = count(restarted.getBean(JdbcTemplate.class), "inventory_movement");
-            assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, ENTITY_ID,
-                    "WIP-RST-ORDINARY-RETURN", movementId, movementLineNumber, sourceBinId, sourceQuantity,
-                    DATE.plusDays(1), true, "A linked WIP source cannot use an ordinary return."));
-            assertEquals(movementsBeforeReturn, count(restarted.getBean(JdbcTemplate.class), "inventory_movement"));
+            assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_accounting_posting "
+                    + "WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?",
+                    Long.class, ENTITY_ID, "MOVEMENT:" + movementId));
+            assertEquals(issueJournalId, jdbc.queryForObject("SELECT journal_id FROM "
+                    + "workflow_wip_accounting_posting WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' "
+                    + "AND source_reference = ?", Long.class, ENTITY_ID, "MOVEMENT:" + movementId));
         }
     }
 
@@ -251,6 +286,20 @@ class ProductionRunWipSourceRestartTest {
             builder.properties("spring.flyway.target=" + flywayTarget);
         }
         return builder.run();
+    }
+
+    private void configureWipAccounting(PlatformService platform, AccountingService accounting) {
+        if (platform.fiscalPeriods(ADMIN, ENTITY_ID).stream()
+                .noneMatch(period -> period.name().equals("WIP-RST-FY30"))) {
+            platform.createFiscalPeriod(ADMIN, ENTITY_ID, "WIP-RST-FY30", LocalDate.of(2030, 1, 1),
+                    LocalDate.of(2030, 12, 31));
+        }
+        long inventory = accounting.createAccount(ADMIN, ENTITY_ID, "WIP-RST-INV", "WIP restart Inventory",
+                AccountType.ASSET, null);
+        long wip = accounting.createAccount(ADMIN, ENTITY_ID, "WIP-RST-WIP", "WIP restart work in progress",
+                AccountType.ASSET, null);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.INVENTORY, inventory);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.WORK_IN_PROGRESS, wip);
     }
 
     private long product(CatalogService catalog, JdbcTemplate jdbc, String code) {
