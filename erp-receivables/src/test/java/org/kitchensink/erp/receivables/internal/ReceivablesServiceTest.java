@@ -38,6 +38,7 @@ import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.AgingBucketCode;
 import org.kitchensink.erp.receivables.api.DunningLevel;
 import org.kitchensink.erp.receivables.api.ManualInvoiceLineRequest;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedPaymentRefund;
 import org.kitchensink.erp.receivables.api.ReceivableAllocatedRefundRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditLineRequest;
 import org.kitchensink.erp.receivables.api.ReceivableCreditStatus;
@@ -925,6 +926,39 @@ class ReceivablesServiceTest {
         assertEquals(new BigDecimal("168.01"), firstCredit.grossAmount().add(secondCredit.grossAmount()));
         assertEquals(new BigDecimal("168.01"), receivables.payment(VIEWER, 1, paymentId).refundedAmount());
         assertEquals(new BigDecimal("0.00"), receivables.invoice(VIEWER, 1, invoiceId).openBalance());
+
+        assertEquals(secondRefund, receivables.allocatedPaymentRefund(VIEWER, 1, secondRefund.id()));
+        List<ReceivableAllocatedPaymentRefund> byDate = receivables.searchAllocatedPaymentRefunds(
+                VIEWER, 1, DATE.plusDays(1), DATE.plusDays(1), null, "EUR", 10);
+        assertEquals(List.of(secondRefund.id(), firstRefund.id()),
+                byDate.stream().map(ReceivableAllocatedPaymentRefund::id).toList());
+        assertEquals(secondRefund, byDate.getFirst());
+        assertEquals(List.of(secondRefund.id()), receivables.searchAllocatedPaymentRefunds(
+                VIEWER, 1, DATE.plusDays(10), DATE.plusDays(11), "refund-2-", "eur", 1)
+                .stream().map(ReceivableAllocatedPaymentRefund::id).toList());
+        assertTrue(receivables.searchAllocatedPaymentRefunds(VIEWER, 1, DATE.plusDays(1), DATE.plusDays(1),
+                secondRefund.reference(), "USD", 10).isEmpty());
+        assertEquals(List.of(secondRefund.id()), receivables.searchAllocatedPaymentRefunds(
+                VIEWER, 1, DATE.plusDays(1), DATE.plusDays(1), null, "EUR", 1)
+                .stream().map(ReceivableAllocatedPaymentRefund::id).toList());
+
+        String otherEntityCode = "AR-SRCH-" + suffix;
+        platform.createLegalEntity(ADMIN, otherEntityCode, "Refund search entity " + suffix, "EUR");
+        long otherEntityId = jdbc.queryForObject("SELECT id FROM legal_entity WHERE code = ?",
+                Long.class, otherEntityCode);
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.allocatedPaymentRefund(VIEWER, otherEntityId, secondRefund.id()));
+        assertTrue(receivables.searchAllocatedPaymentRefunds(VIEWER, otherEntityId,
+                DATE.plusDays(10), DATE.plusDays(11), secondRefund.reference(), "EUR", 10).isEmpty());
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.allocatedPaymentRefund(VIEWER, 1, 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchAllocatedPaymentRefunds(VIEWER, 1, DATE.plusDays(2), DATE.plusDays(1),
+                        null, "EUR", 10));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchAllocatedPaymentRefunds(VIEWER, 1, DATE, DATE, null, "EUR", 0));
+        assertThrows(IllegalArgumentException.class,
+                () -> receivables.searchAllocatedPaymentRefunds(VIEWER, 1, DATE, DATE, null, "EUR", 101));
     }
 
     /** Uninspected and over-received credit quantities reject without consuming a retry key or allocation. */

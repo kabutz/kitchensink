@@ -416,6 +416,37 @@ public interface ReceivablesService {
     ReceivableAllocatedPaymentRefund allocatedPaymentRefund(Actor actor, long entityId,
                                                              String refundReference);
 
+    /**
+     * Reads one committed allocated-payment refund by its entity-scoped identifier.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param refundId entity-owned refund evidence identifier
+     * @return the saved allocated-refund evidence
+     * @throws IllegalArgumentException if {@code refundId} is not positive or no refund exists in the entity
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    ReceivableAllocatedPaymentRefund allocatedPaymentRefund(Actor actor, long entityId, long refundId);
+
+    /**
+     * Searches allocated refunds in an inclusive refund-date range or, when supplied, by a literal
+     * case-insensitive refund-reference substring outside that range. Currency must match exactly;
+     * results are newest first and bounded by {@code limit}. Amounts are the original refund amounts,
+     * so consumers calculate any unmatched amount within their own reconciliation boundary.
+     * @param actor selected local persona
+     * @param entityId owning legal entity
+     * @param fromDate inclusive start of the refund-date range
+     * @param toDate inclusive end of the refund-date range
+     * @param reference optional literal refund-reference substring
+     * @param currency ISO currency code to match
+     * @param limit maximum result count from 1 to 100
+     * @return matching refund evidence ordered by refund date descending, then ID descending
+     * @throws IllegalArgumentException if the dates, currency, date range, or result limit is invalid
+     * @throws SecurityException if the actor cannot read the entity
+     */
+    List<ReceivableAllocatedPaymentRefund> searchAllocatedPaymentRefunds(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate,
+            String reference, String currency, int limit);
+
     /** Reads append-only payment lifecycle events. */
     List<ReceivableHistory> paymentHistory(Actor actor, long entityId, long paymentId);
 

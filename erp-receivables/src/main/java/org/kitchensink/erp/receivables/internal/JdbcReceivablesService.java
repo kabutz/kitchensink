@@ -114,6 +114,14 @@ public final class JdbcReceivablesService implements ReceivablesService {
     private static final String DISPOSAL_COUNTRY = "DE";
     private static final int DEFAULT_NET_DAYS = 30;
     private static final int MAX_SIZE = 100;
+    private static final String ALLOCATED_PAYMENT_REFUND_SELECT = "SELECT r.id, r.entity_id, r.refund_reference, "
+            + "r.payment_id, r.invoice_id, r.allocation_reference, r.sales_return_id, r.fulfillment_return_id, "
+            + "r.credit_note_id, c.reference AS credit_note_reference, p.amount, r.currency, r.refund_date, "
+            + "p.reason, c.journal_id AS credit_journal_id, r.refund_journal_id, r.created_at "
+            + "FROM receivables_allocated_payment_refund r "
+            + "JOIN receivables_payment_refund p ON p.entity_id = r.entity_id "
+            + "AND p.reference = r.refund_reference "
+            + "JOIN receivables_credit_note c ON c.entity_id = r.entity_id AND c.id = r.credit_note_id ";
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -2253,6 +2261,37 @@ public final class JdbcReceivablesService implements ReceivablesService {
         return loadAllocatedPaymentRefund(entityId, code(refundReference, 40, "refund reference"));
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public ReceivableAllocatedPaymentRefund allocatedPaymentRefund(Actor actor, long entityId, long refundId) {
+        authorizeRead(actor, entityId);
+        if (refundId < 1) {
+            throw new IllegalArgumentException("Allocated payment refund ID must be positive.");
+        }
+        return loadAllocatedPaymentRefund(entityId, refundId);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<ReceivableAllocatedPaymentRefund> searchAllocatedPaymentRefunds(
+            Actor actor, long entityId, LocalDate fromDate, LocalDate toDate,
+            String reference, String currency, int limit) {
+        authorizeRead(actor, entityId);
+        LocalDate from = requiredDate(fromDate, "refund search start date");
+        LocalDate to = requiredDate(toDate, "refund search end date");
+        if (from.isAfter(to)) {
+            throw new IllegalArgumentException("Refund search start date must not be after its end date.");
+        }
+        String referenceNeedle = literal(reference).toLowerCase(Locale.ROOT);
+        String currencyCode = currency(currency);
+        int resultLimit = resultLimit(limit);
+        return allocatedPaymentRefundRows("WHERE r.entity_id = ? AND r.currency = ? "
+                        + "AND (r.refund_date BETWEEN ? AND ? "
+                        + "OR (? <> '' AND LOCATE(LOWER(?), LOWER(r.refund_reference)) > 0)) "
+                        + "ORDER BY r.refund_date DESC, r.id DESC LIMIT ?",
+                entityId, currencyCode, from, to, referenceNeedle, referenceNeedle, resultLimit);
+    }
+
     private long postPaymentRefund(Actor actor, long entityId, ReceivablePayment payment, String refundRef,
                                    BigDecimal refund, String note, String hash, LocalDate refundDate,
                                    BigDecimal allocatedBeforeRefund, BigDecimal remainingBeforeRefund,
@@ -2692,30 +2731,38 @@ public final class JdbcReceivablesService implements ReceivablesService {
     }
 
     private ReceivableAllocatedPaymentRefund loadAllocatedPaymentRefund(long entityId, String refundReference) {
-        List<ReceivableAllocatedPaymentRefund> rows = jdbc.query(
-                "SELECT r.id, r.entity_id, r.refund_reference, r.payment_id, r.invoice_id, "
-                        + "r.allocation_reference, r.sales_return_id, r.fulfillment_return_id, r.credit_note_id, "
-                        + "c.reference AS credit_note_reference, p.amount, r.currency, r.refund_date, p.reason, "
-                        + "c.journal_id AS credit_journal_id, r.refund_journal_id, r.created_at "
-                        + "FROM receivables_allocated_payment_refund r "
-                        + "JOIN receivables_payment_refund p ON p.entity_id = r.entity_id "
-                        + "AND p.reference = r.refund_reference "
-                        + "JOIN receivables_credit_note c ON c.entity_id = r.entity_id AND c.id = r.credit_note_id "
-                        + "WHERE r.entity_id = ? AND r.refund_reference = ?",
-                (rs, row) -> new ReceivableAllocatedPaymentRefund(rs.getLong("id"), rs.getLong("entity_id"),
-                        rs.getString("refund_reference"), rs.getLong("payment_id"), rs.getLong("invoice_id"),
-                        rs.getString("allocation_reference"), rs.getLong("sales_return_id"),
-                        rs.getLong("fulfillment_return_id"), rs.getLong("credit_note_id"),
-                        rs.getString("credit_note_reference"),
-                        rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP), rs.getString("currency"),
-                        rs.getDate("refund_date").toLocalDate(), rs.getString("reason"),
-                        rs.getLong("credit_journal_id"), rs.getLong("refund_journal_id"),
-                        rs.getTimestamp("created_at").toInstant()),
-                entityId, refundReference);
+        List<ReceivableAllocatedPaymentRefund> rows = allocatedPaymentRefundRows(
+                "WHERE r.entity_id = ? AND r.refund_reference = ?", entityId, refundReference);
         if (rows.isEmpty()) {
             throw new IllegalArgumentException("Allocated payment refund not found.");
         }
         return rows.getFirst();
+    }
+
+    private ReceivableAllocatedPaymentRefund loadAllocatedPaymentRefund(long entityId, long refundId) {
+        List<ReceivableAllocatedPaymentRefund> rows = allocatedPaymentRefundRows(
+                "WHERE r.entity_id = ? AND r.id = ?", entityId, refundId);
+        if (rows.isEmpty()) {
+            throw new IllegalArgumentException("Allocated payment refund not found.");
+        }
+        return rows.getFirst();
+    }
+
+    private List<ReceivableAllocatedPaymentRefund> allocatedPaymentRefundRows(String predicate, Object... values) {
+        return jdbc.query(ALLOCATED_PAYMENT_REFUND_SELECT + predicate,
+                this::mapAllocatedPaymentRefund, values);
+    }
+
+    private ReceivableAllocatedPaymentRefund mapAllocatedPaymentRefund(ResultSet rs, int row) throws SQLException {
+        return new ReceivableAllocatedPaymentRefund(rs.getLong("id"), rs.getLong("entity_id"),
+                rs.getString("refund_reference"), rs.getLong("payment_id"), rs.getLong("invoice_id"),
+                rs.getString("allocation_reference"), rs.getLong("sales_return_id"),
+                rs.getLong("fulfillment_return_id"), rs.getLong("credit_note_id"),
+                rs.getString("credit_note_reference"),
+                rs.getBigDecimal("amount").setScale(2, RoundingMode.HALF_UP), rs.getString("currency"),
+                rs.getDate("refund_date").toLocalDate(), rs.getString("reason"),
+                rs.getLong("credit_journal_id"), rs.getLong("refund_journal_id"),
+                rs.getTimestamp("created_at").toInstant());
     }
 
     private Map<Integer, BigDecimal> allocatedRefundedQuantities(long entityId, long salesReturnId,
@@ -3348,6 +3395,13 @@ public final class JdbcReceivablesService implements ReceivablesService {
             throw new IllegalArgumentException("Page size must be 1–" + MAX_SIZE + ".");
         }
         return size;
+    }
+
+    private int resultLimit(int limit) {
+        if (limit < 1 || limit > MAX_SIZE) {
+            throw new IllegalArgumentException("Result limit must be 1–" + MAX_SIZE + ".");
+        }
+        return limit;
     }
 
     private long offset(int page, int size) {
