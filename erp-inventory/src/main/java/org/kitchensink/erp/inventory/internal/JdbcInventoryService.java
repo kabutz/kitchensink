@@ -9,6 +9,7 @@ import java.sql.Statement;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Function;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import org.kitchensink.erp.catalog.api.CatalogCategory;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
@@ -55,7 +57,10 @@ import org.kitchensink.erp.inventory.api.InventoryTraceSnapshot;
 import org.kitchensink.erp.inventory.api.InventoryTransfer;
 import org.kitchensink.erp.inventory.api.InventoryTransferLine;
 import org.kitchensink.erp.inventory.api.InventoryValuation;
+import org.kitchensink.erp.inventory.api.InventoryValuationCompleteness;
+import org.kitchensink.erp.inventory.api.InventoryValuationDay;
 import org.kitchensink.erp.inventory.api.InventoryValuationRow;
+import org.kitchensink.erp.inventory.api.InventoryValuationSeries;
 import org.kitchensink.erp.inventory.api.InventoryWarehouse;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionAuthorization;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionEvent;
@@ -93,6 +98,12 @@ public class JdbcInventoryService implements InventoryService {
     private static final Pattern SERIAL = Pattern.compile("[A-Za-z0-9][A-Za-z0-9._-]{0,59}");
     private static final String BULK_BATCH = "@BULK";
     private static final int MAX_TRACE_PAGE = 1000;
+    /** Maximum supported inclusive daily valuation interval. */
+    private static final int MAX_VALUATION_DAYS = 366;
+    /** Signed on-hand effect of movement lines; bin-to-bin transfers net to zero entity-wide. */
+    private static final String MOVEMENT_DIRECTION = "CASE "
+            + "WHEN l.from_bin_id IS NULL AND l.to_bin_id IS NOT NULL THEN 1 "
+            + "WHEN l.from_bin_id IS NOT NULL AND l.to_bin_id IS NULL THEN -1 ELSE 0 END";
     private static final RowMapper<InventoryWarehouse> WAREHOUSE_ROW = (rs, row) ->
             new InventoryWarehouse(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("code"),
                     rs.getString("name"), rs.getObject("platform_location_id", Long.class),
@@ -2124,6 +2135,109 @@ public class JdbcInventoryService implements InventoryService {
         return new InventoryValuation(total, rows);
     }
 
+    /** Builds a complete, bounded end-of-day value series from one repeatable-read movement snapshot. */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public InventoryValuationSeries valuationByDay(Actor actor, long entityId,
+                                                    LocalDate startsOn, LocalDate endsOn) {
+        String currency = platform.legalEntity(actor, entityId).currency();
+        validateValuationRange(startsOn, endsOn);
+        List<MovementChange> changes = valuationMovementChanges(entityId);
+        TreeMap<LocalDate, BigDecimal> valueChangesByDay = new TreeMap<>();
+        Map<StockIdentity, InventoryPosition> historicalPositions = new HashMap<>();
+        Map<StockIdentity, InventoryPosition> movementPositions = new HashMap<>();
+        for (MovementChange change : changes) {
+            StockIdentity identity = new StockIdentity(change.skuId(), change.batchId());
+            InventoryPosition previous = historicalPositions.getOrDefault(identity, InventoryPosition.ZERO);
+            InventoryPosition current = previous.add(change.quantityChange(), change.valueChange());
+            if (current.quantity().signum() < 0 || current.value().signum() < 0) {
+                return incompleteValuation(startsOn, endsOn, currency);
+            }
+            historicalPositions.put(identity, current);
+            movementPositions.merge(identity,
+                    new InventoryPosition(change.quantityChange(), change.valueChange()), InventoryPosition::add);
+            valueChangesByDay.merge(change.date(), change.valueChange(), BigDecimal::add);
+        }
+        if (!movementEvidenceReconciles(entityId, movementPositions)) {
+            return incompleteValuation(startsOn, endsOn, currency);
+        }
+
+        BigDecimal value = BigDecimal.ZERO.setScale(2);
+        for (Map.Entry<LocalDate, BigDecimal> change : valueChangesByDay.headMap(startsOn, false).entrySet()) {
+            value = value.add(change.getValue());
+        }
+        List<InventoryValuationDay> days = new ArrayList<>();
+        long dayCount = ChronoUnit.DAYS.between(startsOn, endsOn) + 1;
+        for (int day = 0; day < dayCount; day++) {
+            LocalDate date = startsOn.plusDays(day);
+            value = value.add(valueChangesByDay.getOrDefault(date, BigDecimal.ZERO));
+            days.add(new InventoryValuationDay(date, value.setScale(2, RoundingMode.HALF_UP)));
+        }
+        return new InventoryValuationSeries(startsOn, endsOn, currency,
+                InventoryValuationCompleteness.COMPLETE, days);
+    }
+
+    /** Reads each posted movement's dated net on-hand quantity and immutable extended cost. */
+    private List<MovementChange> valuationMovementChanges(long entityId) {
+        return jdbc.query("SELECT m.movement_date, l.sku_id, l.batch_id, "
+                        + "SUM((" + MOVEMENT_DIRECTION + ") * l.quantity) AS quantity_change, "
+                        + "SUM((" + MOVEMENT_DIRECTION + ") * l.extended_cost) AS value_change "
+                        + "FROM inventory_movement m JOIN inventory_movement_line l "
+                        + "ON l.entity_id = m.entity_id AND l.movement_id = m.id "
+                        + "WHERE m.entity_id = ? AND m.status = 'POSTED' "
+                        + "GROUP BY m.movement_date, l.sku_id, l.batch_id "
+                        + "ORDER BY m.movement_date, l.sku_id, l.batch_id",
+                (rs, row) -> new MovementChange(rs.getDate("movement_date").toLocalDate(),
+                        rs.getLong("sku_id"), rs.getLong("batch_id"),
+                        rs.getBigDecimal("quantity_change"), rs.getBigDecimal("value_change")), entityId);
+    }
+
+    /** Confirms movement totals match current balances and remaining FIFO layers for every stock identity. */
+    private boolean movementEvidenceReconciles(long entityId,
+                                                Map<StockIdentity, InventoryPosition> movementPositions) {
+        Map<StockIdentity, InventoryPosition> balances = jdbc.query("SELECT sku_id, batch_id, "
+                        + "SUM(on_hand) AS quantity FROM inventory_balance WHERE entity_id = ? "
+                        + "GROUP BY sku_id, batch_id",
+                (rs, row) -> Map.entry(new StockIdentity(rs.getLong("sku_id"), rs.getLong("batch_id")),
+                        new InventoryPosition(rs.getBigDecimal("quantity"), BigDecimal.ZERO)), entityId)
+                .stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Map<StockIdentity, InventoryPosition> layers = jdbc.query("SELECT sku_id, batch_id, "
+                        + "SUM(quantity_remaining) AS quantity, SUM(value_remaining) AS layer_value "
+                        + "FROM inventory_fifo_layer WHERE entity_id = ? GROUP BY sku_id, batch_id",
+                (rs, row) -> Map.entry(new StockIdentity(rs.getLong("sku_id"), rs.getLong("batch_id")),
+                        new InventoryPosition(rs.getBigDecimal("quantity"), rs.getBigDecimal("layer_value"))), entityId)
+                .stream().collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+        Set<StockIdentity> identities = new HashSet<>(movementPositions.keySet());
+        identities.addAll(balances.keySet());
+        identities.addAll(layers.keySet());
+        for (StockIdentity identity : identities) {
+            InventoryPosition movement = movementPositions.getOrDefault(identity, InventoryPosition.ZERO);
+            InventoryPosition balance = balances.getOrDefault(identity, InventoryPosition.ZERO);
+            InventoryPosition layer = layers.getOrDefault(identity, InventoryPosition.ZERO);
+            if (movement.quantity().compareTo(balance.quantity()) != 0
+                    || balance.quantity().compareTo(layer.quantity()) != 0
+                    || movement.value().compareTo(layer.value()) != 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** Creates an explicit incomplete result without exposing unproven daily amounts. */
+    private static InventoryValuationSeries incompleteValuation(LocalDate startsOn, LocalDate endsOn,
+                                                                  String currency) {
+        return new InventoryValuationSeries(startsOn, endsOn, currency,
+                InventoryValuationCompleteness.INCOMPLETE, List.of());
+    }
+
+    /** Rejects missing, reversed or oversized inclusive daily valuation intervals. */
+    private static void validateValuationRange(LocalDate startsOn, LocalDate endsOn) {
+        if (startsOn == null || endsOn == null || startsOn.isAfter(endsOn)
+                || ChronoUnit.DAYS.between(startsOn, endsOn) >= MAX_VALUATION_DAYS) {
+            throw new IllegalArgumentException("Inventory valuation requires an inclusive interval of 1–366 days.");
+        }
+    }
+
     @Override
     @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public List<InventoryCategoryValue> valuationByCategory(Actor actor, long entityId, Long warehouseId) {
@@ -3339,4 +3453,26 @@ public class JdbcInventoryService implements InventoryService {
         List<T> documents = ids.subList(0, Math.min(size, ids.size())).stream().map(lookup).toList();
         return new InventoryPage<>(documents, hasNext);
     }
+
+    /** Entity-scoped SKU/batch identity used to reconcile on-hand evidence. */
+    private record StockIdentity(long skuId, long batchId) {}
+
+    /** Quantity and carrying value used while reconstructing and checking stock positions. */
+    private record InventoryPosition(BigDecimal quantity, BigDecimal value) {
+        private static final InventoryPosition ZERO = new InventoryPosition(BigDecimal.ZERO, BigDecimal.ZERO);
+
+        /** Adds signed movement deltas without rounding stored source values. */
+        private InventoryPosition add(BigDecimal quantityChange, BigDecimal valueChange) {
+            return new InventoryPosition(quantity.add(quantityChange), value.add(valueChange));
+        }
+
+        /** Adds another position's exact quantity and carrying value. */
+        private InventoryPosition add(InventoryPosition other) {
+            return add(other.quantity(), other.value());
+        }
+    }
+
+    /** Signed, per-date movement totals for one SKU/batch identity. */
+    private record MovementChange(LocalDate date, long skuId, long batchId,
+                                  BigDecimal quantityChange, BigDecimal valueChange) {}
 }

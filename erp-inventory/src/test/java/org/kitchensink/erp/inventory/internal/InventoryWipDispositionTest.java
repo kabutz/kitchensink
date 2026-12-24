@@ -25,6 +25,7 @@ import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryValuationCompleteness;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionAuthorization;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionEvent;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionKind;
@@ -149,6 +150,22 @@ class InventoryWipDispositionTest {
         assertEquals(new BigDecimal("0.01"), second.allocatedSourceCost());
         assertEquals(1, countWipEvents(firstLine.id()));
         assertEquals(1, countWipEvents(secondLine.id()));
+    }
+
+    /** INV-VALUATION-HISTORY-04: restocked WIP material enters on-hand value on its physical return date. */
+    @Test
+    void dailyValuationIncludesRestockedWipReturnOnItsPhysicalDate() {
+        InventoryMovement issue = issue("2", "10");
+        InventoryService service = linkedService(issue);
+        production(service, 601, issue, "1", hash(601));
+        InventoryWipDispositionEvent returned = wipReturn(service, 602, issue, "1", true, hash(602));
+
+        var series = inventory.valuationByDay(ADMIN, entityId, DATE, DATE.plusDays(1));
+
+        assertEquals(InventoryValuationCompleteness.COMPLETE, series.completeness());
+        assertEquals(InventoryWipDispositionOutcome.RESTOCKED, returned.outcome());
+        assertEquals(new BigDecimal("0.00"), series.days().getFirst().value());
+        assertEquals(new BigDecimal("10.00"), series.days().getLast().value());
     }
 
     /** INV-014: serial-tracked source material can only be disposed as one whole base unit. */

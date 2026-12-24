@@ -469,6 +469,31 @@ issue movement lines, on-hand/reserved/available `9/2/7`, receipt/issue values
 retries return their original IDs; changed and insufficient issue retries leave
 stock/history untouched. Viewer writes and foreign-entity reads remain denied.
 
+## Historical daily FIFO on-hand valuation
+
+`InventoryService.valuationByDay(actor, entityId, startsOn, endsOn)` returns an
+inclusive entity-wide series of at most 366 physical dates in the legal entity's
+functional currency. Each day's value is the cumulative signed extended cost of
+its immutable posted movement lines: inbound stock and restockable returns add
+their captured FIFO value, while issues and supplier returns remove it on their
+physical dates. Dispatch removes stock from on-hand value until the transfer is
+received; reservations and quality holds do not remove carrying value. Dates with
+no movement carry forward the prior end-of-day value.
+
+`COMPLETE` means signed movement quantities reconcile with current on-hand
+balances, movement costs reconcile with current remaining FIFO-layer value, and
+the dated stock history never becomes negative. `INCOMPLETE` returns no daily
+amounts; it is used when legacy/missing movement evidence or inconsistent source
+state prevents proving the series, never as a reason to substitute today's
+valuation. Reads use one `REPEATABLE_READ` snapshot and do not persist report
+snapshots or add a migration. `InventoryHistoricalValuationTest` covers FIFO
+issues, no-movement dates, receipts, adjustments, counts, transfer transit,
+customer and supplier returns, incomplete legacy evidence and range/entity
+authorization. WIP restock valuation is covered by
+`InventoryWipDispositionTest.dailyValuationIncludesRestockedWipReturnOnItsPhysicalDate`;
+`InventoryFileRestartTest` verifies the series reloads unchanged after reopening
+file-backed H2.
+
 ## Quality holds (#376)
 
 Inventory alone owns held quantity. `placeQualityHold`, `releaseQualityHold` and
