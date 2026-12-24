@@ -106,6 +106,25 @@ evidence for the WIP disposition.
 
 ## Canonical request hash and replay
 
+Before any Workflow key lookup, normalize the two free-form identity fields
+with Inventory's existing rules:
+
+- `canonicalReference = (request.returnReference == null ? "" :
+  request.returnReference.strip()).toUpperCase(Locale.ROOT)`, then require
+  `[A-Z0-9][A-Z0-9_-]{0,19}`. The stored reference is 1–20 ASCII characters:
+  the first is an uppercase letter or digit and the rest are uppercase
+  letters, digits, `_`, or `-`.
+- `canonicalReason = request.reason == null ? "" : request.reason.strip()`;
+  require a nonempty value of at most 240 Java `String.length()` characters.
+
+These are the rules in `JdbcInventoryService.code()` and
+`required(reason, 240)`. Workflow applies them before idempotency lookup,
+hashing, and event persistence, and passes those same canonical strings to
+`receiveWipLinkedReturn`. Inventory may validate them again at its boundary,
+but it must not receive or be asked to persist a raw alias. Thus case and
+surrounding-whitespace aliases cannot create a second Workflow identity for
+one physical return.
+
 Compute lowercase hexadecimal SHA-256 over a UTF-8 preimage with the following
 fixed field order, ASCII keys, and one LF after every line including the last:
 
@@ -113,33 +132,52 @@ fixed field order, ASCII keys, and one LF after every line including the last:
 schemaVersion=1
 eventKind=WIP_MATERIAL_RETURN
 entityId=<positive base-10 integer>
-returnReferenceUtf8Hex=<lowercase hex of the exact validated UTF-8 reference>
+returnReferenceUtf8Hex=<lowercase hex of canonicalReference UTF-8 bytes>
 issueMovementId=<positive base-10 integer>
 issueLineNumber=<positive base-10 integer>
 destinationBinId=<positive base-10 integer>
 baseQuantity=<positive canonical decimal>
 returnDate=<ISO-8601 local date>
 restockable=<true or false>
-reasonUtf8Hex=<lowercase hex of the exact validated UTF-8 reason>
+reasonUtf8Hex=<lowercase hex of canonicalReason UTF-8 bytes>
 ```
 
 Render identifiers without signs or leading zeroes, quantity with
 `BigDecimal.stripTrailingZeros().toPlainString()` (no exponent or insignificant
-trailing zeroes), and date with `LocalDate.toString()`. Hex-encode the exact
-validated UTF-8 bytes of free-form strings so delimiters or newlines cannot
-change the field boundaries. Exclude the generated Workflow event ID, Inventory
-sequence, allocated cost, and movement ID; these are assigned or derived after
-the request is hashed. Persist the hash with the Workflow event and pass that
-same value to `receiveWipLinkedReturn` for Inventory's exact authorization.
+trailing zeroes), and date with `LocalDate.toString()`. Hex-encode the canonical
+UTF-8 bytes of `canonicalReference` and `canonicalReason` so delimiters or
+newlines cannot change field boundaries; never hash the unnormalized caller
+strings. Exclude the generated Workflow event ID, Inventory sequence, allocated
+cost, and movement ID; these are assigned or derived after the request is
+hashed. Persist the hash with the Workflow event and pass that same value to
+`receiveWipLinkedReturn` for Inventory's exact authorization.
 
-Use `(entityId, returnReference)` as the Workflow idempotency key. An exact
-retry with the same hash returns the saved Workflow/Inventory result without
-another movement, balance/layer change, sequence advance, WIP posting, or audit
-effect. Reusing the reference with any changed source, quantity, destination,
-date, restockability, or reason conflicts. A new reference creates a distinct
-event and may consume only the remaining source-line quantity. A retry of an
-already committed event returns its saved result even if the destination bin
-has since become inactive; it must not revalidate a new physical effect.
+Use `(entityId, canonicalReference)` as the Workflow idempotency key. An exact
+retry with the same canonical hash returns the saved Workflow/Inventory result
+without another movement, balance/layer change, sequence advance, WIP posting,
+or audit effect. References such as `ret-1`, `RET-1`, and ` RET-1 ` normalize
+to the same key; reasons that differ only by leading or trailing whitespace
+normalize to the same hash. Reusing the canonical reference with any changed
+canonical source, quantity, destination, date, restockability, or reason
+conflicts. A new canonical reference creates a distinct event and may consume
+only the remaining source-line quantity. A retry of an already committed event
+returns its saved result even if the destination bin has since become inactive;
+it must not revalidate a new physical effect.
+
+Required Workflow regression coverage includes:
+
+- Submit a return as `ret-1`, then retry it as `RET-1` (also cover surrounding
+  reference whitespace). Assert the canonical key and hash replay the saved
+  result with one Workflow event and no second Inventory movement or sequence
+  advance.
+- Submit a return with reason `operator confirmed`, then retry with the same
+  reason padded by leading/trailing whitespace. Assert the canonical hash
+  returns the saved result without another physical effect.
+- Reject null, empty, and whitespace-only reasons before persisting a Workflow
+  event or causing any Inventory effect.
+- With the same canonical reference, change a meaningful canonical request
+  field (including a non-whitespace reason change) and assert a conflict rather
+  than a second return.
 
 ## Shared source-line cents and event ordering
 
