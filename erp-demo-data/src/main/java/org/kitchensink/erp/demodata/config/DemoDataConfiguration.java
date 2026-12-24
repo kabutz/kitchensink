@@ -285,7 +285,7 @@ public class DemoDataConfiguration {
                 accounting, treasury, workflow);
     }
 
-    /** Registers serial-tracked Manufacturing and Wholesale sales with delivered proof and installed assets. */
+    /** Registers serial-tracked sales with delivered proof and installed assets in all three demo companies. */
     @Bean
     @Order(490)
     public DemoPart serialSalesAssetHistory(PlatformService platform, CrmService crm, CatalogService catalog,

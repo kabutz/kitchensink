@@ -17,13 +17,13 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 54 Sales orders, 48
-customer invoices, 44 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets
+The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 55 Sales orders, 43
+customer invoices, 43 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets
 and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 32 scenarios, rejection without the
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 33 scenarios, rejection without the
 property and project history), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -52,15 +52,15 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,613 | 7,763 |
+| Physical inventory movement rows | 1,617 | 7,770 |
 | Purchase orders (all statuses) | 309 | 1,509 |
-| Sales orders (all statuses) | 1,513 | 7,519 |
-| Posted non-subscription customer invoices | 1,486 | 7,396 |
+| Sales orders (all statuses) | 1,516 | 7,525 |
+| Posted non-subscription customer invoices | 1,489 | 7,402 |
 | Allocated customer payments | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 63 | 303 |
 | Executed supplier payments | 3 | 3 |
 | Registered/capitalized fixed assets | 50 | 250 |
-| Serial sales orders / installed assets | 6 / 6 | 12 / 12 |
+| Serial sales orders / installed assets | 9 / 9 | 18 / 18 |
 | Subscription contracts | 50 | 250 |
 | Posted Subscription invoices | date-dependent | date-dependent |
 | Allocated Subscription payments | date-dependent | date-dependent |
@@ -79,7 +79,7 @@ The first usable spec 25 slice includes:
 | Accepted milestones / linked tasks | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 33 | 33 |
+| Discoverable guided scenarios | 34 | 34 |
 
 These project-history counts are from the fixed acceptance-test dates: Small and
 Medium use 2026-01-01, which intersects 25 history months. At other end dates,
@@ -88,14 +88,14 @@ the part records one time entry and cost snapshot per intersecting month.
 | Profile | Entity | Sales orders | Posted customer invoices | Allocated customer payments |
 | --- | --- | ---: | ---: | ---: |
 | Tiny | Manufacturing | 9 | 5 | 5 |
-| Tiny | Wholesale | 20 | 22 | 18 |
-| Tiny | Retail | 25 | 21 | 21 |
+| Tiny | Wholesale | 20 | 16 | 16 |
+| Tiny | Retail | 26 | 22 | 22 |
 | Small | Manufacturing | 229 | 220 | 160 |
 | Small | Wholesale | 604 | 590 | 484 |
-| Small | Retail | 680 | 676 | date-dependent |
+| Small | Retail | 683 | 679 | date-dependent |
 | Medium | Manufacturing | 1,132 | 1,097 | 818 |
 | Medium | Wholesale | 3,007 | 2,923 | 2,419 |
-| Medium | Retail | 3,380 | 3,376 | date-dependent |
+| Medium | Retail | 3,386 | 3,382 | date-dependent |
 
 Small and Medium have posted B2B and Retail invoices in each intersecting
 calendar-month bucket; the inclusive 24-month date window intersects 24 or 25
@@ -116,10 +116,10 @@ records quotation lifecycle history only; neither quote creates an order, reserv
 or journal.
 TINY finishes with 6 projects / 12 tasks, 72 approved time entries / 72 cost
 snapshots, three accepted milestones, six milestone-task links and one approved
-Manufacturing budget reduction; its 32 guided scenarios include the over-budget
+Manufacturing budget reduction; its 33 guided scenarios include the over-budget
 project. At the Tiny regression end date (2025-11-30), its history intersects 24
 calendar months. At the Small/Medium regression end date (2026-01-01), each has
-75 monthly entries / snapshots across 25 months and 33 scenarios. For other end
+75 monthly entries / snapshots across 25 months and 34 scenarios. For other end
 dates, counts change with the number of intersecting months.
 
 Each entity also has two separate one-sink master-data Sales orders with current Pricing
@@ -243,10 +243,11 @@ directly, rewrite posted periods, or backdate these events.
 | `DEMO-SUB-04` | Keep historical plan/cancellation state unchanged when owner APIs reject backdating; apply current-boundary examples only. | `SubscriptionHistoryAssertions`; `DemoDataTinyPageTest` |
 | `DEMO-SUB-05` | Preserve deterministic, transactional, replay-safe part execution and old manifests. | `DemoDataSeedSafetyTinyTest`; `DemoDataSeedSafetyTest`; `DemoDataLegacyRecipeTest` |
 
-`SerialSalesAssetHistoryPart` runs after Treasury supplier settlement. In each of
-Manufacturing and Wholesale it uses the existing active serial SKU, current trade
-book and an approved buyer to create one Tiny, three Small or six Medium serial
-orders. Wholesale uses a buyer outside the stopped-paying story. Every shipped
+`SerialSalesAssetHistoryPart` runs after Treasury supplier settlement. It uses the
+existing active serial SKU and an approved buyer in all three companies; Manufacturing
+and Wholesale use the trade book, while Retail uses its active B2C book. It creates
+one Tiny, three Small or six Medium serial orders per company without changing Retail's
+existing bulk-order target. Wholesale uses a buyer outside the stopped-paying story. Every shipped
 serial is picked from a posted opening receipt, issued through fulfillment,
 delivered with proof, invoiced, fully paid and matched to a deterministic bank
 statement line. Shipment COGS is posted through Workflow; the ending Cash ledger
@@ -283,11 +284,12 @@ and a Wholesale paid-then-stopped customer with four aged open invoices. Neither
 upgrades or reseeds a database containing an earlier completed recipe; preserve that run
 and use a separate fresh database to load the updated recipe.
 `loader-engine-v26` adds bounded serial-tracked Manufacturing and Wholesale sales with
-reconciled customer receipts and shipment-backed installed assets. Earlier completed
-recipes remain immutable; use a fresh database for the current recipe.
+reconciled customer receipts and shipment-backed installed assets.
 `loader-engine-v27` adds date-bounded project/workforce history, approved-time cost
 snapshots, accepted milestones and the Manufacturing budget-overrun story. Earlier
 completed recipes remain immutable; use a fresh database for the current recipe.
+`loader-engine-v28` extends the serial-sales history to Retail using its existing serial
+SKU and B2C price book; use a fresh database for this recipe as well.
 
 ## Fiscal periods and opening balances
 

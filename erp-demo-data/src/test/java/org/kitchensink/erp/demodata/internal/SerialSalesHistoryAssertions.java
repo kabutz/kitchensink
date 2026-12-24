@@ -26,6 +26,9 @@ import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.InventoryTraceEntry;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.pricing.api.PricingChannel;
+import org.kitchensink.erp.pricing.api.PricingService;
+import org.kitchensink.erp.pricing.api.PricingStatus;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePayment;
@@ -39,7 +42,9 @@ import org.kitchensink.erp.service.api.InstalledAssetService;
 /** Reconciles every seeded serial from opening stock through delivery, paid invoice, COGS and warranty asset. */
 final class SerialSalesHistoryAssertions {
     private static final List<Company> COMPANIES = List.of(
-            new Company("DEMO-MFG", "MFG"), new Company("DEMO-WHOLESALE", "WHL"));
+            new Company("DEMO-MFG", "MFG", "DEMO-TRADE", PricingChannel.WHOLESALE),
+            new Company("DEMO-WHOLESALE", "WHL", "DEMO-TRADE", PricingChannel.WHOLESALE),
+            new Company("DEMO-RETAIL", "RTL", "DEMO-RETAIL", PricingChannel.B2C));
 
     private SerialSalesHistoryAssertions() {}
 
@@ -48,6 +53,7 @@ final class SerialSalesHistoryAssertions {
      * @param run completed demo run
      * @param platform entity owner
      * @param sales Sales order owner
+     * @param pricing entity-owned price-book owner
      * @param fulfillment shipment and delivery-proof owner
      * @param inventory physical serial and movement owner
      * @param receivables invoice and payment owner
@@ -56,8 +62,8 @@ final class SerialSalesHistoryAssertions {
      * @return deterministic per-company reconciliation summaries
      */
     static List<String> assertHistory(Actor actor, DemoRun run, PlatformService platform, SalesService sales,
-            FulfillmentService fulfillment, InventoryService inventory, ReceivablesService receivables,
-            InstalledAssetService installedAssets, AccountingService accounting) {
+            PricingService pricing, FulfillmentService fulfillment, InventoryService inventory,
+            ReceivablesService receivables, InstalledAssetService installedAssets, AccountingService accounting) {
         int expectedCount = SerialSalesAssetHistoryPart.serialOrderCount(run.profile());
         List<String> summaries = new ArrayList<>();
         for (Company company : COMPANIES) {
@@ -91,6 +97,9 @@ final class SerialSalesHistoryAssertions {
                 SalesOrder order = sales.order(actor, entity.id(), snapshot.sourceSalesOrderId());
                 assertEquals(SalesOrderStatus.FULFILLED, order.status(), order.reference());
                 assertTrue(order.reference().startsWith("DEMO-SS-ORDER-" + company.code() + "-"), order.reference());
+                assertTrue(pricing.searchPriceBooks(actor, entity.id(), company.priceBookCode(),
+                        company.priceChannel(), PricingStatus.ACTIVE, 0, 10).entries().stream()
+                        .anyMatch(book -> book.id() == order.priceBookId()), order.reference());
                 assertFalse(order.orderDate().isBefore(run.historyStartsOn()), order.reference());
                 assertFalse(order.orderDate().isAfter(run.endDate()), order.reference());
                 assertEquals(order.reference(), asset.sourceSalesOrderReference());
@@ -178,5 +187,5 @@ final class SerialSalesHistoryAssertions {
         assertEquals(0, credit.compareTo(lines.getFirst().credit()), journal.reference());
     }
 
-    private record Company(String entityCode, String code) {}
+    private record Company(String entityCode, String code, String priceBookCode, PricingChannel priceChannel) {}
 }

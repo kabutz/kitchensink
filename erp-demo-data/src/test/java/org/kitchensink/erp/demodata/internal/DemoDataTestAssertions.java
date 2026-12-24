@@ -430,7 +430,8 @@ final class DemoDataTestAssertions {
         Map<SalesOrderStatus, Integer> retail = emptySalesOrderCounts();
         retail.put(SalesOrderStatus.DRAFT, 1);
         retail.put(SalesOrderStatus.ON_HOLD, 2);
-        retail.put(SalesOrderStatus.FULFILLED, retailOrderTarget(profile) + 1);
+        retail.put(SalesOrderStatus.FULFILLED,
+                retailOrderTarget(profile) + 1 + SerialSalesAssetHistoryPart.serialOrderCount(profile));
         retail.put(SalesOrderStatus.OPEN, 1);
         Map<SalesOrderStatus, Integer> manufacturing = expectedB2bSalesOrders(b2bOrderTarget(profile, 0));
         Map<SalesOrderStatus, Integer> wholesale = expectedB2bSalesOrders(b2bOrderTarget(profile, 1));
@@ -448,7 +449,7 @@ final class DemoDataTestAssertions {
         int stoppedPayerInvoices = run.profile().testOnly() ? 0 : 6;
         Map<String, Integer> result = new TreeMap<>(Map.of("DEMO-MFG", completedB2bOrders(run, 0) + serialOrders,
                 "DEMO-WHOLESALE", completedB2bOrders(run, 1) + stoppedPayerInvoices + serialOrders,
-                "DEMO-RETAIL", retailOrderTarget(run.profile()) + 1));
+                "DEMO-RETAIL", retailOrderTarget(run.profile()) + 1 + serialOrders));
         long subscriptionInvoices = 0;
         for (LegalEntity entity : platform.legalEntities(actor).stream()
                 .filter(row -> row.code().startsWith("DEMO-")).toList()) {

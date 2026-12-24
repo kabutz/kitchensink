@@ -149,8 +149,8 @@ class DemoDataTinyTest {
                     context.getBean(org.kitchensink.erp.crm.api.CrmService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
                     sales, receivables));
-            storySummaries.addAll(SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, fulfillment,
-                    context.getBean(InventoryService.class), receivables,
+            storySummaries.addAll(SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
+                    fulfillment, context.getBean(InventoryService.class), receivables,
                     context.getBean(InstalledAssetService.class), accounting));
             storySummaries.addAll(ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(ProjectsService.class), context.getBean(WorkforceService.class)));
@@ -165,8 +165,8 @@ class DemoDataTinyTest {
             assertEquals(15, counts.get("payables_invoice"));
             assertEquals(6, counts.get("payables_invoice_receipt_allocation"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
-            assertEquals(2, counts.get("service_installed_asset"));
-            assertEquals(2, counts.get("service_installed_asset_event"));
+            assertEquals(3, counts.get("service_installed_asset"));
+            assertEquals(3, counts.get("service_installed_asset_event"));
             assertEquals(run.salesReturns(), counts.get("sales_return_authorization"));
             assertEquals(run.fulfillmentReturns(), counts.get("fulfillment_return_receipt"));
             assertEquals(run.customerReturnDispositions(), counts.get("workflow_customer_return_posting"));
@@ -196,9 +196,9 @@ class DemoDataTinyTest {
             assertEquals(3, counts.get("payables_payment_proposal"));
             assertEquals(4, counts.get("payables_payment_proposal_line"));
             assertEquals(3, counts.get("treasury_bank_account"));
-            assertEquals(5, counts.get("treasury_statement"));
-            assertEquals(5, counts.get("treasury_statement_line"));
-            assertEquals(5, counts.get("treasury_match_group"));
+            assertEquals(6, counts.get("treasury_statement"));
+            assertEquals(6, counts.get("treasury_statement_line"));
+            assertEquals(6, counts.get("treasury_match_group"));
             assertEquals(3, counts.get("treasury_executable_payment_batch"));
             assertEquals(3, counts.get("treasury_executable_payment_batch_line"));
             assertEquals(run.receivableInvoices(), counts.get("sales_invoice_allocation"));
@@ -293,14 +293,14 @@ class DemoDataTinyTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v27", first.run().version());
+        assertEquals("loader-engine-v28", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
         assertEquals(21, first.counts().get("quotation_quote"));
-        assertEquals(54, first.run().salesOrders());
-        assertEquals(42, first.run().receivableInvoices());
-        assertEquals(42, first.run().receivablePayments());
+        assertEquals(55, first.run().salesOrders());
+        assertEquals(43, first.run().receivableInvoices());
+        assertEquals(43, first.run().receivablePayments());
         assertEquals(6, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(3, first.run().fixedAssets());
@@ -315,7 +315,7 @@ class DemoDataTinyTest {
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
-        assertEquals(32, first.run().scenarios().size());
+        assertEquals(33, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
         reporter.publishEntry("tiny-operational-stories", String.join("\n", first.storySummaries()));
         reporter.publishEntry("tiny-customer-return-counts", "Sales returns=" + first.run().salesReturns()

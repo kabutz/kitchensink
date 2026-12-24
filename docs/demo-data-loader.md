@@ -192,9 +192,11 @@ The customer is placed on CRM credit hold. These Receivables invoices use the
 normal dated Pricing tax rules and are counted separately from Sales-origin invoices.
 
 `SerialSalesAssetHistoryPart` runs at order 490 after supplier settlement. It
-reuses the existing active serial SKU, current trade book and an approved buyer
-in Manufacturing and Wholesale; Wholesale uses a different buyer from the stopped-
-paying story. Tiny seeds one, Small three and Medium six serial orders per company.
+reuses the existing active serial SKU and an approved buyer in all three companies;
+Manufacturing and Wholesale use the trade book, while Retail uses its active B2C
+book. Wholesale uses a different buyer from the stopped-paying story. Tiny seeds
+one, Small three and Medium six serial orders per company without changing Retail's
+existing bulk-order target.
 Each order reserves a serial from a posted opening receipt, completes picking and
 shipment, posts movement-line COGS through Workflow, records dated delivery proof,
 posts a Sales invoice, fully allocates its customer payment and matches that payment
@@ -241,25 +243,25 @@ approval purchase orders are additional to the profile's purchase-history target
 and are included in totals.
 | Seeded transactional records | Tiny | Small | Medium |
 | --- | ---: | ---: | ---: |
-| Sales orders across all three entities | 54 | 1,513 | 7,519 |
-| Posted non-subscription customer invoices | 48 | 1,486 | 7,396 |
-| Allocated customer payments | 44 | date-dependent | date-dependent |
+| Sales orders across all three entities | 55 | 1,516 | 7,525 |
+| Posted non-subscription customer invoices | 43 | 1,489 | 7,402 |
+| Allocated customer payments | 43 | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 6 | 63 | 303 |
 | Executed supplier payments | 3 | 3 | 3 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
-| Serial sales orders / installed assets | 2 / 2 | 6 / 6 | 12 / 12 |
+| Serial sales orders / installed assets | 3 / 3 | 9 / 9 | 18 / 18 |
 | Historical quotations | 15 | 15 | 15 |
 | Subscription contracts | 3 | 50 | 250 |
 | Posted Subscription invoices | date-dependent | date-dependent | date-dependent |
 | Allocated Subscription payments | 0 | date-dependent | date-dependent |
 | Simulated Treasury settlement accounts / statements | 3 / 5 | 3 / 5 | 3 / 5 |
 | Purchase orders (all statuses) | 18 | 309 | 1,509 |
-| Physical inventory movement rows | 116 | 1,613 | 7,763 |
+| Physical inventory movement rows | 118 | 1,617 | 7,770 |
 | Projects / tasks after seeding | 6 / 12 | 33 / 66 | 103 / 206 |
 | Approved time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
 | Accepted milestones / task links | 3 / 6 | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 | 1 |
-| Discoverable guided scenarios | 32 | 33 | 33 |
+| Discoverable guided scenarios | 33 | 34 | 34 |
 
 Project time/cost counts above use the profile regression end dates: Tiny
 2025-11-30 (24 intersecting months) and Small/Medium 2026-01-01 (25 months).
@@ -283,6 +285,8 @@ It also retains #1442's correction to Manufacturing's supplemental stock target
 and inclusion of pending approval purchase orders in purchase-history coverage.
 `loader-engine-v27` adds date-bounded project/workforce history, exact approved-time
 cost snapshots, accepted milestones, varied budgets, and the MFG budget-overrun story.
+`loader-engine-v28` extends the serial-sales history to Retail using its existing serial
+SKU and B2C price book.
 Migrations `V25005` and `V25006` add fixed-asset and Subscription manifest/payment counts;
 earlier recipe rows are not upgraded or reseeded in place. Use a fresh database
 for the current recipe.
