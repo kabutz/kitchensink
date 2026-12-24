@@ -51,6 +51,7 @@ import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImp
 import org.kitchensink.erp.workflow.internal.CheckoutWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.JdbcWorkflowFinishedOutputService;
 import org.kitchensink.erp.workflow.internal.JdbcOutputReportWorkflowService;
+import org.kitchensink.erp.workflow.internal.JdbcProductionWipAccountingPostingService;
 import org.kitchensink.erp.workflow.internal.CustomerReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SupplierReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
@@ -299,6 +300,18 @@ public class WorkflowConfiguration {
         return new JdbcInventoryWipSourceVerifier(jdbc, platform);
     }
 
+    /** Creates the Workflow-owned bridge from immutable production source evidence to Accounting journals.
+     * @param jdbc transaction-aware access to posting idempotency records
+     * @param platform entity authorization and period checks
+     * @param accounting owner of typed account mappings and balanced journals
+     * @return the atomic production WIP posting coordinator
+     */
+    @Bean
+    public JdbcProductionWipAccountingPostingService productionWipAccountingPostingService(
+            JdbcTemplate jdbc, PlatformService platform, AccountingService accounting) {
+        return new JdbcProductionWipAccountingPostingService(jdbc, platform, accounting);
+    }
+
     /** Creates the production component-issue coordinator.
      * @param jdbc transaction-aware JDBC access for the legal-entity lock
      * @param platform entity authorization
@@ -306,13 +319,16 @@ public class WorkflowConfiguration {
      * @param workOrders read access to frozen work-order materials
      * @param production owner of verified production runs
      * @param wipSources Workflow-owned source events and Inventory provenance verifier
+     * @param postings Workflow-owned atomic Accounting postings for source movements
      * @return public production-run workflow operations
      */
     @Bean
     public ProductionRunWorkflowService productionRunWorkflowService(
             JdbcTemplate jdbc, PlatformService platform, InventoryService inventory, WorkOrderService workOrders,
-            WorkOrderProductionService production, JdbcInventoryWipSourceVerifier wipSources) {
-        return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production, wipSources);
+            WorkOrderProductionService production, JdbcInventoryWipSourceVerifier wipSources,
+            JdbcProductionWipAccountingPostingService postings) {
+        return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production, wipSources,
+                postings);
     }
 
     /** Creates the atomic accepted-Manufacturing-output to Inventory receipt coordinator.
@@ -338,15 +354,17 @@ public class WorkflowConfiguration {
      * @param inventory owner of WIP source dispositions
      * @param wipSources Workflow authorization records for Inventory
      * @param finishedOutputs accepted output receipt coordinator
+     * @param postings Workflow-owned atomic Accounting postings for output reports
      * @return public atomic output-report operation
      */
     @Bean
     public OutputReportWorkflowService outputReportWorkflowService(
             JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
             WorkOrderProductionService production, InventoryService inventory,
-            JdbcInventoryWipSourceVerifier wipSources, WorkflowFinishedOutputService finishedOutputs) {
+            JdbcInventoryWipSourceVerifier wipSources, WorkflowFinishedOutputService finishedOutputs,
+            JdbcProductionWipAccountingPostingService postings) {
         return new JdbcOutputReportWorkflowService(jdbc, platform, workOrders, production, inventory,
-                wipSources, finishedOutputs);
+                wipSources, finishedOutputs, postings);
     }
   
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it

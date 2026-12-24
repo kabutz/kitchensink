@@ -42,6 +42,7 @@ public final class JdbcOutputReportWorkflowService implements OutputReportWorkfl
     private final InventoryService inventory;
     private final JdbcInventoryWipSourceVerifier wipSources;
     private final WorkflowFinishedOutputService finishedOutputs;
+    private final JdbcProductionWipAccountingPostingService postings;
 
     /** Creates the public-contract-only output-report coordinator.
      * @param jdbc transaction-aware access to Workflow-owned idempotency links
@@ -51,11 +52,13 @@ public final class JdbcOutputReportWorkflowService implements OutputReportWorkfl
      * @param inventory owner of physical WIP source dispositions
      * @param wipSources Workflow event store and Inventory authorization port
      * @param finishedOutputs accepted-output receipt coordinator
+     * @param postings Workflow-owned Accounting postings for consumed operation costs and output dispositions
      */
     public JdbcOutputReportWorkflowService(JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
                                            WorkOrderProductionService production, InventoryService inventory,
                                            JdbcInventoryWipSourceVerifier wipSources,
-                                           WorkflowFinishedOutputService finishedOutputs) {
+                                           WorkflowFinishedOutputService finishedOutputs,
+                                           JdbcProductionWipAccountingPostingService postings) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
         this.workOrders = Objects.requireNonNull(workOrders);
@@ -63,6 +66,7 @@ public final class JdbcOutputReportWorkflowService implements OutputReportWorkfl
         this.inventory = Objects.requireNonNull(inventory);
         this.wipSources = Objects.requireNonNull(wipSources);
         this.finishedOutputs = Objects.requireNonNull(finishedOutputs);
+        this.postings = Objects.requireNonNull(postings);
     }
 
     /** {@inheritDoc} */
@@ -93,6 +97,12 @@ public final class JdbcOutputReportWorkflowService implements OutputReportWorkfl
             requireMatchingRetry(existing, workOrderId, reportFingerprint, destinationBinId, receiptDate);
             OutputReport report = production.outputReport(actor, entityId, existing.outputReportId());
             validateReport(report, entityId, workOrderId, request, reportFingerprint);
+            String costReference = COST_REFERENCE_PREFIX + report.id();
+            List<ProductionCostAllocation> marked = production.markAllocationsPosted(actor, entityId, workOrderId,
+                    report.operationAllocationIds(), costReference);
+            verifyCostMarks(marked, report, entityId, workOrderId, costReference);
+            postings.postOperationAllocations(actor, report, marked);
+            postings.postOutputReport(actor, report);
             return result(actor, report, destinationBinId, receiptDate);
         }
 
@@ -125,6 +135,8 @@ public final class JdbcOutputReportWorkflowService implements OutputReportWorkfl
         List<ProductionCostAllocation> marked = production.markAllocationsPosted(actor, entityId, workOrderId,
                 report.operationAllocationIds(), costReference);
         verifyCostMarks(marked, report, entityId, workOrderId, costReference);
+        postings.postOperationAllocations(actor, report, marked);
+        postings.postOutputReport(actor, report);
 
         Optional<FinishedOutputPostingResult> posting = postGoodOutput(actor, entityId, report, destinationBinId,
                 receiptDate);

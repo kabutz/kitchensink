@@ -58,6 +58,7 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
     private final WorkOrderService workOrders;
     private final WorkOrderProductionService production;
     private final JdbcInventoryWipSourceVerifier wipSources;
+    private final JdbcProductionWipAccountingPostingService postings;
 
     /**
      * Creates the coordinator.
@@ -68,16 +69,19 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
      * @param workOrders read access to the frozen work-order materials
      * @param production owner of production runs and their verification
      * @param wipSources Workflow-owned source events and Inventory provenance verifier
+     * @param postings Workflow-owned Accounting postings for Inventory issue movements
      */
     public ProductionRunWorkflowServiceImpl(JdbcTemplate jdbc, PlatformService platform, InventoryService inventory,
                                             WorkOrderService workOrders, WorkOrderProductionService production,
-                                            JdbcInventoryWipSourceVerifier wipSources) {
+                                            JdbcInventoryWipSourceVerifier wipSources,
+                                            JdbcProductionWipAccountingPostingService postings) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
         this.inventory = Objects.requireNonNull(inventory);
         this.workOrders = Objects.requireNonNull(workOrders);
         this.production = Objects.requireNonNull(production);
         this.wipSources = Objects.requireNonNull(wipSources);
+        this.postings = Objects.requireNonNull(postings);
     }
 
     /** {@inheritDoc} */
@@ -115,6 +119,7 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
 
         // 3. One Inventory issue per bin, in ascending bin-ID order, with the deterministic run reference.
         List<ComponentIssueSelection> selections = new ArrayList<>();
+        List<InventoryMovement> movements = new ArrayList<>();
         Set<Long> movementIds = new HashSet<>();
         int ordinal = 0;
         for (Map.Entry<Long, List<ProductionIssueLine>> bin : linesByBin.entrySet()) {
@@ -130,6 +135,7 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
             }).toList();
             InventoryMovement movement = inventory.issue(actor, entityId, reference, bin.getKey(),
                     command.issueDate(), description, items);
+            movements.add(movement);
             selections.addAll(selections(entityId, reference, bin.getKey(), command.issueDate(), bin.getValue(),
                     materials, movement));
             movementIds.add(movement.id());
@@ -152,6 +158,9 @@ public class ProductionRunWorkflowServiceImpl implements ProductionRunWorkflowSe
         wipSources.recordSourceEvents(actor, entityId, workOrderId, run.id(), sourceLines);
         for (ProductionRunLine line : sourceLines) {
             inventory.establishWipSourceLink(actor, entityId, line.movementId(), line.movementLineNumber());
+        }
+        for (InventoryMovement movement : movements) {
+            postings.postMaterialMovement(actor, entityId, workOrderId, run.id(), movement);
         }
         return run;
     }

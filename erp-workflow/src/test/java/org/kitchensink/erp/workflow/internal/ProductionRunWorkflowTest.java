@@ -23,6 +23,9 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountType;
+import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
@@ -105,6 +108,7 @@ class ProductionRunWorkflowTest {
     @Autowired private ProductionRunWorkflowService workflow;
     @Autowired private InventoryWipSourceVerifier wipSourceVerifier;
     @Autowired private JdbcInventoryWipSourceVerifier wipEventStore;
+    @Autowired private AccountingService accounting;
     @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
@@ -133,6 +137,16 @@ class ProductionRunWorkflowTest {
         ProductionRunTestApplication.clearFault();
         suffix = RUN.incrementAndGet();
         counter = 0;
+        if (platform.fiscalPeriods(ADMIN, ENTITY_ID).stream().noneMatch(period -> period.name().equals("WF-PRW-FY30"))) {
+            platform.createFiscalPeriod(ADMIN, ENTITY_ID, "WF-PRW-FY30", LocalDate.of(2030, 1, 1),
+                    LocalDate.of(2030, 12, 31));
+        }
+        long inventoryAccount = accounting.createAccount(ADMIN, ENTITY_ID, "PRW-" + suffix + "-INV",
+                "Production workflow Inventory " + suffix, AccountType.ASSET, null);
+        long wipAccount = accounting.createAccount(ADMIN, ENTITY_ID, "PRW-" + suffix + "-WIP",
+                "Production workflow WIP " + suffix, AccountType.ASSET, null);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.INVENTORY, inventoryAccount);
+        accounting.mapAccount(ADMIN, ENTITY_ID, AccountRole.WORK_IN_PROGRESS, wipAccount);
         familyCode = "WF-PRW-FAM-" + suffix;
         categoryCode = "WF-PRW-CAT-" + suffix;
         catalog.createFamily(ADMIN, ENTITY_ID, familyCode, "Production workflow family " + suffix);
@@ -207,10 +221,13 @@ class ProductionRunWorkflowTest {
         assertEquals(new BigDecimal("2"), onHand(secondBin, componentB));
         assertEquals(BigDecimal.ZERO, onHand(secondBin, componentA));
         assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID, order.id()).state());
-        assertEquals(auditsBefore + 8, count("organization_audit"),
-                "two Inventory issues, five WIP links and one run");
+        assertEquals(auditsBefore + 12, count("organization_audit"),
+                "two Inventory issues, five WIP links, one run and four Accounting journal audits");
         assertEquals(5, countRunSources(run.id()));
         assertEquals(5, countLinkedSources(run.id()));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_accounting_posting "
+                + "WHERE entity_id = ? AND work_order_id = ? AND source_type = 'MFG-WIP-MATERIAL'",
+                Long.class, ENTITY_ID, order.id()));
         Set<Long> sourceEvents = run.lines().stream().map(line -> {
             InventoryWipSourceResolution resolution = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
                     line.movementId(), line.movementLineNumber());
@@ -234,10 +251,72 @@ class ProductionRunWorkflowTest {
         assertEquals(run, replay);
         assertEquals(first.description(), movement("MFGI-RUN-A1-1").description());
         assertEquals(movementsBefore + 2, count("inventory_movement"));
-        assertEquals(auditsBefore + 8, count("organization_audit"));
+        assertEquals(auditsBefore + 12, count("organization_audit"));
         assertEquals(5, countRunSources(run.id()), "an exact retry reuses source event identities");
         assertEquals(new BigDecimal("1"), onHand(firstBin, componentA));
         assertEquals(1, production.searchProductionRuns(ADMIN, ENTITY_ID, order.id(), 0, 10).entries().size());
+    }
+
+    /** A verified zero-cent material movement persists one replayable no-journal event. */
+    @Test
+    void zeroCostMaterialIssueRecordsNoJournalAndReplays() {
+        long component = product("ZERO");
+        Order order = releasedOrder("1", component);
+        long sourceBin = bin();
+        receive(sourceBin, component, "1", "0.00");
+        ProductionIssueCommand command = new ProductionIssueCommand("ZERO-COST", ISSUE_DATE,
+                List.of(new ProductionIssueLine(order.line(component), sourceBin, BigDecimal.ONE)));
+        long auditsBefore = count("organization_audit");
+
+        ProductionRun run = workflow.issueComponents(ADMIN, ENTITY_ID, order.id(), command);
+        long movementId = run.lines().getFirst().movementId();
+        String sourceReference = "MOVEMENT:" + movementId;
+        assertTrue(jdbc.queryForObject("SELECT no_journal FROM workflow_wip_accounting_posting "
+                + "WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?",
+                Boolean.class, ENTITY_ID, sourceReference));
+        assertTrue(jdbc.queryForObject("SELECT journal_id IS NULL FROM workflow_wip_accounting_posting "
+                + "WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?",
+                Boolean.class, ENTITY_ID, sourceReference));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? "
+                + "AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?", Long.class,
+                ENTITY_ID, sourceReference));
+        long auditsAfterPost = count("organization_audit");
+        assertEquals(auditsBefore + 4, auditsAfterPost,
+                "Inventory, Manufacturing, source-link and durable zero-cent audit events are retained");
+
+        assertEquals(run, workflow.issueComponents(ADMIN, ENTITY_ID, order.id(), command));
+        assertEquals(auditsAfterPost, count("organization_audit"));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_accounting_posting "
+                + "WHERE entity_id = ? AND source_type = 'MFG-WIP-MATERIAL' AND source_reference = ?",
+                Long.class, ENTITY_ID, sourceReference));
+    }
+
+    /** A missing WIP role rejects issuance and rolls back all source-owner effects. */
+    @Test
+    void missingWipRoleRollsBackTheComponentIssue() {
+        long component = product("UNMAPPED");
+        Order order = releasedOrder("2", component);
+        long sourceBin = bin();
+        receive(sourceBin, component, "2", "3.00");
+        accounting.clearAccountMapping(ADMIN, ENTITY_ID, AccountRole.WORK_IN_PROGRESS);
+        long movementsBefore = count("inventory_movement");
+        long runsBefore = count("manufacturing_production_run");
+        long sourceEventsBefore = count("workflow_wip_source_event");
+        long accountingEventsBefore = count("workflow_wip_accounting_posting");
+        long journalsBefore = count("accounting_journal");
+        long auditsBefore = count("organization_audit");
+        BigDecimal stockBefore = onHand(sourceBin, component);
+
+        assertThrows(IllegalArgumentException.class, () -> workflow.issueComponents(ADMIN, ENTITY_ID, order.id(),
+                new ProductionIssueCommand("UNMAPPED-WIP", ISSUE_DATE,
+                        List.of(new ProductionIssueLine(order.line(component), sourceBin, new BigDecimal("2"))))));
+        assertEquals(movementsBefore, count("inventory_movement"));
+        assertEquals(runsBefore, count("manufacturing_production_run"));
+        assertEquals(sourceEventsBefore, count("workflow_wip_source_event"));
+        assertEquals(accountingEventsBefore, count("workflow_wip_accounting_posting"));
+        assertEquals(journalsBefore, count("accounting_journal"));
+        assertEquals(auditsBefore, count("organization_audit"));
+        assertEquals(stockBefore, onHand(sourceBin, component));
     }
 
     /** Reusing a key with any changed payload is rejected and leaves every participant unchanged. */
@@ -549,6 +628,7 @@ class ProductionRunWorkflowTest {
                 () -> ProductionRunTestApplication.failAfterAudit("Inventory issue posted: MFGI-ROLLBACK-2"),
                 () -> ProductionRunTestApplication.failAfterAudit("Manufacturing component issue run"),
                 () -> ProductionRunTestApplication.failAfterAudit("Inventory WIP source link established:"),
+                () -> ProductionRunTestApplication.failAfterAudit("Accounting journal posted: WIP-M-"),
                 () -> ProductionRunTestApplication.failAfter("recordComponentIssueRun"))) {
             arm.run();
             assertThrows(IllegalStateException.class,
@@ -831,11 +911,13 @@ class ProductionRunWorkflowTest {
         return new Snapshot(count("inventory_movement"), count("inventory_movement_line"),
                 count("manufacturing_production_run"), count("manufacturing_production_run_line"),
                 count("workflow_wip_source_event"), count("inventory_wip_disposition_state"),
+                count("workflow_wip_accounting_posting"), count("accounting_journal"),
                 count("organization_audit"), onHand(firstBin, skuId), onHand(secondBin, skuId));
     }
 
     private record Snapshot(long movements, long movementLines, long runs, long runLines,
-                            long wipSourceEvents, long wipDispositionStates, long audits,
+                            long wipSourceEvents, long wipDispositionStates, long wipAccountingPostings,
+                            long accountingJournals, long audits,
                             BigDecimal firstBin, BigDecimal secondBin) {}
 
     private record Order(WorkOrder workOrder) {
