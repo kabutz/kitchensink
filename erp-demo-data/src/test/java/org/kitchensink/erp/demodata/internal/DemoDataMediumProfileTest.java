@@ -31,6 +31,8 @@ import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
+import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.workforce.api.WorkforceService;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
@@ -79,6 +81,8 @@ class DemoDataMediumProfileTest {
     @Autowired SubscriptionService subscriptions;
     @Autowired SubscriptionBillingWorkflowService subscriptionBilling;
     @Autowired InstalledAssetService installedAssets;
+    @Autowired ProjectsService projects;
+    @Autowired WorkforceService workforce;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
 
@@ -98,6 +102,7 @@ class DemoDataMediumProfileTest {
         FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
         var subscriptionHistory = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
                 subscriptions, subscriptionBilling, receivables, accounting, false);
+        var projectHistory = ProjectHistoryAssertions.assertHistory(ADMIN, run, platform, projects, workforce);
         var riskApprovalEvidence = RiskContentAssertions.assertContent(ADMIN, run, platform, risk, payables,
                 procurement, sales);
         reporter.publishEntry("medium-fiscal-opening-summary", String.join("\n",
@@ -108,13 +113,14 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-operational-stories", String.join("\n", storySummaries));
         reporter.publishEntry("medium-serial-sales-assets", String.join("\n", serialSalesSummary));
         reporter.publishEntry("medium-subscription-history", String.join("\n", subscriptionHistory));
+        reporter.publishEntry("medium-project-history", String.join("\n", projectHistory));
         reporter.publishEntry("medium-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
                 + "; posted dispositions=" + run.customerReturnDispositions()
                 + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
                 + "; Inventory movements=" + run.movements());
 
-        assertEquals("loader-engine-v26", run.version());
+        assertEquals("loader-engine-v27", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -133,7 +139,7 @@ class DemoDataMediumProfileTest {
         assertEquals(4, run.storeLocations());
         assertTrue(run.movements() > 7_743, "customer-return dispositions add Inventory movements");
         assertEquals(1_509, run.purchaseOrders());
-        assertEquals(32, run.scenarios().size());
+        assertEquals(33, run.scenarios().size());
         assertTrue(run.salesReturns() > 0);
         assertEquals(run.salesReturns(), jdbc.queryForObject("SELECT COUNT(*) FROM sales_return_authorization", Integer.class));
         assertEquals(run.fulfillmentReturns(), jdbc.queryForObject("SELECT COUNT(*) FROM fulfillment_return_receipt", Integer.class));
@@ -207,18 +213,23 @@ class DemoDataMediumProfileTest {
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment", Integer.class));
         assertEquals(DemoDataTestAssertions.activePaymentAllocationCount(ADMIN, platform, receivables),
                 jdbc.queryForObject("SELECT COUNT(*) FROM receivables_payment_allocation", Integer.class));
-        assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
-        assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
+        assertEquals(103, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project", Integer.class));
+        assertEquals(206, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task", Integer.class));
+        assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone", Integer.class));
+        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task", Integer.class));
+        assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task_snapshot", Integer.class));
+        assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry", Integer.class));
+        assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM projects_change_request", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_team", Integer.class));
         assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee", Integer.class));
         assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee WHERE active = TRUE", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project WHERE reference = 'DEMO-PROJECT-001'", Integer.class));
         assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
-        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
-        assertEquals(32, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(33, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
-        assertEquals(32, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(33, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 
     private void assertRiskCustomerLookupRequiresLaterPage() {

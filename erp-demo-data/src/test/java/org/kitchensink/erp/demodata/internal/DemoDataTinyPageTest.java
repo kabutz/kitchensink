@@ -145,11 +145,15 @@ class DemoDataTinyPageTest {
             assertTrue(doneHtml.contains("href=\"" + scenario.path() + "\""), scenario.path());
             assertTrue(done.contains(scenario.expected()), scenario.expected());
         }
+        var overBudget = run.scenarios().stream()
+                .filter(scenario -> scenario.title().equals("A project running over budget")).findFirst().orElseThrow();
+        assertTrue(doneHtml.contains("href=\"" + overBudget.path() + "\""), overBudget.path());
+        assertTrue(done.contains(overBudget.expected()), overBudget.expected());
         String frequentReturner = run.scenarios().stream()
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("31 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("32 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertFalse(done.contains("A large customer who has stopped paying"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")

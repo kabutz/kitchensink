@@ -203,6 +203,22 @@ one installed asset from shipment evidence, with a two-year warranty and stable
 exclusion codes. The part reconciles customer receipts to the Cash ledger and adds
 no service tickets or new producer APIs.
 
+`ProjectHistoryPart` runs at order 500 after the master projects, fictional
+employees and serial history exist. Per company it adds one dated `ACTIVE`
+customer-linked project with two tasks and an accepted milestone. In each
+calendar month intersecting the history window, it selects one deterministic
+weekday, records four Workforce hours against a task, approves the time entry,
+and records one Projects cost snapshot linked to that exact Workforce source and
+the employee's seeded hourly rate. The cost summary is checked through
+`ProjectsService`.
+
+Project budgets vary by company: Manufacturing starts at 2,500.00 EUR, Wholesale
+at 5,000.00 GBP and Retail at 7,500.00 USD. Manufacturing receives one approved
+1,800.00 EUR budget reduction to 700.00 EUR after approved time cost has exceeded
+the reduced budget. The project is linked from the R11 over-budget scenario.
+This content creates no billing preview, invoice, expense reimbursement, payroll
+run or journal. It does not add project producer APIs or write owner tables.
+
 `QuotationHistoryPart` runs at orders 320–322 after B2B/Retail Sales history and before
 Risk content. It creates five stable references per company: a DRAFT quote, a
 SUBMITTED quote, an APPROVED then ACCEPTED quote, an APPROVED then EXPIRED quote,
@@ -239,6 +255,15 @@ and are included in totals.
 | Simulated Treasury settlement accounts / statements | 3 / 5 | 3 / 5 | 3 / 5 |
 | Purchase orders (all statuses) | 18 | 309 | 1,509 |
 | Physical inventory movement rows | 116 | 1,613 | 7,763 |
+| Projects / tasks after seeding | 6 / 12 | 33 / 66 | 103 / 206 |
+| Approved time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
+| Accepted milestones / task links | 3 / 6 | 3 / 6 | 3 / 6 |
+| Approved project budget reductions | 1 | 1 | 1 |
+| Discoverable guided scenarios | 32 | 33 | 33 |
+
+Project time/cost counts above use the profile regression end dates: Tiny
+2025-11-30 (24 intersecting months) and Small/Medium 2026-01-01 (25 months).
+For other dates, the part records one entry and snapshot per intersecting month.
 
 Small/Medium customer payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; Subscription invoices are
@@ -256,6 +281,8 @@ Workflow-posted Subscription invoices.
 customer-receipt reconciliation through Treasury, and source-linked installed assets.
 It also retains #1442's correction to Manufacturing's supplemental stock target
 and inclusion of pending approval purchase orders in purchase-history coverage.
+`loader-engine-v27` adds date-bounded project/workforce history, exact approved-time
+cost snapshots, accepted milestones, varied budgets, and the MFG budget-overrun story.
 Migrations `V25005` and `V25006` add fixed-asset and Subscription manifest/payment counts;
 earlier recipe rows are not upgraded or reseeded in place. Use a fresh database
 for the current recipe.

@@ -85,7 +85,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(32, demo.progress(ADMIN).partsCompleted());
+            assertEquals(33, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -98,10 +98,10 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(run.subscriptions(), count(jdbc, "subscription_contract"));
             assertEquals(run.subscriptionInvoices(), count(jdbc, "workflow_subscription_billing"));
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), count(jdbc, "receivables_payment"));
-            assertEquals(profile().testOnly() ? 31 : 32, run.scenarios().size());
+            assertEquals(profile().testOnly() ? 32 : 33, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(profile().testOnly() ? 31 : 32, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 32 : 33, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                     context.getBean(AccountingService.class));
@@ -121,6 +121,9 @@ abstract class AbstractSeedSafetyTest {
             assertSalesHistory(run, platform, context.getBean(SalesService.class),
                     context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
                     context.getBean(CrmService.class), jdbc);
+            ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
+                    context.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
         }
     }
 
@@ -148,15 +151,18 @@ abstract class AbstractSeedSafetyTest {
                     initial.getBean(AssetService.class), accounting);
             assertSalesHistory(run, platform, initial.getBean(SalesService.class),
                     initial.getBean(ReceivablesService.class), accounting, initial.getBean(CrmService.class), jdbc);
+            ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    initial.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
+                    initial.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(profile().testOnly() ? 31 : 32, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 32 : 33, count(jdbc, "demo_seed_scenario"));
 
             assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, conflicting(), DATE));
             assertThrows(IllegalArgumentException.class,
                     () -> demo.seed(ADMIN, profile(), DATE.plusDays(1)));
             assertEquals(run, demo.current(ADMIN).orElseThrow());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(32, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 32 : 33, count(jdbc, "demo_seed_scenario"));
         }
 
         try (var restarted = application(database).run()) {
@@ -172,8 +178,11 @@ abstract class AbstractSeedSafetyTest {
             assertSalesHistory(run, restarted.getBean(PlatformService.class), restarted.getBean(SalesService.class),
                     restarted.getBean(ReceivablesService.class), restarted.getBean(AccountingService.class),
                     restarted.getBean(CrmService.class), jdbc);
+            ProjectHistoryAssertions.assertHistory(ADMIN, run, restarted.getBean(PlatformService.class),
+                    restarted.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
+                    restarted.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(32, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 32 : 33, count(jdbc, "demo_seed_scenario"));
         }
     }
 
@@ -214,12 +223,15 @@ abstract class AbstractSeedSafetyTest {
                 assertSalesHistory(run, platform, context.getBean(SalesService.class),
                         context.getBean(ReceivablesService.class), context.getBean(AccountingService.class),
                         context.getBean(CrmService.class), jdbc);
+                ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
+                        context.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
+                        context.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
                 assertEquals(skus(), count(jdbc, "catalog_sku"));
                 assertEquals(accounts(), count(jdbc, "crm_account"));
                 assertEquals(run.movements(), count(jdbc, "inventory_movement"));
                 assertEquals(21, count(jdbc, "quotation_quote"));
                 assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
-                assertEquals(profile().testOnly() ? 31 : 32, count(jdbc, "demo_seed_scenario"));
+                assertEquals(profile().testOnly() ? 32 : 33, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));
             }
         }

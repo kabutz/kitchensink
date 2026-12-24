@@ -24,7 +24,7 @@ and also includes four overdue Wholesale customer invoices. The service rejects 
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 32 scenarios, rejection without the
-property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
+property and project history), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
 Slow: `DemoDataServiceTest`, `DemoDataSeedSafetyTest` (same checks at Small, via `AbstractSeedSafetyTest`),
@@ -74,9 +74,16 @@ The first usable spec 25 slice includes:
 | Historical quotation lifecycle fixtures (five per entity) | 15 | 15 |
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
-| Customer projects / planned tasks | 30 / 60 | 100 / 200 |
+| Customer projects / tasks after seeding | 33 / 66 | 103 / 206 |
+| Approved project time entries / cost snapshots | 75 / 75 | 75 / 75 |
+| Accepted milestones / linked tasks | 3 / 6 | 3 / 6 |
+| Approved project budget reductions | 1 | 1 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 32 | 32 |
+| Discoverable guided scenarios | 33 | 33 |
+
+These project-history counts are from the fixed acceptance-test dates: Small and
+Medium use 2026-01-01, which intersects 25 history months. At other end dates,
+the part records one time entry and cost snapshot per intersecting month.
 
 | Profile | Entity | Sales orders | Posted customer invoices | Allocated customer payments |
 | --- | --- | ---: | ---: | ---: |
@@ -107,6 +114,14 @@ keeping the same curated transaction/scenario set. Each entity has one non-posti
 two-sink draft and one one-sink quote submitted for administrator review. Submission
 records quotation lifecycle history only; neither quote creates an order, reservation,
 or journal.
+TINY finishes with 6 projects / 12 tasks, 72 approved time entries / 72 cost
+snapshots, three accepted milestones, six milestone-task links and one approved
+Manufacturing budget reduction; its 32 guided scenarios include the over-budget
+project. At the Tiny regression end date (2025-11-30), its history intersects 24
+calendar months. At the Small/Medium regression end date (2026-01-01), each has
+75 monthly entries / snapshots across 25 months and 33 scenarios. For other end
+dates, counts change with the number of intersecting months.
+
 Each entity also has two separate one-sink master-data Sales orders with current Pricing
 and tax snapshots. `DEMO-SO-001` remains a `DRAFT`; `DEMO-SO-CREDIT-001` is submitted
 against the customer's `UNASSESSED` CRM credit state and becomes `ON_HOLD` with
@@ -132,17 +147,21 @@ invoices remain unposted and create no payable journals or payments; submitted
 purchase orders create no receipts or stock reservations. Purchase-history orders
 retain the profile target count, while the six-week outstanding-value target includes
 these submitted approval orders.
-Small seeds 10 and Medium 33 `ACTIVE` customer-linked projects per
-entity (30 / 100 total), each with two `PLANNED` tasks (60 / 200
-total). Project start dates use a deterministic offset of zero to 29 days after the
-end date; each has a 1,500.00
-functional-currency budget ceiling. Task hours are plans, not attendance; no work,
-approved costs, billing preview, invoice, or journal is recorded.
+`MasterDataPart`'s planned projects remain separate from the new dated history.
+`ProjectHistoryPart` adds one `ACTIVE` customer-linked project per entity, with
+two 48-hour tasks, one accepted milestone and one approved Workforce time entry
+on a working day in each intersecting month. Each four-hour entry is approved and
+snapshotted in Projects at the employee's seeded hourly rate. The projects have
+varied budgets: Manufacturing starts at 2,500.00 EUR, Wholesale at 5,000.00 GBP
+and Retail at 7,500.00 USD. Manufacturing receives an approved 1,800.00 EUR
+reduction to 700.00 EUR after its approved time cost exceeds the new budget. The
+R11 overrun story links to that project. These records create no
+project billing preview, invoice, expense reimbursement, payroll run or journal.
 Small seeds 10 and Medium 33 or 34 fictional employees per entity
 (30 / 100 total), assigned to one entity-owned operations team. Their display
 labels and illustrative hourly rates contain no real personal, banking, or tax
-details. The directory is available at `/workforce`; no time entries, expenses,
-payroll run, or journal is created.
+details. The directory is available at `/workforce`; no expense reimbursements or
+payroll runs are created.
 The B2B history uses 15% of each profile's order target for Manufacturing and 40%
 for Wholesale. Manufacturing plans two months of stock cover; Wholesale plans three.
 Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
@@ -266,6 +285,9 @@ and use a separate fresh database to load the updated recipe.
 `loader-engine-v26` adds bounded serial-tracked Manufacturing and Wholesale sales with
 reconciled customer receipts and shipment-backed installed assets. Earlier completed
 recipes remain immutable; use a fresh database for the current recipe.
+`loader-engine-v27` adds date-bounded project/workforce history, approved-time cost
+snapshots, accepted milestones and the Manufacturing budget-overrun story. Earlier
+completed recipes remain immutable; use a fresh database for the current recipe.
 
 ## Fiscal periods and opening balances
 
@@ -289,11 +311,11 @@ per-receipt opening operation; no receivable, payable or bank balance is fabrica
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, an open count and an
-unstocked reorder shortage. Thirty-two named scenarios link real
-records, including both quotation states, a Sales draft, a credit-held Sales order,
-a planned customer project, and the fictional employee directory. Their initial-state
-text does not claim that later operator changes are reflected. Follow the scenario's
-entity context before opening the link.
+unstocked reorder shortage. Tiny has 32 named scenarios; Small and Medium have 33.
+They link real records, including quotation states, a Sales draft, a credit-held
+Sales order, a planned customer project, the employee directory, and the approved
+project-overrun story. Their initial-state text does not claim that later operator
+changes are reflected. Follow the scenario's entity context before opening the link.
 
 At the end of the master-data part, per entity opening layer value is 673.00.
 Four valve cartridges at 13 = 52.00 are in transit; 621.00 remains on hand.
@@ -339,8 +361,9 @@ migrations or enable out-of-order migrations to conceal upgrade-ordering problem
 `DemoDataServiceTest` verifies a real database fresh seed, simultaneous retry
 under a one-second database lock timeout, exact counts/quantities/valuation, draft
 and submitted quotation lifecycle, Sales draft and credit-hold states without
-reservation, planned project/task records without cost or billing previews,
-fictional employee records without payroll, storefront publication, B2B Sales and
+reservation, approved project time/cost snapshots and the reduced-budget overrun
+without billing or ledger effects, fictional employees without payroll, storefront
+publication, B2B Sales and
 Receivables counts/statuses, five AR-aging buckets, invoice/payment records and
 monthly revenue coverage, permission failures, changed parameters, rendered GET/POST
 routes and the size and end-date form. `DemoDataMediumProfileTest` checks the Medium size's configured scale.
