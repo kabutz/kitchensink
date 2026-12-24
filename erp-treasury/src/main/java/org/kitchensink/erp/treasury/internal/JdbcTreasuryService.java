@@ -46,6 +46,7 @@ import org.kitchensink.erp.payables.api.PaymentProposalReservationStatus;
 import org.kitchensink.erp.payables.api.PaymentProposalStatus;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.receivables.api.ReceivableAllocatedPaymentRefund;
 import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablePayment;
@@ -426,6 +427,26 @@ public final class JdbcTreasuryService implements TreasuryService {
                                     : "Reference text contains"));
                 }
             }
+            for (ReceivableAllocatedPaymentRefund refund : receivables.searchAllocatedPaymentRefunds(
+                    actor, entityId, from, to, line.reference(), line.currency(), MAX_SIZE)) {
+                if (!refundJournalsCurrent(actor, entityId, refund)) {
+                    continue;
+                }
+                BigDecimal open = unmatchedTargetAmount(entityId, MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), refund.amount());
+                if (open.signum() <= 0) {
+                    continue;
+                }
+                boolean exact = open.compareTo(remaining) == 0;
+                boolean refHit = refContains(ref, refund.reference());
+                if (exact || refHit) {
+                    suggestions.add(new MatchSuggestion(MatchTargetType.RECEIVABLE_REFUND, refund.id(),
+                            refund.reference(), refund.currency(), open, refund.refundDate(),
+                            exact && refHit ? "Exact amount and reference"
+                                    : exact ? "Exact amount within ±3 days"
+                                    : "Reference text contains"));
+                }
+            }
             for (BankCharge charge : openCharges(entityId, line.bankAccountId())) {
                 BigDecimal open = money(charge.amount().subtract(charge.matchedAmount()));
                 if (open.signum() <= 0 || !charge.currency().equals(line.currency())) {
@@ -462,6 +483,18 @@ public final class JdbcTreasuryService implements TreasuryService {
     }
 
     @Override
+    @Transactional(readOnly = true)
+    public List<Long> activeMatchGroupIdsForStatementLine(Actor actor, long entityId, long statementLineId) {
+        authorizeRead(actor, entityId);
+        loadLine(entityId, statementLineId);
+        return List.copyOf(jdbc.query("SELECT DISTINCT g.id FROM treasury_match_group g "
+                        + "JOIN treasury_match_link l ON l.entity_id = g.entity_id "
+                        + "AND l.match_group_id = g.id WHERE g.entity_id = ? AND l.statement_line_id = ? "
+                        + "AND g.status = 'ACTIVE' ORDER BY g.id",
+                (rs, row) -> rs.getLong(1), entityId, statementLineId));
+    }
+
+    @Override
     @Transactional
     public void matchLines(Actor actor, long entityId, long statementLineId, List<MatchTarget> targets) {
         authorizeWrite(actor, entityId);
@@ -487,7 +520,14 @@ public final class JdbcTreasuryService implements TreasuryService {
                 throw new IllegalArgumentException("Duplicate match target " + key + ".");
             }
             validateTargetSign(line, target.type());
-            BigDecimal open = openTargetAmount(actor, entityId, target.type(), target.id());
+            BigDecimal open;
+            if (target.type() == MatchTargetType.RECEIVABLE_REFUND) {
+                ReceivableAllocatedPaymentRefund refund = lockRefundJournals(actor, entityId, target.id());
+                requireSameCurrency(line, refund.currency());
+                open = unmatchedTargetAmount(entityId, target.type(), target.id(), refund.amount());
+            } else {
+                open = openTargetAmount(actor, entityId, target.type(), target.id());
+            }
             if (amount.compareTo(open) > 0) {
                 throw new IllegalArgumentException(
                         "Match amount " + amount + " exceeds open target " + open + ".");
@@ -531,7 +571,10 @@ public final class JdbcTreasuryService implements TreasuryService {
             throw new IllegalArgumentException("Match target is required.");
         }
         BigDecimal targetAmount = positiveMoney(target.amount(), "match amount");
-        BigDecimal open = openTargetAmount(actor, entityId, target.type(), target.id());
+        ReceivableAllocatedPaymentRefund refund = target.type() == MatchTargetType.RECEIVABLE_REFUND
+                ? lockRefundJournals(actor, entityId, target.id()) : null;
+        BigDecimal open = refund == null ? openTargetAmount(actor, entityId, target.type(), target.id())
+                : unmatchedTargetAmount(entityId, target.type(), target.id(), refund.amount());
         if (targetAmount.compareTo(open) != 0) {
             throw new IllegalArgumentException(
                     "Many-to-one match requires the full open target amount " + open + ".");
@@ -545,6 +588,9 @@ public final class JdbcTreasuryService implements TreasuryService {
             }
             StatementLine line = loadLineForUpdate(entityId, lineId);
             validateTargetSign(line, target.type());
+            if (refund != null) {
+                requireSameCurrency(line, refund.currency());
+            }
             BigDecimal rem = unmatchedRemainder(line);
             if (rem.signum() <= 0) {
                 throw new IllegalArgumentException("Statement line " + lineId + " has no unmatched amount.");
@@ -897,6 +943,19 @@ public final class JdbcTreasuryService implements TreasuryService {
                 unmatchedBook.add(new MatchSuggestion(MatchTargetType.RECEIVABLE_PAYMENT, payment.id(),
                         payment.reference(), payment.currency(), open, payment.paymentDate(),
                         "Unmatched AR payment"));
+            }
+        }
+        for (ReceivableAllocatedPaymentRefund refund : receivables.searchAllocatedPaymentRefunds(
+                actor, entityId, LocalDate.of(1, 1, 1), date, null, bank.currency(), MAX_SIZE)) {
+            if (!refundJournalsCurrent(actor, entityId, refund)) {
+                continue;
+            }
+            BigDecimal open = unmatchedTargetAmount(entityId, MatchTargetType.RECEIVABLE_REFUND,
+                    refund.id(), refund.amount());
+            if (open.signum() > 0) {
+                unmatchedBook.add(new MatchSuggestion(MatchTargetType.RECEIVABLE_REFUND, refund.id(),
+                        refund.reference(), refund.currency(), open, refund.refundDate(),
+                        "Unmatched customer refund"));
             }
         }
         for (PayablePayment payment : payables.searchPayments(actor, entityId, "", null, 0, 100)
@@ -1905,6 +1964,11 @@ public final class JdbcTreasuryService implements TreasuryService {
                 ReceivablePayment payment = receivables.payment(actor, entityId, targetId);
                 yield unmatchedTargetAmount(entityId, type, targetId, payment.amount());
             }
+            case RECEIVABLE_REFUND -> {
+                ReceivableAllocatedPaymentRefund refund = receivables.allocatedPaymentRefund(
+                        actor, entityId, targetId);
+                yield unmatchedTargetAmount(entityId, type, targetId, refund.amount());
+            }
             case PAYABLE_PAYMENT -> {
                 PayablePayment payment = payables.payment(actor, entityId, targetId);
                 yield unmatchedTargetAmount(entityId, type, targetId, payment.amount());
@@ -1922,6 +1986,54 @@ public final class JdbcTreasuryService implements TreasuryService {
                 yield unmatchedTargetAmount(entityId, type, targetId, transfer.toAmount());
             }
         };
+    }
+
+    private ReceivableAllocatedPaymentRefund lockRefundJournals(Actor actor, long entityId, long refundId) {
+        ReceivableAllocatedPaymentRefund refund = receivables.allocatedPaymentRefund(actor, entityId, refundId);
+        if (refund.entityId() != entityId) {
+            throw new IllegalArgumentException("Allocated payment refund not found in this entity.");
+        }
+        List<Long> journalIds = new ArrayList<>(List.of(refund.creditJournalId(), refund.refundJournalId()));
+        if (journalIds.getFirst() < 1 || journalIds.getLast() < 1
+                || journalIds.getFirst().equals(journalIds.getLast())) {
+            throw new IllegalArgumentException("Allocated payment refund has invalid linked journal evidence.");
+        }
+        journalIds.sort(Long::compareTo);
+        for (long journalId : journalIds) {
+            accounting.lockPostedSourceJournal(actor, entityId, journalId);
+        }
+        return refund;
+    }
+
+    private boolean refundJournalsCurrent(Actor actor, long entityId, ReceivableAllocatedPaymentRefund refund) {
+        if (refund.entityId() != entityId || refund.creditJournalId() < 1 || refund.refundJournalId() < 1
+                || refund.creditJournalId() == refund.refundJournalId()) {
+            return false;
+        }
+        List<Long> sourceIds = List.of(refund.creditJournalId(), refund.refundJournalId());
+        List<JournalEntry> journals = accounting.journalsWithReversals(actor, entityId, sourceIds);
+        Map<Long, JournalEntry> byId = new HashMap<>();
+        for (JournalEntry journal : journals) {
+            byId.put(journal.id(), journal);
+        }
+        for (long sourceId : sourceIds) {
+            JournalEntry source = byId.get(sourceId);
+            if (source == null || source.status() != JournalStatus.POSTED
+                    || source.reversalOfId() != null || source.reversedById() != null) {
+                return false;
+            }
+            if (journals.stream().anyMatch(journal -> !sourceIds.contains(journal.id())
+                    && Objects.equals(journal.reversalOfId(), sourceId))) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private void requireSameCurrency(StatementLine line, String currency) {
+        if (!line.currency().equals(currency)) {
+            throw new IllegalArgumentException("Allocated refund currency must match the statement line currency.");
+        }
     }
 
     private BigDecimal unmatchedTargetAmount(long entityId, MatchTargetType type, long targetId,
