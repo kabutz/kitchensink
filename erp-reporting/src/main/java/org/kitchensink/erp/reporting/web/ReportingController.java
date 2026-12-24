@@ -17,6 +17,7 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.platform.api.StandalonePrintView;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
+import org.kitchensink.erp.reporting.api.CashConversionCycleReport;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
@@ -33,6 +34,7 @@ import org.kitchensink.erp.reporting.api.ServiceSlaExposureReport;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationDetailPage;
 import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
+import org.kitchensink.erp.reporting.internal.CashConversionCycleCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
 import org.kitchensink.erp.reporting.internal.ManufacturingYieldCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
@@ -753,6 +755,53 @@ public class ReportingController {
         }
     }
 
+    /** Shows DSO, DIO, and DPO with their source balances and inclusive period flows. */
+    @GetMapping("/reporting/cash-conversion-cycle")
+    public String cashConversionCycle(@RequestParam(required = false) LocalDate startsOn,
+            @RequestParam(required = false) LocalDate endsOn, HttpSession session, Model model) {
+        try {
+            model.addAttribute("cashConversionReport", queryCashConversionCycle(session, startsOn, endsOn));
+            return "reporting/cash-conversion-cycle";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Exports the same cash-conversion inputs and results shown by the report. */
+    @GetMapping("/reporting/cash-conversion-cycle.csv")
+    public ResponseEntity<String> exportCashConversionCycle(@RequestParam(required = false) LocalDate startsOn,
+            @RequestParam(required = false) LocalDate endsOn, HttpSession session) {
+        try {
+            CashConversionCycleReport report = queryCashConversionCycle(session, startsOn, endsOn);
+            return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("cash-conversion-cycle.csv").build().toString())
+                    .body(CashConversionCycleCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same cash-conversion snapshot. */
+    @StandalonePrintView
+    @GetMapping("/reporting/cash-conversion-cycle/print")
+    public String printCashConversionCycle(@RequestParam(required = false) LocalDate startsOn,
+            @RequestParam(required = false) LocalDate endsOn, HttpSession session, Model model) {
+        try {
+            model.addAttribute("cashConversionReport", queryCashConversionCycle(session, startsOn, endsOn));
+            return "reporting/cash-conversion-cycle-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     private FinancialDashboard query(HttpSession session, LocalDate startsOn, LocalDate endsOn, LocalDate asOf) {
         Actor actor = actor(session);
         long entityId = entityId(session);
@@ -778,6 +827,24 @@ public class ReportingController {
         LocalDate reportAsOf = asOf == null
                 ? LocalDate.now(ZoneId.of(platform.entityTimeZone(actor, entityId))) : asOf;
         return reporting.overdueBalances(actor, entityId, reportAsOf);
+    }
+
+    /** Resolves the selected entity's local year-to-date defaults and delegates the same query for every format.
+     * @param session administrator session with selected entity
+     * @param startsOn optional inclusive start date
+     * @param endsOn optional inclusive end date
+     * @return the authorized report result
+     */
+    private CashConversionCycleReport queryCashConversionCycle(HttpSession session,
+            LocalDate startsOn, LocalDate endsOn) {
+        Actor actor = actor(session);
+        requireCashConversionAdministrator(actor);
+        long entityId = entityId(session);
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        LocalDate localToday = LocalDate.now(reportingClock.withZone(zone));
+        LocalDate reportEndsOn = endsOn == null ? localToday : endsOn;
+        LocalDate reportStartsOn = startsOn == null ? reportEndsOn.withDayOfYear(1) : startsOn;
+        return reporting.cashConversionCycle(actor, entityId, reportStartsOn, reportEndsOn);
     }
 
     private RecurringRevenueReport queryRecurringRevenue(HttpSession session, LocalDate mrrAsOfDate,
@@ -854,6 +921,12 @@ public class ReportingController {
     private static void requireRecurringRevenueAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Only administrators may view recurring-revenue reports.");
+        }
+    }
+
+    private static void requireCashConversionAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view cash-conversion reports.");
         }
     }
 

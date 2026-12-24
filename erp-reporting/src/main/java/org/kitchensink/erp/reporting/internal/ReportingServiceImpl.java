@@ -23,8 +23,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import org.kitchensink.erp.accounting.api.AccountMapping;
+import org.kitchensink.erp.accounting.api.AccountRole;
+import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.FinancialStatement;
 import org.kitchensink.erp.accounting.api.JournalStatus;
+import org.kitchensink.erp.accounting.api.StatementRow;
+import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.foundation.api.Page;
 import org.kitchensink.erp.foundation.api.PageRequest;
@@ -50,6 +56,10 @@ import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginRow;
 import org.kitchensink.erp.reporting.api.ProcurementSpendCurrencyTotal;
 import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
+import org.kitchensink.erp.reporting.api.CashConversionCycleReport;
+import org.kitchensink.erp.reporting.api.CashConversionCycleValue;
+import org.kitchensink.erp.reporting.api.CashConversionMetric;
+import org.kitchensink.erp.reporting.api.CashConversionStatus;
 import org.kitchensink.erp.reporting.api.RecurringRevenueBilling;
 import org.kitchensink.erp.reporting.api.RecurringRevenueMrr;
 import org.kitchensink.erp.reporting.api.RecurringRevenueReport;
@@ -98,6 +108,7 @@ import org.kitchensink.erp.quotations.api.QuotationPage;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocument;
+import org.kitchensink.erp.receivables.api.ReceivableGrossCreditSalesAggregate;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentPage;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentType;
@@ -149,11 +160,18 @@ public class ReportingServiceImpl implements ReportingService {
     private static final String RECURRING_REVENUE_LIMITATION_NOTE = "MRR and ARR are contracted run-rate estimates, "
             + "not recognized revenue or invoice forecasts. Posted billings are document-date Receivables subledger "
             + "totals, not a ledger reconciliation; payments, usage estimates, proration, and FX conversion are excluded.";
+    private static final String CASH_CONVERSION_LIMITATION_NOTE = "Uses current account mappings without mapping history "
+            + "and one entity's functional currency without FX conversion. DIO uses the mapped Accounting inventory "
+            + "ledger balance and COGS, excludes WIP, and is not gated on physical-stock reconciliation. DSO and DPO "
+            + "use gross dated posted documents; payments and receipt accruals are excluded.";
     private static final int MAX_DETAIL_PAGE = 1000;
     private static final int MAX_DETAIL_SIZE = 100;
     private static final int PROCUREMENT_SPEND_SOURCE_PAGE_SIZE = 100;
     private static final long MAX_PROCUREMENT_SPEND_SOURCE_GROUPS = (long) (MAX_DETAIL_PAGE + 1)
             * PROCUREMENT_SPEND_SOURCE_PAGE_SIZE;
+    private static final int CASH_CONVERSION_SOURCE_PAGE_SIZE = 100;
+    private static final long MAX_CASH_CONVERSION_SOURCE_GROUPS = (long) (MAX_DETAIL_PAGE + 1)
+            * CASH_CONVERSION_SOURCE_PAGE_SIZE;
     private static final int QUOTE_SOURCE_PAGE_SIZE = 100;
     private static final long MAX_QUOTE_COHORT_SIZE = (long) (MAX_DETAIL_PAGE + 1) * QUOTE_SOURCE_PAGE_SIZE;
     private static final int SALES_REPORT_SOURCE_PAGE_SIZE = 100;
@@ -188,6 +206,12 @@ public class ReportingServiceImpl implements ReportingService {
                                      BigDecimal approvedLeaveHours, BigDecimal availableHours,
                                      BigDecimal approvedWorkedHours, BigDecimal utilizationPercent,
                                      BigDecimal overPlanHours, WorkforceUtilizationStatus status) {}
+
+    /** Two mapped ledger cutoffs and any reason either side is incomplete. */
+    private record CashConversionBalance(BigDecimal openingBalance, BigDecimal closingBalance,
+                                         String unavailableReason) {}
+    /** A period flow value or an explicit source-unavailability reason. */
+    private record CashConversionSourceAmount(BigDecimal amount, String unavailableReason) {}
 
     private record ManufacturingYieldGroup(long skuId, String skuCode, String unitCode) {}
 
@@ -264,6 +288,347 @@ public class ReportingServiceImpl implements ReportingService {
         var profitAndLoss = accounting.profitAndLoss(actor, entityId, startsOn, endsOn);
         var balanceSheet = accounting.balanceSheet(actor, entityId, asOf);
         return new FinancialDashboard(entity, startsOn, endsOn, asOf, profitAndLoss, balanceSheet);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public CashConversionCycleReport cashConversionCycle(Actor actor, long entityId,
+                                                          LocalDate startsOn, LocalDate endsOn) {
+        requireCashConversionAdministrator(actor);
+        validateCashConversionDates(entityId, startsOn, endsOn);
+        var entity = platform.legalEntity(actor, entityId);
+        LocalDate openingDate = startsOn.minusDays(1);
+        long periodDays = ChronoUnit.DAYS.between(startsOn, endsOn) + 1;
+
+        List<AccountMapping> mappings = accounting.accountMappings(actor, entityId);
+        List<TrialBalanceRow> openingBalances = accounting.trialBalance(actor, entityId, openingDate);
+        List<TrialBalanceRow> closingBalances = accounting.trialBalance(actor, entityId, endsOn);
+        FinancialStatement profitAndLoss = accounting.profitAndLoss(actor, entityId, startsOn, endsOn);
+
+        AccountMapping receivablesMapping = currentMapping(mappings, entityId,
+                AccountRole.ACCOUNTS_RECEIVABLE, AccountType.ASSET);
+        AccountMapping inventoryMapping = currentMapping(mappings, entityId,
+                AccountRole.INVENTORY, AccountType.ASSET);
+        AccountMapping payablesMapping = currentMapping(mappings, entityId,
+                AccountRole.ACCOUNTS_PAYABLE, AccountType.LIABILITY);
+        AccountMapping cogsMapping = currentMapping(mappings, entityId,
+                AccountRole.COGS, AccountType.EXPENSE);
+
+        CashConversionBalance receivablesBalances = mappedBalances(openingBalances, closingBalances,
+                receivablesMapping, AccountRole.ACCOUNTS_RECEIVABLE);
+        CashConversionBalance inventoryBalances = mappedBalances(openingBalances, closingBalances,
+                inventoryMapping, AccountRole.INVENTORY);
+        CashConversionBalance payablesBalances = mappedBalances(openingBalances, closingBalances,
+                payablesMapping, AccountRole.ACCOUNTS_PAYABLE);
+        CashConversionSourceAmount salesFlow = receivablesGrossCreditSales(
+                receivables.aggregatePostedGrossCreditSales(actor, entityId, startsOn, endsOn),
+                entityId, entity.currency(), startsOn, endsOn);
+        CashConversionSourceAmount cogsFlow = costOfGoodsSold(profitAndLoss, cogsMapping,
+                entityId, entity.currency(), startsOn, endsOn);
+        CashConversionSourceAmount purchasesFlow = postedGrossCreditPurchases(actor, entityId,
+                entity.currency(), startsOn, endsOn);
+
+        CashConversionMetric dso = cashConversionMetric(receivablesBalances, salesFlow, periodDays,
+                "Gross credit-sales flow is zero; DSO is unavailable.");
+        CashConversionMetric dio = cashConversionMetric(inventoryBalances, cogsFlow, periodDays,
+                "Mapped COGS flow is zero; DIO is unavailable.");
+        CashConversionMetric dpo = cashConversionMetric(payablesBalances, purchasesFlow, periodDays,
+                "Gross credit-purchase flow is zero; DPO is unavailable.");
+        CashConversionCycleValue cycle = cashConversionCycleValue(dso, dio, dpo);
+        return new CashConversionCycleReport(entity, startsOn, endsOn, periodDays,
+                dso, dio, dpo, cycle, CASH_CONVERSION_LIMITATION_NOTE);
+    }
+
+    /** Sums every complete bounded Payables page in the entity's functional currency.
+     * @param actor authorized administrator
+     * @param entityId selected legal entity
+     * @param currency selected functional currency
+     * @param startsOn inclusive first document date
+     * @param endsOn inclusive final document date
+     * @return invoice gross less credit gross, or an unavailable reason
+     */
+    private CashConversionSourceAmount postedGrossCreditPurchases(Actor actor, long entityId, String currency,
+            LocalDate startsOn, LocalDate endsOn) {
+        BigDecimal grossPurchases = BigDecimal.ZERO;
+        long expectedTotal = -1;
+        for (int pageNumber = 0; pageNumber <= MAX_DETAIL_PAGE; pageNumber++) {
+            PayablesPage<PurchaseOrderSpendAggregate> page = payables.searchPostedPurchaseOrderSpend(
+                    actor, entityId, startsOn, endsOn, pageNumber, CASH_CONVERSION_SOURCE_PAGE_SIZE);
+            if (page == null || page.total() < 0 || page.total() > MAX_CASH_CONVERSION_SOURCE_GROUPS
+                    || page.entries() == null || page.entries().size() > CASH_CONVERSION_SOURCE_PAGE_SIZE
+                    || expectedTotal >= 0 && page.total() != expectedTotal) {
+                return unavailableCashConversionAmount("Payables returned a missing, out-of-scope, or oversized "
+                        + "gross purchase page.");
+            }
+            if (expectedTotal < 0) {
+                expectedTotal = page.total();
+            }
+            long offset = (long) pageNumber * CASH_CONVERSION_SOURCE_PAGE_SIZE;
+            int expectedEntries = (int) Math.min(CASH_CONVERSION_SOURCE_PAGE_SIZE,
+                    Math.max(0, expectedTotal - offset));
+            if (page.entries().size() != expectedEntries
+                    || page.hasNext() != (offset + expectedEntries < expectedTotal)) {
+                return unavailableCashConversionAmount("Payables returned an incomplete gross purchase page.");
+            }
+            for (PurchaseOrderSpendAggregate group : page.entries()) {
+                boolean invalidPurchaseOrderLink = group != null
+                        && group.spendType() == PurchaseOrderSpendAggregate.SpendType.PURCHASE_ORDER
+                        && (group.purchaseOrderId() == null || group.purchaseOrderId() < 1);
+                boolean invalidNonPurchaseOrderLink = group != null
+                        && group.spendType() == PurchaseOrderSpendAggregate.SpendType.NON_PO_EXPENSE
+                        && (group.purchaseOrderId() != null || group.purchaseOrderReference() != null);
+                boolean unsupportedSpendType = group != null
+                        && group.spendType() != PurchaseOrderSpendAggregate.SpendType.PURCHASE_ORDER
+                        && group.spendType() != PurchaseOrderSpendAggregate.SpendType.NON_PO_EXPENSE;
+                if (group == null || group.entityId() != entityId || !currency.equals(group.currency())
+                        || group.spendType() == null || unsupportedSpendType
+                        || invalidPurchaseOrderLink || invalidNonPurchaseOrderLink
+                        || group.postedInvoiceCount() < 0 || group.postedCreditCount() < 0
+                        || group.postedInvoiceGrossAmount() == null || group.postedInvoiceGrossAmount().signum() < 0
+                        || group.postedCreditGrossAmount() == null || group.postedCreditGrossAmount().signum() < 0) {
+                    return unavailableCashConversionAmount("Payables returned missing, malformed, foreign-entity, or "
+                            + "non-functional-currency gross purchase evidence.");
+                }
+                grossPurchases = grossPurchases.add(group.postedInvoiceGrossAmount())
+                        .subtract(group.postedCreditGrossAmount());
+            }
+            if (!page.hasNext()) {
+                return new CashConversionSourceAmount(grossPurchases, null);
+            }
+        }
+        return unavailableCashConversionAmount("Payables gross purchase evidence exceeds the bounded report limit.");
+    }
+
+    /** Validates and nets the dated gross Receivables aggregate.
+     * @param source owner-provided aggregate, which excludes asset disposals
+     * @param entityId selected legal entity
+     * @param currency selected functional currency
+     * @param startsOn inclusive first document date
+     * @param endsOn inclusive final document date
+     * @return invoice gross less credit-note gross, or an unavailable reason
+     */
+    private static CashConversionSourceAmount receivablesGrossCreditSales(
+            ReceivableGrossCreditSalesAggregate source, long entityId, String currency,
+            LocalDate startsOn, LocalDate endsOn) {
+        if (source == null || source.entityId() != entityId || !startsOn.equals(source.fromDate())
+                || !endsOn.equals(source.toDate()) || !currency.equals(source.currency())
+                || source.postedInvoiceCount() < 0 || source.postedCreditNoteCount() < 0
+                || source.postedInvoiceGrossAmount() == null || source.postedInvoiceGrossAmount().signum() < 0
+                || source.postedCreditNoteGrossAmount() == null || source.postedCreditNoteGrossAmount().signum() < 0) {
+            return unavailableCashConversionAmount("Receivables returned missing, malformed, out-of-scope, or "
+                    + "non-functional-currency gross credit-sales evidence.");
+        }
+        return new CashConversionSourceAmount(source.grossCreditSalesAmount(), null);
+    }
+
+    /** Extracts mapped period COGS and changes the statement's expense sign to a positive cost flow.
+     * @param source inclusive Accounting P&amp;L statement
+     * @param mapping current COGS mapping
+     * @param entityId selected legal entity
+     * @param currency selected functional currency
+     * @param startsOn inclusive first posting date
+     * @param endsOn inclusive final posting date
+     * @return positive net cost activity, a signed reversal net, or an unavailable reason
+     */
+    private static CashConversionSourceAmount costOfGoodsSold(FinancialStatement source, AccountMapping mapping,
+            long entityId, String currency, LocalDate startsOn, LocalDate endsOn) {
+        if (mapping == null) {
+            return unavailableCashConversionAmount("No current mapped COGS expense account is available.");
+        }
+        if (source == null || source.entityId() != entityId || !currency.equals(source.currency())
+                || !startsOn.equals(source.startsOn()) || !endsOn.equals(source.endsOn()) || source.rows() == null) {
+            return unavailableCashConversionAmount("Accounting returned missing or out-of-scope COGS evidence.");
+        }
+        StatementRow cogs = null;
+        for (StatementRow row : source.rows()) {
+            if (row != null && row.accountId() == mapping.accountId()) {
+                if (cogs != null) {
+                    return unavailableCashConversionAmount("Accounting returned duplicate mapped COGS rows.");
+                }
+                cogs = row;
+            }
+        }
+        if (cogs == null || cogs.amount() == null) {
+            return unavailableCashConversionAmount("Accounting did not return the mapped COGS period flow.");
+        }
+        return new CashConversionSourceAmount(cogs.amount().negate(), null);
+    }
+
+    /** Accepts exactly one current, same-entity mapping with the expected ledger account type.
+     * @param mappings current mapping snapshot
+     * @param entityId selected legal entity
+     * @param role required account role
+     * @param expectedType required account type
+     * @return the valid mapping, or null when it is missing or malformed
+     */
+    private static AccountMapping currentMapping(List<AccountMapping> mappings, long entityId,
+            AccountRole role, AccountType expectedType) {
+        if (mappings == null) {
+            return null;
+        }
+        AccountMapping match = null;
+        for (AccountMapping mapping : mappings) {
+            if (mapping == null) {
+                return null;
+            }
+            if (mapping.role() == role) {
+                if (match != null || mapping.entityId() != entityId || mapping.accountId() < 1
+                        || mapping.accountType() != expectedType) {
+                    return null;
+                }
+                match = mapping;
+            }
+        }
+        return match;
+    }
+
+    /** Resolves both cutoff balances for one current mapped account.
+     * @param openingRows trial balance through the day before the period starts
+     * @param closingRows trial balance through the inclusive period end
+     * @param mapping current account mapping
+     * @param role account role named in unavailable reasons
+     * @return mapped balances and any missing-cutoff explanation
+     */
+    private static CashConversionBalance mappedBalances(List<TrialBalanceRow> openingRows,
+            List<TrialBalanceRow> closingRows, AccountMapping mapping, AccountRole role) {
+        if (mapping == null) {
+            return new CashConversionBalance(null, null,
+                    "No current mapped " + role + " account is available.");
+        }
+        BigDecimal opening = mappedBalance(openingRows, mapping);
+        BigDecimal closing = mappedBalance(closingRows, mapping);
+        List<String> reasons = new ArrayList<>();
+        if (opening == null) {
+            reasons.add("the opening mapped ledger balance is unavailable");
+        }
+        if (closing == null) {
+            reasons.add("the closing mapped ledger balance is unavailable");
+        }
+        return new CashConversionBalance(opening, closing,
+                reasons.isEmpty() ? null : String.join(" and ", reasons) + ".");
+    }
+
+    /** Returns the mapped account's signed normal-side ledger balance when exactly one row is present.
+     * @param rows entity trial balance rows
+     * @param mapping current account mapping
+     * @return asset/expense debit net or liability/equity/revenue credit net, or null if incomplete
+     */
+    private static BigDecimal mappedBalance(List<TrialBalanceRow> rows, AccountMapping mapping) {
+        if (rows == null) {
+            return null;
+        }
+        TrialBalanceRow match = null;
+        for (TrialBalanceRow row : rows) {
+            if (row == null) {
+                return null;
+            }
+            if (row.accountId() == mapping.accountId()) {
+                if (match != null || row.type() != mapping.accountType()
+                        || row.debitBalance() == null || row.creditBalance() == null) {
+                    return null;
+                }
+                match = row;
+            }
+        }
+        if (match == null) {
+            return null;
+        }
+        return switch (match.type()) {
+            case ASSET, EXPENSE -> match.debitBalance().subtract(match.creditBalance());
+            case LIABILITY, EQUITY, REVENUE -> match.creditBalance().subtract(match.debitBalance());
+        };
+    }
+
+    /** Calculates a displayed metric only with complete balances and a nonzero period flow.
+     * @param balances mapped opening and closing balances
+     * @param source period flow or its source failure reason
+     * @param periodDays inclusive calendar day count
+     * @param zeroFlowReason measure-specific explanation for a zero denominator
+     * @return available rounded metric or an unavailable metric with its known inputs
+     */
+    private static CashConversionMetric cashConversionMetric(CashConversionBalance balances,
+            CashConversionSourceAmount source, long periodDays, String zeroFlowReason) {
+        BigDecimal average = balances.openingBalance() == null || balances.closingBalance() == null
+                ? null : balances.openingBalance().add(balances.closingBalance()).divide(BigDecimal.valueOf(2));
+        List<String> reasons = new ArrayList<>();
+        if (balances.unavailableReason() != null) {
+            reasons.add(balances.unavailableReason());
+        }
+        if (source.unavailableReason() != null) {
+            reasons.add(source.unavailableReason());
+        }
+        if (source.amount() == null && source.unavailableReason() == null) {
+            reasons.add("The period flow is unavailable.");
+        } else if (source.amount() != null && source.amount().signum() == 0) {
+            reasons.add(zeroFlowReason);
+        }
+        if (reasons.isEmpty()) {
+            BigDecimal days = average.multiply(BigDecimal.valueOf(periodDays))
+                    .divide(source.amount(), 2, RoundingMode.HALF_UP);
+            return new CashConversionMetric(balances.openingBalance(), balances.closingBalance(), average,
+                    source.amount(), days, CashConversionStatus.AVAILABLE, null);
+        }
+        return new CashConversionMetric(balances.openingBalance(), balances.closingBalance(), average,
+                source.amount(), null, CashConversionStatus.UNAVAILABLE, String.join(" ", reasons));
+    }
+
+    /** Calculates CCC from the displayed component values only when all three measures are available.
+     * @param dso days sales outstanding
+     * @param dio days inventory outstanding
+     * @param dpo days payable outstanding
+     * @return rounded cycle or an unavailable cycle with component reasons
+     */
+    private static CashConversionCycleValue cashConversionCycleValue(CashConversionMetric dso,
+            CashConversionMetric dio, CashConversionMetric dpo) {
+        List<String> unavailable = new ArrayList<>();
+        if (dso.status() == CashConversionStatus.UNAVAILABLE) {
+            unavailable.add("DSO: " + dso.unavailableReason());
+        }
+        if (dio.status() == CashConversionStatus.UNAVAILABLE) {
+            unavailable.add("DIO: " + dio.unavailableReason());
+        }
+        if (dpo.status() == CashConversionStatus.UNAVAILABLE) {
+            unavailable.add("DPO: " + dpo.unavailableReason());
+        }
+        if (!unavailable.isEmpty()) {
+            return new CashConversionCycleValue(CashConversionStatus.UNAVAILABLE, null,
+                    "CCC is unavailable because " + String.join("; ", unavailable));
+        }
+        BigDecimal cycle = dso.daysOutstanding().add(dio.daysOutstanding()).subtract(dpo.daysOutstanding());
+        return new CashConversionCycleValue(CashConversionStatus.AVAILABLE, cycle, null);
+    }
+
+    /** Creates an unavailable flow wrapper.
+     * @param reason nonblank explanation
+     * @return unavailable source amount
+     */
+    private static CashConversionSourceAmount unavailableCashConversionAmount(String reason) {
+        return new CashConversionSourceAmount(null, reason);
+    }
+
+    /** Restricts this report to administrator actors before any source read.
+     * @param actor requesting actor
+     * @throws SecurityException when the actor is not an administrator
+     */
+    private static void requireCashConversionAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view cash-conversion reports.");
+        }
+    }
+
+    /** Validates entity identity and a range with a representable day-before opening cutoff.
+     * @param entityId selected legal entity
+     * @param startsOn inclusive first reporting date
+     * @param endsOn inclusive final reporting date
+     * @throws IllegalArgumentException when the entity or date range is invalid
+     */
+    private static void validateCashConversionDates(long entityId, LocalDate startsOn, LocalDate endsOn) {
+        if (entityId < 1 || startsOn == null || endsOn == null || startsOn.equals(LocalDate.MIN)
+                || startsOn.isAfter(endsOn)) {
+            throw new IllegalArgumentException("Choose a legal entity and an inclusive, valid report date range.");
+        }
     }
 
     private static final int PROJECT_MARGIN_PAGE_SIZE = 100;

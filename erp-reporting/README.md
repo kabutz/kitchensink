@@ -312,3 +312,52 @@ accepted from the request.
 | `REPORT-RECUR-02` | Separate posted invoice net/tax/gross, no-charge counts, posted note adjustments, service-period span, and saved posting cutoff. | `ReportingRecurringRevenueTest.calculatesRunRateAndNetBillingsAcrossBoundedPages`; `ReportingServiceRegistrationTest.composesContractedRunRateAndPostedSubscriptionNetBillings` |
 | `REPORT-RECUR-03` | Preserve complete-empty zero totals and reject missing, inconsistent, incomplete, out-of-scope or over-capacity source evidence. | `ReportingRecurringRevenueTest.reportsTrueZeroForCompleteEmptySources`; `ReportingRecurringRevenueTest.rejectsIncompleteOrOutOfScopeProducerEvidence`; `ReportingRecurringRevenueTest.rejectsFutureMrrDateAndOversizedContractSnapshot` |
 | `REPORT-RECUR-04` | Require an administrator and render the same report metadata and aggregates in HTML, print and formula-safe CSV. | `ReportingRecurringRevenueWebTest.rendersTheAggregateAcrossPageCsvAndPrint`; `ReportingRecurringRevenueWebTest.deniesViewerOnPageCsvAndPrint` |
+
+## Cash conversion cycle
+
+`ReportingService.cashConversionCycle` is an administrator-only, selected-entity
+report composed from Accounting, Receivables, and Payables public APIs in one
+read-only `REPEATABLE_READ` transaction. It reads current `ACCOUNTS_RECEIVABLE`,
+`INVENTORY`, `ACCOUNTS_PAYABLE`, and `COGS` mappings. Opening balances are the
+Accounting trial balance through the day before the inclusive start date;
+closing balances are through the inclusive end date. The selected entity's
+functional currency is used throughout, with no FX conversion or owner-table
+reads.
+
+For `N = inclusive calendar days`:
+
+* `DSO = average mapped gross A/R balance / gross credit sales × N`, where
+  gross credit sales are posted customer invoice gross less posted credit-note
+  gross, each selected by its own document date.
+* `DIO = average mapped Inventory ledger balance / COGS × N`, where COGS is
+  the mapped Accounting expense for the inclusive period, net of posted
+  reversals. WIP and physical-stock reconciliation are excluded.
+* `DPO = average mapped gross A/P balance / gross credit purchases × N`, where
+  gross credit purchases are posted Payables invoice gross less posted credit
+  gross, each selected by its own document date. Both PO and non-PO expense
+  groups are included; receipt accruals and payments are excluded.
+* `CCC = DSO + DIO - DPO`.
+
+Each displayed day measure is rounded to two decimals using `HALF_UP`; CCC is
+the sum of the displayed DSO and DIO values less the displayed DPO value. A missing
+mapping/balance or missing source flow, and any zero denominator, makes that
+component `UNAVAILABLE`. Incomplete or foreign-currency Payables pages are not
+partially summed. CCC is unavailable when any component is unavailable, while
+other complete component results remain visible; negative ratios and CCC are
+shown as calculated. These are current-mapping and gross document/ledger
+measures, not a GL-to-subledger or inventory reconciliation.
+
+Optional inclusive `startsOn`/`endsOn` filters default to year-to-date in the
+selected entity's time zone. The administrator-only HTML page, standalone print
+view, and formula-safe CSV use the same dates, formulas, source inputs, and
+availability reasons. No entity ID is accepted from a request, and the report
+adds no persistence or migrations.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-CCC-01` | Use inclusive day counts, start-minus-one/end ledger cutoffs, public owner data, and the accepted gross worked example. | `ReportingCashConversionCycleTest.calculatesWorkedExampleFromMappedBalancesAndCompleteDatedFlows` |
+| `REPORT-CCC-02` | Sum all bounded Payables pages and require same-entity functional-currency evidence before reporting DPO. | `ReportingCashConversionCycleTest.calculatesWorkedExampleFromMappedBalancesAndCompleteDatedFlows`; `ReportingCashConversionCycleTest.marksMissingMappingsAndOverLimitSupplierEvidenceUnavailable` |
+| `REPORT-CCC-03` | Keep missing mappings/sources, zero flows, and mixed currencies unavailable; never expose partial CCC. | `ReportingCashConversionCycleTest.marksZeroOrIncompleteFlowsUnavailableWithoutPartialCycle`; `ReportingCashConversionCycleTest.marksMissingMappingsAndOverLimitSupplierEvidenceUnavailable` |
+| `REPORT-CCC-04` | Keep all ledger cutoffs and public source reads in one read-only repeatable-read snapshot. | `ReportingCashConversionCycleSnapshotTest.keepsOpeningAndClosingBalancesOnOneReadOnlyRepeatableReadSnapshot` |
+| `REPORT-CCC-05` | Require administrator access and render inputs, formulas, and availability reasons consistently in HTML, print, and CSV. | `ReportingCashConversionCycleWebTest.rendersTheReportAcrossPagePrintAndCsv`; `ReportingCashConversionCycleWebTest.rendersUnavailableReasonWithoutPartialCycle`; `ReportingNavigationContributorTest`; `ModuleNavigationContributorRouteTest` |
+| `REPORT-CCC-06` | Round component results using HALF_UP, calculate CCC from displayed components, and preserve a negative cycle. | `ReportingCashConversionCycleTest.roundsDayResultsHalfUpAndPreservesNegativeCycle`; `ReportingCashConversionCycleTest.rendersFormulaSafeCsvText` |

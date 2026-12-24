@@ -92,7 +92,11 @@ balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
 Fulfillment, Procurement, Payables, Manufacturing, Subscriptions and Workflow
-APIs. Its recurring-revenue report combines Subscriptions' effective-date
+APIs. Its cash-conversion report reads Accounting's current mapped trial
+balances and P&L, Receivables' dated gross credit-sales aggregate, and all
+bounded Payables gross invoice/credit groups in one read-only repeatable-read
+snapshot; it does not write owner records or query owner tables. Its
+recurring-revenue report combines Subscriptions' effective-date
 contract snapshot with Workflow's recorded billing outcomes and Receivables'
 posted adjustment documents; it reports MRR/ARR separately from document-date
 net billings. Its Sales report combines
@@ -158,9 +162,10 @@ own plan/results.
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
 from the named module; the financial dashboard, inventory aging, overdue balance,
-project margin, workforce utilization, manufacturing yield, procurement spend and
-recurring revenue and sales order-intake reports compose Platform and owner-module public queries
-without owning migrations or querying owner-module tables. Manufacturing owns
+project margin, workforce utilization, manufacturing yield, procurement spend,
+recurring revenue, cash-conversion, and sales order-intake reports compose
+Platform and owner-module public queries without owning migrations or querying
+owner-module tables. Manufacturing owns
 the immutable-output yield source snapshot; Reporting derives quantity-only
 first-pass rates without inferring Quality acceptance, Inventory receipts, or
 production costs.
@@ -172,6 +177,12 @@ dated adjustment deltas without reading Sales tables or combining currencies.
 Procurement spend consumes posted PO invoice/credit aggregates from Payables and
 current pipeline/receipt evidence from Procurement in one read-only repeatable-read
 snapshot.
+
+Cash conversion uses the current mapped ledger balance basis and entity
+functional currency, not historical mapping or FX data. It derives COGS from
+Accounting P&L activity and uses gross dated posted Receivables/Payables
+documents; it does not include payments, receipt accruals, WIP, or physical-stock
+reconciliation.
 
 ## Registered Workflow module
 

@@ -29,6 +29,22 @@ public interface ReportingService {
                                           LocalDate asOf);
 
     /**
+     * Builds an administrator-only cash-conversion report from current mapped ledger balances and dated
+     * gross receivables/payables flows. Opening balances use the day before {@code startsOn}; all source
+     * reads share one read-only repeatable-read transaction, and no currencies are converted.
+     *
+     * @param actor administrator requesting the report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first reporting date
+     * @param endsOn inclusive final reporting date
+     * @return DSO, DIO, DPO and CCC inputs, results, and any unavailable reasons in functional currency
+     * @throws IllegalArgumentException if the entity or date range is invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    CashConversionCycleReport cashConversionCycle(Actor actor, long entityId,
+                                                   LocalDate startsOn, LocalDate endsOn);
+
+    /**
      * Reads one page of project management estimates from the Projects owner API.
      * Currency totals cover only the returned page and remain separated by project currency.
      *
