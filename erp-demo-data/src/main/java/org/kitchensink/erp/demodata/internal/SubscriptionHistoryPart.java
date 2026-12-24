@@ -25,7 +25,7 @@ import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingResult;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 
-/** Seeds customer contracts, usage, catch-up previews and posted Receivables invoices through public APIs. */
+/** Seeds subscription contracts and previews, posting and settling invoices for loadable demo profiles. */
 public final class SubscriptionHistoryPart implements DemoPart {
     private static final String TAX_CATEGORY = "DEMO-STANDARD";
     private static final BigDecimal USAGE_QUANTITY = new BigDecimal("12.500000");
@@ -154,6 +154,9 @@ public final class SubscriptionHistoryPart implements DemoPart {
             if (preview.dueOn().isAfter(context.endDate())) {
                 throw new IllegalStateException("Demo subscription preview falls after the selected history end date.");
             }
+            if (context.profile().testOnly()) {
+                continue;
+            }
             SubscriptionBillingResult result = billing.billPreview(actor, entity.id(), preview.id(),
                     customerByContract.get(preview.contractId()).countryCode(), TAX_CATEGORY);
             if (result.outcome() != SubscriptionBillingResult.Outcome.INVOICED || result.invoice() == null
@@ -161,25 +164,23 @@ public final class SubscriptionHistoryPart implements DemoPart {
                 throw new IllegalStateException("Demo subscription preview did not post a Receivables invoice.");
             }
             invoiceCount++;
-            if (!context.profile().testOnly()) {
-                var invoice = result.invoice();
-                BigDecimal openBalance = invoice.openBalance();
-                String paymentReference = "DEMO-SUB-PAY-" + shortCode + "-" + preview.contractId() + "-"
-                        + java.time.YearMonth.from(preview.dueOn()).toString().replace("-", "");
-                LocalDate paymentDate = invoice.invoiceDate().plusDays(10);
-                if (paymentDate.isAfter(context.endDate())) {
-                    paymentDate = context.endDate();
-                }
-                long paymentId = receivables.recordPayment(actor, entity.id(), paymentReference,
-                        paymentReference + "-SOURCE", customerByContract.get(preview.contractId()).id(), openBalance,
-                        entity.currency(), paymentDate);
-                receivables.allocatePayment(actor, entity.id(), paymentId, invoice.id(),
-                        paymentReference + "-ALLOC", openBalance);
-                paymentCount++;
+            var invoice = result.invoice();
+            BigDecimal openBalance = invoice.openBalance();
+            String paymentReference = "DEMO-SUB-PAY-" + shortCode + "-" + preview.contractId() + "-"
+                    + java.time.YearMonth.from(preview.dueOn()).toString().replace("-", "");
+            LocalDate paymentDate = invoice.invoiceDate().plusDays(10);
+            if (paymentDate.isAfter(context.endDate())) {
+                paymentDate = context.endDate();
             }
+            long paymentId = receivables.recordPayment(actor, entity.id(), paymentReference,
+                    paymentReference + "-SOURCE", customerByContract.get(preview.contractId()).id(), openBalance,
+                    entity.currency(), paymentDate);
+            receivables.allocatePayment(actor, entity.id(), paymentId, invoice.id(),
+                    paymentReference + "-ALLOC", openBalance);
+            paymentCount++;
         }
         int items = 3 + contractCount * 2 + planChanges * 2 + usageCount * 2
-                + previews.size() * 3 + cancellations + paymentCount * 2;
+                + previews.size() * (context.profile().testOnly() ? 1 : 3) + cancellations + paymentCount * 2;
         return new DemoCounts(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
                 contractCount, invoiceCount, paymentCount, 0, items);
     }

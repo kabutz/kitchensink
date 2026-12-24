@@ -157,20 +157,11 @@ final class DemoDataTestAssertions {
             if (run.profile().testOnly()) {
                 List<ReceivableInvoice> openInvoices = invoicesForEntity(actor, receivables, entity.id()).stream()
                         .filter(invoice -> invoice.openBalance().signum() > 0).toList();
-                List<ReceivableInvoice> stoppedPayerInvoices = openInvoices.stream()
-                        .filter(invoice -> invoice.reference().startsWith("DEMO-AR-STOP-WHL-OPEN-")).toList();
-                int expectedStoppedPayerInvoices = entity.code().equals("DEMO-WHOLESALE") ? 4 : 0;
-                assertEquals(subInvoices.size() + expectedStoppedPayerInvoices, openInvoices.size(), entity.code()
-                        + " open subscription and stopped-payer invoices");
-                assertEquals(expectedStoppedPayerInvoices, stoppedPayerInvoices.size(),
-                        entity.code() + " stopped-payer invoices remain open");
-                assertTrue(openInvoices.stream().allMatch(invoice -> invoice.sourceType()
-                                == ReceivableInvoiceSourceType.SUBSCRIPTION || stoppedPayerInvoices.contains(invoice)),
-                        entity.code() + " only expected Tiny examples remain open");
+                assertTrue(subInvoices.isEmpty(), entity.code() + " Tiny does not post subscription invoices");
+                assertTrue(openInvoices.isEmpty(), entity.code() + " Tiny has no open receivables");
                 assertEquals(openInvoices.size(), buckets.values().stream().mapToInt(AgingBucket::invoiceCount).sum(),
-                        entity.code() + " subscription aging invoice count");
-                summary.add(entity.code() + ": " + openInvoices.size() + " open subscription/stopped-payer invoices; "
-                        + "receivable control balance " + ledgerReceivables);
+                        entity.code() + " Tiny open aging invoice count");
+                summary.add(entity.code() + ": no open receivables; control balance " + ledgerReceivables);
                 continue;
             }
 
@@ -450,12 +441,13 @@ final class DemoDataTestAssertions {
                 "DEMO-RETAIL", java.util.Collections.unmodifiableMap(retail));
     }
 
-    /** Expected customer invoices by company, including manual stopped-payer and posted Subscription invoices. */
+    /** Expected customer invoices by company, including profile-specific stopped-payer and Subscription invoices. */
     static Map<String, Integer> expectedReceivableInvoiceCounts(Actor actor, DemoRun run,
             PlatformService platform, ReceivablesService receivables) {
         int serialOrders = SerialSalesAssetHistoryPart.serialOrderCount(run.profile());
+        int stoppedPayerInvoices = run.profile().testOnly() ? 0 : 6;
         Map<String, Integer> result = new TreeMap<>(Map.of("DEMO-MFG", completedB2bOrders(run, 0) + serialOrders,
-                "DEMO-WHOLESALE", completedB2bOrders(run, 1) + 6 + serialOrders,
+                "DEMO-WHOLESALE", completedB2bOrders(run, 1) + stoppedPayerInvoices + serialOrders,
                 "DEMO-RETAIL", retailOrderTarget(run.profile()) + 1));
         long subscriptionInvoices = 0;
         for (LegalEntity entity : platform.legalEntities(actor).stream()

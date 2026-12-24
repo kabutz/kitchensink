@@ -94,14 +94,14 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(skus(), run.skus());
             assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
             assertEquals(profile().targets().subscriptions(), run.subscriptions());
-            assertEquals(profile().testOnly() ? 0 : run.subscriptionInvoices(), run.subscriptionPayments());
+            assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
             assertEquals(run.subscriptions(), count(jdbc, "subscription_contract"));
             assertEquals(run.subscriptionInvoices(), count(jdbc, "workflow_subscription_billing"));
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), count(jdbc, "receivables_payment"));
-            assertEquals(32, run.scenarios().size());
+            assertEquals(profile().testOnly() ? 31 : 32, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(32, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 31 : 32, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                     context.getBean(AccountingService.class));
@@ -149,7 +149,7 @@ abstract class AbstractSeedSafetyTest {
             assertSalesHistory(run, platform, initial.getBean(SalesService.class),
                     initial.getBean(ReceivablesService.class), accounting, initial.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(32, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 31 : 32, count(jdbc, "demo_seed_scenario"));
 
             assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, conflicting(), DATE));
             assertThrows(IllegalArgumentException.class,
@@ -202,7 +202,7 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run, second.get(300, TimeUnit.SECONDS));
                 assertEquals(profile(), run.profile());
                 assertEquals(profile().targets().fixedAssets(), run.fixedAssets());
-                assertEquals(profile().testOnly() ? 0 : run.subscriptionInvoices(), run.subscriptionPayments());
+                assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
                 assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
                 assertEquals(run.receivablePayments() + run.subscriptionPayments(),
                         count(jdbc, "receivables_payment"));
@@ -219,7 +219,7 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run.movements(), count(jdbc, "inventory_movement"));
                 assertEquals(21, count(jdbc, "quotation_quote"));
                 assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
-                assertEquals(32, count(jdbc, "demo_seed_scenario"));
+                assertEquals(profile().testOnly() ? 31 : 32, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));
             }
         }

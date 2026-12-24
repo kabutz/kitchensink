@@ -117,12 +117,19 @@ final class DemoScenarioManifestAssertions {
                                 + "installed-asset warranty record.",
                         "/service/assets/[1-9][0-9]*"));
 
+        boolean tinyProfile = run.profile().testOnly();
+        if (tinyProfile) {
+            expected = expected.stream()
+                    .filter(row -> !row.title().equals("A large customer who has stopped paying")).toList();
+        }
         assertEquals(expected.size(), run.scenarios().size());
         long scenarioEntity = run.scenarios().getFirst().entityId();
         long retailScenarioEntity = run.scenarios().get(25).entityId();
-        long wholesaleScenarioEntity = run.scenarios().get(29).entityId();
-        long serialManufacturingEntity = run.scenarios().get(30).entityId();
-        long serialWholesaleEntity = run.scenarios().get(31).entityId();
+        int serialManufacturingIndex = tinyProfile ? 29 : 30;
+        int serialWholesaleIndex = tinyProfile ? 30 : 31;
+        long wholesaleScenarioEntity = run.scenarios().get(tinyProfile ? serialWholesaleIndex : 29).entityId();
+        long serialManufacturingEntity = run.scenarios().get(serialManufacturingIndex).entityId();
+        long serialWholesaleEntity = run.scenarios().get(serialWholesaleIndex).entityId();
         assertTrue(scenarioEntity > 0 && retailScenarioEntity > 0 && wholesaleScenarioEntity > 0
                 && scenarioEntity != retailScenarioEntity && scenarioEntity != wholesaleScenarioEntity
                 && retailScenarioEntity != wholesaleScenarioEntity);
@@ -133,8 +140,8 @@ final class DemoScenarioManifestAssertions {
             DemoScenario actual = run.scenarios().get(index);
             assertEquals(index + 1, actual.number());
             long expectedEntityId = index < 25 ? scenarioEntity : index < 29 ? retailScenarioEntity
-                    : index == 29 ? wholesaleScenarioEntity : index == 30 ? serialManufacturingEntity
-                    : serialWholesaleEntity;
+                    : !tinyProfile && index == 29 ? wholesaleScenarioEntity
+                    : index == serialManufacturingIndex ? serialManufacturingEntity : serialWholesaleEntity;
             assertEquals(expectedEntityId, actual.entityId());
             assertEquals(expectation.title(), actual.title());
             if (expectation.expected().startsWith("<named customer>")) {

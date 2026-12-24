@@ -33,14 +33,14 @@ import org.kitchensink.erp.sales.api.SalesOrder;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.sales.api.SalesService;
 
-/** Public-owner assertions for the new supplier, stockout and stopped-paying customer examples. */
+/** Public-owner assertions for profile-specific supplier, stockout and stopped-paying customer examples. */
 final class DemoStoriesAssertions {
     private static final String RETAIL_STORY_PREFIX = "DEMO-OUT-RTL-";
     private static final String WHOLESALE_INVOICE_PREFIX = "DEMO-AR-STOP-WHL-";
 
     private DemoStoriesAssertions() {}
 
-    /** Verifies the two issue stories against their public source APIs and returns deterministic evidence summaries.
+    /** Verifies the profile's issue stories against their public source APIs and returns deterministic summaries.
      *
      * @param actor authorized demo administrator
      * @param run completed seed manifest
@@ -57,8 +57,18 @@ final class DemoStoriesAssertions {
                                   SalesService sales, ReceivablesService receivables) {
         LegalEntity retail = entity(actor, platform, "DEMO-RETAIL");
         LegalEntity wholesale = entity(actor, platform, "DEMO-WHOLESALE");
-        return List.of(assertRetailSupplyChain(actor, run, retail, inventory, procurement, sales, receivables),
-                assertWholesaleStoppedPayer(actor, run, wholesale, crm, receivables));
+        List<String> summaries = new ArrayList<>();
+        summaries.add(assertRetailSupplyChain(actor, run, retail, inventory, procurement, sales, receivables));
+        if (run.profile().testOnly()) {
+            assertTrue(invoices(actor, receivables, wholesale.id(), WHOLESALE_INVOICE_PREFIX).isEmpty(),
+                    "test-only Tiny excludes the stopped-payer invoices");
+            assertTrue(run.scenarios().stream().noneMatch(scenario ->
+                    scenario.title().equals("A large customer who has stopped paying")),
+                    "test-only Tiny omits the stopped-payer story");
+        } else {
+            summaries.add(assertWholesaleStoppedPayer(actor, run, wholesale, crm, receivables));
+        }
+        return List.copyOf(summaries);
     }
 
     /** Verifies three late receipts, three fulfillments, a final open order and zero available stock. */

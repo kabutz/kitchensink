@@ -20,7 +20,7 @@ import org.kitchensink.erp.receivables.api.ReceivableInvoice;
 import org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 
-/** Adds a paid-then-stopped Wholesale customer's manual Receivables history using existing CRM master data. */
+/** Adds a paid-then-stopped Wholesale customer's Receivables history to loadable demo profiles. */
 public final class WholesaleStoppedPayingHistoryPart implements DemoPart {
     private static final String COMPANY_CODE = "DEMO-WHOLESALE";
     private static final String REFERENCE_PREFIX = "DEMO-AR-STOP-WHL-";
@@ -60,19 +60,19 @@ public final class WholesaleStoppedPayingHistoryPart implements DemoPart {
     /** {@inheritDoc} */
     @Override
     public DemoCounts load(DemoLoadContext context) {
+        if (context.profile().testOnly()) {
+            return DemoCounts.NONE;
+        }
         Actor actor = context.actor();
         LegalEntity entity = platform.legalEntities(actor).stream()
                 .filter(row -> row.code().equals(COMPANY_CODE)).findFirst()
                 .orElseThrow(() -> new IllegalStateException("Demo entity is missing: " + COMPANY_CODE));
-        int firstUnusedNumber = context.profile().testOnly() ? 1
-                : Math.max(22, DemoTargets.share(context.profile().targets().subscriptions(), 1) + 1);
+        int firstUnusedNumber = Math.max(22, DemoTargets.share(context.profile().targets().subscriptions(), 1) + 1);
         CrmAccount customer = customerWithoutPayments(actor, entity.id(), firstUnusedNumber);
 
         int paymentTermsDays = receivables.paymentTermsDays(actor, entity.id());
-        BigDecimal historicalNetAmount = context.profile().testOnly()
-                ? new BigDecimal("1000.00") : new BigDecimal("5000.00");
-        BigDecimal overdueNetAmount = context.profile().testOnly()
-                ? new BigDecimal("1000.00") : new BigDecimal("500.00");
+        BigDecimal historicalNetAmount = new BigDecimal("5000.00");
+        BigDecimal overdueNetAmount = new BigDecimal("500.00");
         ManualInvoiceLineRequest paidLine = new ManualInvoiceLineRequest(null,
                 "Fictional wholesale kitchen installation service", BigDecimal.ONE, historicalNetAmount, TAX_CATEGORY);
         ManualInvoiceLineRequest overdueLine = new ManualInvoiceLineRequest(null,

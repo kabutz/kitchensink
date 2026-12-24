@@ -111,12 +111,12 @@ class DemoDataTinyPageTest {
         assertEquals(defaultEndDate, run.endDate());
         assertEquals(66, run.skus());
         assertEquals(54, run.salesOrders());
-        assertEquals(48, run.receivableInvoices());
-        assertEquals(44, run.receivablePayments());
+        assertEquals(42, run.receivableInvoices());
+        assertEquals(42, run.receivablePayments());
         assertEquals(6, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(3, run.fixedAssets());
-        assertTrue(run.subscriptionInvoices() > 0);
+        assertEquals(0, run.subscriptionInvoices());
         assertEquals(3, run.subscriptions());
         assertEquals(0, run.subscriptionPayments());
         SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform, subscriptions, billing, receivables, accounting,
@@ -134,13 +134,13 @@ class DemoDataTinyPageTest {
                 && done.contains("Shipment cost of sales is posted through Workflow; restockable returns reverse "
                         + "the source cost"), done);
         for (String story : java.util.List.of("A supplier whose deliveries are getting later",
-                "A failed inspection and its consequences", "A large customer who has stopped paying",
+                "A failed inspection and its consequences",
                 "A product that repeatedly runs out", "A customer who returns goods unusually often",
                 "A project running over budget")) {
             assertTrue(done.contains(story), story);
         }
         for (String title : java.util.List.of("A supplier whose deliveries are getting later",
-                "A product that repeatedly runs out", "A large customer who has stopped paying")) {
+                "A product that repeatedly runs out")) {
             var scenario = run.scenarios().stream().filter(row -> row.title().equals(title)).findFirst().orElseThrow();
             assertTrue(doneHtml.contains("href=\"" + scenario.path() + "\""), scenario.path());
             assertTrue(done.contains(scenario.expected()), scenario.expected());
@@ -149,7 +149,8 @@ class DemoDataTinyPageTest {
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("32 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("31 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertFalse(done.contains("A large customer who has stopped paying"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
@@ -157,8 +158,8 @@ class DemoDataTinyPageTest {
         assertTrue(done.contains("3 subscriptions"), done);
         assertTrue(done.contains(run.subscriptionInvoices() + " posted subscription invoices"), done);
         assertTrue(done.contains(run.subscriptionPayments() + " allocated Subscription payments"), done);
-        assertTrue(done.contains("54 Sales orders") && done.contains("48 posted customer invoices")
-                && done.contains("44 allocated customer payments")
+        assertTrue(done.contains("54 Sales orders") && done.contains("42 posted customer invoices")
+                && done.contains("42 allocated customer payments")
                 && done.contains("7 Sales return authorizations")
                 && done.contains("7 Fulfillment return receipts")
                 && done.contains("5 posted return dispositions")
