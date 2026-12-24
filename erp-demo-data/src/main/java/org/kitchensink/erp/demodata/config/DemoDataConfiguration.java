@@ -19,6 +19,7 @@ import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.internal.CustomerReturnHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSupplyChainHistoryPart;
 import org.kitchensink.erp.demodata.internal.SerialSalesAssetHistoryPart;
+import org.kitchensink.erp.demodata.internal.ServiceTicketHistoryPart;
 import org.kitchensink.erp.demodata.internal.ProjectHistoryPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
@@ -52,6 +53,7 @@ import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.loader.ServiceTicketLoaderService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -294,6 +296,14 @@ public class DemoDataConfiguration {
             AccountingService accounting, TreasuryService treasury, InstalledAssetService installedAssets) {
         return new SerialSalesAssetHistoryPart(platform, crm, catalog, pricing, inventory, sales, fulfillment,
                 shipmentPosting, receivables, accounting, treasury, installedAssets);
+    }
+
+    /** Registers dated Service ticket history after delivered serial assets exist. */
+    @Bean
+    @Order(491)
+    public DemoPart serviceTicketHistory(PlatformService platform, InstalledAssetService installedAssets,
+                                         ServiceTicketLoaderService tickets) {
+        return new ServiceTicketHistoryPart(platform, installedAssets, tickets);
     }
 
     /** Registers dated Projects/Workforce history after all three companies and employees exist. */

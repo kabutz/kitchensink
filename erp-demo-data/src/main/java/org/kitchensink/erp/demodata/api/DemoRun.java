@@ -20,6 +20,7 @@ import java.util.List;
  * @param customerReturnDispositions posted Workflow customer-return dispositions
  * @param receivableCredits posted Receivables credit notes
  * @param receivableRefunds posted allocated-payment refunds
+ * @param serviceTickets Service tickets created by the recipe
  */
 public record DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                       int entities, int skus, int customers, int suppliers, int warehouses,
@@ -27,8 +28,22 @@ public record DemoRun(String version, DemoProfile profile, LocalDate referenceDa
                       int receivableInvoices, int receivablePayments, int payableInvoices,
                       int payablePayments, int subscriptions, int subscriptionInvoices, int subscriptionPayments,
                       int fixedAssets, int salesReturns, int fulfillmentReturns, int customerReturnDispositions,
-                      int receivableCredits, int receivableRefunds,
+                      int receivableCredits, int receivableRefunds, int serviceTickets,
                       List<DemoScenario> scenarios) {
+    /** Retains the manifest constructor before Service ticket counts were added. */
+    public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
+                   int entities, int skus, int customers, int suppliers, int warehouses,
+                   int storeLocations, int movements, int purchaseOrders, int salesOrders,
+                   int receivableInvoices, int receivablePayments, int payableInvoices,
+                   int payablePayments, int subscriptions, int subscriptionInvoices, int subscriptionPayments,
+                   int fixedAssets, int salesReturns, int fulfillmentReturns, int customerReturnDispositions,
+                   int receivableCredits, int receivableRefunds, List<DemoScenario> scenarios) {
+        this(version, profile, referenceDate, fingerprint, entities, skus, customers, suppliers, warehouses,
+                storeLocations, movements, purchaseOrders, salesOrders, receivableInvoices, receivablePayments,
+                payableInvoices, payablePayments, subscriptions, subscriptionInvoices, subscriptionPayments,
+                fixedAssets, salesReturns, fulfillmentReturns, customerReturnDispositions, receivableCredits,
+                receivableRefunds, 0, scenarios);
+    }
     /** Retains the manifest constructor before customer-return counts were added. */
     public DemoRun(String version, DemoProfile profile, LocalDate referenceDate, String fingerprint,
                    int entities, int skus, int customers, int suppliers, int warehouses,

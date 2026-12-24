@@ -116,6 +116,7 @@ class DemoDataTinyPageTest {
         assertEquals(6, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(3, run.fixedAssets());
+        assertEquals(4, run.serviceTickets());
         assertEquals(0, run.subscriptionInvoices());
         assertEquals(3, run.subscriptions());
         assertEquals(0, run.subscriptionPayments());
@@ -140,7 +141,9 @@ class DemoDataTinyPageTest {
             assertTrue(done.contains(story), story);
         }
         for (String title : java.util.List.of("A supplier whose deliveries are getting later",
-                "A product that repeatedly runs out")) {
+                "A product that repeatedly runs out", "Manufacturing open service ticket",
+                "Wholesale service work in progress", "Retail service repair waiting for parts",
+                "Manufacturing completed service ticket")) {
             var scenario = run.scenarios().stream().filter(row -> row.title().equals(title)).findFirst().orElseThrow();
             assertTrue(doneHtml.contains("href=\"" + scenario.path() + "\""), scenario.path());
             assertTrue(done.contains(scenario.expected()), scenario.expected());
@@ -153,12 +156,13 @@ class DemoDataTinyPageTest {
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("33 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("37 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertFalse(done.contains("A large customer who has stopped paying"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")
                 && done.contains("Shipment cost of sales is posted through Workflow"), done);
         assertTrue(done.contains("3 fixed assets"), done);
+        assertTrue(done.contains("4 Service tickets"), done);
         assertTrue(done.contains("3 subscriptions"), done);
         assertTrue(done.contains(run.subscriptionInvoices() + " posted subscription invoices"), done);
         assertTrue(done.contains(run.subscriptionPayments() + " allocated Subscription payments"), done);

@@ -27,6 +27,7 @@ import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
+import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.quotations.api.QuotationStatus;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -76,6 +77,7 @@ class DemoDataServiceTest {
     @Autowired InventoryService inventory;
     @Autowired FulfillmentService fulfillment;
     @Autowired InstalledAssetService installedAssets;
+    @Autowired ServiceTicketService serviceTickets;
     @Autowired QuotationService quotations;
     @Autowired SalesService sales;
     @Autowired ReceivablesService receivables;
@@ -127,7 +129,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(34, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(38, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1516, run.salesOrders());
         assertEquals(1489, run.receivableInvoices());
@@ -136,7 +138,8 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v28", run.version());
+        assertEquals("loader-engine-v29", run.version());
+        assertEquals(100, run.serviceTickets());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
                 + "; posted dispositions=" + run.customerReturnDispositions()
@@ -205,6 +208,9 @@ class DemoDataServiceTest {
                 sales, receivables);
         var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                 fulfillment, inventory, receivables, installedAssets, accounting);
+        var serviceTicketSummary = ServiceTicketHistoryAssertions.assertHistory(ADMIN, run, platform,
+                installedAssets, serviceTickets);
+        reporter.publishEntry("small-service-ticket-history", String.join("\n", serviceTicketSummary));
         var projectHistorySummary = ProjectHistoryAssertions.assertHistory(ADMIN, run, platform, projects, workforce);
         reporter.publishEntry("small-project-history", String.join("\n", projectHistorySummary));
         DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
@@ -319,6 +325,7 @@ class DemoDataServiceTest {
                 .andExpect(status().isOk()).andExpect(content().string(
                         org.hamcrest.Matchers.containsString("DEMO-EMP-00001")));
         assertEquals(run.movements(), jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
+        assertEquals(run.serviceTickets(), jdbc.queryForObject("SELECT COUNT(*) FROM service_ticket", Integer.class));
         assertEquals(3, platform.legalEntities(ADMIN).stream().filter(e -> e.code().startsWith("DEMO-"))
                 .mapToLong(e -> quotations.searchQuotes(ADMIN, e.id(), "DEMO-QUOTE-001", null, 0, 10).total()).sum());
         mvc.perform(get("/quotations/" + quote.id()).sessionAttr("persona", "admin").sessionAttr("entityId", entity))

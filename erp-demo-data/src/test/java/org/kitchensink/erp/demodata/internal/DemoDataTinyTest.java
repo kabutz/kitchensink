@@ -78,8 +78,10 @@ class DemoDataTinyTest {
             "workforce_employee", "workforce_time_entry", "workforce_history",
             "assets_asset", "assets_depreciation_preview", "assets_impairment_preview",
             "assets_ledger_posting_evidence", "assets_history", "service_asset_entity_write_lock",
-            "service_installed_asset",
-            "service_installed_asset_exclusion", "service_installed_asset_event", "demo_seed_scenario", "demo_load_part",
+            "service_installed_asset", "service_installed_asset_exclusion", "service_installed_asset_event",
+            "service_ticket", "service_ticket_event", "service_ticket_skill_snapshot",
+            "service_ticket_skill_snapshot_requirement", "service_ticket_working_day", "service_ticket_holiday",
+            "demo_seed_scenario", "demo_load_part",
             "subscription_plan", "subscription_contract", "subscription_contract_rate", "subscription_usage",
             "subscription_billing_preview", "subscription_history", "workflow_subscription_billing",
             "fiscal_period", "accounting_account",
@@ -152,6 +154,9 @@ class DemoDataTinyTest {
             storySummaries.addAll(SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                     fulfillment, context.getBean(InventoryService.class), receivables,
                     context.getBean(InstalledAssetService.class), accounting));
+            storySummaries.addAll(ServiceTicketHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(InstalledAssetService.class), context.getBean(
+                            org.kitchensink.erp.service.api.ServiceTicketService.class)));
             storySummaries.addAll(ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(ProjectsService.class), context.getBean(WorkforceService.class)));
             DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
@@ -165,6 +170,11 @@ class DemoDataTinyTest {
             assertEquals(15, counts.get("payables_invoice"));
             assertEquals(6, counts.get("payables_invoice_receipt_allocation"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
+            assertEquals(run.serviceTickets(), counts.get("service_ticket"));
+            assertEquals(4, run.serviceTickets());
+            assertEquals(0, counts.get("service_ticket_skill_snapshot_requirement"));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM service_part_consumption", Integer.class));
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM service_billable_work", Integer.class));
             assertEquals(3, counts.get("service_installed_asset"));
             assertEquals(3, counts.get("service_installed_asset_event"));
             assertEquals(run.salesReturns(), counts.get("sales_return_authorization"));
@@ -293,7 +303,7 @@ class DemoDataTinyTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v28", first.run().version());
+        assertEquals("loader-engine-v29", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -315,7 +325,7 @@ class DemoDataTinyTest {
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
-        assertEquals(33, first.run().scenarios().size());
+        assertEquals(37, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
         reporter.publishEntry("tiny-operational-stories", String.join("\n", first.storySummaries()));
         reporter.publishEntry("tiny-customer-return-counts", "Sales returns=" + first.run().salesReturns()
@@ -346,7 +356,7 @@ class DemoDataTinyTest {
                         + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE,"
-                        + "PROJECT-HISTORY:COMPLETE",
+                        + "service-ticket-history:COMPLETE,PROJECT-HISTORY:COMPLETE",
                 first.partStatuses());
     }
 
