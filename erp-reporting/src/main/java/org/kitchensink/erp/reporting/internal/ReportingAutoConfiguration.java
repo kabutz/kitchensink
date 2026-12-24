@@ -23,7 +23,9 @@ import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -48,6 +50,8 @@ public class ReportingAutoConfiguration {
      * @param serviceTickets Service-owned aggregate SLA source
      * @param procurement current pipeline and receipt-source evidence
      * @param payables posted PO invoice and credit aggregates
+     * @param subscriptions effective-dated contract-rate snapshots
+     * @param subscriptionBillingWorkflow recorded Subscription invoice and no-charge outcomes
      * @param clock report generation clock
      * @return the public Reporting service contract
      */
@@ -58,9 +62,12 @@ public class ReportingAutoConfiguration {
             QuotationService quotations, SalesService sales, ReceivablesService receivables,
             FulfillmentService fulfillment,
             ServiceTicketService serviceTickets,
-            ProcurementService procurement, PayablesService payables, @Qualifier("reportingClock") Clock clock) {
+            ProcurementService procurement, PayablesService payables, SubscriptionService subscriptions,
+            SubscriptionBillingWorkflowService subscriptionBillingWorkflow,
+            @Qualifier("reportingClock") Clock clock) {
         return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, serviceTickets,
-                quotations, sales, receivables, fulfillment, procurement, payables, clock);
+                quotations, sales, receivables, fulfillment, procurement, payables, subscriptions,
+                subscriptionBillingWorkflow, clock);
     }
 
     /** Supplies a UTC clock for quote-report snapshot generation.
@@ -84,7 +91,8 @@ public class ReportingAutoConfiguration {
                         "/reporting/inventory-aging", "/reporting/overdue-balances",
                         "/reporting/manufacturing-yield", "/reporting/procurement-spend",
                         "/reporting/workforce-utilization", "/reporting/service-sla", "/reporting/quote-conversion",
-                        "/reporting/quote-conversion/orders", "/reporting/sales-channel-customer-product"),
+                        "/reporting/quote-conversion/orders", "/reporting/sales-channel-customer-product",
+                        "/reporting/recurring-revenue"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }

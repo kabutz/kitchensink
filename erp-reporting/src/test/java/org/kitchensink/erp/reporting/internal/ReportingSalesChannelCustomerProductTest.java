@@ -86,7 +86,9 @@ import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohort;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortLine;
 import org.kitchensink.erp.sales.api.SalesSubmittedOrderCohortPage;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.mockito.ArgumentCaptor;
 
 /** Verifies administrator-only, full-cohort order-intake reporting through the public Sales snapshots. */
@@ -143,7 +145,8 @@ class ReportingSalesChannelCustomerProductTest {
         return new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), sales, receivables,
-                fulfillment, mock(ProcurementService.class), mock(PayablesService.class), clock);
+                fulfillment, mock(ProcurementService.class), mock(PayablesService.class),
+                mock(SubscriptionService.class), mock(SubscriptionBillingWorkflowService.class), clock);
     }
 
     /** Reads both complete Sales sources and keeps three displayed pages on the original source snapshots. */

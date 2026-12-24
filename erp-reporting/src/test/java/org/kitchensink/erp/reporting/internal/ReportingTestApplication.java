@@ -25,7 +25,7 @@ import org.springframework.context.annotation.Primary;
 
 /** Test composition using actual public owner services and deterministic report clocks. */
 @SpringBootConfiguration
-@EnableAutoConfiguration
+@EnableAutoConfiguration(excludeName = "org.kitchensink.erp.workflow.config.WorkflowConfiguration")
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, InventoryConfiguration.class, QuotationConfiguration.class,
         SalesConfiguration.class, AccountingConfiguration.class, ProjectsConfiguration.class,

@@ -13,7 +13,9 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.mockito.Mockito;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -64,6 +66,7 @@ class ReportingProcurementSpendTestSupportConfiguration {
         return Mockito.mock(FulfillmentService.class);
     }
 
+
     @Bean
     ServiceTicketService procurementSpendTestServiceTicketService() {
         return Mockito.mock(ServiceTicketService.class);
@@ -72,5 +75,17 @@ class ReportingProcurementSpendTestSupportConfiguration {
     @Bean
     WorkOrderProductionService procurementSpendTestWorkOrderProductionService() {
         return Mockito.mock(WorkOrderProductionService.class);
+    }
+
+    @Bean
+    @Primary
+    SubscriptionService procurementSpendTestSubscriptionService() {
+        return Mockito.mock(SubscriptionService.class);
+    }
+
+    @Bean
+    @Primary
+    SubscriptionBillingWorkflowService procurementSpendTestSubscriptionBillingWorkflowService() {
+        return Mockito.mock(SubscriptionBillingWorkflowService.class);
     }
 }

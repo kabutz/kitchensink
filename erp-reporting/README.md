@@ -81,10 +81,11 @@ never accepted from the request.
 Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
 internal service and route configuration through the module's auto-configuration
 metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
-Projects, Workforce, Service, Quotations, Sales, Procurement, and Payables;
-Inventory remains private behind Risk's public API. Workforce owns utilization
-source totals and employee pages; Reporting derives and renders API DTOs without
-querying Workforce tables. No migration is required.
+Projects, Workforce, Service, Quotations, Sales, Fulfillment, Procurement,
+Payables, Manufacturing, Subscriptions, Workflow, and Receivables. Inventory
+remains private behind Risk's public API. Workforce owns utilization source totals and employee pages;
+Reporting derives and renders API DTOs without querying Workforce tables. No
+migration is required.
 
 ## Overdue receivables and payables
 
@@ -264,3 +265,50 @@ An empty complete Payables source reports zero in the entity's functional
 currency. A credit-only period can be negative. Receipt availability and the
 current pipeline have their own completeness/time meanings and do not alter the
 posted-spend numerator.
+
+## Recurring revenue
+
+`ReportingService.recurringRevenueReport` composes Subscriptions' complete
+entity/date contract snapshot, Workflow's immutable recorded billing outcomes,
+and Receivables' posted Subscription credit/debit-note evidence through their
+public APIs in a read-only `REPEATABLE_READ` transaction. It requires an
+administrator and the selected entity's current Platform authorization. It
+does not query owner tables, create billing previews, run a billing job, or
+write invoices or journals.
+
+Contracted MRR is an end-of-day snapshot on an inclusive entity-local date. Each
+active contract contributes the greater of its effective monthly fee and
+minimum commitment; variable usage, tax, proration and one-time amounts are
+excluded. ARR is 12 × MRR. The average denominator is active contracts, not
+customers, and a zero-contract complete snapshot reports zero MRR/ARR with an
+`NOT_APPLICABLE` average. An MRR date later than the entity-local current date
+is rejected.
+
+Posted Subscription invoices are grouped by their inclusive invoice-date range;
+net, tax and gross are separate. Workflow `NO_CHARGE` outcomes are counted
+without an invoice or amount. Posted credit and debit notes use their own
+document dates and original journal-posted instants, with the selected
+`billingAsOf` cutoff; they are subtracted/added to the invoice totals in their
+own categories. The report also shows the min/max preview service-period dates
+for included invoice and no-charge outcomes, without substituting them for
+document dates. Amounts use the entity's functional currency with no FX
+conversion. These document-date subledger totals are not a GL reconciliation;
+payments and subsequent ledger reversals are not netted into them.
+
+The selected MRR date and billing range default to entity-local year-to-date;
+the report captures and preserves the Workflow/Receivables posting cutoff across
+HTML, print and CSV. An empty complete source yields zero totals, while missing,
+malformed, incomplete or over-capacity producer evidence fails the report rather
+than appearing as zero. CSV text is quoted and formula-protected; no entity ID is
+accepted from the request.
+
+`GET /reporting/recurring-revenue` renders the administrator report,
+`GET /reporting/recurring-revenue/print` renders the same captured result, and
+`GET /reporting/recurring-revenue.csv` exports its totals and source metadata.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-RECUR-01` | Calculate end-of-day MRR/ARR from the effective fee floor in the selected entity currency, and use active contracts as the average denominator. | `ReportingRecurringRevenueTest.calculatesRunRateAndNetBillingsAcrossBoundedPages`; `ReportingServiceRegistrationTest.composesContractedRunRateAndPostedSubscriptionNetBillings` |
+| `REPORT-RECUR-02` | Separate posted invoice net/tax/gross, no-charge counts, posted note adjustments, service-period span, and saved posting cutoff. | `ReportingRecurringRevenueTest.calculatesRunRateAndNetBillingsAcrossBoundedPages`; `ReportingServiceRegistrationTest.composesContractedRunRateAndPostedSubscriptionNetBillings` |
+| `REPORT-RECUR-03` | Preserve complete-empty zero totals and reject missing, inconsistent, incomplete, out-of-scope or over-capacity source evidence. | `ReportingRecurringRevenueTest.reportsTrueZeroForCompleteEmptySources`; `ReportingRecurringRevenueTest.rejectsIncompleteOrOutOfScopeProducerEvidence`; `ReportingRecurringRevenueTest.rejectsFutureMrrDateAndOversizedContractSnapshot` |
+| `REPORT-RECUR-04` | Require an administrator and render the same report metadata and aggregates in HTML, print and formula-safe CSV. | `ReportingRecurringRevenueWebTest.rendersTheAggregateAcrossPageCsvAndPrint`; `ReportingRecurringRevenueWebTest.deniesViewerOnPageCsvAndPrint` |

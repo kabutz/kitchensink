@@ -14,6 +14,7 @@ import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.Currency;
 import java.util.EnumMap;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -25,6 +26,8 @@ import java.util.TreeMap;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.foundation.api.Page;
+import org.kitchensink.erp.foundation.api.PageRequest;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturn;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnCohortPage;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnLine;
@@ -47,6 +50,10 @@ import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginRow;
 import org.kitchensink.erp.reporting.api.ProcurementSpendCurrencyTotal;
 import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
+import org.kitchensink.erp.reporting.api.RecurringRevenueBilling;
+import org.kitchensink.erp.reporting.api.RecurringRevenueMrr;
+import org.kitchensink.erp.reporting.api.RecurringRevenueReport;
+import org.kitchensink.erp.reporting.api.RecurringRevenueReportRequest;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
@@ -95,6 +102,8 @@ import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentLine;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentPage;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentType;
 import org.kitchensink.erp.receivables.api.ReceivableSalesJournalEvidence;
+import org.kitchensink.erp.receivables.api.ReceivableSubscriptionInvoiceAdjustment;
+import org.kitchensink.erp.receivables.api.ReceivablesPage;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesOrderChannelOrigin;
 import org.kitchensink.erp.sales.api.SalesOrderOriginSnapshot;
@@ -113,10 +122,16 @@ import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.sales.api.SalesOrderStatus;
 import org.kitchensink.erp.service.api.ServiceSlaBacklogSnapshot;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContractSnapshot;
+import org.kitchensink.erp.subscriptions.api.SubscriptionContractSnapshotEntry;
+import org.kitchensink.erp.subscriptions.api.SubscriptionRateSnapshot;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.kitchensink.erp.workforce.api.WorkforceUtilizationEmployee;
 import org.kitchensink.erp.workforce.api.WorkforceUtilizationEmployeePage;
 import org.kitchensink.erp.workforce.api.WorkforceUtilizationTotals;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingResult;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
@@ -131,6 +146,9 @@ public class ReportingServiceImpl implements ReportingService {
             + "shift attendance or payroll, and later reversals or cancellations can change a rerun.";
     private static final String MANUFACTURING_YIELD_LIMITATION_NOTE = "This is reported first-pass production output, "
             + "not Quality acceptance or an Inventory receipt. Later-entered backdated output reports may change a rerun.";
+    private static final String RECURRING_REVENUE_LIMITATION_NOTE = "MRR and ARR are contracted run-rate estimates, "
+            + "not recognized revenue or invoice forecasts. Posted billings are document-date Receivables subledger "
+            + "totals, not a ledger reconciliation; payments, usage estimates, proration, and FX conversion are excluded.";
     private static final int MAX_DETAIL_PAGE = 1000;
     private static final int MAX_DETAIL_SIZE = 100;
     private static final int PROCUREMENT_SPEND_SOURCE_PAGE_SIZE = 100;
@@ -139,8 +157,11 @@ public class ReportingServiceImpl implements ReportingService {
     private static final int QUOTE_SOURCE_PAGE_SIZE = 100;
     private static final long MAX_QUOTE_COHORT_SIZE = (long) (MAX_DETAIL_PAGE + 1) * QUOTE_SOURCE_PAGE_SIZE;
     private static final int SALES_REPORT_SOURCE_PAGE_SIZE = 100;
+    private static final int RECURRING_REVENUE_SOURCE_PAGE_SIZE = 100;
     private static final long MAX_SALES_REPORT_SOURCE_ROWS = (long) (MAX_DETAIL_PAGE + 1)
             * SALES_REPORT_SOURCE_PAGE_SIZE;
+    private static final long MAX_RECURRING_REVENUE_SOURCE_ROWS = (long) (MAX_DETAIL_PAGE + 1)
+            * RECURRING_REVENUE_SOURCE_PAGE_SIZE;
     private static final long MAX_SALES_REPORT_GROUPS = (long) (MAX_DETAIL_PAGE + 1) * MAX_DETAIL_SIZE;
     private static final Duration QUOTE_OBSERVATION_WINDOW = Duration.ofDays(30);
     private static final int DISPLAY_HOUR_SCALE = 4;
@@ -183,6 +204,8 @@ public class ReportingServiceImpl implements ReportingService {
     private final FulfillmentService fulfillment;
     private final ProcurementService procurement;
     private final PayablesService payables;
+    private final SubscriptionService subscriptions;
+    private final SubscriptionBillingWorkflowService subscriptionBillingWorkflow;
     private final Clock clock;
 
     /** Creates the service from the public owning-module contracts.
@@ -199,6 +222,8 @@ public class ReportingServiceImpl implements ReportingService {
      * @param fulfillment physical received-return cohort and Sales-line linkage
      * @param procurement current pipeline and historical receipt evidence
      * @param payables posted PO invoice and credit aggregates
+     * @param subscriptions effective-dated contract-rate snapshots
+     * @param subscriptionBillingWorkflow recorded Subscription invoice and no-charge outcomes
      * @param clock report snapshot generation time
      */
     public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
@@ -207,7 +232,9 @@ public class ReportingServiceImpl implements ReportingService {
                                 ServiceTicketService serviceTickets,
                                 QuotationService quotations, SalesService sales, ReceivablesService receivables,
                                 FulfillmentService fulfillment,
-                                ProcurementService procurement, PayablesService payables, Clock clock) {
+                                ProcurementService procurement, PayablesService payables,
+                                SubscriptionService subscriptions,
+                                SubscriptionBillingWorkflowService subscriptionBillingWorkflow, Clock clock) {
         this.platform = platform;
         this.accounting = accounting;
         this.risk = risk;
@@ -221,6 +248,8 @@ public class ReportingServiceImpl implements ReportingService {
         this.fulfillment = fulfillment;
         this.procurement = procurement;
         this.payables = payables;
+        this.subscriptions = subscriptions;
+        this.subscriptionBillingWorkflow = subscriptionBillingWorkflow;
         this.clock = clock;
     }
 
@@ -473,6 +502,286 @@ public class ReportingServiceImpl implements ReportingService {
         return new ProcurementSpendReport(entity, fromDate, toDate, zone, generatedAt, page,
                 MAX_DETAIL_SIZE, spend.groupCount(), spend.hasNext(), spend.pageGroups(), spend.currencyTotals(),
                 pipelineAvailable, pipeline, receipts, PROCUREMENT_SPEND_LIMITATION_NOTE);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public RecurringRevenueReport recurringRevenueReport(Actor actor, long entityId,
+            RecurringRevenueReportRequest request) {
+        requireRecurringRevenueAdministrator(actor);
+        validateRecurringRevenueRequest(entityId, request);
+        Instant generatedAt = clock.instant();
+        Instant billingAsOf = request.billingAsOf() == null ? generatedAt : request.billingAsOf();
+        if (billingAsOf.isAfter(generatedAt)) {
+            throw new IllegalArgumentException("Recurring-revenue billing cutoff cannot be after report generation.");
+        }
+        var entity = platform.legalEntity(actor, entityId);
+        ZoneId zone;
+        try {
+            zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        if (request.mrrAsOfDate().isAfter(LocalDate.ofInstant(generatedAt, zone))) {
+            throw new IllegalArgumentException("MRR as-of date cannot be after the entity-local report date.");
+        }
+        SubscriptionContractSnapshot contracts = subscriptions.contractsAsOf(actor, entityId,
+                request.mrrAsOfDate());
+        RecurringRevenueMrr mrr = recurringRevenueMrr(contracts, entity, request.mrrAsOfDate());
+        RecurringRevenueBilling billings = recurringRevenueBillings(actor, entityId, entity.currency(),
+                request.billingFromDate(), request.billingThroughDate(), billingAsOf);
+        return new RecurringRevenueReport(entity, zone, request.mrrAsOfDate(), request.billingFromDate(),
+                request.billingThroughDate(), billingAsOf, generatedAt, mrr, billings,
+                RECURRING_REVENUE_LIMITATION_NOTE);
+    }
+
+    private RecurringRevenueMrr recurringRevenueMrr(SubscriptionContractSnapshot source,
+            org.kitchensink.erp.platform.api.LegalEntity entity, LocalDate asOfDate) {
+        if (source == null || source.entityId() != entity.id() || !asOfDate.equals(source.asOfDate())
+                || !entity.currency().equals(source.currency())) {
+            throw new IllegalStateException("Subscriptions returned a missing or out-of-scope contract snapshot.");
+        }
+        if (source.contracts().size() > MAX_RECURRING_REVENUE_SOURCE_ROWS) {
+            throw new IllegalArgumentException("The complete MRR contract snapshot exceeds the bounded report capacity.");
+        }
+        int scale = currencyScale(entity.currency());
+        BigDecimal total = BigDecimal.ZERO;
+        long previousContractId = 0;
+        for (SubscriptionContractSnapshotEntry contract : source.contracts()) {
+            SubscriptionRateSnapshot rate = contract == null ? null : contract.rate();
+            if (contract == null || contract.contractId() <= previousContractId || contract.startsOn() == null
+                    || contract.startsOn().isAfter(asOfDate)
+                    || contract.cancelledOn() != null && !contract.cancelledOn().isAfter(asOfDate)
+                    || rate == null || rate.effectiveOn() == null || rate.effectiveOn().isAfter(asOfDate)
+                    || !entity.currency().equals(rate.currency()) || rate.monthlyFee() == null
+                    || rate.monthlyFee().signum() < 0 || rate.minimumCommitment() == null
+                    || rate.minimumCommitment().signum() < 0) {
+                throw new IllegalStateException("Subscriptions returned invalid or unordered MRR contract evidence.");
+            }
+            total = total.add(rate.monthlyFee().max(rate.minimumCommitment()));
+            previousContractId = contract.contractId();
+        }
+        long activeContracts = source.contracts().size();
+        BigDecimal mrr = total.setScale(scale, RoundingMode.HALF_UP);
+        BigDecimal arr = mrr.multiply(BigDecimal.valueOf(12)).setScale(scale, RoundingMode.HALF_UP);
+        RecurringRevenueMrr.AverageStatus averageStatus = activeContracts == 0
+                ? RecurringRevenueMrr.AverageStatus.NOT_APPLICABLE : RecurringRevenueMrr.AverageStatus.CALCULATED;
+        BigDecimal average = activeContracts == 0 ? null
+                : mrr.divide(BigDecimal.valueOf(activeContracts), scale, RoundingMode.HALF_UP);
+        return new RecurringRevenueMrr(entity.currency(), activeContracts, mrr, arr, average, averageStatus);
+    }
+
+    private RecurringRevenueBilling recurringRevenueBillings(Actor actor, long entityId, String currency,
+            LocalDate fromDate, LocalDate toDate, Instant billingAsOf) {
+        RecurringRevenueBillingAccumulator totals = new RecurringRevenueBillingAccumulator();
+        Set<Long> previewIds = new HashSet<>();
+        for (int pageNumber = 0; ; pageNumber++) {
+            if (pageNumber > MAX_DETAIL_PAGE) {
+                throw new IllegalArgumentException("The selected billing period exceeds the bounded report capacity; "
+                        + "narrow the date range.");
+            }
+            PageRequest pageRequest = new PageRequest(pageNumber, RECURRING_REVENUE_SOURCE_PAGE_SIZE);
+            Page<SubscriptionBillingResult> page = subscriptionBillingWorkflow.searchSubscriptionBillingResults(
+                    actor, entityId, fromDate, toDate, billingAsOf, pageRequest);
+            validateSubscriptionBillingPage(page, pageRequest);
+            for (SubscriptionBillingResult result : page.items()) {
+                validateAndAccumulateBillingResult(result, entityId, currency, fromDate, toDate, billingAsOf,
+                        previewIds, totals);
+            }
+            if (!page.hasNext()) break;
+        }
+
+        Set<String> adjustmentKeys = new HashSet<>();
+        long expectedTotal = -1;
+        for (int pageNumber = 0; ; pageNumber++) {
+            if (pageNumber > MAX_DETAIL_PAGE) {
+                throw new IllegalArgumentException("The selected adjustment period exceeds the bounded report capacity; "
+                        + "narrow the date range.");
+            }
+            ReceivablesPage<ReceivableSubscriptionInvoiceAdjustment> page = receivables
+                    .searchPostedSubscriptionInvoiceAdjustments(actor, entityId, fromDate, toDate, pageNumber,
+                            RECURRING_REVENUE_SOURCE_PAGE_SIZE);
+            validateSubscriptionAdjustmentPage(page, pageNumber, expectedTotal);
+            if (expectedTotal < 0) {
+                expectedTotal = page.total();
+                if (expectedTotal > MAX_RECURRING_REVENUE_SOURCE_ROWS) {
+                    throw new IllegalArgumentException("The selected adjustment period exceeds the bounded report "
+                            + "capacity; narrow the date range.");
+                }
+            }
+            for (ReceivableSubscriptionInvoiceAdjustment adjustment : page.entries()) {
+                validateAndAccumulateAdjustment(adjustment, entityId, currency, fromDate, toDate, billingAsOf,
+                        adjustmentKeys, totals);
+            }
+            if (!page.hasNext()) break;
+        }
+        return totals.toReport(currency);
+    }
+
+    private static void validateSubscriptionBillingPage(Page<SubscriptionBillingResult> page,
+            PageRequest expectedRequest) {
+        if (page == null || page.request() == null || page.request().page() != expectedRequest.page()
+                || page.request().size() != expectedRequest.size() || page.items().size() > expectedRequest.size()
+                || page.hasNext() && page.items().size() != expectedRequest.size()) {
+            throw new IllegalStateException("Workflow returned a missing or inconsistent Subscription billing page.");
+        }
+    }
+
+    private static void validateAndAccumulateBillingResult(SubscriptionBillingResult result, long entityId,
+            String currency, LocalDate fromDate, LocalDate toDate, Instant billingAsOf, Set<Long> previewIds,
+            RecurringRevenueBillingAccumulator totals) {
+        if (result == null || result.source() == null || result.source().entityId() != entityId
+                || result.source().preview() == null || result.recordedAt() == null
+                || result.recordedAt().isAfter(billingAsOf)) {
+            throw new IllegalStateException("Workflow returned invalid or out-of-scope Subscription billing evidence.");
+        }
+        var preview = result.source().preview();
+        if (preview.id() < 1 || preview.contractId() < 1 || preview.dueOn() == null
+                || preview.periodStart() == null || preview.periodEnd() == null
+                || preview.periodEnd().isBefore(preview.periodStart()) || preview.amount() == null
+                || preview.amount().signum() < 0 || !currency.equals(preview.currency())
+                || !"PREVIEW".equals(preview.status()) || preview.dueOn().isBefore(fromDate)
+                || preview.dueOn().isAfter(toDate) || !previewIds.add(preview.id())) {
+            throw new IllegalStateException("Workflow returned invalid, duplicate, or out-of-period billing evidence.");
+        }
+        if (result.outcome() == SubscriptionBillingResult.Outcome.NO_CHARGE) {
+            if (result.invoice() != null || preview.amount().signum() != 0) {
+                throw new IllegalStateException("Workflow returned a no-charge outcome with an invoice amount.");
+            }
+            totals.addServicePeriod(preview.periodStart(), preview.periodEnd());
+            totals.noChargeCount++;
+            return;
+        }
+        var invoice = result.invoice();
+        if (result.outcome() != SubscriptionBillingResult.Outcome.INVOICED || invoice == null
+                || invoice.entityId() != entityId || invoice.status() != org.kitchensink.erp.receivables.api.ReceivableInvoiceStatus.POSTED
+                || invoice.sourceType() != org.kitchensink.erp.receivables.api.ReceivableInvoiceSourceType.SUBSCRIPTION
+                || !currency.equals(invoice.currency()) || !preview.dueOn().equals(invoice.invoiceDate())
+                || invoice.netAmount() == null || invoice.taxAmount() == null || invoice.grossAmount() == null
+                || invoice.netAmount().signum() < 0 || invoice.taxAmount().signum() < 0
+                || invoice.grossAmount().compareTo(invoice.netAmount().add(invoice.taxAmount())) != 0) {
+            throw new IllegalStateException("Workflow returned invalid posted Subscription invoice evidence.");
+        }
+        totals.addServicePeriod(preview.periodStart(), preview.periodEnd());
+        totals.postedInvoiceCount++;
+        totals.invoiceNetAmount = totals.invoiceNetAmount.add(invoice.netAmount());
+        totals.invoiceTaxAmount = totals.invoiceTaxAmount.add(invoice.taxAmount());
+        totals.invoiceGrossAmount = totals.invoiceGrossAmount.add(invoice.grossAmount());
+    }
+
+    private static void validateSubscriptionAdjustmentPage(
+            ReceivablesPage<ReceivableSubscriptionInvoiceAdjustment> page, int pageNumber, long expectedTotal) {
+        if (page == null || page.total() < 0 || page.entries().size() > RECURRING_REVENUE_SOURCE_PAGE_SIZE
+                || expectedTotal >= 0 && page.total() != expectedTotal) {
+            throw new IllegalStateException("Receivables returned a missing or inconsistent adjustment page.");
+        }
+        long offset = (long) pageNumber * RECURRING_REVENUE_SOURCE_PAGE_SIZE;
+        int expectedEntries = (int) Math.min(RECURRING_REVENUE_SOURCE_PAGE_SIZE,
+                Math.max(0, page.total() - offset));
+        if (page.entries().size() != expectedEntries
+                || page.hasNext() != (offset + expectedEntries < page.total())) {
+            throw new IllegalStateException("Receivables returned an incomplete posted adjustment page.");
+        }
+    }
+
+    private static void validateAndAccumulateAdjustment(ReceivableSubscriptionInvoiceAdjustment adjustment,
+            long entityId, String currency, LocalDate fromDate, LocalDate toDate, Instant billingAsOf,
+            Set<String> adjustmentKeys, RecurringRevenueBillingAccumulator totals) {
+        if (adjustment == null || adjustment.entityId() != entityId || adjustment.id() < 1
+                || adjustment.reference() == null || adjustment.reference().isBlank()
+                || adjustment.invoiceId() < 1 || adjustment.invoiceReference() == null
+                || adjustment.invoiceReference().isBlank() || adjustment.documentDate() == null
+                || adjustment.documentDate().isBefore(fromDate) || adjustment.documentDate().isAfter(toDate)
+                || !currency.equals(adjustment.currency()) || adjustment.journalId() < 1
+                || adjustment.journalReference() == null || adjustment.journalReference().isBlank()
+                || adjustment.journalDate() == null || adjustment.journalPostedAt() == null
+                || adjustment.documentType() == null
+                || adjustment.netAmount() == null || adjustment.taxAmount() == null
+                || adjustment.grossAmount() == null || adjustment.netAmount().signum() < 0
+                || adjustment.taxAmount().signum() < 0
+                || adjustment.grossAmount().compareTo(adjustment.netAmount().add(adjustment.taxAmount())) != 0
+                || !adjustmentKeys.add(adjustment.documentType() + ":" + adjustment.id())) {
+            throw new IllegalStateException("Receivables returned invalid or duplicate Subscription adjustment evidence.");
+        }
+        if (adjustment.journalPostedAt().isAfter(billingAsOf)) return;
+        if (adjustment.journalReversed()) totals.adjustmentsWithReversedJournalCount++;
+        switch (adjustment.documentType()) {
+            case CREDIT_NOTE -> {
+                totals.postedCreditNoteCount++;
+                totals.creditNoteNetAmount = totals.creditNoteNetAmount.add(adjustment.netAmount());
+                totals.creditNoteTaxAmount = totals.creditNoteTaxAmount.add(adjustment.taxAmount());
+                totals.creditNoteGrossAmount = totals.creditNoteGrossAmount.add(adjustment.grossAmount());
+            }
+            case DEBIT_NOTE -> {
+                totals.postedDebitNoteCount++;
+                totals.debitNoteNetAmount = totals.debitNoteNetAmount.add(adjustment.netAmount());
+                totals.debitNoteTaxAmount = totals.debitNoteTaxAmount.add(adjustment.taxAmount());
+                totals.debitNoteGrossAmount = totals.debitNoteGrossAmount.add(adjustment.grossAmount());
+            }
+        }
+    }
+
+    private static void validateRecurringRevenueRequest(long entityId, RecurringRevenueReportRequest request) {
+        if (entityId < 1 || request == null || request.mrrAsOfDate() == null || request.billingFromDate() == null
+                || request.billingThroughDate() == null || request.billingThroughDate().isBefore(request.billingFromDate())) {
+            throw new IllegalArgumentException("Choose a legal entity and valid inclusive MRR and billing dates.");
+        }
+    }
+
+    private static int currencyScale(String currencyCode) {
+        try {
+            int scale = Currency.getInstance(currencyCode).getDefaultFractionDigits();
+            if (scale < 0) throw new IllegalArgumentException("Unsupported recurring-revenue currency.");
+            return scale;
+        } catch (IllegalArgumentException exception) {
+            throw new IllegalStateException("The entity has an unsupported functional currency.", exception);
+        }
+    }
+
+    private static void requireRecurringRevenueAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view recurring-revenue reports.");
+        }
+    }
+
+    private static final class RecurringRevenueBillingAccumulator {
+        private long postedInvoiceCount;
+        private BigDecimal invoiceNetAmount = BigDecimal.ZERO;
+        private BigDecimal invoiceTaxAmount = BigDecimal.ZERO;
+        private BigDecimal invoiceGrossAmount = BigDecimal.ZERO;
+        private long noChargeCount;
+        private LocalDate servicePeriodStart;
+        private LocalDate servicePeriodEnd;
+        private long postedCreditNoteCount;
+        private BigDecimal creditNoteNetAmount = BigDecimal.ZERO;
+        private BigDecimal creditNoteTaxAmount = BigDecimal.ZERO;
+        private BigDecimal creditNoteGrossAmount = BigDecimal.ZERO;
+        private long postedDebitNoteCount;
+        private BigDecimal debitNoteNetAmount = BigDecimal.ZERO;
+        private BigDecimal debitNoteTaxAmount = BigDecimal.ZERO;
+        private BigDecimal debitNoteGrossAmount = BigDecimal.ZERO;
+        private long adjustmentsWithReversedJournalCount;
+
+        private void addServicePeriod(LocalDate startsOn, LocalDate endsOn) {
+            servicePeriodStart = servicePeriodStart == null || startsOn.isBefore(servicePeriodStart)
+                    ? startsOn : servicePeriodStart;
+            servicePeriodEnd = servicePeriodEnd == null || endsOn.isAfter(servicePeriodEnd)
+                    ? endsOn : servicePeriodEnd;
+        }
+
+        private RecurringRevenueBilling toReport(String currency) {
+            return new RecurringRevenueBilling(currency, postedInvoiceCount, invoiceNetAmount, invoiceTaxAmount,
+                    invoiceGrossAmount, noChargeCount, servicePeriodStart, servicePeriodEnd,
+                    postedCreditNoteCount, creditNoteNetAmount,
+                    creditNoteTaxAmount, creditNoteGrossAmount, postedDebitNoteCount, debitNoteNetAmount,
+                    debitNoteTaxAmount, debitNoteGrossAmount,
+                    invoiceNetAmount.subtract(creditNoteNetAmount).add(debitNoteNetAmount),
+                    invoiceTaxAmount.subtract(creditNoteTaxAmount).add(debitNoteTaxAmount),
+                    invoiceGrossAmount.subtract(creditNoteGrossAmount).add(debitNoteGrossAmount),
+                    adjustmentsWithReversedJournalCount);
+        }
     }
 
     /** {@inheritDoc} */
