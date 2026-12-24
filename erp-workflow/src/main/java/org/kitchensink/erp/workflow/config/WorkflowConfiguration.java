@@ -33,6 +33,7 @@ import org.kitchensink.erp.workflow.api.FixedAssetDepreciationJobService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CheckoutWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowFinishedOutputService;
+import org.kitchensink.erp.workflow.api.OutputReportWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
@@ -49,6 +50,7 @@ import org.kitchensink.erp.workflow.internal.FixedAssetDepreciationJobServiceImp
 import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CheckoutWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.JdbcWorkflowFinishedOutputService;
+import org.kitchensink.erp.workflow.internal.JdbcOutputReportWorkflowService;
 import org.kitchensink.erp.workflow.internal.CustomerReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SupplierReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
@@ -326,6 +328,25 @@ public class WorkflowConfiguration {
             JdbcTemplate jdbc, PlatformService platform, WorkOrderProductionService production,
             CatalogService catalog, InventoryService inventory) {
         return new JdbcWorkflowFinishedOutputService(jdbc, platform, production, catalog, inventory);
+    }
+
+    /** Creates the atomic Workflow producer for immutable Manufacturing output reports.
+     * @param jdbc transaction-aware access to Workflow-owned report links
+     * @param platform entity authorization and audit trail
+     * @param workOrders read access to the frozen work order
+     * @param production owner of output reports and operation-cost evidence
+     * @param inventory owner of WIP source dispositions
+     * @param wipSources Workflow authorization records for Inventory
+     * @param finishedOutputs accepted output receipt coordinator
+     * @return public atomic output-report operation
+     */
+    @Bean
+    public OutputReportWorkflowService outputReportWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
+            WorkOrderProductionService production, InventoryService inventory,
+            JdbcInventoryWipSourceVerifier wipSources, WorkflowFinishedOutputService finishedOutputs) {
+        return new JdbcOutputReportWorkflowService(jdbc, platform, workOrders, production, inventory,
+                wipSources, finishedOutputs);
     }
   
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it

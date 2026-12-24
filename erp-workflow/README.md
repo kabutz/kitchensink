@@ -319,9 +319,9 @@ Workflow-owned `workflow_wip_source_event` for each exact issue movement line.
 It asks Inventory to establish the corresponding WIP provenance link before
 the shared `REQUIRED` transaction commits. The event, issue movement, run and
 Inventory link therefore succeed or roll back together. Inventory remains the
-owner of stock and of the linked-line return gate; Workflow does not write
-Inventory or Manufacturing tables, post costs, create finished goods or add a
-WIP disposition command.
+owner of stock and of the linked-line return gate. Workflow does not write
+Inventory or Manufacturing tables or post output costs itself; its output-report
+coordinator uses their public APIs and does not expose a WIP-return command.
 
 The source event is unique per `(entity, issue movement, issue line)` and
 retains the work order, production run and frozen material line identifiers.
@@ -348,8 +348,7 @@ resolution therefore continues to report the original work-order, production-run
 Inventory authorizes a production disposition only when the exact allocation event ID, source movement/line, kind and
 request hash match. Source and allocation events share one transaction-locked global ID stream so an allocation
 cannot collide with its source event or another entity's source event. Migration
-`V23018__workflow_wip_output_allocation_events.sql` owns this evidence; the separate
-atomic output-report orchestration remains a later slice.
+`V23018__workflow_wip_output_allocation_events.sql` owns this evidence.
 
 | Rule | Test evidence |
 | --- | --- |
@@ -357,6 +356,33 @@ atomic output-report orchestration remains a later slice.
 | `WF-MFG-WIP-ALLOC-02` concurrent exact retries converge on one event set; changed request-key payloads are rejected | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay` |
 | `WF-MFG-WIP-ALLOC-03` Inventory authorizes only the exact persisted event while original run/source provenance remains unchanged | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay` |
 | `WF-MFG-WIP-ALLOC-04` entity isolation, file-H2 reload and migration upgrade preserve event identity | `ProductionRunWorkflowTest.outputAllocationEventsAuthorizeExactInventoryDispositionsAndReplay`; `ProductionRunWipSourceRestartTest.sourceLinkSurvivesFileDatabaseRestartAndExactRetry`; `ProductionRunWipSourceRestartTest.allocationMigrationUpgradesExistingWipSourcesAndKeepsEventIdsDistinct` |
+
+## Atomic Manufacturing output-report orchestration
+
+`OutputReportWorkflowService.recordOutputReport` accepts a complete report request,
+destination bin and receipt date. One `REQUIRED` transaction locks the legal
+entity, records stable Workflow allocation events, asks Inventory to allocate
+each explicit source quantity in sorted source-line order, and passes the
+verified event references to Manufacturing. Manufacturing persists the
+immutable report and accepted material/operation values; Workflow then marks
+the referenced operation-cost allocations with the report ID and posts the
+good lines through `WorkflowFinishedOutputService`. Scrap and rework never
+enter finished-goods stock, unallocated issue quantity remains WIP, and a
+report with no good lines creates no receipt.
+
+Migration `V23020__workflow_output_report_links.sql` binds the entity-local
+request key and canonical Manufacturing fingerprint to the report ID, receipt
+destination and date. The exact key retry returns the saved report and receipt
+mapping without another effect; changed report content, destination or date is
+rejected. Existing Inventory receipt links are not adopted, WIP returns are
+outside this command, and posted receipts have no Workflow reversal or
+compensation operation.
+
+| Rule | Test evidence |
+| --- | --- |
+| Report, Inventory dispositions, Manufacturing cost marks, good-output receipt and Workflow link commit atomically | `OutputReportWorkflowServiceTest.postsGoodOutputAndReplaysTheDurableResultWithoutReversingTheReceipt` |
+| Scrap/rework stay outside finished-goods stock, including reports with no good output | `OutputReportWorkflowServiceTest.reportWithoutGoodOutputLeavesAllOutputOutsideFinishedGoods` |
+| Failure after receipt posting rolls back all owners and allows exact retry | `OutputReportWorkflowServiceTest.finishedReceiptAuditFailureRollsBackReportAllocationsAndInventory` |
 
 ## Accepted finished-output receipt posting
 
