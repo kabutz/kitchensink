@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, receivables, fulfillment, procurement, payables, manufacturing |
+| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, receivables, fulfillment, procurement, payables, manufacturing, subscriptions, workflow |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -59,8 +59,8 @@ Catalog, Inventory and Accounting APIs; recording a Procurement receipt by
 itself still does not create a stock movement. The app registers
 `PurchaseReceiptPostingWorkflowService`; the Workflow-to-Procurement edge is
 one-way, and Procurement does not read Workflow. Workflow's current slices also
-coordinate shipment stock-cost posting, Service billing, approved Workforce
-payroll and reimbursement posting, fixed-asset capitalization of verified
+coordinate shipment stock-cost posting, Service billing, Subscription billing,
+approved Workforce payroll and reimbursement posting, fixed-asset capitalization of verified
 Payables expense lines, and the Storefront checkout source to Sales
 order/reservation handoff (none of those modules depends on Workflow).
 Quotations' Inventory
@@ -91,7 +91,11 @@ executable payment batch, Treasury's statement matching, and Accounting's mapped
 balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
-Fulfillment, Procurement, Payables and Manufacturing APIs. Its Sales report combines
+Fulfillment, Procurement, Payables, Manufacturing, Subscriptions and Workflow
+APIs. Its recurring-revenue report combines Subscriptions' effective-date
+contract snapshot with Workflow's recorded billing outcomes and Receivables'
+posted adjustment documents; it reports MRR/ARR separately from document-date
+net billings. Its Sales report combines
 Sales-owned submitted-order, order-line and immutable-origin snapshots with
 Receivables' posted Sales documents and linked Accounting reversal evidence, and
 Fulfillment's physical received-return cohort; Reporting does not query owner tables.
@@ -114,9 +118,20 @@ for already-posted capitalization journals through Accounting's public API.
 Only capitalization and its exact Accounting reversal are recordable; Assets
 does not create journals or depend on Workflow. Subscriptions owns immutable
 entity-scoped service plans, CRM-linked contracts, effective-dated rate
-snapshots, usage, lifecycle history and non-posting renewal previews. These
-previews do not create receivables or journals; Workflow and Receivables own
-future Subscription invoice/posting integration.
+snapshots, usage, lifecycle history and non-posting renewal previews. Its
+`contractsAsOf` snapshot returns active contracts and their effective rates in
+deterministic order. Previews do not create receivables or journals; Workflow
+owns the recorded invoice/no-charge outcome, while Receivables owns invoices
+and posted credit/debit notes.
+* `SubscriptionBillingWorkflowService.searchSubscriptionBillingResults` reads
+  bounded invoice-date and result-recorded-time slices of immutable
+  `INVOICED`/`NO_CHARGE` outcomes, including the preview service-period dates and
+  posted invoice snapshot. Reporting uses this read only; it does not execute
+  billing commands or jobs.
+* `ReceivablesService.searchPostedSubscriptionInvoiceAdjustments` reads bounded
+  Subscription-linked credit/debit documents by their own inclusive document
+  dates and exposes the original Accounting journal posting instant for cutoff
+  filtering. Receivables remains the document and posting-evidence owner.
 Storefront reads Catalog, CRM and Inventory through their public APIs and uses
 Pricing for authoritative quote calculations. It currently has no Sales edge:
 approved simulations remain pending and create neither Sales orders nor
@@ -144,7 +159,7 @@ Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
 from the named module; the financial dashboard, inventory aging, overdue balance,
 project margin, workforce utilization, manufacturing yield, procurement spend and
-sales order-intake reports compose Platform and owner-module public queries
+recurring revenue and sales order-intake reports compose Platform and owner-module public queries
 without owning migrations or querying owner-module tables. Manufacturing owns
 the immutable-output yield source snapshot; Reporting derives quantity-only
 first-pass rates without inferring Quality acceptance, Inventory receipts, or
@@ -162,7 +177,8 @@ snapshot.
 
 Core registers the standalone Workflow module and application composition for
 the implemented shipment-posting, purchase-receipt, Service-billing,
-Workforce-posting, fixed-asset, checkout and production-run slices. Its
+Subscription-billing, Workforce-posting, fixed-asset, checkout and production-run
+slices. Its
 configuration is discovered from `AutoConfiguration.imports`; the public API
 is exported by the named module, and the app includes the Workflow JPMS
 dependency and namespaced Flyway location. Shipment posting consumes
@@ -255,11 +271,20 @@ The shared APIs available in this checkout include:
   `recordUsage(Actor, long, long, LocalDate, String, BigDecimal, LocalDate)`
   and catch-up `previewRenewals(Actor, long, LocalDate)`. Queries include
   `searchPlans`, `contract`, `searchContracts`, `searchBillingPreviews`,
-  `usage`, `rateHistory` and `history`; search results use subscription paging
-  DTOs and contract detail is immutable. Rates and amounts use explicit
-  currencies, usage quantities are exact, and previews are `PREVIEW` only:
-  they never post invoices or journals. Receivables/Workflow own future billing
-  and posting integration.
+  `contractsAsOf`, `usage`, `rateHistory` and `history`; `contractsAsOf` returns
+  active contracts and their latest effective rates in deterministic order.
+  Rates and amounts use explicit currencies, usage quantities are exact, and
+  previews are `PREVIEW` only: they never post invoices or journals. Workflow
+  records billing outcomes and Receivables owns invoices and posted notes.
+* `SubscriptionBillingWorkflowService.searchSubscriptionBillingResults` reads
+  bounded invoice-date and result-recorded-time slices of immutable
+  `INVOICED`/`NO_CHARGE` outcomes, including the preview service-period dates and
+  posted invoice snapshot. Reporting uses this read only; it does not execute
+  billing commands or jobs.
+* `ReceivablesService.searchPostedSubscriptionInvoiceAdjustments` reads bounded
+  Subscription-linked credit/debit documents by their own inclusive document
+  dates and exposes the original Accounting journal posting instant for cutoff
+  filtering. Receivables remains the document and posting-evidence owner.
 * `StorefrontService`: `searchProducts(Actor, long, String, int, int)` and
   the additive family/category facet overload
   `searchProducts(Actor, long, String, String, String, int, int)`,

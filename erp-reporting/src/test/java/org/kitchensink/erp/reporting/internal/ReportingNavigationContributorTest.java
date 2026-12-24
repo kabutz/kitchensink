@@ -27,7 +27,7 @@ class ReportingNavigationContributorTest {
             "/reporting/manufacturing-yield", "/reporting/procurement-spend",
             "/reporting/workforce-utilization", "/reporting/service-sla",
             "/reporting/quote-conversion", "/reporting/quote-conversion/orders",
-            "/reporting/sales-channel-customer-product");
+            "/reporting/sales-channel-customer-product", "/reporting/recurring-revenue");
 
     /** Registers only shell pages, excluding the Reporting print and CSV companions. */
     @Test

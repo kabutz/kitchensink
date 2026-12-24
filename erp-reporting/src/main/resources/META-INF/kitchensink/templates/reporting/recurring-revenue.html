@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark"
+      th:replace="~{platform/layout :: page('Recurring revenue', ~{::#page-content})}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Recurring revenue | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+</head>
+<body>
+  <main id="page-content" tabindex="-1" class="container py-4">
+    <nav class="mb-3"><a th:href="@{/}">Home</a> ·
+      <a th:href="@{/reporting/financial-dashboard}">Financial dashboard</a> ·
+      <a th:href="@{/reporting/procurement-spend}">Procurement spend</a></nav>
+    <h1>Recurring revenue</h1>
+    <p><strong>Entity:</strong> <span th:text="${recurringRevenueReport.entity().name()}">Legal entity</span>
+      (<span th:text="${recurringRevenueReport.entity().code()}">ENTITY</span>) · Functional currency
+      <strong th:text="${recurringRevenueReport.entity().currency()}">EUR</strong></p>
+
+    <form class="row g-2 align-items-end mb-4" method="get" th:action="@{/reporting/recurring-revenue}">
+      <input type="hidden" name="billingAsOf" th:value="${recurringRevenueReport.billingAsOf()}">
+      <div class="col-md-3">
+        <label class="form-label" for="mrrAsOfDate">Contract run-rate as of (inclusive entity-local date)</label>
+        <input class="form-control" id="mrrAsOfDate" name="mrrAsOfDate" type="date" required
+               th:value="${recurringRevenueReport.mrrAsOfDate()}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="billingFromDate">Invoice and adjustment dates from (inclusive)</label>
+        <input class="form-control" id="billingFromDate" name="billingFromDate" type="date" required
+               th:value="${recurringRevenueReport.billingFromDate()}">
+      </div>
+      <div class="col-md-3">
+        <label class="form-label" for="billingThroughDate">Through (inclusive)</label>
+        <input class="form-control" id="billingThroughDate" name="billingThroughDate" type="date" required
+               th:value="${recurringRevenueReport.billingThroughDate()}">
+      </div>
+      <div class="col-md-3"><button class="btn btn-primary" type="submit">Run report</button></div>
+    </form>
+
+    <p>Entity-local zone <strong th:text="${recurringRevenueReport.timeZone().getId()}">UTC</strong> ·
+      report generated <time th:text="${recurringRevenueReport.generatedAt()}">instant</time> ·
+      Workflow outcomes and Receivables adjustments included through
+      <time th:text="${recurringRevenueReport.billingAsOf()}">instant</time></p>
+    <p class="d-flex gap-2">
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/recurring-revenue.csv(
+          mrrAsOfDate=${recurringRevenueReport.mrrAsOfDate()},billingFromDate=${recurringRevenueReport.billingFromDate()},
+          billingThroughDate=${recurringRevenueReport.billingThroughDate()},billingAsOf=${recurringRevenueReport.billingAsOf()})}">Download CSV</a>
+      <a class="btn btn-outline-secondary" th:href="@{/reporting/recurring-revenue/print(
+          mrrAsOfDate=${recurringRevenueReport.mrrAsOfDate()},billingFromDate=${recurringRevenueReport.billingFromDate()},
+          billingThroughDate=${recurringRevenueReport.billingThroughDate()},billingAsOf=${recurringRevenueReport.billingAsOf()})}">Printable view</a>
+    </p>
+
+    <p class="alert alert-info" role="note" th:text="${recurringRevenueReport.limitationNote()}">
+      MRR and ARR are contracted run-rate estimates; posted billings are document-date subledger totals.
+    </p>
+    <section aria-labelledby="recurring-mrr-title" class="mb-4">
+      <h2 id="recurring-mrr-title">Contracted monthly run-rate</h2>
+      <p>As of <strong th:text="${recurringRevenueReport.mrrAsOfDate()}">date</strong>, active contracts contribute
+        <strong th:text="${recurringRevenueReport.mrr().monthlyRecurringRevenue().toPlainString()}">0.00</strong>
+        <span th:text="${recurringRevenueReport.mrr().currency()}">EUR</span> MRR and
+        <strong th:text="${recurringRevenueReport.mrr().annualRecurringRevenue().toPlainString()}">0.00</strong>
+        ARR. Each active contract contributes the greater of its effective monthly fee and minimum commitment;
+        ARR is 12 × MRR.</p>
+      <p th:if="${recurringRevenueReport.mrr().activeContractCount() == 0}" role="status">
+        No active contracts are in the complete snapshot; the additive MRR and ARR totals are zero.
+      </p>
+      <p>Active contracts: <strong th:text="${recurringRevenueReport.mrr().activeContractCount()}">0</strong> ·
+        Average MRR per active contract:
+        <strong th:text="${recurringRevenueReport.mrr().averagePerActiveContract() == null
+            ? recurringRevenueReport.mrr().averageStatus().name()
+            : recurringRevenueReport.mrr().averagePerActiveContract().toPlainString()}">NOT_APPLICABLE</strong>
+        <span th:text="${recurringRevenueReport.mrr().currency()}">EUR</span></p>
+    </section>
+
+    <section aria-labelledby="recurring-billings-title">
+      <h2 id="recurring-billings-title">Posted Subscription billings</h2>
+      <p>Invoice and note document dates from <strong th:text="${recurringRevenueReport.billingFromDate()}">start</strong>
+        through <strong th:text="${recurringRevenueReport.billingThroughDate()}">end</strong>; all totals remain in
+        <span th:text="${recurringRevenueReport.billings().currency()}">EUR</span>.</p>
+      <p th:if="${recurringRevenueReport.billings().servicePeriodStart() != null}">
+        Service-period span in included Workflow billing previews:
+        <strong th:text="${recurringRevenueReport.billings().servicePeriodStart()}">period start</strong> through
+        <strong th:text="${recurringRevenueReport.billings().servicePeriodEnd()}">period end</strong>.
+        These original service dates are distinct from invoice and adjustment document dates.
+      </p>
+      <p th:if="${recurringRevenueReport.billings().servicePeriodStart() == null}" role="status">
+        No included Workflow billing outcomes have a service-period span.
+      </p>
+      <p th:if="${recurringRevenueReport.billings().postedInvoiceCount() == 0
+          and recurringRevenueReport.billings().noChargeCount() == 0
+          and recurringRevenueReport.billings().postedCreditNoteCount() == 0
+          and recurringRevenueReport.billings().postedDebitNoteCount() == 0}" role="status">
+        No posted Subscription invoice, no-charge outcome, or adjustment matches this complete period.
+      </p>
+      <div class="table-responsive">
+        <table class="table table-sm">
+          <caption class="visually-hidden">Subscription invoice, no-charge, credit, debit and net billing totals</caption>
+          <thead><tr><th scope="col">Document group</th><th scope="col" class="text-end">Count</th>
+            <th scope="col" class="text-end">Net</th><th scope="col" class="text-end">Tax</th>
+            <th scope="col" class="text-end">Gross</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">Posted invoices</th><td class="text-end" th:text="${recurringRevenueReport.billings().postedInvoiceCount()}">0</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().invoiceNetAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().invoiceTaxAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().invoiceGrossAmount().toPlainString()}">0.00</td></tr>
+            <tr><th scope="row">No-charge outcomes (no invoice or journal)</th>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().noChargeCount()}">0</td>
+              <td colspan="3" class="text-end">Not billed; excluded from invoice totals</td></tr>
+            <tr><th scope="row">Posted credit notes</th><td class="text-end" th:text="${recurringRevenueReport.billings().postedCreditNoteCount()}">0</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().creditNoteNetAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().creditNoteTaxAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().creditNoteGrossAmount().toPlainString()}">0.00</td></tr>
+            <tr><th scope="row">Posted debit notes</th><td class="text-end" th:text="${recurringRevenueReport.billings().postedDebitNoteCount()}">0</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().debitNoteNetAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().debitNoteTaxAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().debitNoteGrossAmount().toPlainString()}">0.00</td></tr>
+            <tr class="table-active"><th scope="row">Net posted billings</th>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().postedInvoiceCount()
+                  + recurringRevenueReport.billings().postedCreditNoteCount()
+                  + recurringRevenueReport.billings().postedDebitNoteCount()}">0</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().netBillingsNetAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().netBillingsTaxAmount().toPlainString()}">0.00</td>
+              <td class="text-end" th:text="${recurringRevenueReport.billings().netBillingsGrossAmount().toPlainString()}">0.00</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p th:if="${recurringRevenueReport.billings().adjustmentsWithReversedJournalCount() > 0}" role="note">
+        <span th:text="${recurringRevenueReport.billings().adjustmentsWithReversedJournalCount()}">0</span>
+        posted adjustment journals have since been reversed. Posted note amounts remain document-subledger totals.
+      </p>
+    </section>
+  </main>
+</body>
+</html>

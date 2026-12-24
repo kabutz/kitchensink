@@ -195,6 +195,23 @@ public interface ReportingService {
             LocalDate fromDate, LocalDate toDate, int page);
 
     /**
+     * Composes end-of-day contracted MRR/ARR with posted Subscription billings and date-bounded Receivables notes.
+     * Contract and billings totals use the selected entity's functional currency without FX conversion; Workflow
+     * outcomes and note postings after {@code request.billingAsOf()} are excluded. The posted billings remain a
+     * document-date subledger measure, not a ledger-reconciled revenue total.
+     *
+     * @param actor administrator requesting the report
+     * @param entityId selected legal entity
+     * @param request MRR date, inclusive invoice/note dates, and immutable posting-time cutoff; a null cutoff captures
+     *                the report-generation instant
+     * @return full-period MRR, ARR, invoice, no-charge, credit, debit, and net billing totals
+     * @throws IllegalArgumentException if the dates or snapshot cutoff are invalid or the bounded source capacity is exceeded
+     * @throws IllegalStateException if an owner API returns missing, incomplete, or inconsistent source evidence
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    RecurringRevenueReport recurringRevenueReport(Actor actor, long entityId, RecurringRevenueReportRequest request);
+
+    /**
      * Reports operational first-submission order intake separately from primary financial posted Sales net. The
      * invoice basis includes posted Sales invoices and linked posted credits/debits on their own document dates,
      * plus signed linked Accounting reversal effects on reversal dates. An incomplete Receivables evidence page or

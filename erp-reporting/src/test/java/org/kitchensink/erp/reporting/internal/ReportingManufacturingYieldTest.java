@@ -37,7 +37,9 @@ import org.kitchensink.erp.reporting.api.ManufacturingYieldReportStatus;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
+import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
+import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 
 /** Verifies quantity-only yield composition using the public Manufacturing source contract. */
 class ReportingManufacturingYieldTest {
@@ -62,7 +64,8 @@ class ReportingManufacturingYieldTest {
                 mock(ProjectsService.class), mock(WorkforceService.class), manufacturing,
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class),
                 mock(ReceivablesService.class), mock(FulfillmentService.class), mock(ProcurementService.class),
-                mock(PayablesService.class),
+                mock(PayablesService.class), mock(SubscriptionService.class),
+                mock(SubscriptionBillingWorkflowService.class),
                 Clock.fixed(GENERATED_AT, ZoneOffset.UTC));
     }
 

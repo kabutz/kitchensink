@@ -16,7 +16,7 @@ import org.springframework.context.annotation.Import;
 
 /** Isolated report test composition with real Procurement and Payables services and one unqualified test Clock. */
 @SpringBootConfiguration
-@EnableAutoConfiguration
+@EnableAutoConfiguration(excludeName = "org.kitchensink.erp.workflow.config.WorkflowConfiguration")
 @Import({PlatformConfiguration.class, CrmConfiguration.class, CatalogConfiguration.class,
         PricingConfiguration.class, AccountingConfiguration.class, InventoryConfiguration.class,
         ProcurementConfiguration.class, PayablesConfiguration.class,

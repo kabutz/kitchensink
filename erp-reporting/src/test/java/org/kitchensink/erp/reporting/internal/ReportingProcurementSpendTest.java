@@ -439,7 +439,9 @@ class ReportingProcurementSpendTest {
                 mock(ServiceTicketService.class),
                 mock(QuotationService.class), mock(SalesService.class), mock(ReceivablesService.class),
                 mock(FulfillmentService.class), testProcurement,
-                testPayables, Clock.fixed(Instant.parse("2032-01-01T00:00:00Z"), java.time.ZoneOffset.UTC));
+                testPayables, mock(org.kitchensink.erp.subscriptions.api.SubscriptionService.class),
+                mock(org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService.class),
+                Clock.fixed(Instant.parse("2032-01-01T00:00:00Z"), java.time.ZoneOffset.UTC));
     }
 
     private static MockHttpSession session(String persona, long entityId) {

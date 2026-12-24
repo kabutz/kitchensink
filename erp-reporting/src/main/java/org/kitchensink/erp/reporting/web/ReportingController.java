@@ -24,6 +24,8 @@ import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.QuoteConversionOrderPage;
 import org.kitchensink.erp.reporting.api.QuoteConversionReport;
+import org.kitchensink.erp.reporting.api.RecurringRevenueReport;
+import org.kitchensink.erp.reporting.api.RecurringRevenueReportRequest;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReport;
 import org.kitchensink.erp.reporting.api.SalesChannelCustomerProductReportRequest;
@@ -37,6 +39,7 @@ import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
 import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
 import org.kitchensink.erp.reporting.internal.QuoteConversionCsv;
+import org.kitchensink.erp.reporting.internal.RecurringRevenueCsv;
 import org.kitchensink.erp.reporting.internal.SalesChannelCustomerProductCsv;
 import org.kitchensink.erp.reporting.internal.ServiceSlaExposureCsv;
 import org.kitchensink.erp.reporting.internal.WorkforceUtilizationCsv;
@@ -243,6 +246,62 @@ public class ReportingController {
             model.addAttribute("salesReport", querySalesChannelCustomerProduct(session, startsOn, endsOn, page,
                     generatedAt, cohortSnapshotToken, adjustmentSnapshotToken, receivedReturnSnapshotToken));
             return "reporting/sales-channel-customer-product-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows contracted subscription run-rate and separately posted billing totals for the selected entity. */
+    @GetMapping("/reporting/recurring-revenue")
+    public String recurringRevenue(@RequestParam(required = false) LocalDate mrrAsOfDate,
+            @RequestParam(required = false) LocalDate billingFromDate,
+            @RequestParam(required = false) LocalDate billingThroughDate,
+            @RequestParam(required = false) Instant billingAsOf, HttpSession session, Model model) {
+        try {
+            model.addAttribute("recurringRevenueReport", queryRecurringRevenue(session, mrrAsOfDate,
+                    billingFromDate, billingThroughDate, billingAsOf));
+            return "reporting/recurring-revenue";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Exports the same recurring-revenue aggregate and source cutoff shown by the report. */
+    @GetMapping("/reporting/recurring-revenue.csv")
+    public ResponseEntity<String> exportRecurringRevenue(@RequestParam(required = false) LocalDate mrrAsOfDate,
+            @RequestParam(required = false) LocalDate billingFromDate,
+            @RequestParam(required = false) LocalDate billingThroughDate,
+            @RequestParam(required = false) Instant billingAsOf, HttpSession session) {
+        try {
+            RecurringRevenueReport report = queryRecurringRevenue(session, mrrAsOfDate, billingFromDate,
+                    billingThroughDate, billingAsOf);
+            return ResponseEntity.ok().contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("recurring-revenue.csv").build().toString())
+                    .body(RecurringRevenueCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Shows a print-friendly rendering of the same recurring-revenue snapshot. */
+    @StandalonePrintView
+    @GetMapping("/reporting/recurring-revenue/print")
+    public String printRecurringRevenue(@RequestParam(required = false) LocalDate mrrAsOfDate,
+            @RequestParam(required = false) LocalDate billingFromDate,
+            @RequestParam(required = false) LocalDate billingThroughDate,
+            @RequestParam(required = false) Instant billingAsOf, HttpSession session, Model model) {
+        try {
+            model.addAttribute("recurringRevenueReport", queryRecurringRevenue(session, mrrAsOfDate,
+                    billingFromDate, billingThroughDate, billingAsOf));
+            return "reporting/recurring-revenue-print";
         } catch (IllegalArgumentException ex) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
         } catch (SecurityException ex) {
@@ -721,6 +780,25 @@ public class ReportingController {
         return reporting.overdueBalances(actor, entityId, reportAsOf);
     }
 
+    private RecurringRevenueReport queryRecurringRevenue(HttpSession session, LocalDate mrrAsOfDate,
+            LocalDate billingFromDate, LocalDate billingThroughDate, Instant billingAsOf) {
+        Actor actor = actor(session);
+        requireRecurringRevenueAdministrator(actor);
+        long entityId = entityId(session);
+        ZoneId zone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        LocalDate localToday = LocalDate.now(reportingClock.withZone(zone));
+        LocalDate reportMrrAsOfDate = mrrAsOfDate == null ? localToday : mrrAsOfDate;
+        LocalDate reportBillingFromDate = billingFromDate == null
+                ? reportMrrAsOfDate.withDayOfYear(1) : billingFromDate;
+        LocalDate reportBillingThroughDate = billingThroughDate == null
+                ? reportMrrAsOfDate : billingThroughDate;
+        Instant reportBillingAsOf = billingAsOf == null
+                ? reportingClock.instant().truncatedTo(ChronoUnit.SECONDS) : billingAsOf;
+        RecurringRevenueReportRequest request = new RecurringRevenueReportRequest(reportMrrAsOfDate,
+                reportBillingFromDate, reportBillingThroughDate, reportBillingAsOf);
+        return reporting.recurringRevenueReport(actor, entityId, request);
+    }
+
     private WorkforceUtilizationView queryWorkforceUtilization(HttpSession session, LocalDate startsOn,
                                                                LocalDate endsOn, int page) {
         Actor actor = actor(session);
@@ -770,6 +848,12 @@ public class ReportingController {
     private static void requireSalesReportAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Only administrators may view Sales reports.");
+        }
+    }
+
+    private static void requireRecurringRevenueAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view recurring-revenue reports.");
         }
     }
 
