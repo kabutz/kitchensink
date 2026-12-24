@@ -128,6 +128,19 @@ accounts. Consumers call `requireMappedAccount` instead of hard-coding account
 IDs. Entity 1 is seeded to the default chart codes; other entities must map
 roles before posting consumers can resolve accounts.
 
+`AccountingService.postedCogsByPeriod` reads inclusive journal-date bounds
+directly from the entity's posted and reversed journals. It returns a functional-
+currency net amount (debits less credits), the COGS mapping history in force,
+and source/reversal links for every matching journal. A reversal retains the
+COGS account attributed to its original journal, and credits such as customer
+returns reduce the period amount. Mapping changes and clears are recorded
+append-only in the same transaction as the current mapping change. V05007 takes
+a current-state snapshot only; it does not invent earlier mapping or journal
+history. The first fully covered date is the day after that snapshot. A period
+before coverage, a posting older than the snapshot, an unmapped interval, or
+ambiguous timestamps returns `UNAVAILABLE` with a null amount rather than a
+partial total. The read does not infer inventory or Workflow events.
+
 ## Read-only fiscal close checklist and source drilldown
 
 `AccountingService.periodCloseChecklist` reads one Platform fiscal period,
@@ -165,7 +178,11 @@ This module simulates accounting for education and is not production software.
 
 `AccountingServiceTest` exercises posting, idempotency, reversal, reports,
 period close, concurrency, recurring accruals, entity/role boundaries,
-consolidation, and the worked reference scenario. `AccountingPostingBatchTest`
+consolidation, and the worked reference scenario. `AccountingCogsPeriodTest`
+verifies mapping-history coverage, mapped-account attribution, source/reversal
+links, credit-only returns, entity isolation, and an unpaged 101-journal result;
+`AccountingRoleMigrationUpgradeTest` verifies the V05007 no-backfill snapshot.
+`AccountingPostingBatchTest`
 verifies canonical amount-scale retries, changed-payload conflicts, paging,
 1/100 count boundaries, concurrent replay, entity isolation, write
 authorization, database rereads, and late-child/period rejection rollback

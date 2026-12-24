@@ -4,6 +4,7 @@ package org.kitchensink.erp.accounting.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
@@ -180,7 +181,8 @@ class AccountingRoleMigrationUpgradeTest {
         assertEquals(64, roleColumnLength(jdbc));
         assertEquals(0, productionRoleMappingCount(jdbc));
 
-        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("05006")).load();
         assertEquals(1, upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
@@ -216,6 +218,42 @@ class AccountingRoleMigrationUpgradeTest {
         assertNewRolesAcceptedByMappingConstraint(jdbc);
         assertEquals(16, accountCount(jdbc));
         assertEquals(10, mappingSnapshots(jdbc).size());
+    }
+
+    /** V05007 snapshots only the live role mapping and does not infer a pre-migration change history. */
+    @Test
+    void v05007CreatesCurrentCogsSnapshotWithoutBackfillingHistoricalChanges() {
+        String databasePath = directory.resolve("accounting-cogs-history-upgrade").toAbsolutePath().toString();
+        DriverManagerDataSource dataSource = new DriverManagerDataSource("jdbc:h2:file:" + databasePath,
+                "sa", "");
+        Flyway beforeUpgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS)
+                .target(MigrationVersion.fromVersion("05006")).load();
+        beforeUpgrade.migrate();
+        beforeUpgrade.validate();
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        Timestamp legacyMappingChange = Timestamp.valueOf("2010-01-01 00:00:00");
+        jdbc.update("UPDATE accounting_account_mapping SET changed_at = ? "
+                        + "WHERE entity_id = 1 AND role = 'COGS'",
+                legacyMappingChange);
+        Long currentCogsAccount = jdbc.queryForObject("SELECT account_id FROM accounting_account_mapping "
+                + "WHERE entity_id = 1 AND role = 'COGS'", Long.class);
+
+        Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
+        assertEquals(1, upgrade.info().pending().length);
+        upgrade.migrate();
+        upgrade.validate();
+
+        assertEquals(0, upgrade.info().pending().length);
+        assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping_history "
+                + "WHERE entity_id = 1 AND role = 'COGS'", Integer.class));
+        assertEquals(currentCogsAccount, jdbc.queryForObject("SELECT account_id "
+                + "FROM accounting_account_mapping_history WHERE entity_id = 1 AND role = 'COGS'", Long.class));
+        Timestamp snapshotAt = jdbc.queryForObject("SELECT changed_at FROM accounting_account_mapping_history "
+                + "WHERE entity_id = 1 AND role = 'COGS'", Timestamp.class);
+        assertTrue(snapshotAt.after(legacyMappingChange));
+        assertEquals(jdbc.queryForObject("SELECT CURRENT_DATE", LocalDate.class), jdbc.queryForObject(
+                "SELECT effective_on FROM accounting_account_mapping_history "
+                        + "WHERE entity_id = 1 AND role = 'COGS'", LocalDate.class));
     }
 
     @TempDir

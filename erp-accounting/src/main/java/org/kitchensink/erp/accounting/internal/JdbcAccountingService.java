@@ -23,6 +23,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.regex.Pattern;
 import org.kitchensink.erp.accounting.api.AccountMapping;
+import org.kitchensink.erp.accounting.api.AccountMappingHistoryEvent;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingAccount;
@@ -31,6 +32,9 @@ import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.CloseChecklistStatus;
 import org.kitchensink.erp.accounting.api.ConsolidationRow;
 import org.kitchensink.erp.accounting.api.ConsolidationWorksheet;
+import org.kitchensink.erp.accounting.api.CogsJournalSource;
+import org.kitchensink.erp.accounting.api.CogsPeriod;
+import org.kitchensink.erp.accounting.api.CogsPeriodAvailability;
 import org.kitchensink.erp.accounting.api.CostCenter;
 import org.kitchensink.erp.accounting.api.FinancialStatement;
 import org.kitchensink.erp.accounting.api.FinancialSourceDrilldown;
@@ -59,6 +63,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.support.GeneratedKeyHolder;
 import org.springframework.jdbc.support.KeyHolder;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -73,6 +78,9 @@ public class JdbcAccountingService implements AccountingService {
     private static final int MAX_SOURCE_JOURNAL_IDS = 100;
     private static final String SOURCE_EVIDENCE_NOTE = "Accounting journal entries are shown from this owner only. "
             + "No Workflow close/job evidence adapter is available; this checklist does not attest cross-module completeness.";
+    private static final String COGS_HISTORY_UNAVAILABLE_NOTE = "COGS mapping or posting history cannot prove complete attribution for this period.";
+    private static final String COGS_PREHISTORY_NOTE = "The requested period begins before the first full date covered by COGS mapping history.";
+    private static final String COGS_UNMAPPED_NOTE = "The COGS role was not mapped throughout the requested period.";
     private static final RowMapper<AccountingAccount> ACCOUNT_ROW = (rs, row) ->
             new AccountingAccount(rs.getLong("id"), rs.getLong("entity_id"), rs.getString("code"),
                     rs.getString("name"), AccountType.valueOf(rs.getString("account_type")),
@@ -84,6 +92,10 @@ public class JdbcAccountingService implements AccountingService {
             rs.getInt("line_number"), rs.getLong("account_id"), rs.getString("account_code"),
             rs.getString("account_name"), rs.getBigDecimal("debit"), rs.getBigDecimal("credit"),
             rs.getObject("cost_center_id", Long.class), rs.getString("cost_center_code"), rs.getString("memo"));
+    private static final RowMapper<AccountMappingHistoryEvent> ACCOUNT_MAPPING_HISTORY_ROW = (rs, row) ->
+            new AccountMappingHistoryEvent(rs.getLong("history_id"), rs.getLong("entity_id"),
+                    AccountRole.valueOf(rs.getString("role")), rs.getObject("account_id", Long.class),
+                    rs.getDate("effective_on").toLocalDate(), rs.getTimestamp("changed_at").toInstant());
 
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
@@ -618,6 +630,152 @@ public class JdbcAccountingService implements AccountingService {
     }
 
     @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+    public CogsPeriod postedCogsByPeriod(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn) {
+        authorizeRead(actor, entityId);
+        validateDate(startsOn, "COGS start date");
+        validateDate(endsOn, "COGS end date");
+        if (startsOn.isAfter(endsOn)) {
+            throw new IllegalArgumentException("COGS start date must not follow its end date.");
+        }
+        LegalEntity entity = platform.legalEntity(actor, entityId);
+        List<AccountMappingHistoryEvent> history = jdbc.query("SELECT history_id, entity_id, role, account_id, "
+                        + "effective_on, changed_at FROM accounting_account_mapping_history "
+                        + "WHERE entity_id = ? AND role = 'COGS' ORDER BY changed_at, history_id",
+                ACCOUNT_MAPPING_HISTORY_ROW, entityId);
+        LocalDate coverageStartsOn = history.isEmpty() ? null : history.getFirst().effectiveOn().plusDays(1);
+        List<AccountMappingHistoryEvent> periodHistory = cogsHistoryForPeriod(entityId, startsOn, endsOn);
+        if (coverageStartsOn == null) {
+            return unavailableCogsPeriod(entityId, startsOn, endsOn, null, entity.currency(), periodHistory,
+                    COGS_HISTORY_UNAVAILABLE_NOTE);
+        }
+        if (startsOn.isBefore(coverageStartsOn)) {
+            return unavailableCogsPeriod(entityId, startsOn, endsOn, coverageStartsOn, entity.currency(),
+                    periodHistory, COGS_PREHISTORY_NOTE);
+        }
+
+        java.sql.Timestamp startAt = java.sql.Timestamp.valueOf(startsOn.atStartOfDay());
+        java.sql.Timestamp endAt = historyEndBoundary(endsOn);
+        List<MappingState> startState = jdbc.query("SELECT history_id, account_id FROM accounting_account_mapping_history "
+                        + "WHERE entity_id = ? AND role = 'COGS' AND changed_at <= ? "
+                        + "ORDER BY changed_at DESC, history_id DESC LIMIT 1",
+                (rs, row) -> new MappingState(rs.getLong("history_id"), rs.getObject("account_id", Long.class)),
+                entityId, startAt);
+        if (startState.isEmpty() || startState.getFirst().accountId() == null) {
+            return unavailableCogsPeriod(entityId, startsOn, endsOn, coverageStartsOn, entity.currency(),
+                    periodHistory, COGS_UNMAPPED_NOTE);
+        }
+        Integer ambiguousStartState = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping_history h "
+                        + "WHERE h.entity_id = ? AND h.role = 'COGS' AND h.changed_at = ("
+                        + "SELECT MAX(prior.changed_at) FROM accounting_account_mapping_history prior "
+                        + "WHERE prior.entity_id = h.entity_id AND prior.role = h.role AND prior.changed_at <= ?)",
+                Integer.class, entityId, startAt);
+        Integer unmappedChanges = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_account_mapping_history "
+                        + "WHERE entity_id = ? AND role = 'COGS' AND account_id IS NULL "
+                        + "AND changed_at > ? AND changed_at < ?",
+                Integer.class, entityId, startAt, endAt);
+        Integer mappingTimeCollisions = jdbc.queryForObject("SELECT COUNT(*) FROM ("
+                        + "SELECT changed_at FROM accounting_account_mapping_history "
+                        + "WHERE entity_id = ? AND role = 'COGS' AND changed_at >= ? AND changed_at < ? "
+                        + "GROUP BY changed_at HAVING COUNT(*) > 1) collisions",
+                Integer.class, entityId, startAt, endAt);
+        Integer legacyJournals = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal j "
+                        + "WHERE j.entity_id = ? AND j.status IN ('POSTED', 'REVERSED') "
+                        + "AND j.journal_date BETWEEN ? AND ? AND j.posted_at < ("
+                        + "SELECT MIN(h.changed_at) FROM accounting_account_mapping_history h "
+                        + "WHERE h.entity_id = j.entity_id AND h.role = 'COGS')",
+                Integer.class, entityId, startsOn, endsOn);
+        Integer unknownPostingMappings = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal j "
+                        + "LEFT JOIN accounting_journal source ON source.entity_id = j.entity_id "
+                        + "AND source.id = j.reversal_of_id "
+                        + "WHERE j.entity_id = ? AND j.status IN ('POSTED', 'REVERSED') "
+                        + "AND j.journal_date BETWEEN ? AND ? AND ("
+                        + "SELECT h.account_id FROM accounting_account_mapping_history h "
+                        + "WHERE h.entity_id = j.entity_id AND h.role = 'COGS' AND h.changed_at <= "
+                        + "CASE WHEN j.reversal_of_id IS NULL THEN j.posted_at ELSE source.posted_at END "
+                        + "ORDER BY h.changed_at DESC, h.history_id DESC LIMIT 1) IS NULL",
+                Integer.class, entityId, startsOn, endsOn);
+        Integer ambiguousPostingTimestamps = jdbc.queryForObject("SELECT COUNT(*) FROM accounting_journal j "
+                        + "LEFT JOIN accounting_journal source ON source.entity_id = j.entity_id "
+                        + "AND source.id = j.reversal_of_id "
+                        + "JOIN accounting_account_mapping_history h ON h.entity_id = j.entity_id "
+                        + "AND h.role = 'COGS' AND h.changed_at = CASE WHEN j.reversal_of_id IS NULL "
+                        + "THEN j.posted_at ELSE source.posted_at END "
+                        + "WHERE j.entity_id = ? AND j.status IN ('POSTED', 'REVERSED') "
+                        + "AND j.journal_date BETWEEN ? AND ?",
+                Integer.class, entityId, startsOn, endsOn);
+        if (ambiguousStartState != null && ambiguousStartState > 1
+                || unmappedChanges != null && unmappedChanges > 0
+                || mappingTimeCollisions != null && mappingTimeCollisions > 0
+                || legacyJournals != null && legacyJournals > 0
+                || unknownPostingMappings != null && unknownPostingMappings > 0
+                || ambiguousPostingTimestamps != null && ambiguousPostingTimestamps > 0) {
+            String note = unmappedChanges != null && unmappedChanges > 0
+                    ? COGS_UNMAPPED_NOTE : COGS_HISTORY_UNAVAILABLE_NOTE;
+            return unavailableCogsPeriod(entityId, startsOn, endsOn, coverageStartsOn, entity.currency(),
+                    periodHistory, note);
+        }
+
+        List<CogsJournalSource> sources = jdbc.query("SELECT j.id, j.journal_date, mapping.account_id, "
+                        + "mapping.history_id, mapping.changed_at, j.source_type, j.source_reference, "
+                        + "j.reversal_of_id, j.reversed_by_id, SUM(line.debit) AS debit, "
+                        + "SUM(line.credit) AS credit FROM accounting_journal j "
+                        + "LEFT JOIN accounting_journal source ON source.entity_id = j.entity_id "
+                        + "AND source.id = j.reversal_of_id "
+                        + "LEFT JOIN accounting_account_mapping_history mapping ON mapping.history_id = ("
+                        + "SELECT h.history_id FROM accounting_account_mapping_history h "
+                        + "WHERE h.entity_id = j.entity_id AND h.role = 'COGS' AND h.changed_at <= "
+                        + "CASE WHEN j.reversal_of_id IS NULL THEN j.posted_at ELSE source.posted_at END "
+                        + "ORDER BY h.changed_at DESC, h.history_id DESC LIMIT 1) "
+                        + "JOIN accounting_journal_line line ON line.entity_id = j.entity_id "
+                        + "AND line.journal_id = j.id AND line.account_id = mapping.account_id "
+                        + "WHERE j.entity_id = ? AND j.status IN ('POSTED', 'REVERSED') "
+                        + "AND j.journal_date BETWEEN ? AND ? "
+                        + "GROUP BY j.id, j.journal_date, mapping.account_id, mapping.history_id, mapping.changed_at, "
+                        + "j.source_type, j.source_reference, j.reversal_of_id, j.reversed_by_id "
+                        + "ORDER BY j.journal_date, j.id",
+                (rs, row) -> new CogsJournalSource(rs.getLong("id"), rs.getDate("journal_date").toLocalDate(),
+                        rs.getLong("account_id"), rs.getLong("history_id"),
+                        rs.getTimestamp("changed_at").toInstant(), rs.getString("source_type"),
+                        rs.getString("source_reference"), rs.getObject("reversal_of_id", Long.class),
+                        rs.getObject("reversed_by_id", Long.class), money(rs.getBigDecimal("debit")),
+                        money(rs.getBigDecimal("credit"))), entityId, startsOn, endsOn);
+        BigDecimal netAmount = money(sources.stream().map(CogsJournalSource::netAmount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add));
+        return new CogsPeriod(entityId, startsOn, endsOn, coverageStartsOn, entity.currency(),
+                CogsPeriodAvailability.AVAILABLE, netAmount, periodHistory, sources,
+                "COGS uses the role mapping recorded when each journal was posted; linked reversals retain their source account.");
+    }
+
+    private List<AccountMappingHistoryEvent> cogsHistoryForPeriod(long entityId, LocalDate startsOn,
+                                                                   LocalDate endsOn) {
+        java.sql.Timestamp startAt = java.sql.Timestamp.valueOf(startsOn.atStartOfDay());
+        java.sql.Timestamp endAt = historyEndBoundary(endsOn);
+        List<AccountMappingHistoryEvent> history = jdbc.query("SELECT history_id, entity_id, role, account_id, "
+                        + "effective_on, changed_at FROM accounting_account_mapping_history "
+                        + "WHERE entity_id = ? AND role = 'COGS' AND changed_at <= ? "
+                        + "ORDER BY changed_at DESC, history_id DESC LIMIT 1",
+                ACCOUNT_MAPPING_HISTORY_ROW, entityId, startAt);
+        history.addAll(jdbc.query("SELECT history_id, entity_id, role, account_id, effective_on, changed_at "
+                        + "FROM accounting_account_mapping_history WHERE entity_id = ? AND role = 'COGS' "
+                        + "AND changed_at > ? AND changed_at < ? ORDER BY changed_at, history_id",
+                ACCOUNT_MAPPING_HISTORY_ROW, entityId, startAt, endAt));
+        return List.copyOf(history);
+    }
+
+    private CogsPeriod unavailableCogsPeriod(long entityId, LocalDate startsOn, LocalDate endsOn,
+                                              LocalDate coverageStartsOn, String currency,
+                                              List<AccountMappingHistoryEvent> history, String note) {
+        return new CogsPeriod(entityId, startsOn, endsOn, coverageStartsOn, currency,
+                CogsPeriodAvailability.UNAVAILABLE, null, history, List.of(), note);
+    }
+
+    private static java.sql.Timestamp historyEndBoundary(LocalDate endsOn) {
+        return java.sql.Timestamp.valueOf(endsOn.equals(LocalDate.MAX)
+                ? endsOn.atTime(java.time.LocalTime.MAX) : endsOn.plusDays(1).atStartOfDay());
+    }
+
+    @Override
     @Transactional(readOnly = true)
     public List<PeriodAmount> revenueByPeriod(Actor actor, long entityId, LocalDate from, LocalDate to,
                                                Granularity granularity) {
@@ -980,6 +1138,9 @@ public class JdbcAccountingService implements AccountingService {
             throw new IllegalArgumentException("Inactive accounts cannot be mapped for posting.");
         }
         validateRoleType(role, account.type());
+        Long priorAccountId = jdbc.query("SELECT account_id FROM accounting_account_mapping "
+                        + "WHERE entity_id = ? AND role = ?",
+                (rs, row) -> rs.getLong("account_id"), entityId, role.name()).stream().findFirst().orElse(null);
         int updated = jdbc.update("UPDATE accounting_account_mapping SET account_id = ?, changed_by = ?, "
                         + "changed_at = CURRENT_TIMESTAMP WHERE entity_id = ? AND role = ?",
                 accountId, actor.id(), entityId, role.name());
@@ -987,6 +1148,9 @@ public class JdbcAccountingService implements AccountingService {
             jdbc.update("INSERT INTO accounting_account_mapping (entity_id, role, account_id, changed_by) "
                             + "VALUES (?, ?, ?, ?)",
                     entityId, role.name(), accountId, actor.id());
+        }
+        if (!Objects.equals(priorAccountId, accountId)) {
+            recordAccountMappingHistory(entityId, role, accountId, actor.id());
         }
         audit(actor, "Accounting mapped " + role.name() + " to " + account.code()
                 + " for entity " + entityId);
@@ -1005,7 +1169,14 @@ public class JdbcAccountingService implements AccountingService {
         if (removed == 0) {
             throw new IllegalArgumentException("Account mapping not found for role " + role.name() + ".");
         }
+        recordAccountMappingHistory(entityId, role, null, actor.id());
         audit(actor, "Accounting cleared mapping " + role.name() + " for entity " + entityId);
+    }
+
+    private void recordAccountMappingHistory(long entityId, AccountRole role, Long accountId, String changedBy) {
+        jdbc.update("INSERT INTO accounting_account_mapping_history "
+                        + "(entity_id, role, account_id, changed_by) VALUES (?, ?, ?, ?)",
+                entityId, role.name(), accountId, changedBy);
     }
 
     @Override
@@ -1542,6 +1713,7 @@ public class JdbcAccountingService implements AccountingService {
                                  String postedBy, Instant postedAt) {}
     private record JournalLineRead(long journalId, JournalLine line) {}
     private record WorksheetHeader(String currency, LocalDate asOf) {}
+    private record MappingState(long historyId, Long accountId) {}
     private record PostingBatchHeader(long id, String reference, String sourceType, String sourceReference,
                                       LocalDate journalDate, String description, String createdBy,
                                       Instant createdAt) {}
