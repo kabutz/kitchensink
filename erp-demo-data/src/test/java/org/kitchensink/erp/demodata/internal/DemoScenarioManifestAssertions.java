@@ -105,23 +105,36 @@ final class DemoScenarioManifestAssertions {
                         "/inventory\\?text=DEMO-SKU-[0-9]{5}"),
                 new ExpectedScenario("A large customer who has stopped paying",
                         "<named customer> paid two earlier invoices; four later invoices are fully open in the "
-                                + "1–30, 31–60, 61–90, 90+ day aging buckets. Its last payment predates the past year "
-                                + "and CRM credit is ON_HOLD.",
-                        "/receivables/invoices/[1-9][0-9]*"));
+                        + "1–30, 31–60, 61–90, 90+ day aging buckets. Its last payment predates the past year "
+                        + "and CRM credit is ON_HOLD.",
+                        "/receivables/invoices/[1-9][0-9]*"),
+                new ExpectedScenario("Manufacturing serial sales and installed assets",
+                        "Delivered serial-tracked orders are invoiced and paid; every shipped serial has a registered "
+                                + "installed-asset warranty record.",
+                        "/service/assets/[1-9][0-9]*"),
+                new ExpectedScenario("Wholesale serial sales and installed assets",
+                        "Delivered serial-tracked orders are invoiced and paid; every shipped serial has a registered "
+                                + "installed-asset warranty record.",
+                        "/service/assets/[1-9][0-9]*"));
 
         assertEquals(expected.size(), run.scenarios().size());
         long scenarioEntity = run.scenarios().getFirst().entityId();
         long retailScenarioEntity = run.scenarios().get(25).entityId();
-        long wholesaleScenarioEntity = run.scenarios().getLast().entityId();
+        long wholesaleScenarioEntity = run.scenarios().get(29).entityId();
+        long serialManufacturingEntity = run.scenarios().get(30).entityId();
+        long serialWholesaleEntity = run.scenarios().get(31).entityId();
         assertTrue(scenarioEntity > 0 && retailScenarioEntity > 0 && wholesaleScenarioEntity > 0
                 && scenarioEntity != retailScenarioEntity && scenarioEntity != wholesaleScenarioEntity
                 && retailScenarioEntity != wholesaleScenarioEntity);
+        assertEquals(scenarioEntity, serialManufacturingEntity);
+        assertEquals(wholesaleScenarioEntity, serialWholesaleEntity);
         for (int index = 0; index < expected.size(); index++) {
             ExpectedScenario expectation = expected.get(index);
             DemoScenario actual = run.scenarios().get(index);
             assertEquals(index + 1, actual.number());
             long expectedEntityId = index < 25 ? scenarioEntity : index < 29 ? retailScenarioEntity
-                    : wholesaleScenarioEntity;
+                    : index == 29 ? wholesaleScenarioEntity : index == 30 ? serialManufacturingEntity
+                    : serialWholesaleEntity;
             assertEquals(expectedEntityId, actual.entityId());
             assertEquals(expectation.title(), actual.title());
             if (expectation.expected().startsWith("<named customer>")) {

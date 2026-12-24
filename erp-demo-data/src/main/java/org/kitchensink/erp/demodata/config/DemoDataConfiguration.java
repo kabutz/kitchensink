@@ -18,6 +18,7 @@ import org.kitchensink.erp.demodata.internal.SupplierPayablesHistoryPart;
 import org.kitchensink.erp.demodata.internal.RiskContentPart;
 import org.kitchensink.erp.demodata.internal.CustomerReturnHistoryPart;
 import org.kitchensink.erp.demodata.internal.RetailSupplyChainHistoryPart;
+import org.kitchensink.erp.demodata.internal.SerialSalesAssetHistoryPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -49,6 +50,7 @@ import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
+import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -280,6 +282,17 @@ public class DemoDataConfiguration {
             WorkflowService workflow) {
         return new SupplierPayablesHistoryPart("DEMO-RETAIL", "RTL", platform, procurement, payables,
                 accounting, treasury, workflow);
+    }
+
+    /** Registers serial-tracked Manufacturing and Wholesale sales with delivered proof and installed assets. */
+    @Bean
+    @Order(490)
+    public DemoPart serialSalesAssetHistory(PlatformService platform, CrmService crm, CatalogService catalog,
+            PricingService pricing, InventoryService inventory, SalesService sales, FulfillmentService fulfillment,
+            ShipmentPostingWorkflowService shipmentPosting, ReceivablesService receivables,
+            AccountingService accounting, TreasuryService treasury, InstalledAssetService installedAssets) {
+        return new SerialSalesAssetHistoryPart(platform, crm, catalog, pricing, inventory, sales, fulfillment,
+                shipmentPosting, receivables, accounting, treasury, installedAssets);
     }
 
     /** Registers a Wholesale customer who paid older invoices and then stopped paying. */

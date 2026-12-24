@@ -147,11 +147,28 @@ final class SupplierPayablesHistoryAssertions {
             BankAccount bank = bankAccounts.getFirst();
             assertEquals(entity.currency(), bank.currency(), entity.code() + " bank functional currency");
             var statements = treasury.searchStatements(actor, entity.id(), bank.id(), "", 0, 10).entries();
-            assertEquals(1, statements.size(), entity.code() + " one imported supplier payment statement");
-            BankStatement statement = treasury.statement(actor, entity.id(), statements.getFirst().id());
+            boolean hasCustomerReceiptStatement = !entity.code().equals("DEMO-RETAIL");
+            assertEquals(hasCustomerReceiptStatement ? 2 : 1, statements.size(),
+                    entity.code() + " imported supplier and customer payment statements");
+            BankStatement statement = statements.stream()
+                    .filter(candidate -> candidate.statementReference().equals("DEMO-AP-STMT-" + shortCode))
+                    .findFirst().map(candidate -> treasury.statement(actor, entity.id(), candidate.id()))
+                    .orElseThrow(() -> new AssertionError(entity.code() + " supplier payment statement is missing"));
             assertEquals(payments.size(), statement.lines().size(), entity.code() + " each supplier payment is imported");
             assertTrue(statement.lines().stream().allMatch(line -> line.status() == StatementLineStatus.MATCHED),
                     entity.code() + " every supplier payment statement line is matched");
+            if (hasCustomerReceiptStatement) {
+                BankStatement receiptStatement = statements.stream()
+                        .filter(candidate -> candidate.statementReference().equals("DEMO-SS-STMT-"
+                                + shortCode))
+                        .findFirst().map(candidate -> treasury.statement(actor, entity.id(), candidate.id()))
+                        .orElseThrow(() -> new AssertionError(entity.code() + " customer receipt statement is missing"));
+                assertFalse(receiptStatement.lines().isEmpty(), entity.code() + " customer receipt statement has lines");
+                assertTrue(receiptStatement.lines().stream().allMatch(line ->
+                        line.status() == StatementLineStatus.MATCHED
+                                && line.reference().startsWith("DEMO-SS-PAY-")),
+                        entity.code() + " every serial customer receipt is imported and matched");
+            }
             BankReconciliation reconciliation = treasury.reconcileReport(actor, entity.id(), bank.id(), run.endDate());
             assertEquals(0, reconciliation.difference().compareTo(ZERO), entity.code() + " bank reconciliation difference");
             assertEquals(0, reconciliation.statementBalance().compareTo(cashBalance),

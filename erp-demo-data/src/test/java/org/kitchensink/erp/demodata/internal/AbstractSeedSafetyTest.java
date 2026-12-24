@@ -48,6 +48,7 @@ abstract class AbstractSeedSafetyTest {
             + "classpath:META-INF/kitchensink/fulfillment/db/migration,classpath:META-INF/kitchensink/receivables/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
+            + "classpath:META-INF/kitchensink/service/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
@@ -84,7 +85,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(31, demo.progress(ADMIN).partsCompleted());
+            assertEquals(32, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -97,10 +98,10 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(run.subscriptions(), count(jdbc, "subscription_contract"));
             assertEquals(run.subscriptionInvoices(), count(jdbc, "workflow_subscription_billing"));
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), count(jdbc, "receivables_payment"));
-            assertEquals(30, run.scenarios().size());
+            assertEquals(32, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(30, count(jdbc, "demo_seed_scenario"));
+            assertEquals(32, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                     context.getBean(AccountingService.class));
@@ -148,14 +149,14 @@ abstract class AbstractSeedSafetyTest {
             assertSalesHistory(run, platform, initial.getBean(SalesService.class),
                     initial.getBean(ReceivablesService.class), accounting, initial.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(30, count(jdbc, "demo_seed_scenario"));
+            assertEquals(32, count(jdbc, "demo_seed_scenario"));
 
             assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, conflicting(), DATE));
             assertThrows(IllegalArgumentException.class,
                     () -> demo.seed(ADMIN, profile(), DATE.plusDays(1)));
             assertEquals(run, demo.current(ADMIN).orElseThrow());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(30, count(jdbc, "demo_seed_scenario"));
+            assertEquals(32, count(jdbc, "demo_seed_scenario"));
         }
 
         try (var restarted = application(database).run()) {
@@ -172,7 +173,7 @@ abstract class AbstractSeedSafetyTest {
                     restarted.getBean(ReceivablesService.class), restarted.getBean(AccountingService.class),
                     restarted.getBean(CrmService.class), jdbc);
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(30, count(jdbc, "demo_seed_scenario"));
+            assertEquals(32, count(jdbc, "demo_seed_scenario"));
         }
     }
 
@@ -218,7 +219,7 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run.movements(), count(jdbc, "inventory_movement"));
                 assertEquals(21, count(jdbc, "quotation_quote"));
                 assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
-                assertEquals(30, count(jdbc, "demo_seed_scenario"));
+                assertEquals(32, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));
             }
         }

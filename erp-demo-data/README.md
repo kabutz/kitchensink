@@ -17,13 +17,13 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 52 Sales orders, 46
-customer invoices, 42 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets
+The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 54 Sales orders, 48
+customer invoices, 44 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets
 and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 30 scenarios, rejection without the
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 32 scenarios, rejection without the
 property), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -52,18 +52,19 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,605 | 7,749 |
+| Physical inventory movement rows | 1,613 | 7,763 |
 | Purchase orders (all statuses) | 309 | 1,509 |
-| Sales orders (all statuses) | 1,507 | 7,507 |
-| Posted non-subscription customer invoices | 1,480 | 7,384 |
+| Sales orders (all statuses) | 1,513 | 7,519 |
+| Posted non-subscription customer invoices | 1,486 | 7,396 |
 | Allocated customer payments | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 63 | 303 |
 | Executed supplier payments | 3 | 3 |
 | Registered/capitalized fixed assets | 50 | 250 |
+| Serial sales orders / installed assets | 6 / 6 | 12 / 12 |
 | Subscription contracts | 50 | 250 |
 | Posted Subscription invoices | date-dependent | date-dependent |
 | Allocated Subscription payments | date-dependent | date-dependent |
-| Simulated Treasury settlement accounts / statements | 3 / 3 | 3 / 3 |
+| Simulated Treasury settlement accounts / statements | 3 / 5 | 3 / 5 |
 | Open monthly fiscal periods | 24–25 per entity | 24–25 per entity |
 | Opening cash/equity accounts | 6 | 6 |
 | Sales receivables/VAT/revenue accounts | 9 | 9 |
@@ -75,18 +76,18 @@ The first usable spec 25 slice includes:
 | Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
 | Customer projects / planned tasks | 30 / 60 | 100 / 200 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 30 | 30 |
+| Discoverable guided scenarios | 32 | 32 |
 
 | Profile | Entity | Sales orders | Posted customer invoices | Allocated customer payments |
 | --- | --- | ---: | ---: | ---: |
-| Tiny | Manufacturing | 8 | 4 | 4 |
-| Tiny | Wholesale | 19 | 21 | 17 |
+| Tiny | Manufacturing | 9 | 5 | 5 |
+| Tiny | Wholesale | 20 | 22 | 18 |
 | Tiny | Retail | 25 | 21 | 21 |
-| Small | Manufacturing | 226 | 217 | 157 |
-| Small | Wholesale | 601 | 587 | 481 |
+| Small | Manufacturing | 229 | 220 | 160 |
+| Small | Wholesale | 604 | 590 | 484 |
 | Small | Retail | 680 | 676 | date-dependent |
-| Medium | Manufacturing | 1,126 | 1,091 | 812 |
-| Medium | Wholesale | 3,001 | 2,917 | 2,413 |
+| Medium | Manufacturing | 1,132 | 1,097 | 818 |
+| Medium | Wholesale | 3,007 | 2,923 | 2,419 |
 | Medium | Retail | 3,380 | 3,376 | date-dependent |
 
 Small and Medium have posted B2B and Retail invoices in each intersecting
@@ -223,6 +224,25 @@ directly, rewrite posted periods, or backdate these events.
 | `DEMO-SUB-04` | Keep historical plan/cancellation state unchanged when owner APIs reject backdating; apply current-boundary examples only. | `SubscriptionHistoryAssertions`; `DemoDataTinyPageTest` |
 | `DEMO-SUB-05` | Preserve deterministic, transactional, replay-safe part execution and old manifests. | `DemoDataSeedSafetyTinyTest`; `DemoDataSeedSafetyTest`; `DemoDataLegacyRecipeTest` |
 
+`SerialSalesAssetHistoryPart` runs after Treasury supplier settlement. In each of
+Manufacturing and Wholesale it uses the existing active serial SKU, current trade
+book and an approved buyer to create one Tiny, three Small or six Medium serial
+orders. Wholesale uses a buyer outside the stopped-paying story. Every shipped
+serial is picked from a posted opening receipt, issued through fulfillment,
+delivered with proof, invoiced, fully paid and matched to a deterministic bank
+statement line. Shipment COGS is posted through Workflow; the ending Cash ledger
+and Treasury statement reconcile. Service registers one warranty-backed installed
+asset per delivered serial from the shipment evidence; the part creates no tickets.
+All business dates are bounded by the selected seed end date, and every write uses
+the owning module's public API.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `DEMO-SS-01` | Reuse existing entity-owned serial Catalog/pricing/customer data and seed deterministic opening serial stock. | `SerialSalesHistoryAssertions`; `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
+| `DEMO-SS-02` | Complete each serial order through reservation, pick, shipment COGS, delivery evidence, posted invoice, allocated payment and Treasury match. | `SerialSalesHistoryAssertions`; `DemoShipmentCogsTest` |
+| `DEMO-SS-03` | Register one source-linked warranty asset for every delivered serial, with stable coverage and exclusion evidence. | `SerialSalesHistoryAssertions`; `DemoDataTinyTest`; `DemoDataServiceTest`; `DemoDataMediumProfileTest` |
+| `DEMO-SS-04` | Preserve bounded deterministic counts, Cash/statement reconciliation and idempotent resume. | `SupplierPayablesHistoryAssertions`; `AbstractSeedSafetyTest`; `DemoDataDeterminismTest` |
+
 Spare/assembly categories identify catalog records, not fabricated manufacturing.
 All names/identities are invented; emails use example.invalid; no external call.
 Part-specific seeded generators (`DemoLoadContext.random`) determine B2B/Retail
@@ -243,6 +263,9 @@ dispositions and allocated-payment refunds with separate manifest counts. Recipe
 and a Wholesale paid-then-stopped customer with four aged open invoices. Neither recipe
 upgrades or reseeds a database containing an earlier completed recipe; preserve that run
 and use a separate fresh database to load the updated recipe.
+`loader-engine-v26` adds bounded serial-tracked Manufacturing and Wholesale sales with
+reconciled customer receipts and shipment-backed installed assets. Earlier completed
+recipes remain immutable; use a fresh database for the current recipe.
 
 ## Fiscal periods and opening balances
 
@@ -266,7 +289,7 @@ per-receipt opening operation; no receivable, payable or bank balance is fabrica
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, an open count and an
-unstocked reorder shortage. Thirty named scenarios link real
+unstocked reorder shortage. Thirty-two named scenarios link real
 records, including both quotation states, a Sales draft, a credit-held Sales order,
 a planned customer project, and the fictional employee directory. Their initial-state
 text does not claim that later operator changes are reflected. Follow the scenario's
