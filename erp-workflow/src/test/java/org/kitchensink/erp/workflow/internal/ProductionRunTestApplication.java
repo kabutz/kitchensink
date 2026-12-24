@@ -111,13 +111,22 @@ public class ProductionRunTestApplication {
         };
     }
 
-    /** Supplies one primary fixed clock so unqualified clock consumers resolve deterministically.
-     * @return clock fixed in 2030
+    /** Supplies the primary fixed clock for Manufacturing and unqualified clock consumers.
+     * @return clock fixed at the Manufacturing fixture date
      */
     @Bean
     @Primary
-    @Qualifier("workforceClock")
+    @Qualifier("manufacturingClock")
     public Clock productionRunClock() {
+        return Clock.fixed(Instant.parse("2030-07-01T10:00:00Z"), ZoneOffset.UTC);
+    }
+
+    /** Supplies Workforce's qualified fixed clock without adding another primary Clock bean.
+     * @return clock fixed at the shared production fixture date
+     */
+    @Bean
+    @Qualifier("workforceClock")
+    public Clock productionWorkforceClock() {
         return Clock.fixed(Instant.parse("2030-07-01T10:00:00Z"), ZoneOffset.UTC);
     }
 
