@@ -47,6 +47,7 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowFinishedOutputService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.api.OutputReportWorkflowService;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnWorkflowService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -103,6 +104,8 @@ class WorkflowServiceRegistrationTest {
     private static final String WORKFLOW_OUTPUT_REPORT_SCRIPT = "V23020__workflow_output_report_links.sql";
     private static final String WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT =
             "V23021__production_wip_accounting_postings.sql";
+    private static final String WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT =
+            "V23022__wip_material_return_events_and_postings.sql";
     private static final Set<String> WORKFLOW_SCRIPTS = Set.of(
             WORKFLOW_SCRIPT,
             "V23002__subscription_billing_result.sql",
@@ -123,7 +126,8 @@ class WorkflowServiceRegistrationTest {
             "V23018__workflow_wip_output_allocation_events.sql",
             WORKFLOW_FINISHED_OUTPUT_SCRIPT,
             WORKFLOW_OUTPUT_REPORT_SCRIPT,
-            WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT);
+            WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
+            WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT);
 
     @TempDir
     Path temporary;
@@ -152,6 +156,7 @@ class WorkflowServiceRegistrationTest {
         assertNotNull(context.getBean(SupplierReturnPostingWorkflowService.class));
         assertNotNull(context.getBean(WorkflowFinishedOutputService.class));
         assertNotNull(context.getBean(OutputReportWorkflowService.class));
+        assertNotNull(context.getBean(WipMaterialReturnWorkflowService.class));
         assertNotNull(context.getBean(InventoryWipSourceVerifier.class));
         Module workflowModule = PurchaseReceiptPostingWorkflowService.class.getModule();
         assertTrue(workflowModule.isNamed());
@@ -189,6 +194,7 @@ class WorkflowServiceRegistrationTest {
         assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS,
                 migration(appFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getState());
+        assertEquals(MigrationState.SUCCESS, migration(appFlyway, WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT).getState());
         assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
                 + "('WORKFLOW_SHIPMENT_COST_POSTING_RUN', 'WORKFLOW_SHIPMENT_COST_POSTING_LINE')", Integer.class));
@@ -211,6 +217,9 @@ class WorkflowServiceRegistrationTest {
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = 'WORKFLOW_OUTPUT_REPORT_LINK'", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
                 + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME = 'WORKFLOW_WIP_ACCOUNTING_POSTING'", Integer.class));
+        assertEquals(2, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.TABLES "
+                + "WHERE TABLE_SCHEMA = 'PUBLIC' AND TABLE_NAME IN "
+                + "('WORKFLOW_WIP_MATERIAL_RETURN_EVENT', 'WORKFLOW_WIP_MATERIAL_RETURN_POSTING')", Integer.class));
 
         Path freshDatabase = temporary.resolve("fresh/kitchensink");
         Files.createDirectories(freshDatabase.getParent());
@@ -230,6 +239,7 @@ class WorkflowServiceRegistrationTest {
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS,
                 migration(freshFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getState());
+        assertEquals(MigrationState.SUCCESS, migration(freshFlyway, WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.SUCCESS, migration(freshFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
 
@@ -273,6 +283,8 @@ class WorkflowServiceRegistrationTest {
                 migration(upgradedFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER,
                 migration(upgradedFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getState());
+        assertEquals(MigrationState.OUT_OF_ORDER,
+                migration(upgradedFlyway, WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_SCRIPT).getState());
         assertEquals(MigrationState.OUT_OF_ORDER, migration(upgradedFlyway, FIXED_ASSET_CHARGE_SCRIPT).getState());
         Map<String, Integer> upgradedChecksums = checksums(upgradedFlyway);
@@ -300,6 +312,8 @@ class WorkflowServiceRegistrationTest {
                 migration(restartedFlyway, WORKFLOW_OUTPUT_REPORT_SCRIPT).getScript());
         assertEquals(WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
                 migration(restartedFlyway, WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT).getScript());
+        assertEquals(WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT,
+                migration(restartedFlyway, WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT).getScript());
     }
 
     private static FlywaySettings canonicalSettings() throws Exception {
@@ -359,7 +373,8 @@ class WorkflowServiceRegistrationTest {
         List<String> scripts = List.of("V05006__production_account_roles.sql",
                 "V06005__supplier_return_source_layers.sql",
                 "V14012__manufacturing_output_report_accepted_evidence.sql",
-                WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT);
+                WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
+                WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT);
         int previousInstalledRank = 0;
         for (String script : scripts) {
             MigrationInfo migration = migration(flyway, script);

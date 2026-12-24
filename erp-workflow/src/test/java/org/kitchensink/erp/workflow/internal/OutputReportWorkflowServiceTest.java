@@ -4,14 +4,20 @@ package org.kitchensink.erp.workflow.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -37,6 +43,9 @@ import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryReceipt;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryWipDispositionEvent;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceResolution;
+import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
 import org.kitchensink.erp.inventory.api.StockItemRequest;
 import org.kitchensink.erp.manufacturing.api.BomComponent;
 import org.kitchensink.erp.manufacturing.api.BomRevisionRequest;
@@ -68,6 +77,9 @@ import org.kitchensink.erp.workflow.api.ProductionIssueCommand;
 import org.kitchensink.erp.workflow.api.ProductionIssueLine;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowOutputReportResult;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnRequest;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnResult;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -113,6 +125,7 @@ class OutputReportWorkflowServiceTest {
 
     @Autowired private CatalogService catalog;
     @Autowired private InventoryService inventory;
+    @Autowired private InventoryWipSourceVerifier wipSourceVerifier;
     @Autowired private BomRevisionService bomRevisions;
     @Autowired private RoutingService routings;
     @Autowired private WorkCenterRateService rates;
@@ -120,6 +133,7 @@ class OutputReportWorkflowServiceTest {
     @Autowired private WorkOrderProductionService production;
     @Autowired private ProductionRunWorkflowService productionWorkflow;
     @Autowired private OutputReportWorkflowService outputWorkflow;
+    @Autowired private WipMaterialReturnWorkflowService materialReturnWorkflow;
     @Autowired private AccountingService accounting;
     @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
@@ -228,6 +242,190 @@ class OutputReportWorkflowServiceTest {
         assertEquals(1, count("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ? AND source_type = ? "
                 + "AND source_reference = ?", ENTITY_ID, "MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id()));
     }
+
+    /** A source-provenance event alone cannot authorize a WIP material return. */
+    @Test
+    @Order(1)
+    void sourceEventDoesNotAuthorizeWipReturn() {
+        Fixture fixture = fixture();
+        var sourceLine = fixture.run().lines().getFirst();
+        InventoryWipSourceResolution source = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                sourceLine.movementId(), sourceLine.movementLineNumber());
+
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, source.workflowEventId(), sourceLine.movementId(), sourceLine.movementLineNumber(),
+                "RETURN", "a".repeat(64)));
+    }
+
+    /** Posts two good units, returns one unit to stock and one to scrap, and retains one unit in WIP. */
+    @Test
+    @Order(1)
+    void returnsUnusedMaterialAndPreservesSourceCostForLaterOutput() {
+        Fixture fixture = fixture("5", "5", "10.00", "0", "0", "60");
+        long movementId = fixture.run().lines().getFirst().movementId();
+        WorkflowOutputReportResult output = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), goodTwoUnitRequest(fixture, "ORW-RETURN-OUTPUT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+        BigDecimal inventoryValueBeforeReturns = inventory.valuation(ADMIN, ENTITY_ID, null).totalValue();
+        WipMaterialReturnResult restocked = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "ORW-RETURN-STOCK-" + suffix, "1", true));
+        WipMaterialReturnResult scrapped = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "ORW-RETURN-SCRAP-" + suffix, "1", false));
+
+        assertEquals(WipMaterialReturnResult.EVENT_KIND, restocked.eventKind());
+        assertEquals(WipMaterialReturnResult.EVENT_KIND, scrapped.eventKind());
+        assertEquals(new BigDecimal("10.00"), restocked.allocatedSourceCost());
+        assertEquals(new BigDecimal("10.00"), scrapped.allocatedSourceCost());
+        assertNotNull(restocked.journalId());
+        assertNotNull(scrapped.journalId());
+        assertJournalLine(accounting.journal(ADMIN, ENTITY_ID, restocked.journalId()),
+                AccountRole.INVENTORY, "10.00", "0.00");
+        assertJournalLine(accounting.journal(ADMIN, ENTITY_ID, restocked.journalId()),
+                AccountRole.WORK_IN_PROGRESS, "0.00", "10.00");
+        assertJournalLine(accounting.journal(ADMIN, ENTITY_ID, scrapped.journalId()),
+                AccountRole.PRODUCTION_SCRAP_EXPENSE, "10.00", "0.00");
+        assertJournalLine(accounting.journal(ADMIN, ENTITY_ID, scrapped.journalId()),
+                AccountRole.WORK_IN_PROGRESS, "0.00", "10.00");
+        assertEquals(new BigDecimal("1"), onHand(fixture.sourceBinId(), fixture.componentSkuId()));
+        assertEquals(inventoryValueBeforeReturns.add(new BigDecimal("10.00")),
+                inventory.valuation(ADMIN, ENTITY_ID, null).totalValue());
+        assertTrue(output.finishedOutputPosting().isPresent());
+        assertEquals(3, count("SELECT COUNT(*) FROM inventory_wip_disposition_event WHERE entity_id = ? "
+                + "AND issue_movement_id = ?", ENTITY_ID, movementId));
+        assertEquals(2, count("SELECT COUNT(*) FROM workflow_wip_material_return_event WHERE entity_id = ? "
+                + "AND issue_movement_id = ?", ENTITY_ID, movementId));
+        assertEquals(2, count("SELECT COUNT(*) FROM workflow_wip_material_return_posting WHERE entity_id = ? "
+                + "AND source_movement_id IN (SELECT movement_id FROM inventory_wip_disposition_event "
+                + "WHERE entity_id = ? AND issue_movement_id = ? AND kind = 'RETURN')",
+                ENTITY_ID, ENTITY_ID, movementId));
+        assertEquals(new BigDecimal("40.00"), allocationCostForMovement(movementId));
+        assertEquals(new BigDecimal("4.000000"), decimal("SELECT cumulative_quantity FROM "
+                + "inventory_wip_disposition_state WHERE entity_id = ? AND issue_movement_id = ? "
+                + "AND issue_line_number = ?", ENTITY_ID, movementId,
+                fixture.run().lines().getFirst().movementLineNumber()));
+        assertEquals(new BigDecimal("10.00"), inventory.movement(ADMIN, ENTITY_ID, movementId)
+                .lines().getFirst().extendedCost().subtract(allocationCostForMovement(movementId)));
+        assertEquals(new BigDecimal("2"), onHand(fixture.finishedBinId(), fixture.finishedSkuId()));
+        assertAccountBalance(AccountRole.WORK_IN_PROGRESS, "10.00", "0.00");
+        assertEquals(new BigDecimal("1"), onHand(fixture.sourceBinId(), fixture.componentSkuId()));
+    }
+
+    /** Production and return events retain one shared source quantity/cents stream in either committed order. */
+    @Test
+    @Order(1)
+    void productionAndReturnAllocateTheSameCumulativeCentInEitherOrder() {
+        Fixture productionFirst = fixture("2", "2", "0.005", "0", "0", "60");
+        InventoryWipDispositionEvent firstProduction = recordProductionDisposition(productionFirst, "a".repeat(64));
+        WipMaterialReturnResult laterReturn = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(productionFirst, "ORW-CENT-RETURN-A-" + suffix, "1", true));
+        assertEquals(new BigDecimal("0.01"), firstProduction.allocatedSourceCost());
+        assertEquals(new BigDecimal("0.00"), laterReturn.allocatedSourceCost());
+        assertNull(laterReturn.journalId());
+        assertEquals(new BigDecimal("0.01"), firstProduction.allocatedSourceCost()
+                .add(laterReturn.allocatedSourceCost()));
+        assertEquals(2, laterReturn.inventoryDisposition().sequence());
+
+        Fixture returnFirst = fixture("2", "2", "0.005", "0", "0", "60");
+        WipMaterialReturnResult firstReturn = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(returnFirst, "ORW-CENT-RETURN-B-" + suffix, "1", true));
+        InventoryWipDispositionEvent laterProduction = recordProductionDisposition(returnFirst, "b".repeat(64));
+        assertEquals(new BigDecimal("0.01"), firstReturn.allocatedSourceCost());
+        assertEquals(new BigDecimal("0.00"), laterProduction.allocatedSourceCost());
+        assertEquals(new BigDecimal("0.01"), firstReturn.allocatedSourceCost()
+                .add(laterProduction.allocatedSourceCost()));
+        assertEquals(2, laterProduction.sequence());
+    }
+
+    /** Canonical aliases replay the saved return, while changed payload reuse has no additional effects. */
+    @Test
+    @Order(1)
+    void canonicalReturnAliasReplaysAndChangedPayloadConflicts() {
+        Fixture fixture = fixture();
+        WipMaterialReturnRequest alias = new WipMaterialReturnRequest("  orw-return-alias-" + suffix + "  ",
+                fixture.run().lines().getFirst().movementId(), fixture.run().lines().getFirst().movementLineNumber(),
+                BigDecimal.ONE, fixture.sourceBinId(), REPORT_DATE, true, "  unused component  ");
+        WipMaterialReturnResult first = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID, alias);
+        assertEquals(expectedReturnHash(ENTITY_ID, first.request()), first.inventoryDisposition().requestHash());
+        assertEquals(first.workflowEventId(), wipSourceVerifier.authorizeWipDisposition(ADMIN, ENTITY_ID,
+                first.workflowEventId(), alias.issueMovementId(), alias.issueLineNumber(), "RETURN",
+                first.inventoryDisposition().requestHash()).workflowEventId());
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, first.workflowEventId(), alias.issueMovementId(), alias.issueLineNumber(), "RETURN",
+                "b".repeat(64)));
+        assertThrows(IllegalArgumentException.class, () -> wipSourceVerifier.authorizeWipDisposition(ADMIN,
+                ENTITY_ID, first.workflowEventId(), alias.issueMovementId() + 1, alias.issueLineNumber(), "RETURN",
+                first.inventoryDisposition().requestHash()));
+        Snapshot committed = snapshot(fixture);
+        WipMaterialReturnResult replay = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                new WipMaterialReturnRequest(alias.returnReference().strip().toUpperCase(java.util.Locale.ROOT),
+                        alias.issueMovementId(), alias.issueLineNumber(), alias.baseQuantity(),
+                        alias.destinationBinId(), alias.returnDate(), alias.restockable(), "unused component"));
+
+        assertEquals(first, replay);
+        assertEquals(committed, snapshot(fixture));
+        assertThrows(IllegalArgumentException.class, () -> materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                new WipMaterialReturnRequest(first.request().returnReference(), alias.issueMovementId(),
+                        alias.issueLineNumber(), alias.baseQuantity(), alias.destinationBinId(), alias.returnDate(),
+                        alias.restockable(), "different reason")));
+        assertEquals(committed, snapshot(fixture));
+    }
+
+    /** Inventory rejects cumulative returns beyond the issue and the failed event/journal/audit rolls back. */
+    @Test
+    @Order(1)
+    void overAllocatedWipReturnHasNoWorkflowOrAccountingEffects() {
+        Fixture fixture = fixture("2", "2", "1.00", "0", "0", "60");
+        materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "ORW-OVER-RETURN-1-" + suffix, "1.5", true));
+        Snapshot committed = snapshot(fixture);
+
+        assertThrows(IllegalArgumentException.class, () -> materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "ORW-OVER-RETURN-2-" + suffix, "1", true)));
+
+        assertEquals(committed, snapshot(fixture));
+        assertEquals(new BigDecimal("1.5"), onHand(fixture.sourceBinId(), fixture.componentSkuId()));
+    }
+
+    /** A failed audit after the Inventory and journal writes rolls back every participant and permits retry. */
+    @Test
+    @Order(1)
+    void returnAuditFailureRollsBackInventoryEventAndJournal() {
+        Fixture fixture = fixture();
+        WipMaterialReturnRequest request = materialReturnRequest(fixture, "ORW-RB-" + suffix,
+                "1", true);
+        Snapshot before = snapshot(fixture);
+        ProductionRunTestApplication.failAfterAudit("Workflow returned WIP material " + request.returnReference());
+
+        assertThrows(IllegalStateException.class,
+                () -> materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID, request));
+
+        assertEquals(before, snapshot(fixture));
+        assertEquals(BigDecimal.ZERO, onHand(fixture.sourceBinId(), fixture.componentSkuId()));
+        ProductionRunTestApplication.clearFault();
+        WipMaterialReturnResult retry = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID, request);
+        assertEquals(new BigDecimal("2.00"), retry.allocatedSourceCost());
+    }
+
+    /** WIP returns require an administrator and cannot resolve another entity's source line. */
+    @Test
+    @Order(1)
+    void rejectsUnauthorizedAndForeignEntityWipReturn() {
+        Fixture fixture = fixture();
+        WipMaterialReturnRequest request = materialReturnRequest(fixture, "ORW-RETURN-DENIED-" + suffix,
+                "1", true);
+        Actor viewer = new Actor("viewer-" + suffix, Actor.Role.VIEWER);
+        platform.createLegalEntity(ADMIN, "ORW-FOREIGN-" + suffix, "Foreign WIP return test " + suffix, "EUR");
+        long foreignEntityId = platform.legalEntities(ADMIN).stream()
+                .filter(entity -> entity.code().equals("ORW-FOREIGN-" + suffix)).findFirst().orElseThrow().id();
+        Snapshot before = snapshot(fixture);
+
+        assertThrows(SecurityException.class,
+                () -> materialReturnWorkflow.returnWipMaterial(viewer, ENTITY_ID, request));
+        assertThrows(IllegalArgumentException.class,
+                () -> materialReturnWorkflow.returnWipMaterial(ADMIN, foreignEntityId, request));
+        assertEquals(before, snapshot(fixture));
+    }
+
 
     /** A remapped WIP control account cannot split one work order's source and output postings. */
     @Test
@@ -381,14 +579,27 @@ class OutputReportWorkflowServiceTest {
         JournalEntry material = sourceJournal("MFG-WIP-MATERIAL",
                 "MOVEMENT:" + fixture.run().lines().getFirst().movementId());
         JournalEntry output = sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id());
+        Fixture returnFixture = fixture("4", "4", "2.00", "0", "0", "60");
+        WipMaterialReturnRequest returnRequest = materialReturnRequest(returnFixture,
+                "ORW-RETURN-CLOSED-" + suffix, "1", false);
+        WipMaterialReturnResult returnResult = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                returnRequest);
         long periodId = platform.fiscalPeriods(ADMIN, ENTITY_ID).stream()
                 .filter(period -> period.name().equals("ORW-FY30")).findFirst().orElseThrow().id();
         platform.closeFiscalPeriod(ADMIN, ENTITY_ID, periodId);
         Snapshot committed = snapshot(fixture);
+        Snapshot committedReturn = snapshot(returnFixture);
 
         assertEquals(result, outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(), request,
                 fixture.finishedBinId(), REPORT_DATE));
         assertEquals(committed, snapshot(fixture));
+        assertEquals(returnResult, materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID, returnRequest));
+        assertEquals(committedReturn, snapshot(returnFixture));
+        assertThrows(IllegalArgumentException.class, () -> materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                new WipMaterialReturnRequest(returnRequest.returnReference(), returnRequest.issueMovementId(),
+                        returnRequest.issueLineNumber(), new BigDecimal("2"), returnRequest.destinationBinId(),
+                        returnRequest.returnDate(), returnRequest.restockable(), returnRequest.reason())));
+        assertEquals(committedReturn, snapshot(returnFixture));
         assertEquals(material.id(), sourceJournal("MFG-WIP-MATERIAL",
                 "MOVEMENT:" + fixture.run().lines().getFirst().movementId()).id());
         assertEquals(output.id(), sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id()).id());
@@ -436,7 +647,7 @@ class OutputReportWorkflowServiceTest {
         List<ProductionCostAllocation> costs = production.costAllocations(ADMIN, ENTITY_ID, released.id());
         assertEquals(2, costs.size());
         postRecognizedOperationCosts(costs);
-        return new Fixture(inProgress, finishedSkuId, componentSkuId, finishedBinId, run, costs);
+        return new Fixture(inProgress, finishedSkuId, componentSkuId, sourceBinId, finishedBinId, run, costs);
     }
 
     private void postRecognizedOperationCosts(List<ProductionCostAllocation> costs) {
@@ -523,6 +734,16 @@ class OutputReportWorkflowServiceTest {
                 fixture.costs().stream().map(ProductionCostAllocation::allocationId).toList(), residualShares);
     }
 
+    private OutputReportRequest goodTwoUnitRequest(Fixture fixture, String requestKey) {
+        List<OutputOperationCostShareRequest> goodShares = fixture.costs().stream()
+                .map(allocation -> new OutputOperationCostShareRequest(allocation.allocationId(), allocation.amount()))
+                .toList();
+        OutputReportLineRequest goodLine = outputLine(fixture, OutputDisposition.GOOD, new BigDecimal("2"),
+                goodShares);
+        return new OutputReportRequest(requestKey, REPORT_DATE, List.of(goodLine),
+                fixture.costs().stream().map(ProductionCostAllocation::allocationId).toList(), List.of());
+    }
+
     private OutputReportRequest eur82Request(Fixture fixture, String requestKey) {
         ProductionCostAllocation labor = allocation(fixture, CostKind.LABOR);
         ProductionCostAllocation overhead = allocation(fixture, CostKind.OVERHEAD);
@@ -595,6 +816,49 @@ class OutputReportWorkflowServiceTest {
         inventory.postReceipt(ADMIN, ENTITY_ID, receiptId);
     }
 
+    private WipMaterialReturnRequest materialReturnRequest(Fixture fixture, String reference, String quantity,
+                                                            boolean restockable) {
+        var source = fixture.run().lines().getFirst();
+        return new WipMaterialReturnRequest(reference, source.movementId(), source.movementLineNumber(),
+                new BigDecimal(quantity), fixture.sourceBinId(), REPORT_DATE, restockable,
+                restockable ? "Unused component returned" : "Unused component not suitable for restock");
+    }
+
+    private InventoryWipDispositionEvent recordProductionDisposition(Fixture fixture, String requestHash) {
+        var sourceLine = fixture.run().lines().getFirst();
+        InventoryWipSourceResolution source = wipSourceVerifier.resolveWipSourceLink(ADMIN, ENTITY_ID,
+                sourceLine.movementId(), sourceLine.movementLineNumber());
+        return inventory.recordWipProductionDisposition(ADMIN, ENTITY_ID, source.workflowEventId(),
+                sourceLine.movementId(), sourceLine.movementLineNumber(), BigDecimal.ONE, requestHash);
+    }
+
+    private BigDecimal allocationCostForMovement(long movementId) {
+        return decimal("SELECT COALESCE(SUM(allocated_source_cost), 0) FROM inventory_wip_disposition_event "
+                + "WHERE entity_id = ? AND issue_movement_id = ?", ENTITY_ID, movementId);
+    }
+
+    private static String expectedReturnHash(long entityId, WipMaterialReturnRequest request) {
+        String preimage = "schemaVersion=1\n"
+                + "eventKind=WIP_MATERIAL_RETURN\n"
+                + "entityId=" + entityId + "\n"
+                + "returnReferenceUtf8Hex=" + HexFormat.of().formatHex(
+                        request.returnReference().getBytes(StandardCharsets.UTF_8)) + "\n"
+                + "issueMovementId=" + request.issueMovementId() + "\n"
+                + "issueLineNumber=" + request.issueLineNumber() + "\n"
+                + "destinationBinId=" + request.destinationBinId() + "\n"
+                + "baseQuantity=" + request.baseQuantity().stripTrailingZeros().toPlainString() + "\n"
+                + "returnDate=" + request.returnDate() + "\n"
+                + "restockable=" + request.restockable() + "\n"
+                + "reasonUtf8Hex=" + HexFormat.of().formatHex(
+                        request.reason().getBytes(StandardCharsets.UTF_8)) + "\n";
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                    .digest(preimage.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException exception) {
+            throw new AssertionError("SHA-256 is required by the Java runtime.", exception);
+        }
+    }
+
     private Snapshot snapshot(Fixture fixture) {
         var source = fixture.run().lines().getFirst();
         return new Snapshot(
@@ -603,6 +867,8 @@ class OutputReportWorkflowServiceTest {
                 count("SELECT COUNT(*) FROM inventory_fifo_layer WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM inventory_wip_disposition_event WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM workflow_wip_output_allocation_event WHERE entity_id = ?", ENTITY_ID),
+                count("SELECT COUNT(*) FROM workflow_wip_material_return_event WHERE entity_id = ?", ENTITY_ID),
+                count("SELECT COUNT(*) FROM workflow_wip_material_return_posting WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM manufacturing_output_report"),
                 count("SELECT COUNT(*) FROM manufacturing_output_report_material_evidence"),
                 count("SELECT COUNT(*) FROM manufacturing_operation_cost_allocation WHERE entity_id = ? "
@@ -641,15 +907,16 @@ class OutputReportWorkflowServiceTest {
         return amount.multiply(new BigDecimal(fraction)).setScale(2, RoundingMode.UNNECESSARY);
     }
 
-    private record Fixture(WorkOrder workOrder, long finishedSkuId, long componentSkuId, long finishedBinId,
-                           ProductionRun run, List<ProductionCostAllocation> costs) {
+    private record Fixture(WorkOrder workOrder, long finishedSkuId, long componentSkuId, long sourceBinId,
+                           long finishedBinId, ProductionRun run, List<ProductionCostAllocation> costs) {
         private Fixture {
             costs = List.copyOf(costs);
         }
     }
 
     private record Snapshot(long receipts, long movements, long fifoLayers, long dispositions,
-                            long workflowAllocations, long reports, long materialEvidence, long markedCosts,
+                            long workflowAllocations, long materialReturns, long materialReturnPostings,
+                            long reports, long materialEvidence, long markedCosts,
                             long outputLinks, long finishedOutputPostings, long finishedOutputLines,
                             long wipAccountingPostings, long accountingJournals, long audits,
                             BigDecimal cumulativeWipQuantity, BigDecimal cumulativeWipSourceCost) {}
