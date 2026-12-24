@@ -152,3 +152,13 @@ storefront data are not represented by reporting contracts in the application;
 their dashboard cards state that they are unavailable. Do not replace these
 states with fixture metrics. The `/ui-gallery` route is the only place for
 fictional component examples and labels them as educational examples.
+
+## Workflow operator pages
+
+Cross-module operator screens in Workflow use this same platform layout and
+component contract; Workflow owns their feature-specific forms and templates.
+The proposed Workflow screen inventory is
+[`workflow-command-operator-screen-contract.md`](agents/ui/workflow-command-operator-screen-contract.md).
+It does not make routes or navigation entries available. Continue to show only
+implemented routes, use public read contracts for source data and never treat
+an unavailable operations count or posting result as zero.

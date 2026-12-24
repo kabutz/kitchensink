@@ -212,3 +212,12 @@ its exact implemented page patterns exist, with the landing route included
 among those patterns. This navigation provider is a later slice, not part of
 #1009 unless that issue's accepted scope explicitly includes it. Planning should
 publish fresh exact-blob UI and Core re-reviews after this correction merges.
+
+## 7. Remaining Workflow command screens — UI proposal
+
+Issue #1534 adds the UI-owned, documentation-only proposal
+[`workflow-command-operator-screen-contract.md`](../ui/workflow-command-operator-screen-contract.md).
+It covers the remaining cross-module commands, source-page audit, operator
+inputs/results, query gaps and implementation slices. This extension remains
+**PROPOSED**: it adds no route, API, navigation entry or screen availability and
+does not change the recurring-job contract above.
