@@ -18,12 +18,12 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 ## Tests: normal build equals TINY, slow tests on demand
 
 The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 55 Sales orders, 43
-customer invoices, 43 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 3 fixed assets
-and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
+customer invoices, 43 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 4 Service tickets,
+3 fixed assets and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 33 scenarios, rejection without the
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 37 scenarios, rejection without the
 property and project history), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -59,6 +59,7 @@ The first usable spec 25 slice includes:
 | Allocated customer payments | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 63 | 303 |
 | Executed supplier payments | 3 | 3 |
+| Service tickets (open / in progress / waiting / completed) | 100 | 400 |
 | Registered/capitalized fixed assets | 50 | 250 |
 | Serial sales orders / installed assets | 9 / 9 | 18 / 18 |
 | Subscription contracts | 50 | 250 |
@@ -79,7 +80,7 @@ The first usable spec 25 slice includes:
 | Accepted milestones / linked tasks | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 34 | 34 |
+| Discoverable guided scenarios | 38 | 38 |
 
 These project-history counts are from the fixed acceptance-test dates: Small and
 Medium use 2026-01-01, which intersects 25 history months. At other end dates,
@@ -116,10 +117,10 @@ records quotation lifecycle history only; neither quote creates an order, reserv
 or journal.
 TINY finishes with 6 projects / 12 tasks, 72 approved time entries / 72 cost
 snapshots, three accepted milestones, six milestone-task links and one approved
-Manufacturing budget reduction; its 33 guided scenarios include the over-budget
+Manufacturing budget reduction; its 37 guided scenarios include the over-budget
 project. At the Tiny regression end date (2025-11-30), its history intersects 24
 calendar months. At the Small/Medium regression end date (2026-01-01), each has
-75 monthly entries / snapshots across 25 months and 34 scenarios. For other end
+75 monthly entries / snapshots across 25 months and 38 scenarios. For other end
 dates, counts change with the number of intersecting months.
 
 Each entity also has two separate one-sink master-data Sales orders with current Pricing
@@ -290,6 +291,8 @@ snapshots, accepted milestones and the Manufacturing budget-overrun story. Earli
 completed recipes remain immutable; use a fresh database for the current recipe.
 `loader-engine-v28` extends the serial-sales history to Retail using its existing serial
 SKU and B2C price book; use a fresh database for this recipe as well.
+`loader-engine-v29` adds date-bounded Service ticket histories for delivered serial
+assets across all three companies; use a fresh database for this recipe.
 
 ## Fiscal periods and opening balances
 
@@ -313,7 +316,7 @@ per-receipt opening operation; no receivable, payable or bank balance is fabrica
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, an open count and an
-unstocked reorder shortage. Tiny has 32 named scenarios; Small and Medium have 33.
+unstocked reorder shortage. Tiny has 37 named scenarios; Small and Medium have 38.
 They link real records, including quotation states, a Sales draft, a credit-held
 Sales order, a planned customer project, the employee directory, and the approved
 project-overrun story. Their initial-state text does not claim that later operator

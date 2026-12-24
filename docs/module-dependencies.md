@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets, subscriptions |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets, subscriptions, service |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -319,12 +319,17 @@ The shared APIs available in this checkout include:
   immutable manifest; a changed profile/date is rejected. Seeding is opt-in,
   uses public module commands in per-part transactions, and writes only Demo Data's
   V25001 control/manifest/scenario, V25002 progress table, V25003 Sales/Receivables
-  counts and V25004 Payables counts.
+  counts, V25004 Payables, V25005 fixed assets, V25006 subscriptions, V25007 returns,
+  and V25008 Service ticket counts.
 
 These signatures are the public API declarations in the current revision; the
-named module descriptors export only each module's `api` package. Contract
-changes must be additive or accompanied by reviewed consumer updates and
-tests. Consumers must not import `internal` or `web` packages.
+named module descriptors primarily export each module's `api` package. Service
+also qualified-exports `org.kitchensink.erp.service.loader` only to
+`org.kitchensink.erp.demodata` for explicitly dated seed operations such as
+`ServiceTicketLoaderService.openTicketAsOf` and `transitionAsOf`; these are not
+ordinary-user or web operations. Contract changes must be additive or
+accompanied by reviewed consumer updates and tests. Consumers must not import
+`internal` or `web` packages.
 
 ## Registration and migration protocol
 
@@ -341,10 +346,10 @@ Each prompt owns `Vxx001`–`Vxx999` under a unique
 are Platform V01026, CRM V02002, Catalog V03001, Pricing V04001, Accounting
 V05003, Inventory V06001, Procurement V07001–V07004, Quotations V08001, Sales
 V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
-Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16007,
+Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16011,
 Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
 Subscriptions V20001, Risk V22001, Workflow V23001–V23011, and Demo Data
-V25001–V25004. Applied migrations are immutable; add a new version for
+V25001–V25008. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum
@@ -360,7 +365,7 @@ strictly increasing, and a new version must be greater than every migration
 already published for that module on `master`. A migration may reference only
 objects owned by its module or by lower-range modules in its declared
 dependencies; it must not rely on tables owned by a later-range module. Seed
-and data migrations, including Demo Data V25001–V25004, must work whether a late
+and data migrations, including Demo Data V25001–V25008, must work whether a late
 lower-range migration runs before them on a fresh install or after them on an
 upgrade.
 
@@ -373,7 +378,7 @@ never rename, renumber or edit an applied migration. Do not use
 `ignore-migration-patterns`, `repair`, `baseline`, `clean` or production target
 overrides to bypass migration history. The Manufacturing registration in this
 Core slice uses this policy for V14001–V14004, and Service uses it for
-V16001–V16007; neither registration changes its applied migrations.
+V16001–V16011; neither registration changes its applied migrations.
 
 The prior integrated revision already included Projects V17001–V17005,
 Workforce V18001 and Assets V19001, as well as Demo Data V25001. Accounting
@@ -384,7 +389,7 @@ upgrade. `ManufacturingFlywayRegistrationTest` compares fresh and licensed
 V25001-baseline Manufacturing DDL and validates out-of-order history on restart.
 `ServiceFlywayRegistrationTest` compares fresh and licensed V25001-baseline
 Service DDL, checks migration checksums and validates out-of-order history on
-restart. Manufacturing V14001–V14004 and Service V16001–V16007 are registered
+restart. Manufacturing V14001–V14004 and Service V16001–V16011 are registered
 in the root app and explicit Flyway locations. Quality V15001–V15004 remains
 unregistered. Quality V15003–V15004 add receipt-line plan/result evidence and
 remove an unused cost copy; Service V16005–V16007 add RMA and Inventory issue

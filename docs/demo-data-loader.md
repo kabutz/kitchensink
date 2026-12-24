@@ -6,7 +6,8 @@ AI-generated educational example. Not production software. Implements issue #822
 #826, B2B Sales/Receivables parts from #828, Retail history from #829, purchase history
 from #830, and Workflow purchase-receipt posting from #1149. Risk and pending-approval
 content comes from #831; receipt-matched supplier invoices and payments come from
-#1150 (REQ-0002-R13 stage 2).
+#1150 (REQ-0002-R13 stage 2). Dated Service ticket history is added for #1448
+(REQ-0002-R14 stage 3).
 
 ## Sizes and end date
 
@@ -205,6 +206,20 @@ one installed asset from shipment evidence, with a two-year warranty and stable
 exclusion codes. The part reconciles customer receipts to the Cash ledger and adds
 no service tickets or new producer APIs.
 
+`ServiceTicketHistoryPart` runs at order 491 after all three companies have their
+delivered serial assets. It opens tickets and records lifecycle changes only through
+the restricted `ServiceTicketLoaderService`, using each entity's time zone, a stored
+business-hours calendar, and explicit dates no later than the selected `endDate`.
+The recipe creates four Tiny tickets, 100 Small tickets, and 400 Medium tickets,
+distributed with `DemoTargets.share`; Small and Medium include OPEN, IN_PROGRESS,
+WAITING_FOR_PARTS, and COMPLETED_NO_PARTS examples in every company. Tiny uses one
+ticket in each company plus one completed Manufacturing ticket so the normal build
+exercises every lifecycle outcome. COMPLETED_NO_PARTS represents closed work; the
+part creates no Service part consumption, billing evidence, invoice, stock movement,
+or ledger posting. Request keys and business dates are deterministic, while Service
+retains actual audit timestamps. The part registers four scenario links to persisted
+tickets and remains independently transactional and restartable.
+
 `ProjectHistoryPart` runs at order 500 after the master projects, fictional
 employees and serial history exist. Per company it adds one dated `ACTIVE`
 customer-linked project with two tasks and an accepted milestone. In each
@@ -248,6 +263,7 @@ and are included in totals.
 | Allocated customer payments | 43 | date-dependent | date-dependent |
 | Posted PO-matched supplier invoices | 6 | 63 | 303 |
 | Executed supplier payments | 3 | 3 | 3 |
+| Service tickets (open / in progress / waiting / completed) | 4 | 100 | 400 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
 | Serial sales orders / installed assets | 3 / 3 | 9 / 9 | 18 / 18 |
 | Historical quotations | 15 | 15 | 15 |
@@ -261,7 +277,7 @@ and are included in totals.
 | Approved time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
 | Accepted milestones / task links | 3 / 6 | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 | 1 |
-| Discoverable guided scenarios | 33 | 34 | 34 |
+| Discoverable guided scenarios | 37 | 38 | 38 |
 
 Project time/cost counts above use the profile regression end dates: Tiny
 2025-11-30 (24 intersecting months) and Small/Medium 2026-01-01 (25 months).
@@ -287,7 +303,10 @@ and inclusion of pending approval purchase orders in purchase-history coverage.
 cost snapshots, accepted milestones, varied budgets, and the MFG budget-overrun story.
 `loader-engine-v28` extends the serial-sales history to Retail using its existing serial
 SKU and B2C price book.
-Migrations `V25005` and `V25006` add fixed-asset and Subscription manifest/payment counts;
+`loader-engine-v29` adds deterministic Service ticket histories for delivered serial
+assets in all three companies, with date-bounded lifecycle events and no stock or
+ledger side effects. Migrations `V25005`–`V25008` add fixed-asset, Subscription,
+return, and Service-ticket manifest counts;
 earlier recipe rows are not upgraded or reseeded in place. Use a fresh database
 for the current recipe.
 

@@ -9,7 +9,7 @@ public enum DemoProfile {
      * The service rejects it unless {@code kitchensink.demo.allow-tiny=true}; the page and the startup property never
      * offer it, so a packaged application cannot load it.
      */
-    TINY(new DemoTargets(66, 30, 6, 6, 45, 9, 3, 3, 3, 3, 3), true, true),
+    TINY(new DemoTargets(66, 30, 6, 6, 45, 9, 3, 4, 3, 3, 3), true, true),
     /** Daily use and class exercises. */
     SMALL(new DemoTargets(1_200, 800, 60, 30, 1_500, 300, 60, 100, 30, 50, 50), true, false),
     /** Demonstrations. */

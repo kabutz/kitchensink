@@ -120,6 +120,18 @@ final class DemoScenarioManifestAssertions {
                         "Delivered serial-tracked orders are invoiced and paid; every shipped serial has a registered "
                                 + "installed-asset warranty record.",
                         "/service/assets/[1-9][0-9]*"),
+                new ExpectedScenario("Manufacturing open service ticket",
+                        "A delivered serial asset has a date-bounded OPEN diagnostic ticket.",
+                        "/service/tickets/[1-9][0-9]*"),
+                new ExpectedScenario("Wholesale service work in progress",
+                        "A delivered serial asset has a date-bounded IN_PROGRESS repair.",
+                        "/service/tickets/[1-9][0-9]*"),
+                new ExpectedScenario("Retail service repair waiting for parts",
+                        "A delivered serial asset is WAITING_FOR_PARTS; Service has reserved no stock.",
+                        "/service/tickets/[1-9][0-9]*"),
+                new ExpectedScenario("Manufacturing completed service ticket",
+                        "A date-bounded no-parts diagnostic is COMPLETED_NO_PARTS with no invoice or ledger posting.",
+                        "/service/tickets/[1-9][0-9]*"),
                 new ExpectedScenario("A project running over budget",
                         "<approved Workforce time cost> exceeds the reduced Manufacturing project budget.",
                         "/projects/[1-9][0-9]*"));
@@ -135,6 +147,10 @@ final class DemoScenarioManifestAssertions {
         int serialManufacturingIndex = tinyProfile ? 29 : 30;
         int serialWholesaleIndex = tinyProfile ? 30 : 31;
         int serialRetailIndex = serialWholesaleIndex + 1;
+        int serviceManufacturingIndex = serialRetailIndex + 1;
+        int serviceWholesaleIndex = serviceManufacturingIndex + 1;
+        int serviceRetailIndex = serviceWholesaleIndex + 1;
+        int serviceCompletedIndex = serviceRetailIndex + 1;
         int projectHistoryIndex = expected.size() - 1;
         long wholesaleScenarioEntity = run.scenarios().get(tinyProfile ? serialWholesaleIndex : 29).entityId();
         long serialManufacturingEntity = run.scenarios().get(serialManufacturingIndex).entityId();
@@ -154,7 +170,10 @@ final class DemoScenarioManifestAssertions {
                     : !tinyProfile && index == 29 ? wholesaleScenarioEntity
                     : index == serialManufacturingIndex ? serialManufacturingEntity
                     : index == serialWholesaleIndex ? serialWholesaleEntity
-                    : index == serialRetailIndex ? serialRetailEntity : scenarioEntity;
+                    : index == serialRetailIndex ? serialRetailEntity
+                    : index == serviceManufacturingIndex || index == serviceCompletedIndex ? scenarioEntity
+                    : index == serviceWholesaleIndex ? wholesaleScenarioEntity
+                    : index == serviceRetailIndex ? retailScenarioEntity : scenarioEntity;
             assertEquals(expectedEntityId, actual.entityId());
             assertEquals(expectation.title(), actual.title());
             if (expectation.expected().startsWith("<named customer>")) {
