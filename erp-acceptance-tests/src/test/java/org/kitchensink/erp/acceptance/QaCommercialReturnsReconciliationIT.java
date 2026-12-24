@@ -66,6 +66,7 @@ import org.kitchensink.erp.sales.api.SalesReturnLineRequest;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.treasury.api.BankReconciliation;
 import org.kitchensink.erp.treasury.api.BankStatement;
+import org.kitchensink.erp.treasury.api.MatchSuggestion;
 import org.kitchensink.erp.treasury.api.MatchTarget;
 import org.kitchensink.erp.treasury.api.MatchTargetType;
 import org.kitchensink.erp.treasury.api.StatementLineStatus;
@@ -325,15 +326,182 @@ class QaCommercialReturnsReconciliationIT {
                 bankCsv(refundDate, "-84.00", "KS367-C-CASH-REFUND", "KS367-C-REFUND-EXT"),
                 "KS367-C-REFUND-STMT-KEY");
         BankStatement refundStatement = treasury.statement(ADMIN, entityId, refundStatementId);
+        long refundStatementLineId = refundStatement.lines().getFirst().id();
         assertEquals(StatementLineStatus.UNMATCHED, refundStatement.lines().getFirst().status());
-        assertReconciled(treasury, entityId, bankAccountId, refundDate, "168.00");
+        BankReconciliation unmatchedRefundReconciliation = treasury.reconcileReport(
+                ADMIN, entityId, bankAccountId, refundDate);
+        assertMoney("168.00", unmatchedRefundReconciliation.statementBalance());
+        assertMoney("168.00", unmatchedRefundReconciliation.bookBalance());
+        assertMoney("0.00", unmatchedRefundReconciliation.difference());
+        assertEquals(1, unmatchedRefundReconciliation.unmatchedStatementLines().size());
+        assertEquals(1, unmatchedRefundReconciliation.unmatchedBookItems().size());
+        assertEquals(MatchTargetType.RECEIVABLE_REFUND,
+                unmatchedRefundReconciliation.unmatchedBookItems().getFirst().type());
+        assertEquals(refund.id(), unmatchedRefundReconciliation.unmatchedBookItems().getFirst().id());
+        assertMoney("84.00", unmatchedRefundReconciliation.unmatchedBookItems().getFirst().amount());
+        assertEquals(List.of(refund), receivables.searchAllocatedPaymentRefunds(ADMIN, entityId,
+                refundDate, refundDate, refund.reference(), "EUR", 10));
         List<TrialBalanceRow> balances = assertCustomerBalances(accounting, entityId, chart,
                 "168.00", "320.00", "28.00", "400.00", "140.00", "80.00", "568.00", "1232.00");
+
+        verifyRefundMatchBoundaries(context, platform, accounting, treasury, entityId,
+                refundStatementLineId, refund);
+        JournalEntry refundCreditJournal = accounting.journal(ADMIN, entityId, refund.creditJournalId());
+        JournalEntry refundJournal = accounting.journal(ADMIN, entityId, refund.refundJournalId());
+        MatchTarget refundTarget = new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                refund.id(), refund.amount());
+        treasury.matchLines(ADMIN, entityId, refundStatementLineId, List.of(refundTarget));
+        assertEquals(StatementLineStatus.MATCHED, treasury.statement(ADMIN, entityId,
+                refundStatementId).lines().getFirst().status());
+        List<Long> matchGroupIds = treasury.activeMatchGroupIdsForStatementLine(
+                ADMIN, entityId, refundStatementLineId);
+        assertEquals(1, matchGroupIds.size());
+        treasury.unmatch(ADMIN, entityId, matchGroupIds.getFirst(), "Verify refund match release");
+        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, entityId,
+                refundStatementId).lines().getFirst().status());
+        assertTrue(treasury.activeMatchGroupIdsForStatementLine(ADMIN, entityId,
+                refundStatementLineId).isEmpty());
+        assertRefundSuggestion(treasury, entityId, refundStatementLineId, refund.id(), "84.00");
+        treasury.matchLines(ADMIN, entityId, refundStatementLineId, List.of(refundTarget));
+        refundStatement = treasury.statement(ADMIN, entityId, refundStatementId);
+        assertEquals(StatementLineStatus.MATCHED, refundStatement.lines().getFirst().status());
+        assertEquals(balances, accounting.trialBalance(ADMIN, entityId, refundDate));
+        assertEquals(refundCreditJournal, accounting.journal(ADMIN, entityId, refund.creditJournalId()));
+        assertEquals(refundJournal, accounting.journal(ADMIN, entityId, refund.refundJournalId()));
+        BankReconciliation refundReconciliation = treasury.reconcileReport(
+                ADMIN, entityId, bankAccountId, refundDate);
+        assertMoney("168.00", refundReconciliation.statementBalance());
+        assertMoney("168.00", refundReconciliation.bookBalance());
+        assertMoney("0.00", refundReconciliation.difference());
+        assertTrue(refundReconciliation.unmatchedStatementLines().isEmpty());
+        assertTrue(refundReconciliation.unmatchedBookItems().isEmpty());
 
         return new CustomerScenario(entityId, customerId, warehouseId, skuId, orderId, firstInvoiceId,
                 secondInvoiceId, paymentId, salesReturnId, fulfillmentReturnId, bankAccountId,
                 paymentStatementId, refundStatementId, firstAllocation, refundRequest, returnPosting, refund,
-                chart, balances);
+                chart, balances, refundCreditJournal, refundJournal, refundStatement, refundReconciliation);
+    }
+
+    private static void verifyRefundMatchBoundaries(ConfigurableApplicationContext context,
+            PlatformService platform, AccountingService accounting, TreasuryService treasury,
+            long entityId, long refundStatementLineId, ReceivableAllocatedPaymentRefund refund) {
+        assertRefundSuggestion(treasury, entityId, refundStatementLineId, refund.id(), "84.00");
+
+        long validationBankId = treasury.createBankAccount(ADMIN, entityId, "KS367-C-VALIDATION-EUR",
+                "Refund validation EUR account", "EUR", "SIM00KS367VALIDATIONEUR01");
+        BankStatement partialStatement = importBoundaryStatement(treasury, entityId, validationBankId,
+                "KS367-C-PARTIAL-MATCH", "1000.00", "-30.00", "EUR");
+        long partialLineId = partialStatement.lines().getFirst().id();
+        treasury.matchLines(ADMIN, entityId, partialLineId, List.of(new MatchTarget(
+                MatchTargetType.RECEIVABLE_REFUND, refund.id(), new BigDecimal("30.00"))));
+        assertEquals(StatementLineStatus.MATCHED, treasury.statement(ADMIN, entityId,
+                partialStatement.id()).lines().getFirst().status());
+        assertRefundSuggestion(treasury, entityId, refundStatementLineId, refund.id(), "54.00");
+        List<Long> partialGroupIds = treasury.activeMatchGroupIdsForStatementLine(ADMIN, entityId, partialLineId);
+        assertEquals(1, partialGroupIds.size());
+        treasury.unmatch(ADMIN, entityId, partialGroupIds.getFirst(), "Release partial refund match");
+        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, entityId,
+                partialStatement.id()).lines().getFirst().status());
+        assertRefundSuggestion(treasury, entityId, refundStatementLineId, refund.id(), "84.00");
+
+        BankStatement wrongSignStatement = importBoundaryStatement(treasury, entityId, validationBankId,
+                "KS367-C-WRONG-SIGN", "0.00", "84.00", "EUR");
+        long wrongSignLineId = wrongSignStatement.lines().getFirst().id();
+        assertNoRefundSuggestion(treasury, entityId, wrongSignLineId);
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, entityId,
+                wrongSignLineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, entityId,
+                List.of(wrongSignLineId), new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.00"))));
+        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, entityId,
+                wrongSignStatement.id()).lines().getFirst().status());
+
+        BankStatement overmatchStatement = importBoundaryStatement(treasury, entityId, validationBankId,
+                "KS367-C-OVERMATCH", "1000.00", "-84.01", "EUR");
+        long overmatchLineId = overmatchStatement.lines().getFirst().id();
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, entityId,
+                overmatchLineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.01")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, entityId,
+                List.of(overmatchLineId), new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.01"))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, entityId,
+                overmatchLineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("-84.00")))));
+        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, entityId,
+                overmatchStatement.id()).lines().getFirst().status());
+
+        long usdBankId = treasury.createBankAccount(ADMIN, entityId, "KS367-C-VALIDATION-USD",
+                "Refund validation USD account", "USD", "SIM00KS367VALIDATIONUSD01");
+        BankStatement wrongCurrencyStatement = importBoundaryStatement(treasury, entityId, usdBankId,
+                "KS367-C-WRONG-CURRENCY", "1000.00", "-84.00", "USD");
+        long wrongCurrencyLineId = wrongCurrencyStatement.lines().getFirst().id();
+        assertNoRefundSuggestion(treasury, entityId, wrongCurrencyLineId);
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, entityId,
+                wrongCurrencyLineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.00")))));
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchManyToOne(ADMIN, entityId,
+                List.of(wrongCurrencyLineId), new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.00"))));
+        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, entityId,
+                wrongCurrencyStatement.id()).lines().getFirst().status());
+
+        long foreignEntityId = createEntity(platform, "KS367-C-FOREIGN", "Foreign refund reconciliation");
+        long foreignBankId = treasury.createBankAccount(ADMIN, foreignEntityId, "KS367-X-BANK",
+                "Foreign validation EUR account", "EUR", "SIM00KS367FOREIGNBANK01");
+        BankStatement foreignStatement = importBoundaryStatement(treasury, foreignEntityId, foreignBankId,
+                "KS367-X-FOREIGN-REFUND", "84.00", "-84.00", "EUR");
+        long foreignLineId = foreignStatement.lines().getFirst().id();
+        assertNoRefundSuggestion(treasury, foreignEntityId, foreignLineId);
+        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, foreignEntityId,
+                foreignLineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                        refund.id(), new BigDecimal("84.00")))));
+        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, foreignEntityId,
+                foreignStatement.id()).lines().getFirst().status());
+
+        for (Long journalId : List.of(refund.creditJournalId(), refund.refundJournalId())) {
+            assertRollbackAfterPosting(context,
+                    () -> accounting.reverseJournal(ADMIN, entityId, journalId,
+                            "KS367-RV-" + journalId, DATE.plusDays(3),
+                            "Verify refund cannot match while a source journal is reversed"),
+                    reversalId -> {
+                        assertEquals(JournalStatus.REVERSED,
+                                accounting.journal(ADMIN, entityId, journalId).status());
+                        assertEquals(journalId, accounting.journal(ADMIN, entityId, reversalId).reversalOfId());
+                        assertThrows(IllegalArgumentException.class, () -> treasury.matchLines(ADMIN, entityId,
+                                refundStatementLineId, List.of(new MatchTarget(MatchTargetType.RECEIVABLE_REFUND,
+                                        refund.id(), refund.amount()))));
+                    });
+            assertEquals(JournalStatus.POSTED, accounting.journal(ADMIN, entityId, journalId).status());
+        }
+    }
+
+    private static void assertRefundSuggestion(TreasuryService treasury, long entityId, long statementLineId,
+            long refundId, String amount) {
+        List<MatchSuggestion> refundSuggestions = treasury.suggestMatches(ADMIN, entityId, statementLineId).stream()
+                .filter(suggestion -> suggestion.type() == MatchTargetType.RECEIVABLE_REFUND).toList();
+        assertEquals(1, refundSuggestions.size());
+        assertEquals(refundId, refundSuggestions.getFirst().id());
+        assertEquals("EUR", refundSuggestions.getFirst().currency());
+        assertMoney(amount, refundSuggestions.getFirst().amount());
+    }
+
+    private static void assertNoRefundSuggestion(TreasuryService treasury, long entityId, long statementLineId) {
+        assertTrue(treasury.suggestMatches(ADMIN, entityId, statementLineId).stream()
+                .noneMatch(suggestion -> suggestion.type() == MatchTargetType.RECEIVABLE_REFUND));
+    }
+
+    private static BankStatement importBoundaryStatement(TreasuryService treasury, long entityId, long bankId,
+            String reference, String opening, String amount, String currency) {
+        LocalDate statementDate = DATE.plusDays(2);
+        BigDecimal openingBalance = new BigDecimal(opening);
+        BigDecimal closingBalance = openingBalance.add(new BigDecimal(amount));
+        long statementId = treasury.importStatement(ADMIN, entityId, bankId, reference, statementDate,
+                openingBalance, closingBalance,
+                bankCsv(statementDate, amount, currency, reference + "-LINE", reference + "-EXT"),
+                reference + "-KEY");
+        return treasury.statement(ADMIN, entityId, statementId);
     }
 
     private static void verifyCustomerRestart(ConfigurableApplicationContext context, CustomerScenario scenario) {
@@ -365,9 +533,17 @@ class QaCommercialReturnsReconciliationIT {
         assertMoney("84.00", receivables.payment(ADMIN, scenario.entityId(), scenario.paymentId()).refundedAmount());
         assertEquals(StatementLineStatus.MATCHED, treasury.statement(ADMIN, scenario.entityId(),
                 scenario.paymentStatementId()).lines().getFirst().status());
-        assertEquals(StatementLineStatus.UNMATCHED, treasury.statement(ADMIN, scenario.entityId(),
+        assertEquals(scenario.refundStatement(), treasury.statement(ADMIN, scenario.entityId(),
+                scenario.refundStatementId()));
+        assertEquals(StatementLineStatus.MATCHED, treasury.statement(ADMIN, scenario.entityId(),
                 scenario.refundStatementId()).lines().getFirst().status());
+        assertEquals(scenario.refundCreditJournal(), accounting.journal(ADMIN, scenario.entityId(),
+                scenario.refund().creditJournalId()));
+        assertEquals(scenario.refundJournal(), accounting.journal(ADMIN, scenario.entityId(),
+                scenario.refund().refundJournalId()));
         assertReconciled(treasury, scenario.entityId(), scenario.bankAccountId(), DATE.plusDays(2), "168.00");
+        assertEquals(scenario.refundReconciliation(), treasury.reconcileReport(ADMIN,
+                scenario.entityId(), scenario.bankAccountId(), DATE.plusDays(2)));
         assertEquals(scenario.balances(), accounting.trialBalance(ADMIN, scenario.entityId(), DATE.plusDays(2)));
     }
 
@@ -754,10 +930,15 @@ class QaCommercialReturnsReconciliationIT {
     }
 
     private static String bankCsv(LocalDate date, String amount, String reference, String externalId) {
+        return bankCsv(date, amount, "EUR", reference, externalId);
+    }
+
+    private static String bankCsv(LocalDate date, String amount, String currency,
+                                  String reference, String externalId) {
         return """
                 bookingDate,valueDate,amount,currency,counterparty,reference,externalId
-                %1$s,%1$s,%2$s,EUR,Fictional counterparty,%3$s,%4$s
-                """.formatted(date, amount, reference, externalId);
+                %1$s,%1$s,%2$s,%3$s,Fictional counterparty,%4$s,%5$s
+                """.formatted(date, amount, currency, reference, externalId);
     }
 
     private static int movementCount(InventoryService inventory, long entityId) {
@@ -816,7 +997,9 @@ class QaCommercialReturnsReconciliationIT {
                                     ReceivableAllocatedRefundRequest refundRequest,
                                     CustomerReturnPostingResult returnPosting,
                                     ReceivableAllocatedPaymentRefund refund, CustomerChart chart,
-                                    List<TrialBalanceRow> balances) {
+                                    List<TrialBalanceRow> balances, JournalEntry refundCreditJournal,
+                                    JournalEntry refundJournal, BankStatement refundStatement,
+                                    BankReconciliation refundReconciliation) {
         private CustomerScenario {
             balances = List.copyOf(balances);
         }
