@@ -169,7 +169,8 @@ class DemoDataTinyTest {
             storySummaries.addAll(ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(ProjectsService.class), context.getBean(WorkforceService.class)));
             storySummaries.addAll(DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt, platform,
-                    context.getBean(InventoryService.class), context.getBean(CatalogService.class),
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(CatalogService.class),
                     context.getBean(QualityInspectionPlanService.class),
                     context.getBean(QualityInspectionDispositionService.class), context.getBean(QualityService.class)));
             DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
@@ -331,13 +332,14 @@ class DemoDataTinyTest {
         assertEquals(first.run().subscriptionInvoices(), second.run().subscriptionInvoices());
         assertEquals(0, first.run().subscriptionPayments());
         assertTrue(first.run().movements() > 106, "restockable returns add Inventory movements");
-        assertEquals(18, first.run().purchaseOrders());
+        assertEquals(19, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
                 first.counts().get("receivables_invoice"));
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
+        assertEquals(first.run().purchaseOrders(), first.counts().get("procurement_purchase_order"));
         assertTrue(first.counts().get("quality_inspection_plan") > 0);
         assertEquals(first.counts().get("quality_inspection_plan"), first.counts().get("quality_inspection_result"));
         assertEquals(1, first.counts().get("quality_inspection_disposition"));

@@ -4,6 +4,7 @@ package org.kitchensink.erp.demodata.internal;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
@@ -15,6 +16,7 @@ import org.kitchensink.erp.inventory.api.InventoryBalance;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quality.api.QualityDispositionType;
 import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
 import org.kitchensink.erp.quality.api.QualityInspectionPlan;
@@ -32,8 +34,8 @@ final class DemoQualityInspectionHistoryAssertions {
 
     /** Verifies posted receipt sources, sample outcomes, the held component and its open quality history. */
     static List<String> assertHistory(Actor actor, DemoRun run, Instant loadingStartedAt, PlatformService platform,
-                                      InventoryService inventory,
-                                      CatalogService catalog, QualityInspectionPlanService plans,
+                                      InventoryService inventory, ProcurementService procurement, CatalogService catalog,
+                                      QualityInspectionPlanService plans,
                                       QualityInspectionDispositionService dispositions, QualityService quality) {
         DemoScenario story = run.scenarios().stream()
                 .filter(scenario -> scenario.title().equals("A failed inspection and its consequences"))
@@ -43,6 +45,29 @@ final class DemoQualityInspectionHistoryAssertions {
         String storySku = story.path().substring(pathPrefix.length());
         LegalEntity manufacturing = platform.legalEntities(actor).stream()
                 .filter(entity -> entity.code().equals("DEMO-MFG")).findFirst().orElseThrow();
+        var orders = procurement.searchPurchaseOrders(actor, manufacturing.id(), "DEMO-PO-QUALITY-MFG-001", "",
+                0, 10);
+        assertEquals(1, orders.total(), "the inspection source has its own demo purchase order");
+        var order = orders.entries().getFirst();
+        assertEquals(5, order.lines().size());
+        for (var orderLine : order.lines()) {
+            assertEquals(0, orderLine.orderedQuantity().compareTo(new BigDecimal("3")));
+            assertEquals(0, orderLine.receivedQuantity().compareTo(new BigDecimal("3")));
+            assertEquals("DEMO-COMPONENTS",
+                    catalog.sku(actor, manufacturing.id(), orderLine.skuId()).categoryCode());
+        }
+        var recordedReceipts = procurement.searchReceipts(actor, manufacturing.id(), "DEMO-DELIVERY-MFG-QI-001",
+                0, 10);
+        assertEquals(1, recordedReceipts.total(), "the source receipt is recorded through Procurement");
+        var recordedReceipt = recordedReceipts.entries().getFirst();
+        assertEquals(order.id(), recordedReceipt.purchaseOrderId());
+        assertEquals(5, recordedReceipt.lines().size());
+        for (int index = 0; index < recordedReceipt.lines().size(); index++) {
+            var receiptLine = recordedReceipt.lines().get(index);
+            assertEquals(order.lines().get(index).skuId(), receiptLine.skuId());
+            assertEquals(0, receiptLine.quantity().compareTo(new BigDecimal("3")));
+            assertEquals("EA", receiptLine.unitCode());
+        }
         List<QualityInspectionPlan> inspectionPlans = new ArrayList<>();
         for (int page = 0; ; page++) {
             var result = plans.searchPlans(actor, manufacturing.id(), "", null, page, 100);
@@ -79,10 +104,10 @@ final class DemoQualityInspectionHistoryAssertions {
 
         QualityInspectionPlan failed = rejected.getFirst();
         assertEquals(storySku, failed.sourceLine().skuCode());
-        if (!run.profile().testOnly()) {
-            assertEquals("DEMO-COMPONENTS",
-                    catalog.sku(actor, manufacturing.id(), failed.sourceLine().skuId()).categoryCode());
-        }
+        assertEquals("Procurement receipt DEMO-DELIVERY-MFG-QI-001",
+                inventory.receipt(actor, manufacturing.id(), failed.sourceLine().receiptId()).description());
+        assertEquals("DEMO-COMPONENTS",
+                catalog.sku(actor, manufacturing.id(), failed.sourceLine().skuId()).categoryCode());
         var failedDispositions = dispositions.dispositions(actor, manufacturing.id(), failed.id());
         assertEquals(1, failedDispositions.size());
         var quarantine = failedDispositions.getFirst();

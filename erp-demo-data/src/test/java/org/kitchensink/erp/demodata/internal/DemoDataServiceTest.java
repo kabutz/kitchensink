@@ -217,7 +217,7 @@ class DemoDataServiceTest {
                 sales, receivables);
         reporter.publishEntry("small-quality-inspection-history", String.join("\n",
                 DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt, platform,
-                        inventory, catalog,
+                        inventory, procurement, catalog,
                         qualityPlans, qualityDispositions, quality)));
         var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                 fulfillment, inventory, receivables, installedAssets, accounting);

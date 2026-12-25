@@ -261,13 +261,15 @@ public class DemoDataConfiguration {
                 sales, fulfillment, receiptPosting, shipmentPosting, receivables);
     }
 
-    /** Registers Manufacturing receiving inspections after Workflow has posted its purchase receipts. */
+    /** Registers Manufacturing's component receipt and receiving inspections after purchase history. */
     @Bean
     @Order(410)
-    public DemoPart manufacturingQualityInspectionHistory(PlatformService platform, InventoryService inventory,
-            CatalogService catalog, QualityInspectionPlanService plans,
+    public DemoPart manufacturingQualityInspectionHistory(PlatformService platform, CrmService crm,
+            InventoryService inventory, CatalogService catalog, ProcurementService procurement,
+            PurchaseReceiptPostingWorkflowService receiptPosting, QualityInspectionPlanService plans,
             QualityInspectionDispositionService dispositions, QualityService quality) {
-        return new DemoQualityInspectionHistoryPart(platform, inventory, catalog, plans, dispositions, quality);
+        return new DemoQualityInspectionHistoryPart(platform, crm, inventory, catalog, procurement, receiptPosting,
+                plans, dispositions, quality);
     }
 
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */

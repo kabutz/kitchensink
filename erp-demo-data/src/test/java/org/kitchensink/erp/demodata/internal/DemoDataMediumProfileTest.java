@@ -109,7 +109,7 @@ class DemoDataMediumProfileTest {
         var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
                 sales, receivables);
         var qualitySummary = DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt,
-                platform, inventory, catalog, qualityPlans, qualityDispositions, quality);
+                platform, inventory, procurement, catalog, qualityPlans, qualityDispositions, quality);
         var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                 fulfillment, inventory, receivables, installedAssets, accounting);
         var serviceTicketSummary = ServiceTicketHistoryAssertions.assertHistory(ADMIN, run, platform,
@@ -155,7 +155,7 @@ class DemoDataMediumProfileTest {
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertTrue(run.movements() > 7_743, "customer-return dispositions add Inventory movements");
-        assertEquals(1_509, run.purchaseOrders());
+        assertEquals(1_510, run.purchaseOrders());
         assertEquals(39, run.scenarios().size());
         assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM quality_inspection_plan", Integer.class) > 0,
                 "Medium Manufacturing has inspection plans");

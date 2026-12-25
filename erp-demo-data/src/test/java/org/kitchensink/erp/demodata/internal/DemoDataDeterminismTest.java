@@ -134,7 +134,8 @@ class DemoDataDeterminismTest {
                     context.getBean(SalesService.class), context.getBean(ReceivablesService.class));
             storySummaries = java.util.stream.Stream.concat(storySummaries.stream(),
                     DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt, platform,
-                            context.getBean(InventoryService.class), context.getBean(CatalogService.class),
+                            context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                            context.getBean(CatalogService.class),
                             context.getBean(org.kitchensink.erp.quality.api.QualityInspectionPlanService.class),
                             context.getBean(org.kitchensink.erp.quality.api.QualityInspectionDispositionService.class),
                             context.getBean(org.kitchensink.erp.quality.api.QualityService.class)).stream()).toList();
