@@ -414,6 +414,38 @@ Manufacturing reports remain immutable.
 | `WF-MFG-FIN-OUTPUT-04` Inventory or audit failure rolls back the receipt, movement, mapping and audit together | `WorkflowFinishedOutputPostingTest.auditFailureRollsBackReceiptMovementAndWorkflowLinks` |
 | `WF-MFG-FIN-OUTPUT-05` fresh, upgraded and restarted databases preserve the Workflow mapping schema | `WorkflowServiceRegistrationTest.canonicalApplicationRegistersWorkflowAndItsMigration` |
 
+## Forward production genealogy reads
+
+`ProductionGenealogyService.beginForwardTrace` follows one exact entity-owned lot
+or serial identity through actual Manufacturing output allocations to the
+Workflow-owned finished-output receipt links and Inventory movement lines. It
+walks reachable output identities forward, so multi-level and converging paths
+remain distinct and a depleted lot is still traceable from its immutable
+movement history. Bulk roots are `UNTRACEABLE`; an identity with no Inventory
+history at the cutoff is `UNAVAILABLE`; missing, inconsistent or bounded
+source evidence is `INCOMPLETE`. `COMPLETE` with no links means the root was
+verified and no reachable output was recorded.
+
+The requested `asOf` cutoff is applied to Inventory's exact trace snapshot,
+Manufacturing report/run recording times and Workflow output-posting times.
+Those owner APIs retain independent read boundaries; the result does not claim
+a globally consistent snapshot across modules. Workflow materializes the
+bounded result in `workflow_production_genealogy_snapshot` and its link table
+(`V23023__production_genealogy_snapshots.sql`), so page tokens are entity-bound,
+stable after later writes and readable by a fresh application context. Pages
+contain at most 100 links and are bounded to 1,000 pages (0–999); materialization
+is capped at 10,000 output reports and links. Work-order state is captured at materialization
+time. When one output-report line maps to multiple Inventory receipt lines,
+the line-level input allocation is associated with each actual receipt line and
+the snapshot reports `INCOMPLETE` rather than claiming per-receipt quantities.
+
+| Rule | Test evidence |
+| --- | --- |
+| Multi-level trace retains actual run, issue/receipt lines, depleted lots, work-order state, bounded pages, cutoff and fresh-context reads | `OutputReportWorkflowServiceTest.tracesActualMultiLevelLotGenealogyWithStableBoundedPages` |
+| Converging paths retain both inputs while expanding the shared downstream lot once | `OutputReportWorkflowServiceTest.preservesBothPathsWhenProductionInputsConverge` |
+| Exact serial input follows its Inventory issue identity into the actual output posting | `OutputReportWorkflowServiceTest.tracesExactSerialInputThroughProductionAllocation` |
+| Missing and bulk identities and unauthorized page reads do not masquerade as complete empty traces | `OutputReportWorkflowServiceTest.tracesActualMultiLevelLotGenealogyWithStableBoundedPages` |
+
 ## Procurement receipt valuation and accrual posting
 
 `PurchaseReceiptPostingWorkflowService.postReceipt` coordinates a same-entity
