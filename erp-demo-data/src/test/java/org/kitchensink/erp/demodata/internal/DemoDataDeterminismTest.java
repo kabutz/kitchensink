@@ -49,6 +49,7 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,"
+            + "classpath:META-INF/kitchensink/manufacturing/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
@@ -57,6 +58,8 @@ class DemoDataDeterminismTest {
             "inventory_quality_hold", "inventory_quality_hold_event",
             "quality_record", "quality_record_history", "quality_inspection_plan", "quality_inspection_result",
             "quality_inspection_disposition", "quality_disposition_hold_effect",
+            "manufacturing_work_center", "manufacturing_work_center_rate", "manufacturing_bom_revision",
+            "manufacturing_bom_component", "manufacturing_routing_revision", "manufacturing_routing_operation",
             "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
             "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
             "sales_order_reservation",
@@ -100,6 +103,12 @@ class DemoDataDeterminismTest {
             Instant loadingStartedAt = Instant.now();
             DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.SMALL, END);
             PlatformService platform = context.getBean(PlatformService.class);
+            ManufacturingRecipeAssertions.assertRecipe(ADMIN, run, platform,
+                    context.getBean(CatalogService.class),
+                    context.getBean(org.kitchensink.erp.manufacturing.api.BomRevisionService.class),
+                    context.getBean(org.kitchensink.erp.manufacturing.api.RoutingService.class),
+                    context.getBean(org.kitchensink.erp.manufacturing.api.WorkCenterRateService.class),
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class));
             List<String> quotationHistory = QuotationHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(QuotationService.class));
             List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
@@ -174,14 +183,14 @@ class DemoDataDeterminismTest {
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
         assertEquals(first.projectHistorySummary(), second.projectHistorySummary());
-        assertEquals("loader-engine-v30", first.run().version());
-        assertEquals(63, first.run().payableInvoices());
+        assertEquals("loader-engine-v31", first.run().version());
+        assertEquals(64, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
         assertEquals(50, first.run().subscriptions());
         assertEquals(first.run().subscriptionInvoices(), first.run().subscriptionPayments());
         assertTrue(first.run().subscriptionInvoices() > 0);
-        assertEquals(1_200, first.counts().get("catalog_sku"));
+        assertEquals(1_203, first.counts().get("catalog_sku"));
         assertEquals(21, first.counts().get("quotation_quote"));
         assertEquals(first.run().subscriptions(), first.counts().get("subscription_contract"));
         assertEquals(first.run().subscriptionInvoices(), first.counts().get("workflow_subscription_billing"));
@@ -190,6 +199,13 @@ class DemoDataDeterminismTest {
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(END, first.run().endDate());
+        assertEquals(DemoProfile.SMALL.targets().purchaseOrders() + 11, first.run().purchaseOrders());
+        assertEquals(2, first.counts().get("manufacturing_work_center"));
+        assertEquals(2, first.counts().get("manufacturing_work_center_rate"));
+        assertEquals(1, first.counts().get("manufacturing_bom_revision"));
+        assertEquals(2, first.counts().get("manufacturing_bom_component"));
+        assertEquals(1, first.counts().get("manufacturing_routing_revision"));
+        assertEquals(2, first.counts().get("manufacturing_routing_operation"));
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
         assertFalse(second.lastMovement().isAfter(END));
         assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
@@ -205,6 +221,7 @@ class DemoDataDeterminismTest {
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "QUALITY-INSPECTION-HISTORY:COMPLETE,"
+                        + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"

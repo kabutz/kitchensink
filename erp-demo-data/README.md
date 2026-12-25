@@ -17,8 +17,8 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 ## Tests: normal build equals TINY, slow tests on demand
 
-The default build loads only the test-only `TINY` size (66 SKUs, 30 customers, 6 suppliers, 55 Sales orders, 43
-customer invoices, 43 customer payments, 6 posted PO-matched supplier invoices, 3 supplier payments, 4 Service tickets,
+The default build loads only the test-only `TINY` size (69 SKUs, 30 customers, 6 suppliers, 55 Sales orders, 43
+customer invoices, 43 customer payments, 7 posted PO-matched supplier invoices, 3 supplier payments, 4 Service tickets,
 3 fixed assets and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
@@ -47,17 +47,18 @@ The first usable spec 25 slice includes:
 | --- | ---: | ---: |
 | New fictional legal entities (EUR / GBP / USD) | 3 | 3 |
 | Warehouses / showroom locations | 6 / 4 | 6 / 4 |
-| SKUs (total / active in channels) | 1,200 / 1,200 | 4,000 / 1,200 |
+| SKUs (total / lifecycle ACTIVE) | 1,203 / 1,203 | 4,003 / 1,203 |
 | Customer accounts / with contact and address | 800 / 800 | 2,500 / 300 |
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,617 | 7,770 |
-| Purchase orders (all statuses) | 309 | 1,509 |
+| Physical inventory movement rows | 1,618 | 7,771 |
+| Purchase orders (all statuses) | 311 | 1,511 |
 | Sales orders (all statuses) | 1,516 | 7,525 |
 | Posted non-subscription customer invoices | 1,489 | 7,402 |
 | Allocated customer payments | date-dependent | date-dependent |
-| Posted PO-matched supplier invoices | 63 | 303 |
+| Posted PO-matched supplier invoices | 64 | 304 |
+| Manufacturing recipe SKUs / work centers / BOMs / routing operations | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 |
 | Executed supplier payments | 3 | 3 |
 | Service tickets (open / in progress / waiting / completed) | 100 | 400 |
 | Registered/capitalized fixed assets | 50 | 250 |
@@ -81,6 +82,11 @@ The first usable spec 25 slice includes:
 | Approved project budget reductions | 1 | 1 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
 | Discoverable guided scenarios | 38 | 38 |
+
+Each profile's SKU target remains the core master-data volume; the order-420
+Manufacturing recipe-supply part adds three active SKUs. Its keyed random stream
+supplies 15–16 sink assemblies through one two-line component receipt for both
+Small and Medium.
 
 These project-history counts are from the fixed acceptance-test dates: Small and
 Medium use 2026-01-01, which intersects 25 history months. At other end dates,
@@ -274,7 +280,7 @@ fingerprint identifies recipe version, size and end date (not generated DB IDs).
 changed recipe requires a new version.
 Medium keeps all target SKU and customer accounts, while keeping only 400 (+ up to two)
 channel-ready SKUs and detailed contact/address records for the first 100 customers
-per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000
+per entity; supplier contacts cover the first 20 suppliers per entity. Medium's 4,000 core
 SKUs include 669 spare parts and 169 manufactured assemblies, following the same
 category proportions as Small.
 Recipe `loader-engine-v23` adds the date-bounded quotation lifecycle examples. Recipe
@@ -298,6 +304,11 @@ eligible whole-unit posted Inventory receipt lines, including partial samples an
 component line quarantined through Quality and Inventory. Its linked nonconformance
 remains open in `ACTION_REQUIRED`; Quality events retain their actual loading time.
 Use a fresh database for this recipe.
+`loader-engine-v31` adds three active lot-tracked sink SKUs, a dated BOM and
+routing, effective work-center rates, and a Workflow-posted two-line component
+receipt. Its part-keyed random stream supplies 15–16 assemblies; the order-480
+settlement matches and posts the receipt invoice while retaining the existing
+oldest-half payment rule. Use a fresh database for the new manifest.
 
 ## Fiscal periods and opening balances
 

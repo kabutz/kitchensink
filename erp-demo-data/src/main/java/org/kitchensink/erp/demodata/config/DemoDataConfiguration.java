@@ -22,6 +22,7 @@ import org.kitchensink.erp.demodata.internal.SerialSalesAssetHistoryPart;
 import org.kitchensink.erp.demodata.internal.ServiceTicketHistoryPart;
 import org.kitchensink.erp.demodata.internal.ProjectHistoryPart;
 import org.kitchensink.erp.demodata.internal.DemoQualityInspectionHistoryPart;
+import org.kitchensink.erp.demodata.internal.ManufacturingRecipeSupplyPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -32,6 +33,9 @@ import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.crm.api.CrmService;
 import org.kitchensink.erp.catalog.api.CatalogService;
+import org.kitchensink.erp.manufacturing.api.BomRevisionService;
+import org.kitchensink.erp.manufacturing.api.RoutingService;
+import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -270,6 +274,17 @@ public class DemoDataConfiguration {
             QualityInspectionDispositionService dispositions, QualityService quality) {
         return new DemoQualityInspectionHistoryPart(platform, crm, inventory, catalog, procurement, receiptPosting,
                 plans, dispositions, quality);
+    }
+
+    /** Registers Manufacturing recipes and purchased component stock before receipt-matched supplier settlements. */
+    @Bean
+    @Order(420)
+    public DemoPart manufacturingRecipeSupply(PlatformService platform, CrmService crm, CatalogService catalog,
+            InventoryService inventory, ProcurementService procurement,
+            PurchaseReceiptPostingWorkflowService receiptPosting, BomRevisionService bomRevisions,
+            RoutingService routings, WorkCenterRateService rates) {
+        return new ManufacturingRecipeSupplyPart(platform, crm, catalog, inventory, procurement, receiptPosting,
+                bomRevisions, routings, rates);
     }
 
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */

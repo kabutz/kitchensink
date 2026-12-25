@@ -62,6 +62,7 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,"
+            + "classpath:META-INF/kitchensink/manufacturing/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
@@ -70,6 +71,8 @@ class DemoDataTinyTest {
             "inventory_quality_hold", "inventory_quality_hold_event",
             "quality_record", "quality_record_history", "quality_inspection_plan", "quality_inspection_result",
             "quality_inspection_disposition", "quality_disposition_hold_effect",
+            "manufacturing_work_center", "manufacturing_work_center_rate", "manufacturing_bom_revision",
+            "manufacturing_bom_component", "manufacturing_routing_revision", "manufacturing_routing_operation",
             "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
             "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
             "sales_order_reservation",
@@ -181,8 +184,14 @@ class DemoDataTinyTest {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
             }
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), counts.get("receivables_payment"));
-            assertEquals(15, counts.get("payables_invoice"));
-            assertEquals(6, counts.get("payables_invoice_receipt_allocation"));
+            assertEquals(16, counts.get("payables_invoice"));
+            assertEquals(8, counts.get("payables_invoice_receipt_allocation"));
+            assertEquals(2, counts.get("manufacturing_work_center"));
+            assertEquals(2, counts.get("manufacturing_work_center_rate"));
+            assertEquals(1, counts.get("manufacturing_bom_revision"));
+            assertEquals(2, counts.get("manufacturing_bom_component"));
+            assertEquals(1, counts.get("manufacturing_routing_revision"));
+            assertEquals(2, counts.get("manufacturing_routing_operation"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
             assertEquals(run.serviceTickets(), counts.get("service_ticket"));
             assertEquals(4, run.serviceTickets());
@@ -317,22 +326,22 @@ class DemoDataTinyTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v30", first.run().version());
+        assertEquals("loader-engine-v31", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
-        assertEquals(66, first.counts().get("catalog_sku"));
+        assertEquals(69, first.counts().get("catalog_sku"));
         assertEquals(21, first.counts().get("quotation_quote"));
         assertEquals(55, first.run().salesOrders());
         assertEquals(43, first.run().receivableInvoices());
         assertEquals(43, first.run().receivablePayments());
-        assertEquals(6, first.run().payableInvoices());
+        assertEquals(7, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(3, first.run().fixedAssets());
         assertEquals(3, first.run().subscriptions());
         assertEquals(first.run().subscriptionInvoices(), second.run().subscriptionInvoices());
         assertEquals(0, first.run().subscriptionPayments());
         assertTrue(first.run().movements() > 106, "restockable returns add Inventory movements");
-        assertEquals(19, first.run().purchaseOrders());
+        assertEquals(20, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
                 first.counts().get("receivables_invoice"));
@@ -373,6 +382,7 @@ class DemoDataTinyTest {
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "QUALITY-INSPECTION-HISTORY:COMPLETE,"
+                        + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
@@ -406,14 +416,14 @@ class DemoDataTinyTest {
         List<String> skus = content.stream().filter(c -> c.startsWith("SKU ")).toList();
         List<String> employees = content.stream().filter(c -> c.startsWith("EMPLOYEE ")).toList();
         assertEquals(36, accounts.size());
-        assertEquals(66, skus.size());
+        assertEquals(69, skus.size());
         assertTrue(accounts.stream().noneMatch(a -> a.matches(".*\\d.*") || a.contains("Fictional")), accounts.toString());
         assertTrue(skus.stream().noneMatch(a -> a.contains("model ") || a.contains("Fictional")), skus.toString());
         assertTrue(employees.stream().noneMatch(a -> a.contains("Fictional employee")), employees.toString());
         assertTrue(employees.stream().allMatch(a -> a.contains(" — ")), employees.toString());
         assertEquals(18, Integer.parseInt(content.stream().filter(c -> c.startsWith("CATEGORIES ")).findFirst()
                 .orElseThrow().substring("CATEGORIES ".length())));
-        assertEquals(66, skus.stream().map(c -> c.substring(0, c.indexOf(" / "))).distinct().count());
+        assertEquals(69, skus.stream().map(c -> c.substring(0, c.indexOf(" / "))).distinct().count());
         assertTrue(content.stream().filter(c -> c.startsWith("EMAIL ")).allMatch(c -> c.endsWith(".example.invalid")));
     }
 }

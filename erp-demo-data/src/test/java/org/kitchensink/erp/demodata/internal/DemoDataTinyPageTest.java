@@ -42,6 +42,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
                 + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
                 + "classpath:META-INF/kitchensink/service/db/migration,"
+                + "classpath:META-INF/kitchensink/manufacturing/db/migration,"
                 + "classpath:META-INF/kitchensink/workflow/db/migration,"
                 + "classpath:META-INF/kitchensink/quality/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
@@ -110,11 +111,12 @@ class DemoDataTinyPageTest {
                 .andExpect(status().is3xxRedirection());
         var run = demo.current(ADMIN).orElseThrow();
         assertEquals(defaultEndDate, run.endDate());
-        assertEquals(66, run.skus());
+        assertEquals(69, run.skus());
+        assertEquals(20, run.purchaseOrders());
         assertEquals(55, run.salesOrders());
         assertEquals(43, run.receivableInvoices());
         assertEquals(43, run.receivablePayments());
-        assertEquals(6, run.payableInvoices());
+        assertEquals(7, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(3, run.fixedAssets());
         assertEquals(4, run.serviceTickets());
@@ -131,7 +133,7 @@ class DemoDataTinyPageTest {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
         String done = doneHtml.replaceAll("<[^>]+>", " ").replaceAll("\\s+", " ");
         assertTrue(done.contains("Time taken 2 min 3.456 s"), done);
-        assertTrue(done.contains(defaultEndDate.toString()) && done.contains("66 SKUs"), done);
+        assertTrue(done.contains(defaultEndDate.toString()) && done.contains("69 SKUs"), done);
         assertTrue(done.contains("on-hand plus dispatched in-transit value reconciles to Inventory")
                 && done.contains("Shipment cost of sales is posted through Workflow; restockable returns reverse "
                         + "the source cost"), done);
@@ -185,7 +187,7 @@ class DemoDataTinyPageTest {
                 && done.contains("5 posted return dispositions")
                 && done.contains("5 posted credit notes")
                 && done.contains("5 allocated-payment refunds")
-                && done.contains("6 posted PO-matched supplier invoices")
+                && done.contains("7 posted PO-matched supplier invoices")
                 && done.contains("3 supplier payments"), done);
     }
 }

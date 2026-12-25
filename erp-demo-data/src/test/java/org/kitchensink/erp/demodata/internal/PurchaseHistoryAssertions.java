@@ -66,18 +66,25 @@ final class PurchaseHistoryAssertions {
                     .filter(order -> !order.reference().startsWith("DEMO-PO-LATE-RTL-")).toList();
             List<PurchaseOrder> qualityOrders = orders.stream()
                     .filter(order -> order.reference().equals("DEMO-PO-QUALITY-MFG-001")).toList();
+            List<PurchaseOrder> recipeSupplyOrders = orders.stream()
+                    .filter(order -> order.reference().startsWith("DEMO-PO-REC-MFG-")).toList();
+            assertEquals(entity.code().equals("DEMO-MFG") ? 1 : 0, recipeSupplyOrders.size(),
+                    entity.code() + " has its separate recipe-supply purchase order");
             assertEquals(entity.code().equals("DEMO-MFG") ? 1 : 0, qualityOrders.size(),
                     entity.code() + " has its authorized inspection-source purchase order");
             List<PurchaseOrder> historyOrders = orders.stream()
                     .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")
-                            && !order.reference().equals("DEMO-PO-QUALITY-MFG-001")).toList();
-            Set<Long> seededPurchaseOrderIds = java.util.stream.Stream.concat(historyOrders.stream()
-                            .filter(order -> order.reference().startsWith("DEMO-PO-HIST-")), qualityOrders.stream())
+                            && !order.reference().equals("DEMO-PO-QUALITY-MFG-001")
+                            && !order.reference().startsWith("DEMO-PO-REC-MFG-")).toList();
+            Set<Long> seededPurchaseOrderIds = java.util.stream.Stream.concat(
+                            java.util.stream.Stream.concat(historyOrders.stream()
+                                    .filter(order -> order.reference().startsWith("DEMO-PO-HIST-")),
+                                    qualityOrders.stream()), recipeSupplyOrders.stream())
                     .map(PurchaseOrder::id).collect(java.util.stream.Collectors.toSet());
             int historyTarget = DemoTargets.share(run.profile().targets().purchaseOrders(), entityIndex);
             assertEquals(historyTarget, historyOrders.size(), entity.code() + " purchase history order target");
-            assertEquals(historyTarget + 2 + qualityOrders.size(), orders.size(),
-                    entity.code() + " total orders including approvals and inspection-source purchase");
+            assertEquals(historyTarget + 2 + qualityOrders.size() + recipeSupplyOrders.size(), orders.size(),
+                    entity.code() + " total orders including approvals and seeded extra purchases");
             assertTrue(orders.stream().anyMatch(order -> order.status().equals("ACKNOWLEDGED")),
                     entity.code() + " has an acknowledged order without a receipt");
             assertTrue(orders.stream().anyMatch(order -> order.status().equals("PARTIALLY_RECEIVED")),
