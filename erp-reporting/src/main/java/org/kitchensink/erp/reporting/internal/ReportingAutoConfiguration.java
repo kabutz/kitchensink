@@ -95,7 +95,8 @@ public class ReportingAutoConfiguration {
                         "/reporting/manufacturing-yield", "/reporting/procurement-spend",
                         "/reporting/workforce-utilization", "/reporting/service-sla", "/reporting/quote-conversion",
                         "/reporting/quote-conversion/orders", "/reporting/sales-channel-customer-product",
-                        "/reporting/recurring-revenue", "/reporting/cash-conversion-cycle"),
+                        "/reporting/recurring-revenue", "/reporting/cash-conversion-cycle",
+                        "/reporting/quality-defects"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }
