@@ -214,6 +214,22 @@ public interface AccountingService {
     FinancialStatement profitAndLoss(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
 
     /**
+     * Reads posted COGS by inclusive journal date using the append-only COGS role mapping history.
+     * Reversal journals inherit the mapped account of their linked source journal; standalone source
+     * journals use the mapping recorded when posted. History begins at the V05007 migration snapshot,
+     * so periods before the first full calendar date it covers return {@link CogsPeriodAvailability#UNAVAILABLE}.
+     *
+     * @param actor persona allowed to read the entity's accounting records
+     * @param entityId selected legal entity
+     * @param startsOn inclusive first journal date
+     * @param endsOn inclusive last journal date
+     * @return a direct period result with mapping, source and reversal evidence, or explicit unavailability
+     * @throws IllegalArgumentException when dates are absent or reversed
+     * @throws SecurityException when the actor cannot access the entity
+     */
+    CogsPeriod postedCogsByPeriod(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
+
+    /**
      * Reads posted revenue in inclusive calendar-day or calendar-month buckets.
      * Month bucket dates are clipped to the requested bounds, empty buckets are
      * returned with zero amounts, and revenue is signed as credits less debits
