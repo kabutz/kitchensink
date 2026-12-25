@@ -70,7 +70,7 @@ class ReceivablesSubscriptionMigrationUpgradeTest {
         Flyway upgrade = Flyway.configure().dataSource(dataSource).locations(MIGRATION_LOCATIONS).load();
         List<String> pendingVersions = Arrays.stream(upgrade.info().pending())
                 .map(info -> info.getVersion().toString()).toList();
-        assertEquals(List.of("11008", "11009", "11010", "11011"), pendingVersions);
+        assertEquals(List.of("11008", "11009", "11010", "11011", "11012"), pendingVersions);
         assertEquals(pendingVersions.size(), upgrade.info().pending().length);
         upgrade.migrate();
         upgrade.validate();
