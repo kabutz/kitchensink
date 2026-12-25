@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print Quality defects and failed inspections | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/quality-defects(startsOn=${qualityDefectReport.startsOn()},endsOn=${qualityDefectReport.endsOn()})}">Back to report</a>
+    </nav>
+    <h1>Quality defects and failed inspections</h1>
+    <p><strong>Entity:</strong> <span th:text="${qualityDefectReport.entityName()}">Legal entity</span>
+      (<span th:text="${qualityDefectReport.entityCode()}">ENTITY</span>) ·
+      <span th:text="${qualityDefectReport.startsOn()}">start</span> through
+      <span th:text="${qualityDefectReport.endsOn()}">end</span></p>
+    <p>Entity-local zone <span th:text="${qualityDefectReport.timeZone().getId()}">UTC</span> ·
+      generated <time th:text="${qualityDefectReport.generatedAt()}">instant</time> ·
+      Quality case status snapshot <time th:text="${qualityDefectReport.sourceSnapshotAt()}">instant</time></p>
+    <p>Quality event interval [<time th:text="${qualityDefectReport.fromInclusive()}">start instant</time>,
+      <time th:text="${qualityDefectReport.beforeExclusive()}">exclusive end instant</time>)</p>
+    <p>Nonconformance cases and receipt-sample results are separate evidence. Sample rates describe inspected units
+      and terminal sample decisions; they do not estimate a whole lot or imply an inventory hold. No case descriptions,
+      operator or supplier notes, receipt references, or lot identifiers are included.</p>
+    <ul th:if="${!qualityDefectReport.statuses().isEmpty()}" class="list-inline" aria-label="Report availability states">
+      <li th:each="reportStatus : ${qualityDefectReport.statuses()}" class="list-inline-item">
+        <span class="badge text-bg-secondary" th:text="${reportStatus.name()}">NO_QUALITY_ACTIVITY</span>
+      </li>
+    </ul>
+    <section aria-labelledby="quality-case-title" class="mb-4">
+      <h2 id="quality-case-title">Nonconformance cases</h2>
+      <p>Distinct cases created in the selected interval: <strong th:text="${qualityDefectReport.nonconformanceCases()}">0</strong>.</p>
+      <p>Current case statuses as of the Quality source snapshot.</p>
+      <table class="table table-sm">
+        <caption class="visually-hidden">Current nonconformance case counts as of the Quality source snapshot</caption>
+        <thead><tr><th scope="col">Current status</th><th scope="col">Cases</th></tr></thead>
+        <tbody><tr th:each="statusCount : ${qualityDefectReport.nonconformanceCasesByStatus()}">
+          <th scope="row" th:text="${statusCount.key.name()}">OPEN</th>
+          <td th:text="${statusCount.value}">0</td>
+        </tr></tbody>
+      </table>
+    </section>
+    <section aria-labelledby="quality-sample-title">
+      <h2 id="quality-sample-title">Receipt sample inspection</h2>
+      <table class="table table-sm">
+        <caption class="visually-hidden">Aggregate receipt sample inspection measures for the selected period</caption>
+        <thead><tr><th scope="col">Measure</th><th scope="col">Units or plans</th><th scope="col">Rate</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Inspected sample units</th>
+            <td th:text="${qualityDefectReport.inspectedUnits()}">0</td><td>—</td></tr>
+          <tr><th scope="row">Observed defective sample units</th>
+            <td th:text="${qualityDefectReport.observedDefects()}">0</td>
+            <td th:if="${qualityDefectReport.observedSampleDefectPercent() != null}"
+                th:text="${qualityDefectReport.observedSampleDefectPercent().toPlainString() + '%'}">0.00%</td>
+            <td th:if="${qualityDefectReport.observedSampleDefectPercent() == null}">Not applicable</td></tr>
+          <tr><th scope="row">Terminal sample decisions</th>
+            <td th:text="${qualityDefectReport.terminalPlans()}">0</td><td>—</td></tr>
+          <tr><th scope="row">Rejected terminal sample decisions</th>
+            <td th:text="${qualityDefectReport.rejectedPlans()}">0</td>
+            <td th:if="${qualityDefectReport.rejectedSampleRatePercent() != null}"
+                th:text="${qualityDefectReport.rejectedSampleRatePercent().toPlainString() + '%'}">0.00%</td>
+            <td th:if="${qualityDefectReport.rejectedSampleRatePercent() == null}">Not applicable</td></tr>
+        </tbody>
+      </table>
+      <p th:if="${noInspectedUnits}" role="status">No inspected sample units were recorded; the observed sample-defect ratio is not applicable.</p>
+      <p th:if="${noTerminalSampleDecisions}" role="status">No terminal sample decisions were recorded; the rejected sample rate is not applicable.</p>
+      <p th:if="${noQualityActivity}" role="status">No Quality activity was recorded in the selected period.</p>
+    </section>
+  </main>
+</body>
+</html>

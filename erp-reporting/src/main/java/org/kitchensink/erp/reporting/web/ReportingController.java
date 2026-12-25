@@ -23,6 +23,8 @@ import org.kitchensink.erp.reporting.api.ManufacturingYieldReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
+import org.kitchensink.erp.reporting.api.QualityDefectReport;
+import org.kitchensink.erp.reporting.api.QualityDefectReportStatus;
 import org.kitchensink.erp.reporting.api.QuoteConversionOrderPage;
 import org.kitchensink.erp.reporting.api.QuoteConversionReport;
 import org.kitchensink.erp.reporting.api.RecurringRevenueReport;
@@ -40,6 +42,7 @@ import org.kitchensink.erp.reporting.internal.ManufacturingYieldCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
 import org.kitchensink.erp.reporting.internal.ProjectMarginCsv;
+import org.kitchensink.erp.reporting.internal.QualityDefectCsv;
 import org.kitchensink.erp.reporting.internal.QuoteConversionCsv;
 import org.kitchensink.erp.reporting.internal.RecurringRevenueCsv;
 import org.kitchensink.erp.reporting.internal.SalesChannelCustomerProductCsv;
@@ -509,6 +512,63 @@ public class ReportingController {
         }
     }
 
+    /** Shows the administrator-only aggregate Quality report or its required date-range form. */
+    @GetMapping("/reporting/quality-defects")
+    public String qualityDefects(@RequestParam(required = false) LocalDate startsOn,
+                                 @RequestParam(required = false) LocalDate endsOn,
+                                 HttpSession session, Model model) {
+        try {
+            if (startsOn == null && endsOn == null) {
+                Actor currentActor = actor(session);
+                requireQualityDefectAdministrator(currentActor);
+                model.addAttribute("qualityDefectEntity", platform.legalEntity(currentActor, entityId(session)));
+                return "reporting/quality-defects";
+            }
+            addQualityDefectModel(queryQualityDefects(session, startsOn, endsOn), model);
+            return "reporting/quality-defects";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same aggregate-only Quality report shown by the page. */
+    @GetMapping("/reporting/quality-defects.csv")
+    public ResponseEntity<String> exportQualityDefects(@RequestParam(required = false) LocalDate startsOn,
+                                                        @RequestParam(required = false) LocalDate endsOn,
+                                                        HttpSession session) {
+        try {
+            QualityDefectReport report = queryQualityDefects(session, startsOn, endsOn);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("quality-defects.csv").build().toString())
+                    .body(QualityDefectCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Renders a printable copy of the same administrator-authorized aggregate Quality report. */
+    @StandalonePrintView
+    @GetMapping("/reporting/quality-defects/print")
+    public String printQualityDefects(@RequestParam(required = false) LocalDate startsOn,
+                                      @RequestParam(required = false) LocalDate endsOn,
+                                      HttpSession session, Model model) {
+        try {
+            addQualityDefectModel(queryQualityDefects(session, startsOn, endsOn), model);
+            return "reporting/quality-defects-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Downloads the same aggregate-only Service SLA report shown by the page. */
     @GetMapping("/reporting/service-sla.csv")
     public ResponseEntity<String> exportServiceSlaExposure(@RequestParam(required = false) LocalDate startsOn,
@@ -885,6 +945,24 @@ public class ReportingController {
     private ServiceSlaExposureReport queryServiceSlaExposure(HttpSession session, LocalDate startsOn,
                                                               LocalDate endsOn) {
         return reporting.serviceSlaExposure(actor(session), entityId(session), startsOn, endsOn);
+    }
+
+    private QualityDefectReport queryQualityDefects(HttpSession session, LocalDate startsOn, LocalDate endsOn) {
+        return reporting.qualityDefects(actor(session), entityId(session), startsOn, endsOn);
+    }
+
+    private static void addQualityDefectModel(QualityDefectReport report, Model model) {
+        model.addAttribute("qualityDefectReport", report);
+        model.addAttribute("noInspectedUnits", report.statuses().contains(QualityDefectReportStatus.NO_INSPECTED_UNITS));
+        model.addAttribute("noTerminalSampleDecisions",
+                report.statuses().contains(QualityDefectReportStatus.NO_TERMINAL_SAMPLE_DECISIONS));
+        model.addAttribute("noQualityActivity", report.statuses().contains(QualityDefectReportStatus.NO_QUALITY_ACTIVITY));
+    }
+
+    private static void requireQualityDefectAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view quality defect reports.");
+        }
     }
 
     private ManufacturingYieldReport queryManufacturingYield(HttpSession session, LocalDate startsOn,
