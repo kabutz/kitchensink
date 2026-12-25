@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -109,6 +110,28 @@ class ReportingTestSupportConfiguration {
                     if (method.getName().equals("trialBalance")) {
                         gate.afterTrialBalance();
                     }
+                    if (method.getName().equals("postedCogsByPeriod")) {
+                        gate.afterPostedCogsByPeriod();
+                    }
+                    return result;
+                });
+    }
+
+    @Bean
+    @Primary
+    InventoryService reportingTestInventoryService(@Qualifier("inventoryService") InventoryService delegate,
+                                                    SnapshotGate gate) {
+        return (InventoryService) Proxy.newProxyInstance(InventoryService.class.getClassLoader(),
+                new Class<?>[]{InventoryService.class}, (proxy, method, arguments) -> {
+                    Object result;
+                    try {
+                        result = method.invoke(delegate, arguments);
+                    } catch (InvocationTargetException exception) {
+                        throw exception.getCause();
+                    }
+                    if (method.getName().equals("valuationByDay")) {
+                        gate.afterInventoryValuation();
+                    }
                     return result;
                 });
     }
@@ -138,6 +161,12 @@ class ReportingTestSupportConfiguration {
         private final CountDownLatch postingCommitted = new CountDownLatch(1);
         private volatile boolean readOnly;
         private volatile Integer isolation;
+        private volatile boolean inventoryReadOnly;
+        private volatile Integer inventoryIsolation;
+        private volatile String inventoryTransactionName;
+        private volatile boolean accountingReadOnly;
+        private volatile Integer accountingIsolation;
+        private volatile String accountingTransactionName;
 
         void arm() {
             armed.set(true);
@@ -154,6 +183,18 @@ class ReportingTestSupportConfiguration {
         /** Pauses after the first trial-balance read when a repeatable-read regression is armed. */
         void afterTrialBalance() {
             afterSnapshotRead();
+        }
+
+        void afterInventoryValuation() {
+            inventoryReadOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+            inventoryIsolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
+            inventoryTransactionName = TransactionSynchronizationManager.getCurrentTransactionName();
+        }
+
+        void afterPostedCogsByPeriod() {
+            accountingReadOnly = TransactionSynchronizationManager.isCurrentTransactionReadOnly();
+            accountingIsolation = TransactionSynchronizationManager.getCurrentTransactionIsolationLevel();
+            accountingTransactionName = TransactionSynchronizationManager.getCurrentTransactionName();
         }
 
         private void afterSnapshotRead() {
@@ -196,6 +237,30 @@ class ReportingTestSupportConfiguration {
 
         int repeatableReadIsolation() {
             return Connection.TRANSACTION_REPEATABLE_READ;
+        }
+
+        boolean inventoryReadOnly() {
+            return inventoryReadOnly;
+        }
+
+        Integer inventoryIsolation() {
+            return inventoryIsolation;
+        }
+
+        String inventoryTransactionName() {
+            return inventoryTransactionName;
+        }
+
+        boolean accountingReadOnly() {
+            return accountingReadOnly;
+        }
+
+        Integer accountingIsolation() {
+            return accountingIsolation;
+        }
+
+        String accountingTransactionName() {
+            return accountingTransactionName;
         }
     }
 }

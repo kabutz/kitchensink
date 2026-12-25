@@ -143,7 +143,8 @@ class ReportingSalesChannelCustomerProductTest {
     }
 
     private ReportingServiceImpl reporting(Clock clock) {
-        return new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
+        return new ReportingServiceImpl(platform, mock(AccountingService.class),
+                mock(org.kitchensink.erp.inventory.api.InventoryService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(QualityService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), sales, receivables,

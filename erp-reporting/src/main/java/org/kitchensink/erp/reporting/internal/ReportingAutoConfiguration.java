@@ -7,6 +7,7 @@ import java.util.List;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.platform.api.ModuleNavigationContributor;
@@ -40,6 +41,7 @@ public class ReportingAutoConfiguration {
     /** Creates the read-only reporting service.
      * @param platform entity authorization and metadata
      * @param accounting financial owner queries
+     * @param inventory historical on-hand FIFO valuation
      * @param risk inventory owner queries
      * @param projects project owner queries
      * @param workforce entity-wide utilization source and employee detail pages
@@ -59,6 +61,7 @@ public class ReportingAutoConfiguration {
      */
     @Bean
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
+            InventoryService inventory,
             RiskService risk, ProjectsService projects, WorkforceService workforce,
             WorkOrderProductionService manufacturing,
             QualityService quality,
@@ -68,7 +71,7 @@ public class ReportingAutoConfiguration {
             ProcurementService procurement, PayablesService payables, SubscriptionService subscriptions,
             SubscriptionBillingWorkflowService subscriptionBillingWorkflow,
             @Qualifier("reportingClock") Clock clock) {
-        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, quality,
+        return new ReportingServiceImpl(platform, accounting, inventory, risk, projects, workforce, manufacturing, quality,
                 serviceTickets, quotations, sales, receivables, fulfillment, procurement, payables, subscriptions,
                 subscriptionBillingWorkflow, clock);
     }

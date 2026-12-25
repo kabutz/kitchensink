@@ -435,7 +435,8 @@ class ReportingProcurementSpendTest {
         }
         PayablesService testPayables = mock(PayablesService.class);
         when(testPayables.searchPostedPurchaseOrderSpend(ADMIN, 1, fromDate, fromDate, 0, 100)).thenReturn(page);
-        return new ReportingServiceImpl(testPlatform, mock(AccountingService.class), mock(RiskService.class),
+        return new ReportingServiceImpl(testPlatform, mock(AccountingService.class),
+                mock(org.kitchensink.erp.inventory.api.InventoryService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(QualityService.class),
                 mock(ServiceTicketService.class),

@@ -245,7 +245,9 @@ class ReportingCashConversionCycleTest {
     }
 
     private ReportingServiceImpl service() {
-        return new ReportingServiceImpl(platform, accounting, mock(RiskService.class), mock(ProjectsService.class),
+        return new ReportingServiceImpl(platform, accounting,
+                mock(org.kitchensink.erp.inventory.api.InventoryService.class), mock(RiskService.class),
+                mock(ProjectsService.class),
                 mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(QualityService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class),
