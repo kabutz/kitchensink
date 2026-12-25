@@ -320,8 +320,8 @@ It asks Inventory to establish the corresponding WIP provenance link before
 the shared `REQUIRED` transaction commits. The event, issue movement, run and
 Inventory link therefore succeed or roll back together. Inventory remains the
 owner of stock and of the linked-line return gate. Workflow does not write
-Inventory or Manufacturing tables or post output costs itself; its output-report
-coordinator uses their public APIs and does not expose a WIP-return command.
+Inventory or Manufacturing tables or post output costs itself; its output-report,
+return and completion coordinators use the owners' public APIs.
 
 The source event is unique per `(entity, issue movement, issue line)` and
 retains the work order, production run and frozen material line identifiers.
@@ -413,6 +413,49 @@ Manufacturing reports remain immutable.
 | `WF-MFG-FIN-OUTPUT-03` exact retry returns the saved mapping; changed destination/date, unrepresentable totals, over-limit lines and reference collisions have no partial effects | `WorkflowFinishedOutputPostingTest.exactRetryReturnsPersistedLinksAndChangedRequestsConflict`; `WorkflowFinishedOutputPostingTest.rejectsUnrepresentableAndOverLimitOutputBeforeDraft`; `WorkflowFinishedOutputPostingTest.refusesAnUnmappedInventoryReferenceCollision` |
 | `WF-MFG-FIN-OUTPUT-04` Inventory or audit failure rolls back the receipt, movement, mapping and audit together | `WorkflowFinishedOutputPostingTest.auditFailureRollsBackReceiptMovementAndWorkflowLinks` |
 | `WF-MFG-FIN-OUTPUT-05` fresh, upgraded and restarted databases preserve the Workflow mapping schema | `WorkflowServiceRegistrationTest.canonicalApplicationRegistersWorkflowAndItsMigration` |
+
+## Atomic production close and final WIP reconciliation
+
+`ProductionCompletionWorkflowService.completeWorkOrder` is the Workflow-owned
+terminal close; it invokes Manufacturing's existing `WorkOrderProductionService.complete`
+only after a complete source, output, return and operation-cost reconciliation.
+The public command uses one `REQUIRED` transaction and an entity-first lock order:
+it locks the legal entity, locks each linked Inventory WIP source line in movement
+and line order, then delegates the terminal work-order lock to Manufacturing.
+Inventory, Manufacturing and Accounting remain owners of their own movements,
+reports, cost allocations and posted WIP entries.
+
+Workflow verifies each production run line against its original posted Inventory
+issue line, then matches every immutable Manufacturing report input to its
+Workflow allocation and Inventory disposition event. Return quantities, outcomes,
+physical movements and source-cost deltas must match the same locked source stream.
+Operation allocations must be active, posted and consumed exactly once by an
+output report; zero-cost allocations still require a real report. Missing,
+unconfirmed, duplicate or conflicting evidence fails before the completion state,
+Workflow close row or audit can be written.
+
+The close preserves the material equation
+`source cost = reported production material + returned material + residual material`.
+Good and scrap output release their reported values; rework remains in WIP, as do
+residual material and operation-cost shares not assigned to a report line. The
+ending WIP amount must equal both those retained values and the Workflow-posted
+work-order balance. No implicit return, stock adjustment, variance calculation
+or completion journal is created.
+
+The entity-local request key is canonicalized and uniquely bound to one work order.
+Exact retries return the immutable `workflow_production_completion` result, while
+changed key reuse is rejected. New WIP returns and output reports cannot pass a
+completed work order; Manufacturing continues to reject reversal of consumed or
+completed operation confirmations. Migration
+`V23024__workflow_production_completion.sql` owns the durable result.
+
+| Rule | Test evidence |
+| --- | --- |
+| Material, returns, good/scrap/rework and residual WIP reconcile before completion | `OutputReportWorkflowServiceTest.completionReconcilesPendingReworkAndResidualMaterialBeforeManufacturingTransition`; `completionReconcilesRestockableAndNonrestockableReturns` |
+| No output, no route, unconfirmed operations, and zero-minute/no-report cases fail without close effects | `OutputReportWorkflowServiceTest.completionRejectsMissingOutputAndUnroutedWorkOrdersWithoutEffects`; `zeroMinuteAndUnconfirmedOrdersRequireActualOutputBeforeClose`; `unconfirmedRoutedOperationRejectsCloseAfterARealOutputReport` |
+| Conflicting durable report evidence fails closed before Manufacturing or accounting effects | `OutputReportWorkflowServiceTest.conflictingReportLinkEvidenceRejectsCloseWithoutEffects` |
+| Exact retry, post-close write/reversal rejection, injected rollback and both output/close lock orders | `OutputReportWorkflowServiceTest.completionRetriesAreStableAndRejectNewReturnsAfterClose`; `completionAuditFailureRollsBackStateAndAllowsExactRetry`; `outputAndCompletionCommandsSerializeInBothOrders` |
+| File-backed database restart preserves the completion result and Manufacturing state | `OutputReportWorkflowServiceTest.completionResultSurvivesApplicationAndDatabaseRestart` |
 
 ## Forward production genealogy reads
 

@@ -38,6 +38,7 @@ import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionGenealogyService;
+import org.kitchensink.erp.workflow.api.ProductionCompletionWorkflowService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
@@ -62,6 +63,7 @@ import org.kitchensink.erp.workflow.internal.JdbcInventoryWipSourceVerifier;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.JdbcProductionGenealogyService;
+import org.kitchensink.erp.workflow.internal.JdbcProductionCompletionWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcPurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
@@ -399,9 +401,27 @@ public class WorkflowConfiguration {
      */
     @Bean
     public WipMaterialReturnWorkflowService wipMaterialReturnWorkflowService(
-            JdbcTemplate jdbc, PlatformService platform, InventoryService inventory,
+            JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders, InventoryService inventory,
             JdbcInventoryWipSourceVerifier wipSources, JdbcProductionWipAccountingPostingService postings) {
-        return new WipMaterialReturnWorkflowServiceImpl(jdbc, platform, inventory, wipSources, postings);
+        return new WipMaterialReturnWorkflowServiceImpl(jdbc, platform, workOrders, inventory, wipSources, postings);
+    }
+
+    /** Creates the atomic Workflow owner that reconciles persisted WIP before terminal Manufacturing completion.
+     * @param jdbc transaction-aware access to Workflow-owned source, report, return and close records
+     * @param platform entity authorization, transaction serialization and audit trail
+     * @param workOrders owner of current work-order lifecycle state
+     * @param production owner of immutable runs, reports, operation allocations and completion
+     * @param inventory owner of physical WIP movement and disposition evidence
+     * @param wipSources Workflow source-event reader
+     * @return public production completion command
+     */
+    @Bean
+    public ProductionCompletionWorkflowService productionCompletionWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, WorkOrderService workOrders,
+            WorkOrderProductionService production, InventoryService inventory,
+            JdbcInventoryWipSourceVerifier wipSources) {
+        return new JdbcProductionCompletionWorkflowService(jdbc, platform, workOrders, production, inventory,
+                wipSources);
     }
   
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it

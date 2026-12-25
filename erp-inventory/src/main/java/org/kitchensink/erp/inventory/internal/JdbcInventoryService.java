@@ -1624,6 +1624,21 @@ public class JdbcInventoryService implements InventoryService {
     }
 
     @Override
+    @Transactional
+    public List<InventoryWipDispositionEvent> lockWipDispositionSourceLine(Actor actor, long entityId,
+                                                                            long issueMovementId,
+                                                                            int issueLineNumber) {
+        authorizeRead(actor, entityId);
+        lockEntity(entityId);
+        lockIssueMovementLine(entityId, issueMovementId, issueLineNumber);
+        WipDispositionState state = wipDispositionState(entityId, issueMovementId, issueLineNumber, true);
+        requireLinkedWipSource(state);
+        return jdbc.query("SELECT * FROM inventory_wip_disposition_event WHERE entity_id = ? "
+                        + "AND issue_movement_id = ? AND issue_line_number = ? ORDER BY sequence_number",
+                WIP_DISPOSITION_EVENT_ROW, entityId, issueMovementId, issueLineNumber);
+    }
+
+    @Override
     public InventoryWipDispositionEvent wipDispositionEvent(Actor actor, long entityId, long workflowEventId,
                                                               long issueMovementId, int issueLineNumber) {
         authorizeRead(actor, entityId);

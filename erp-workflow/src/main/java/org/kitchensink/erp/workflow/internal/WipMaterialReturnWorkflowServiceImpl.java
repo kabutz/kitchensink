@@ -16,6 +16,9 @@ import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionEvent;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionKind;
 import org.kitchensink.erp.inventory.api.InventoryWipDispositionOutcome;
+import org.kitchensink.erp.manufacturing.api.WorkOrder;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderState;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.WipMaterialReturnRequest;
 import org.kitchensink.erp.workflow.api.WipMaterialReturnResult;
@@ -30,6 +33,7 @@ public final class WipMaterialReturnWorkflowServiceImpl implements WipMaterialRe
     private static final Pattern REFERENCE = Pattern.compile("[A-Z0-9][A-Z0-9_-]{0,19}");
     private final JdbcTemplate jdbc;
     private final PlatformService platform;
+    private final WorkOrderService workOrders;
     private final InventoryService inventory;
     private final JdbcInventoryWipSourceVerifier wipSources;
     private final JdbcProductionWipAccountingPostingService postings;
@@ -37,16 +41,18 @@ public final class WipMaterialReturnWorkflowServiceImpl implements WipMaterialRe
     /** Creates the public-contract-only WIP material-return coordinator.
      * @param jdbc transaction-aware access to Workflow-owned return events and entity locks
      * @param platform entity authorization, fiscal-period checks, and audit trail
+     * @param workOrders owner of the source work-order lifecycle state
      * @param inventory owner of physical WIP return movements and source-cost evidence
      * @param wipSources Workflow event store and Inventory authorization port
      * @param postings Workflow owner of the atomic WIP Accounting posting
      */
     public WipMaterialReturnWorkflowServiceImpl(JdbcTemplate jdbc, PlatformService platform,
-                                                 InventoryService inventory,
+                                                 WorkOrderService workOrders, InventoryService inventory,
                                                  JdbcInventoryWipSourceVerifier wipSources,
                                                  JdbcProductionWipAccountingPostingService postings) {
         this.jdbc = Objects.requireNonNull(jdbc);
         this.platform = Objects.requireNonNull(platform);
+        this.workOrders = Objects.requireNonNull(workOrders);
         this.inventory = Objects.requireNonNull(inventory);
         this.wipSources = Objects.requireNonNull(wipSources);
         this.postings = Objects.requireNonNull(postings);
@@ -71,6 +77,14 @@ public final class WipMaterialReturnWorkflowServiceImpl implements WipMaterialRe
                 throw new IllegalArgumentException("WIP material return reference already belongs to another request.");
             }
             return persistedResult(actor, existing);
+        }
+
+        long workOrderId = wipSources.sourceWorkOrderId(entityId, canonical.request().issueMovementId(),
+                canonical.request().issueLineNumber());
+        WorkOrder workOrder = workOrders.workOrder(actor, entityId, workOrderId);
+        if (workOrder.id() != workOrderId || workOrder.entityId() != entityId
+                || workOrder.state() != WorkOrderState.IN_PROGRESS) {
+            throw new IllegalStateException("New WIP returns require an in-progress work order.");
         }
 
         JdbcInventoryWipSourceVerifier.WipMaterialReturnEvent event = wipSources.recordWipMaterialReturnEvent(
