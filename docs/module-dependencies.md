@@ -30,7 +30,7 @@ Its direct first-party JPMS edges are:
 | quotations | foundation, platform, crm, catalog, pricing, inventory |
 | sales | foundation, platform, crm, catalog, pricing, inventory, quotations |
 | fulfillment | foundation, platform, catalog, inventory, sales |
-| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory, assets, sales, storefront, catalog, procurement |
+| workflow | foundation, platform, fulfillment, accounting, pricing, receivables, service, workforce, subscriptions, payables, treasury, projects, manufacturing, inventory, assets, sales, storefront, catalog, procurement, quality |
 | service | foundation, platform, crm, catalog, inventory, sales, fulfillment |
 | subscriptions | foundation, platform, crm |
 | storefront | foundation, platform, crm, catalog, pricing, inventory |
@@ -63,6 +63,12 @@ coordinate shipment stock-cost posting, Service billing, Subscription billing,
 approved Workforce payroll and reimbursement posting, fixed-asset capitalization of verified
 Payables expense lines, and the Storefront checkout source to Sales
 order/reservation handoff (none of those modules depends on Workflow).
+Quality consumes Workflow's public recall evidence provider for persisted recall
+reports. Workflow combines its actual production genealogy with Inventory movement
+snapshots and Fulfillment delivered-proof/customer snapshots through their public
+contracts; the Workflow-to-Quality dependency is one-way, and the composed
+evidence preserves each source's independent cutoff rather than claiming a global
+cross-module snapshot.
 Quotations' Inventory
 dependency is likewise reserved for future orchestration; quote acceptance
 does not reserve stock. Inventory owns physical quantities and cost layers.
