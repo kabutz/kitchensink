@@ -2,6 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.quality.api;
 
+import java.time.Instant;
 import java.util.List;
 import org.kitchensink.erp.foundation.api.Actor;
 
@@ -66,6 +67,26 @@ public interface QualityService {
      * @throws SecurityException if the actor cannot access the entity
      */
     List<QualityHistoryEvent> history(Actor actor, long entityId, QualityRecordType type, long recordId);
+
+    /** Reads one aggregate-only, repeatable Quality source snapshot for nonconformance cases and receipt samples.
+     *
+     * <p>Case counts use creation instants in {@code [fromInclusive, beforeExclusive)} and current case states
+     * from the source snapshot. Result totals add cumulative-count deltas against each plan's immediately
+     * preceding result, including predecessors before the interval. Terminal plans are counted once by their
+     * terminal result event. Events later than {@code generatedAt} are excluded.</p>
+     *
+     * @param actor local administrator with access to the entity
+     * @param entityId owning legal entity
+     * @param fromInclusive inclusive event interval start
+     * @param beforeExclusive exclusive event interval end
+     * @param generatedAt report event cutoff
+     * @return immutable aggregate and current-status snapshot without source-line details
+     * @throws IllegalArgumentException for a missing entity or empty/invalid interval
+     * @throws IllegalStateException if stored Quality evidence is malformed or inconsistent
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    QualityDefectSnapshot qualityDefectSnapshot(Actor actor, long entityId, Instant fromInclusive,
+                                                Instant beforeExclusive, Instant generatedAt);
 
     /**
      * Applies one allowed type-specific lifecycle transition and appends its event and audit atomically.
