@@ -28,7 +28,7 @@ class ReportingNavigationContributorTest {
             "/reporting/workforce-utilization", "/reporting/service-sla",
             "/reporting/quote-conversion", "/reporting/quote-conversion/orders",
             "/reporting/sales-channel-customer-product", "/reporting/recurring-revenue",
-            "/reporting/cash-conversion-cycle");
+            "/reporting/cash-conversion-cycle", "/reporting/quality-defects", "/reporting/inventory-turns");
 
     /** Registers only shell pages, excluding the Reporting print and CSV companions. */
     @Test
