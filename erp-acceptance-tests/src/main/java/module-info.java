@@ -10,6 +10,7 @@ module org.kitchensink.erp.acceptance.tests {
     requires org.kitchensink.erp.fulfillment;
     requires org.kitchensink.erp.foundation;
     requires org.kitchensink.erp.inventory;
+    requires org.kitchensink.erp.manufacturing;
     requires org.kitchensink.erp.payables;
     requires org.kitchensink.erp.platform;
     requires org.kitchensink.erp.pricing;
@@ -19,10 +20,12 @@ module org.kitchensink.erp.acceptance.tests {
     requires org.kitchensink.erp.receivables;
     requires org.kitchensink.erp.reporting;
     requires org.kitchensink.erp.sales;
+    requires org.kitchensink.erp.service;
     requires org.kitchensink.erp.storefront;
     requires org.kitchensink.erp.subscriptions;
     requires org.kitchensink.erp.treasury;
     requires org.kitchensink.erp.workflow;
+    requires org.kitchensink.erp.workforce;
     requires java.net.http;
     requires java.management;
     requires spring.boot;
