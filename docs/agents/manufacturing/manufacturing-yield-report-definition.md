@@ -252,3 +252,17 @@ Before a later implementation, verify the proposed producer contract against
 current Manufacturing and Reporting APIs and add database-backed tests for
 the listed boundaries. This definition does not complete the broader Prompt
 24 manufacturing yield/cost or Prompt 14 production-cost requirements.
+
+## Cost-definition handoff for issue #1532 (append-only)
+
+The cost exclusions above describe this **quantity-only** yield report and the
+source gate at its earlier baseline. At the #1532 baseline, #1206 supplies
+immutable accepted output values and cost shares, while #1053 and #1055 supply
+the Workflow finished-receipt and WIP-journal effects. A separate proposed
+cost report is now defined in
+[`manufacturing-cost-report-definition.md`](manufacturing-cost-report-definition.md).
+The yield report remains quantity-only; this note supersedes only the earlier
+cost-source gate as a reason not to define a separate report. Implementation
+still requires the owner reads and decisions in the new proposal; this note
+does not claim issue #742 complete, approve a cost-standard source, or
+authorize any application implementation.
