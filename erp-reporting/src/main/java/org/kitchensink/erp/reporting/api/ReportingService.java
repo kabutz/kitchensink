@@ -74,6 +74,24 @@ public interface ReportingService {
                                         int daysSinceLastMovement);
 
     /**
+     * Calculates administrator-only on-hand turns from posted COGS and the time-weighted daily on-hand FIFO value.
+     * The inclusive business-date range is limited to 366 days and cannot end after the current entity-local date.
+     * Source reads use one read-only {@code REPEATABLE_READ} snapshot; missing or incomplete owner evidence is
+     * represented as {@code UNAVAILABLE}, never inferred as zero. The result is not annualized and excludes
+     * in-transit stock.
+     *
+     * @param actor administrator requesting the entity-wide report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first Inventory movement and Accounting journal date
+     * @param endsOn inclusive final Inventory movement and Accounting journal date
+     * @return posted COGS, daily-average on-hand FIFO value, ratio, and independent availability statuses
+     * @throws IllegalArgumentException for an invalid entity/date range, a future end date, or a range over 366 days
+     * @throws IllegalStateException if Platform returns missing or inconsistent entity metadata
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     */
+    InventoryTurnsReport inventoryTurns(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
+
+    /**
      * Reads overdue receivables and payables from Risk for one accessible legal entity.
      * Source bucket values are retained without conversion or AR/AP netting.
      *

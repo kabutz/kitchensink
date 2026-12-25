@@ -3,6 +3,7 @@
 package org.kitchensink.erp.reporting.internal;
 
 import java.math.BigDecimal;
+import java.math.MathContext;
 import java.math.RoundingMode;
 import java.time.Clock;
 import java.time.DateTimeException;
@@ -28,6 +29,8 @@ import org.kitchensink.erp.accounting.api.AccountMapping;
 import org.kitchensink.erp.accounting.api.AccountRole;
 import org.kitchensink.erp.accounting.api.AccountType;
 import org.kitchensink.erp.accounting.api.AccountingService;
+import org.kitchensink.erp.accounting.api.CogsPeriod;
+import org.kitchensink.erp.accounting.api.CogsPeriodAvailability;
 import org.kitchensink.erp.accounting.api.FinancialStatement;
 import org.kitchensink.erp.accounting.api.JournalStatus;
 import org.kitchensink.erp.accounting.api.StatementRow;
@@ -40,6 +43,9 @@ import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnCohortPage;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnLine;
 import org.kitchensink.erp.fulfillment.api.FulfillmentReceivedReturnSnapshot;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryValuationCompleteness;
+import org.kitchensink.erp.inventory.api.InventoryValuationSeries;
 import org.kitchensink.erp.manufacturing.api.ManufacturingYieldRow;
 import org.kitchensink.erp.manufacturing.api.ManufacturingYieldSnapshot;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
@@ -72,6 +78,8 @@ import org.kitchensink.erp.reporting.api.RecurringRevenueReportRequest;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.InventoryTurnsReport;
+import org.kitchensink.erp.reporting.api.InventoryTurnsStatus;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReport;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReportRow;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReportStatus;
@@ -189,6 +197,8 @@ public class ReportingServiceImpl implements ReportingService {
     private static final Duration QUOTE_OBSERVATION_WINDOW = Duration.ofDays(30);
     private static final int DISPLAY_HOUR_SCALE = 4;
     private static final int DISPLAY_PERCENT_SCALE = 2;
+    private static final int DISPLAY_TURNS_SCALE = 2;
+    private static final int MAX_INVENTORY_TURNS_DAYS = 366;
     private static final int MAX_MANUFACTURING_YIELD_DAYS = 366;
     private static final Comparator<SalesSubmittedOrderCohort> SALES_COHORT_ORDER =
             Comparator.comparing(SalesSubmittedOrderCohort::firstSubmittedAt)
@@ -222,6 +232,7 @@ public class ReportingServiceImpl implements ReportingService {
 
     private final PlatformService platform;
     private final AccountingService accounting;
+    private final InventoryService inventory;
     private final RiskService risk;
     private final ProjectsService projects;
     private final WorkforceService workforce;
@@ -241,6 +252,7 @@ public class ReportingServiceImpl implements ReportingService {
     /** Creates the service from the public owning-module contracts.
      * @param platform entity authorization and metadata
      * @param accounting financial reports
+     * @param inventory historical on-hand FIFO valuation
      * @param risk inventory aging reports
      * @param projects project searches and cost summaries
      * @param workforce workforce utilization source queries
@@ -257,7 +269,7 @@ public class ReportingServiceImpl implements ReportingService {
      * @param subscriptionBillingWorkflow recorded Subscription invoice and no-charge outcomes
      * @param clock report snapshot generation time
      */
-    public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
+    public ReportingServiceImpl(PlatformService platform, AccountingService accounting, InventoryService inventory,
                                 RiskService risk, ProjectsService projects, WorkforceService workforce,
                                 WorkOrderProductionService manufacturing, QualityService quality,
                                 ServiceTicketService serviceTickets,
@@ -268,6 +280,7 @@ public class ReportingServiceImpl implements ReportingService {
                                 SubscriptionBillingWorkflowService subscriptionBillingWorkflow, Clock clock) {
         this.platform = platform;
         this.accounting = accounting;
+        this.inventory = inventory;
         this.risk = risk;
         this.projects = projects;
         this.workforce = workforce;
@@ -672,6 +685,70 @@ public class ReportingServiceImpl implements ReportingService {
         var entity = platform.legalEntity(actor, entityId);
         var assessment = risk.obsoleteInventory(actor, entityId, asOf, daysSinceLastMovement);
         return new InventoryAgingReport(entity, assessment);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public InventoryTurnsReport inventoryTurns(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn) {
+        requireInventoryTurnsAdministrator(actor);
+        validateInventoryTurnsDates(entityId, startsOn, endsOn);
+        Instant generatedAt = clock.instant();
+        var entity = platform.legalEntity(actor, entityId);
+        if (entity == null || entity.id() != entityId) {
+            throw new IllegalStateException("Platform returned a missing or out-of-scope legal entity.");
+        }
+        ZoneId timeZone;
+        try {
+            timeZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException | NullPointerException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        if (endsOn.isAfter(LocalDate.ofInstant(generatedAt, timeZone))) {
+            throw new IllegalArgumentException("On-hand turns report end date cannot be after the entity-local report date.");
+        }
+
+        InventoryValuationSeries inventorySource = inventory.valuationByDay(actor, entityId, startsOn, endsOn);
+        CogsPeriod cogsSource = accounting.postedCogsByPeriod(actor, entityId, startsOn, endsOn);
+        String inventoryLimitation = inventoryTurnsInventoryLimitation(inventorySource, startsOn, endsOn,
+                entity.currency());
+        String cogsLimitation = inventoryTurnsCogsLimitation(cogsSource, entityId, startsOn, endsOn,
+                entity.currency());
+
+        BigDecimal postedCogs = cogsLimitation == null ? cogsSource.netAmount() : null;
+        BigDecimal averageOnHandValue = inventoryLimitation == null
+                ? averageInventoryValue(inventorySource, ChronoUnit.DAYS.between(startsOn, endsOn) + 1) : null;
+        EnumSet<InventoryTurnsStatus> statuses = EnumSet.noneOf(InventoryTurnsStatus.class);
+        BigDecimal onHandTurns = null;
+        if (inventoryLimitation != null || cogsLimitation != null) {
+            statuses.add(InventoryTurnsStatus.UNAVAILABLE);
+        } else {
+            if (averageOnHandValue.signum() == 0) {
+                statuses.add(InventoryTurnsStatus.NO_INVENTORY_DENOMINATOR);
+            }
+            if (postedCogs.signum() < 0) {
+                statuses.add(InventoryTurnsStatus.NEGATIVE_NET_COGS);
+            }
+            if (statuses.isEmpty()) {
+                statuses.add(InventoryTurnsStatus.CALCULATED);
+                onHandTurns = postedCogs.divide(averageOnHandValue, DISPLAY_TURNS_SCALE, RoundingMode.HALF_UP);
+            }
+        }
+
+        List<String> limitations = new ArrayList<>();
+        limitations.add("On-hand turns are posted net COGS divided by the time-weighted average of daily end-of-day "
+                + "FIFO carrying values; the period ratio is not annualized and excludes in-transit stock.");
+        if (inventoryLimitation != null) limitations.add(inventoryLimitation);
+        if (cogsLimitation != null) limitations.add(cogsLimitation);
+        if (statuses.contains(InventoryTurnsStatus.NO_INVENTORY_DENOMINATOR)) {
+            limitations.add("Average on-hand inventory value is zero, so the turns ratio is undefined.");
+        }
+        if (statuses.contains(InventoryTurnsStatus.NEGATIVE_NET_COGS)) {
+            limitations.add("Net posted COGS is negative, so no turns ratio is calculated.");
+        }
+        return new InventoryTurnsReport(entity, startsOn, endsOn, timeZone, generatedAt, postedCogs,
+                averageOnHandValue, onHandTurns, statuses, String.join(" ", limitations));
     }
 
     @Override
@@ -2194,6 +2271,62 @@ public class ReportingServiceImpl implements ReportingService {
     private static void validateQualityDefectDates(long entityId, LocalDate startsOn, LocalDate endsOn) {
         if (entityId < 1 || startsOn == null || endsOn == null || endsOn.isBefore(startsOn)) {
             throw new IllegalArgumentException("Choose a legal entity and an ordered inclusive quality report range.");
+        }
+    }
+
+    private static void validateInventoryTurnsDates(long entityId, LocalDate startsOn, LocalDate endsOn) {
+        if (entityId < 1 || startsOn == null || endsOn == null || startsOn.equals(LocalDate.MIN)
+                || endsOn.isBefore(startsOn)
+                || ChronoUnit.DAYS.between(startsOn, endsOn) + 1 > MAX_INVENTORY_TURNS_DAYS) {
+            throw new IllegalArgumentException("Choose an entity and an ordered inclusive on-hand turns range "
+                    + "of at most 366 days.");
+        }
+    }
+
+    private static String inventoryTurnsInventoryLimitation(InventoryValuationSeries source,
+            LocalDate startsOn, LocalDate endsOn, String currency) {
+        if (source == null) {
+            return "Inventory did not provide a daily on-hand valuation series.";
+        }
+        if (!startsOn.equals(source.startsOn()) || !endsOn.equals(source.endsOn())) {
+            return "Inventory returned a valuation series for a different date range.";
+        }
+        if (!currency.equals(source.currency())) {
+            return "Inventory valuation currency does not match the entity functional currency.";
+        }
+        if (source.completeness() != InventoryValuationCompleteness.COMPLETE) {
+            return "Inventory movement evidence does not prove every daily on-hand FIFO value.";
+        }
+        return null;
+    }
+
+    private static String inventoryTurnsCogsLimitation(CogsPeriod source, long entityId,
+            LocalDate startsOn, LocalDate endsOn, String currency) {
+        if (source == null) {
+            return "Accounting did not provide a posted COGS period result.";
+        }
+        if (source.entityId() != entityId || !startsOn.equals(source.startsOn())
+                || !endsOn.equals(source.endsOn())) {
+            return "Accounting returned COGS evidence for a different entity or date range.";
+        }
+        if (!currency.equals(source.currency())) {
+            return "Accounting COGS currency does not match the entity functional currency.";
+        }
+        if (source.availability() != CogsPeriodAvailability.AVAILABLE || source.netAmount() == null) {
+            return source.limitationNote();
+        }
+        return null;
+    }
+
+    private static BigDecimal averageInventoryValue(InventoryValuationSeries source, long periodDays) {
+        BigDecimal total = source.days().stream().map(day -> day.value())
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+        return total.divide(BigDecimal.valueOf(periodDays), MathContext.DECIMAL128);
+    }
+
+    private static void requireInventoryTurnsAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view on-hand inventory turns.");
         }
     }
 

@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, receivables, fulfillment, procurement, payables, manufacturing, quality, subscriptions, workflow |
+| reporting | foundation, platform, accounting, inventory, risk, projects, workforce, service, quotations, sales, receivables, fulfillment, procurement, payables, manufacturing, quality, subscriptions, workflow |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -93,7 +93,7 @@ Demo Data consumes Quality's public receipt-inspection and nonconformance operat
 Quality applies quarantine through Inventory's public hold contract, and Inventory
 retains ownership of stock quantities and FIFO value.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
-Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
+Accounting, Inventory, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
 Fulfillment, Procurement, Payables, Manufacturing, Quality, Subscriptions and
 Workflow APIs. Its quality-defects report reads Quality's aggregate-only
 entity-authorized source snapshot and does not join source cases to inspection
@@ -166,7 +166,7 @@ own plan/results.
 
 Reporting is registered in the root reactor and canonical application. Its
 Spring Boot auto-configuration metadata exposes the actual `ReportingService`
-from the named module; the financial dashboard, inventory aging, overdue balance,
+from the named module; the financial dashboard, inventory aging, on-hand turns, overdue balance,
 project margin, workforce utilization, manufacturing yield, procurement spend,
 recurring revenue, cash-conversion, and sales order-intake reports compose
 Platform and owner-module public queries without owning migrations or querying
@@ -188,6 +188,13 @@ functional currency, not historical mapping or FX data. It derives COGS from
 Accounting P&L activity and uses gross dated posted Receivables/Payables
 documents; it does not include payments, receipt accruals, WIP, or physical-stock
 reconciliation.
+
+On-hand turns uses Inventory's complete daily FIFO valuation series and
+Accounting's historical COGS role/source period read, in one read-only
+repeatable-read snapshot. It averages end-of-day physical on-hand value across
+every inclusive day, divides net posted COGS by that average, excludes in-transit
+value, and reports unavailable evidence or undefined/negative ratios explicitly;
+this is distinct from DIO's current mapped ledger-balance basis.
 
 ## Registered Workflow module
 

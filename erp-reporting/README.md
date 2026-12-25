@@ -81,11 +81,48 @@ never accepted from the request.
 Only `org.kitchensink.erp.reporting.api` is exported. Spring Boot discovers the
 internal service and route configuration through the module's auto-configuration
 metadata. Its business dependencies are Foundation, Platform, Accounting, Risk,
-Projects, Workforce, Service, Quotations, Sales, Fulfillment, Procurement,
-Payables, Manufacturing, Subscriptions, Workflow, and Receivables. Inventory
-remains private behind Risk's public API. Workforce owns utilization source totals and employee pages;
+Inventory, Projects, Workforce, Service, Quotations, Sales, Fulfillment, Procurement,
+Payables, Manufacturing, Subscriptions, Workflow, and Receivables. The Inventory
+Aging report remains behind Risk's public API; on-hand turns reads Inventory only
+through its public daily valuation API. Workforce owns utilization source totals and employee pages;
 Reporting derives and renders API DTOs without querying Workforce tables. No
 migration is required.
+
+## On-hand inventory turns calculation
+
+`ReportingService.inventoryTurns` composes `InventoryService.valuationByDay` and
+`AccountingService.postedCogsByPeriod` for one authorized legal entity and one
+inclusive period of at most 366 dates. It requires an administrator, rejects a
+future entity-local end date, and reads both owner APIs in one read-only
+`REPEATABLE_READ` transaction. Source business dates remain `LocalDate` values;
+they are not shifted through UTC. The report uses the entity's functional
+currency and does not provide warehouse, SKU, or category filters.
+
+The formula is:
+
+```text
+averageOnHandInventoryValue = sum(each daily end-of-day on-hand FIFO value) / inclusive day count
+onHandTurns = posted COGS debits less credits / averageOnHandInventoryValue
+```
+
+For example, daily values of EUR 8,000 for 15 days and EUR 10,000 for 15 days
+average EUR 9,000. EUR 4,500 of posted net COGS divided by EUR 9,000 yields
+`0.50` on-hand turns for that 30-day period. The ratio is not annualized.
+Inventory's daily average retains DECIMAL128 precision; the final ratio alone is
+rounded to two decimals using `HALF_UP`. Reserved and quality-held units remain
+included once in carrying value; in-transit stock is excluded. A later rerun can
+change when backdated source events are posted.
+
+| Rule | Behavior | Regression coverage |
+| --- | --- | --- |
+| `REPORT-TURNS-01` | Require an administrator and one authorized entity; accept no more than 366 inclusive dates and reject a future entity-local end date. | `rejectsUnauthorizedFutureAndOversizedPeriodsBeforeSourceReads` |
+| `REPORT-TURNS-02` | Average every daily Inventory FIFO value and divide posted net COGS by that average without annualizing; round only the ratio to two decimals, HALF_UP. | `calculatesTheDailyWeightedWorkedExample`; `returnsZeroForZeroCogsAndRoundsTheFinalRatioHalfUp` |
+| `REPORT-TURNS-03` | Preserve true zero COGS; report `NO_INVENTORY_DENOMINATOR` for zero average and `NEGATIVE_NET_COGS` for negative net COGS, never fabricating a ratio. | `exposesZeroDenominatorAndNegativeCogsStatesWithoutFabricatingRatios` |
+| `REPORT-TURNS-04` | Return `UNAVAILABLE` for incomplete, mismatched, or out-of-scope source evidence rather than inferring zero; retain any independently available source amount. | `failsClosedForIncompleteSourcesAndOutOfScopeAccountingResults` |
+| `REPORT-TURNS-05` | Read Inventory and Accounting through their public APIs in one read-only `REPEATABLE_READ` snapshot. | `readsOwnerSourcesInsideOneReadOnlyRepeatableReadSnapshot` |
+
+This calculation slice adds no Reporting persistence or source detail. The
+separate presentation slice supplies the page, print view, CSV, and navigation.
 
 ## Overdue receivables and payables
 

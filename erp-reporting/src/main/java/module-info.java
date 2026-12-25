@@ -5,6 +5,7 @@ module org.kitchensink.erp.reporting {
     requires transitive org.kitchensink.erp.foundation;
     requires transitive org.kitchensink.erp.platform;
     requires transitive org.kitchensink.erp.accounting;
+    requires org.kitchensink.erp.inventory;
     requires transitive org.kitchensink.erp.risk;
     requires transitive org.kitchensink.erp.projects;
     requires transitive org.kitchensink.erp.procurement;

@@ -81,7 +81,8 @@ class ReportingRecurringRevenueTest {
         when(platform.legalEntity(ADMIN, ENTITY_ID))
                 .thenReturn(new LegalEntity(ENTITY_ID, "RECUR", "Recurring Test Entity", "EUR"));
         when(platform.entityTimeZone(ADMIN, ENTITY_ID)).thenReturn(ENTITY_ZONE.getId());
-        reporting = new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
+        reporting = new ReportingServiceImpl(platform, mock(AccountingService.class),
+                mock(org.kitchensink.erp.inventory.api.InventoryService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
                 mock(QualityService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class), receivables,
