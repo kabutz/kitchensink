@@ -19,6 +19,7 @@ import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.reporting.api.FinancialDashboard;
 import org.kitchensink.erp.reporting.api.CashConversionCycleReport;
 import org.kitchensink.erp.reporting.api.InventoryAgingReport;
+import org.kitchensink.erp.reporting.api.InventoryTurnsReport;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReport;
 import org.kitchensink.erp.reporting.api.OverdueBalancesReport;
 import org.kitchensink.erp.reporting.api.ProcurementSpendReport;
@@ -38,6 +39,7 @@ import org.kitchensink.erp.reporting.api.WorkforceUtilizationReport;
 import org.kitchensink.erp.reporting.internal.FinancialDashboardCsv;
 import org.kitchensink.erp.reporting.internal.CashConversionCycleCsv;
 import org.kitchensink.erp.reporting.internal.InventoryAgingCsv;
+import org.kitchensink.erp.reporting.internal.InventoryTurnsCsv;
 import org.kitchensink.erp.reporting.internal.ManufacturingYieldCsv;
 import org.kitchensink.erp.reporting.internal.OverdueBalancesCsv;
 import org.kitchensink.erp.reporting.internal.ProcurementSpendCsv;
@@ -767,6 +769,68 @@ public class ReportingController {
         }
     }
 
+    /** Shows the authorized on-hand turns result or its entity-local year-to-date date form. */
+    @GetMapping("/reporting/inventory-turns")
+    public String inventoryTurns(@RequestParam(required = false) LocalDate startsOn,
+                                 @RequestParam(required = false) LocalDate endsOn,
+                                 HttpSession session, Model model) {
+        try {
+            if (startsOn == null && endsOn == null) {
+                Actor currentActor = actor(session);
+                requireInventoryTurnsAdministrator(currentActor);
+                long currentEntityId = entityId(session);
+                ZoneId zone = ZoneId.of(platform.entityTimeZone(currentActor, currentEntityId));
+                LocalDate localToday = LocalDate.now(reportingClock.withZone(zone));
+                model.addAttribute("inventoryTurnsEntity", platform.legalEntity(currentActor, currentEntityId));
+                model.addAttribute("inventoryTurnsStartsOn", localToday.withDayOfYear(1));
+                model.addAttribute("inventoryTurnsEndsOn", localToday);
+                return "reporting/inventory-turns";
+            }
+            model.addAttribute("inventoryTurnsReport", queryInventoryTurns(session, startsOn, endsOn));
+            return "reporting/inventory-turns";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Downloads the same aggregate-only on-hand turns result shown by the page. */
+    @GetMapping("/reporting/inventory-turns.csv")
+    public ResponseEntity<String> exportInventoryTurns(@RequestParam(required = false) LocalDate startsOn,
+                                                        @RequestParam(required = false) LocalDate endsOn,
+                                                        HttpSession session) {
+        try {
+            InventoryTurnsReport report = queryInventoryTurns(session, startsOn, endsOn);
+            return ResponseEntity.ok()
+                    .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
+                    .cacheControl(CacheControl.noStore())
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.attachment()
+                            .filename("inventory-turns.csv").build().toString())
+                    .body(InventoryTurnsCsv.render(report));
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
+    /** Renders the same authorized on-hand turns result as a standalone print view. */
+    @StandalonePrintView
+    @GetMapping("/reporting/inventory-turns/print")
+    public String printInventoryTurns(@RequestParam(required = false) LocalDate startsOn,
+                                      @RequestParam(required = false) LocalDate endsOn,
+                                      HttpSession session, Model model) {
+        try {
+            model.addAttribute("inventoryTurnsReport", queryInventoryTurns(session, startsOn, endsOn));
+            return "reporting/inventory-turns-print";
+        } catch (IllegalArgumentException ex) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, ex.getMessage(), ex);
+        } catch (SecurityException ex) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage(), ex);
+        }
+    }
+
     /** Shows the authorized AR and AP aging buckets for the selected entity. */
     @GetMapping("/reporting/overdue-balances")
     public String overdueBalances(@RequestParam(required = false) LocalDate asOf,
@@ -951,6 +1015,10 @@ public class ReportingController {
         return reporting.qualityDefects(actor(session), entityId(session), startsOn, endsOn);
     }
 
+    private InventoryTurnsReport queryInventoryTurns(HttpSession session, LocalDate startsOn, LocalDate endsOn) {
+        return reporting.inventoryTurns(actor(session), entityId(session), startsOn, endsOn);
+    }
+
     private static void addQualityDefectModel(QualityDefectReport report, Model model) {
         model.addAttribute("qualityDefectReport", report);
         model.addAttribute("noInspectedUnits", report.statuses().contains(QualityDefectReportStatus.NO_INSPECTED_UNITS));
@@ -1005,6 +1073,12 @@ public class ReportingController {
     private static void requireCashConversionAdministrator(Actor actor) {
         if (actor == null || actor.role() != Actor.Role.ADMIN) {
             throw new SecurityException("Only administrators may view cash-conversion reports.");
+        }
+    }
+
+    private static void requireInventoryTurnsAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view on-hand inventory turns.");
         }
     }
 

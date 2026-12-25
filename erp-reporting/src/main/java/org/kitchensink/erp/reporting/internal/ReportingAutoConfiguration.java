@@ -99,7 +99,7 @@ public class ReportingAutoConfiguration {
                         "/reporting/workforce-utilization", "/reporting/service-sla", "/reporting/quote-conversion",
                         "/reporting/quote-conversion/orders", "/reporting/sales-channel-customer-product",
                         "/reporting/recurring-revenue", "/reporting/cash-conversion-cycle",
-                        "/reporting/quality-defects"),
+                        "/reporting/quality-defects", "/reporting/inventory-turns"),
                 Actor.Role.ADMIN, NavigationAvailability.AVAILABLE));
     }
 }

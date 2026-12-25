@@ -107,7 +107,7 @@ class ModuleNavigationContributorRouteTest {
             "reporting/procurement-spend-print.html", "reporting/quote-conversion-print.html",
             "reporting/manufacturing-yield-print.html", "reporting/sales-channel-customer-product-print.html",
             "reporting/recurring-revenue-print.html", "reporting/cash-conversion-cycle-print.html",
-            "reporting/quality-defects-print.html");
+            "reporting/quality-defects-print.html", "reporting/inventory-turns-print.html");
     private static final Set<String> PARTIAL_TEMPLATES = Set.of("fulfillment/stock-effects.html");
     private static final Set<String> TEST_ONLY_TEMPLATES = Set.of("app/ui-component-rendering-test.html");
     private static final Pattern CSRF = Pattern.compile("name=\"_csrf\" value=\"([^\"]+)\"");
@@ -614,6 +614,7 @@ class ModuleNavigationContributorRouteTest {
                 "ReportingController#printRecurringRevenue",
                 "ReportingController#printCashConversionCycle",
                 "ReportingController#printQualityDefects",
+                "ReportingController#printInventoryTurns",
                 "ReceivablesController#printInvoice",
                 "QuotationController#proposal");
         List<HandlerMethod> printHandlers = handlerMapping.getHandlerMethods().values().stream()

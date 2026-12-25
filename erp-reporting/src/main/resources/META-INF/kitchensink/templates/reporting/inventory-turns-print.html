@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
+<!-- AI-generated educational example. Not production software. -->
+<html lang="en" xmlns:th="http://www.thymeleaf.org" data-bs-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Print on-hand inventory turns | KitchenSink ERP</title>
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-theme.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-components.css">
+  <link rel="stylesheet" href="/kitchensink/css/ks-module-pages.css">
+  <style>
+    @media print {
+      .no-print { display: none !important; }
+      body { background: #fff; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <main id="page-main" tabindex="-1" class="container py-4">
+    <nav class="mb-3 no-print">
+      <a th:href="@{/reporting/inventory-turns(startsOn=${inventoryTurnsReport.startsOn()},endsOn=${inventoryTurnsReport.endsOn()})}">Back to report</a>
+      · <button class="btn btn-sm btn-outline-secondary" type="button" onclick="window.print()">Print</button>
+    </nav>
+    <h1>On-hand inventory turns</h1>
+    <p><strong>Entity:</strong> <span th:text="${inventoryTurnsReport.entity().name()}">Legal entity</span>
+      (<span th:text="${inventoryTurnsReport.entity().code()}">ENTITY</span>) ·
+      <strong>Functional currency:</strong> <span th:text="${inventoryTurnsReport.entity().currency()}">EUR</span></p>
+    <p><span th:text="${inventoryTurnsReport.startsOn()}">start</span> through
+      <span th:text="${inventoryTurnsReport.endsOn()}">end</span> inclusive ·
+      Entity-local zone <span th:text="${inventoryTurnsReport.timeZone().getId()}">UTC</span> ·
+      <span th:text="${inventoryTurnsReport.periodDays()}">30</span> calendar days ·
+      generated <time th:text="${inventoryTurnsReport.generatedAt()}">instant</time></p>
+    <p>On-hand turns equals posted net COGS divided by the time-weighted average of end-of-day on-hand FIFO value.
+      It is not annualized, includes reserved and quality-held units once, and excludes owned stock in transit.
+      The report is entity-wide and has no warehouse, SKU, or category detail.</p>
+    <ul class="list-inline" aria-label="Report calculation status">
+      <li th:each="reportStatus : ${inventoryTurnsReport.statuses()}" class="list-inline-item">
+        <span class="badge text-bg-secondary" th:text="${reportStatus.name()}">CALCULATED</span>
+      </li>
+    </ul>
+    <table class="table table-sm">
+      <caption class="visually-hidden">On-hand inventory turns source values and result for the selected period</caption>
+      <thead><tr><th scope="col">Measure</th><th scope="col">Value</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Posted net COGS</th>
+          <td th:text="${inventoryTurnsReport.postedCogs() == null ? 'Not available' : inventoryTurnsReport.entity().currency() + ' ' + inventoryTurnsReport.postedCogs().toPlainString()}">EUR 0.00</td></tr>
+        <tr><th scope="row">Average daily on-hand FIFO value</th>
+          <td th:text="${inventoryTurnsReport.averageOnHandInventoryValue() == null ? 'Not available' : inventoryTurnsReport.entity().currency() + ' ' + inventoryTurnsReport.averageOnHandInventoryValue().toPlainString()}">EUR 0.00</td></tr>
+        <tr><th scope="row">On-hand period turns</th>
+          <td th:text="${inventoryTurnsReport.onHandTurns() == null ? 'Not available' : inventoryTurnsReport.onHandTurns().toPlainString()}">0.00</td></tr>
+      </tbody>
+    </table>
+    <p><strong>Source limitation:</strong>
+      <span th:text="${inventoryTurnsReport.limitationNote()}">Source evidence limitation</span>
+    </p>
+  </main>
+</body>
+</html>

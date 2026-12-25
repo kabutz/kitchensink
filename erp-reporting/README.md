@@ -121,8 +121,11 @@ change when backdated source events are posted.
 | `REPORT-TURNS-04` | Return `UNAVAILABLE` for incomplete, mismatched, or out-of-scope source evidence rather than inferring zero; retain any independently available source amount. | `failsClosedForIncompleteSourcesAndOutOfScopeAccountingResults` |
 | `REPORT-TURNS-05` | Read Inventory and Accounting through their public APIs in one read-only `REPEATABLE_READ` snapshot. | `readsOwnerSourcesInsideOneReadOnlyRepeatableReadSnapshot` |
 
-This calculation slice adds no Reporting persistence or source detail. The
-separate presentation slice supplies the page, print view, CSV, and navigation.
+The administrator-visible `/reporting/inventory-turns` page defaults its date
+controls to entity-local year-to-date and renders the selected aggregate result;
+its `/print` and `.csv` companions use the same report values, statuses, and
+limitation note. The CSV guards all text cells against spreadsheet formulas.
+These views expose no source detail and add no Reporting persistence.
 
 ## Overdue receivables and payables
 
