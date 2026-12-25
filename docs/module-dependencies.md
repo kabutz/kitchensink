@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets, subscriptions, service |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets, subscriptions, service, quality |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -89,6 +89,9 @@ Inventory and Accounting retain ownership of the resulting movement and journals
 Supplier settlement consumes Payables' invoice and proposal contracts, Workflow's
 executable payment batch, Treasury's statement matching, and Accounting's mapped
 balances; each module retains ownership of its records.
+Demo Data consumes Quality's public receipt-inspection and nonconformance operations;
+Quality applies quarantine through Inventory's public hold contract, and Inventory
+retains ownership of stock quantities and FIFO value.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
 Fulfillment, Procurement, Payables, Manufacturing, Subscriptions and Workflow

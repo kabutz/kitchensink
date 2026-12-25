@@ -52,6 +52,7 @@ abstract class AbstractSeedSafetyTest {
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     @TempDir
@@ -87,7 +88,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(34, demo.progress(ADMIN).partsCompleted());
+            assertEquals(35, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");
@@ -102,10 +103,10 @@ abstract class AbstractSeedSafetyTest {
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), count(jdbc, "receivables_payment"));
             assertEquals(profile().targets().serviceTickets(), run.serviceTickets());
             assertEquals(run.serviceTickets(), count(jdbc, "service_ticket"));
-            assertEquals(profile().testOnly() ? 37 : 38, run.scenarios().size());
+            assertEquals(profile().testOnly() ? 38 : 39, run.scenarios().size());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(profile().testOnly() ? 37 : 38, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 38 : 39, count(jdbc, "demo_seed_scenario"));
             assertEquals("COMPLETE", demo.progress(ADMIN).state());
             FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform,
                     context.getBean(AccountingService.class));
@@ -161,14 +162,14 @@ abstract class AbstractSeedSafetyTest {
                     initial.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
                     initial.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(profile().testOnly() ? 37 : 38, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 38 : 39, count(jdbc, "demo_seed_scenario"));
 
             assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, conflicting(), DATE));
             assertThrows(IllegalArgumentException.class,
                     () -> demo.seed(ADMIN, profile(), DATE.plusDays(1)));
             assertEquals(run, demo.current(ADMIN).orElseThrow());
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(profile().testOnly() ? 37 : 38, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 38 : 39, count(jdbc, "demo_seed_scenario"));
         }
 
         try (var restarted = application(database).run()) {
@@ -188,7 +189,7 @@ abstract class AbstractSeedSafetyTest {
                     restarted.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
                     restarted.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
             assertEquals(skus(), count(jdbc, "catalog_sku"));
-            assertEquals(profile().testOnly() ? 37 : 38, count(jdbc, "demo_seed_scenario"));
+            assertEquals(profile().testOnly() ? 38 : 39, count(jdbc, "demo_seed_scenario"));
         }
     }
 
@@ -237,7 +238,7 @@ abstract class AbstractSeedSafetyTest {
                 assertEquals(run.movements(), count(jdbc, "inventory_movement"));
                 assertEquals(21, count(jdbc, "quotation_quote"));
                 assertEquals(run.salesOrders(), count(jdbc, "sales_order"));
-                assertEquals(profile().testOnly() ? 37 : 38, count(jdbc, "demo_seed_scenario"));
+                assertEquals(profile().testOnly() ? 38 : 39, count(jdbc, "demo_seed_scenario"));
                 assertEquals(1, count(jdbc, "demo_seed_run"));
             }
         }

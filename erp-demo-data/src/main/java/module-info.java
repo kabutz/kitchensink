@@ -21,6 +21,7 @@ requires org.kitchensink.erp.projects;
 requires org.kitchensink.erp.workforce;
 requires org.kitchensink.erp.risk;
 requires org.kitchensink.erp.service;
+requires org.kitchensink.erp.quality;
 requires org.kitchensink.erp.workflow;
 requires org.kitchensink.erp.assets;
 requires org.kitchensink.erp.subscriptions;

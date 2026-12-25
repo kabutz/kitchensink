@@ -21,6 +21,7 @@ import org.kitchensink.erp.demodata.internal.RetailSupplyChainHistoryPart;
 import org.kitchensink.erp.demodata.internal.SerialSalesAssetHistoryPart;
 import org.kitchensink.erp.demodata.internal.ServiceTicketHistoryPart;
 import org.kitchensink.erp.demodata.internal.ProjectHistoryPart;
+import org.kitchensink.erp.demodata.internal.DemoQualityInspectionHistoryPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -44,6 +45,9 @@ import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.risk.api.RiskService;
+import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
+import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
@@ -255,6 +259,15 @@ public class DemoDataConfiguration {
             ReceivablesService receivables) {
         return new RetailSupplyChainHistoryPart(platform, crm, catalog, pricing, inventory, procurement,
                 sales, fulfillment, receiptPosting, shipmentPosting, receivables);
+    }
+
+    /** Registers Manufacturing receiving inspections after Workflow has posted its purchase receipts. */
+    @Bean
+    @Order(410)
+    public DemoPart manufacturingQualityInspectionHistory(PlatformService platform, InventoryService inventory,
+            CatalogService catalog, QualityInspectionPlanService plans,
+            QualityInspectionDispositionService dispositions, QualityService quality) {
+        return new DemoQualityInspectionHistoryPart(platform, inventory, catalog, plans, dispositions, quality);
     }
 
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */

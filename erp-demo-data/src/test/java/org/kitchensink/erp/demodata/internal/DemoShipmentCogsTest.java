@@ -44,6 +44,7 @@ class DemoShipmentCogsTest {
             + "classpath:META-INF/kitchensink/receivables/db/migration,classpath:META-INF/kitchensink/projects/db/migration,"
             + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
 
     /** A failed COGS journal rolls back its demo part, and retry posts each shipment cost once. */
@@ -69,7 +70,7 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v29", run.version());
+            assertEquals("loader-engine-v30", run.version());
             assertEquals(3, run.fixedAssets());
             assertEquals(3, run.subscriptions());
             assertEquals(0, run.subscriptionInvoices());

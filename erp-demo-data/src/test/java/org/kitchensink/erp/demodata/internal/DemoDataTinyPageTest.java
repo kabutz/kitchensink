@@ -43,6 +43,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
                 + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
                 + "classpath:META-INF/kitchensink/service/db/migration,"
                 + "classpath:META-INF/kitchensink/workflow/db/migration,"
+                + "classpath:META-INF/kitchensink/quality/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true"})
 @AutoConfigureMockMvc
@@ -141,6 +142,7 @@ class DemoDataTinyPageTest {
             assertTrue(done.contains(story), story);
         }
         for (String title : java.util.List.of("A supplier whose deliveries are getting later",
+                "A failed inspection and its consequences",
                 "A product that repeatedly runs out", "Manufacturing open service ticket",
                 "Wholesale service work in progress", "Retail service repair waiting for parts",
                 "Manufacturing completed service ticket")) {
@@ -148,6 +150,15 @@ class DemoDataTinyPageTest {
             assertTrue(doneHtml.contains("href=\"" + scenario.path() + "\""), scenario.path());
             assertTrue(done.contains(scenario.expected()), scenario.expected());
         }
+        var failedInspection = run.scenarios().stream()
+                .filter(scenario -> scenario.title().equals("A failed inspection and its consequences"))
+                .findFirst().orElseThrow();
+        mvc.perform(get(failedInspection.path()).sessionAttr("persona", "admin")
+                        .sessionAttr("entityId", failedInspection.entityId()))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("Quality held")))
+                .andExpect(content().string(org.hamcrest.Matchers.containsString(
+                        failedInspection.path().substring(failedInspection.path().lastIndexOf('=') + 1))));
         var overBudget = run.scenarios().stream()
                 .filter(scenario -> scenario.title().equals("A project running over budget")).findFirst().orElseThrow();
         assertTrue(doneHtml.contains("href=\"" + overBudget.path() + "\""), overBudget.path());
@@ -156,7 +167,8 @@ class DemoDataTinyPageTest {
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("37 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("38 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("events carry their actual loading time"), done);
         assertFalse(done.contains("A large customer who has stopped paying"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")
                 && done.contains("simulated Treasury")

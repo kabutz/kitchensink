@@ -36,6 +36,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
                 + "classpath:META-INF/kitchensink/service/db/migration,"
                 + "classpath:META-INF/kitchensink/workflow/db/migration,"
+                + "classpath:META-INF/kitchensink/quality/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"})
 @org.junit.jupiter.api.Tag("slow")
