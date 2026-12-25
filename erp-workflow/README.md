@@ -489,6 +489,35 @@ the snapshot reports `INCOMPLETE` rather than claiming per-receipt quantities.
 | Exact serial input follows its Inventory issue identity into the actual output posting | `OutputReportWorkflowServiceTest.tracesExactSerialInputThroughProductionAllocation` |
 | Missing and bulk identities and unauthorized page reads do not masquerade as complete empty traces | `OutputReportWorkflowServiceTest.tracesActualMultiLevelLotGenealogyWithStableBoundedPages` |
 
+## Quality recall owner-evidence provider
+
+Workflow installs Quality's `QualityRecallEvidenceProvider` through the public
+Quality API; the Workflow-to-Quality dependency is one-way. For an exact lot or
+serial root and cutoff, the adapter reads the persisted Workflow genealogy,
+opens an Inventory movement snapshot, and opens an independent Fulfillment
+delivered-proof snapshot. It follows each distinct reachable traceable output
+identity, retains root-identity delivery evidence, and maps only Fulfillment
+records with a persisted `DELIVERED` proof into recall impacts. Shipment
+confirmation without delivery proof is not a delivered impact.
+
+Each owner retains its authorization, entity boundary, opaque paging token and
+cutoff. The combined evidence is not a globally consistent cross-module
+snapshot. Workflow does not query owner tables or write owner records; Quality
+persists the returned immutable report. Valid rows survive a partial source
+failure, but `INCOMPLETE`, `UNAVAILABLE` and `UNTRACEABLE` remain explicit and
+cannot become a complete empty result. Conflicting identities, foreign page
+metadata, cycles and page inconsistencies fail closed. Page reads are limited to
+100 rows; aggregation retains at most 10,000 genealogy links, 100,000 Inventory
+movement lines and 50,000 delivered-shipment proofs.
+
+| Rule | Test evidence |
+| --- | --- |
+| Multi-page genealogy, Inventory and Fulfillment reads exhaust owner cursors; convergence preserves both paths and expands shared outputs once | `WorkflowRecallEvidenceProviderTest.preservesBothConvergingPathsAndExpandsTheSharedDownstreamIdentityOnce`; `exhaustsInventoryAndFulfillmentPagesUsingTheirIndependentSnapshotTokens` |
+| Lot and serial movement/delivery identities, root delivery, confirmed-only shipments and cutoffs are exact | `WorkflowRecallEvidenceProviderTest.retainsRootDeliveryEvidenceWhenThereAreNoProductionOutputs`; `preservesSerialIdentityAcrossInventoryAndDeliveredEvidence`; `confirmationWithoutDeliveredProofIsNotARecallImpact`; `excludesDeliveryProofRecordedAfterTheRequestedCutoff` |
+| Partial, unavailable and bulk evidence remains explicitly incomplete or untraceable | `WorkflowRecallEvidenceProviderTest.retainsPartialRowsAndReportsEachIncompleteOwnerSeparately`; `distinguishesUnavailableInventoryAndDeliverySourcesFromCompleteEmptyHistory`; `bulkDescendantsKeepAllRecallSourcesExplicitlyUntraceable` |
+| Owner denials propagate and foreign-entity snapshots/pages fail closed at Workflow, Inventory and Fulfillment boundaries | `WorkflowRecallEvidenceProviderTest.propagatesOwnerDenialAndRejectsCrossEntitySnapshotMetadata`; `propagatesInventoryDenialBeforeOpeningFulfillmentEvidence`; `rejectsForeignInventoryPageMetadataBeforeOpeningFulfillmentEvidence`; `propagatesFulfillmentDenialAfterInventoryEvidenceHasBeenRead`; `rejectsForeignFulfillmentPageMetadata` |
+| Actual Workflow and Inventory evidence persists in a Quality report and reloads after application restart | `OutputReportWorkflowServiceTest.qualityRecallCapturesRealProductionEvidenceAndSurvivesApplicationRestart` |
+
 ## Procurement receipt valuation and accrual posting
 
 `PurchaseReceiptPostingWorkflowService.postReceipt` coordinates a same-entity

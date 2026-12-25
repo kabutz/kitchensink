@@ -12,6 +12,7 @@ module org.kitchensink.erp.workflow {
     requires org.kitchensink.erp.platform;
     requires org.kitchensink.erp.pricing;
     requires org.kitchensink.erp.procurement;
+    requires org.kitchensink.erp.quality;
     requires org.kitchensink.erp.sales;
     requires org.kitchensink.erp.storefront;
     requires transitive org.kitchensink.erp.projects;

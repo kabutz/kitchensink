@@ -21,6 +21,7 @@ import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.quality.api.QualityRecallEvidenceProvider;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.sales.api.SalesService;
@@ -64,6 +65,7 @@ import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.JdbcProductionGenealogyService;
 import org.kitchensink.erp.workflow.internal.JdbcProductionCompletionWorkflowService;
+import org.kitchensink.erp.workflow.internal.WorkflowRecallEvidenceProviderImpl;
 import org.kitchensink.erp.workflow.internal.JdbcPurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
@@ -353,6 +355,20 @@ public class WorkflowConfiguration {
             WorkOrderProductionService production, WorkOrderService workOrders,
             @Qualifier("manufacturingClock") Clock clock) {
         return new JdbcProductionGenealogyService(jdbc, platform, catalog, inventory, production, workOrders, clock);
+    }
+
+    /** Installs Workflow's public-owner evidence adapter for persisted Quality recall reports.
+     * @param genealogy actual Workflow production movement links
+     * @param inventory owner of exact-identity movement snapshots
+     * @param fulfillment owner of delivered shipment proof
+     * @param clock controlled capture-observation time for source APIs without a capture timestamp
+     * @return the Quality-owned evidence port implementation
+     */
+    @Bean
+    public QualityRecallEvidenceProvider qualityRecallEvidenceProvider(ProductionGenealogyService genealogy,
+            InventoryService inventory, FulfillmentService fulfillment,
+            @Qualifier("manufacturingClock") Clock clock) {
+        return new WorkflowRecallEvidenceProviderImpl(genealogy, inventory, fulfillment, clock);
     }
 
     /** Creates the atomic accepted-Manufacturing-output to Inventory receipt coordinator.

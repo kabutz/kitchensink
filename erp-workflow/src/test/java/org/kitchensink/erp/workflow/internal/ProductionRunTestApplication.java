@@ -22,6 +22,7 @@ import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.kitchensink.erp.pricing.config.PricingConfiguration;
 import org.kitchensink.erp.procurement.config.ProcurementConfiguration;
 import org.kitchensink.erp.projects.config.ProjectsConfiguration;
+import org.kitchensink.erp.quality.config.QualityConfiguration;
 import org.kitchensink.erp.receivables.config.ReceivablesConfiguration;
 import org.kitchensink.erp.sales.api.SalesService;
 import org.kitchensink.erp.service.config.ServiceConfiguration;
@@ -47,7 +48,7 @@ import org.springframework.util.ClassUtils;
         ServiceConfiguration.class, ReceivablesConfiguration.class, WorkforceConfiguration.class,
         ProcurementConfiguration.class, PayablesConfiguration.class, TreasuryConfiguration.class,
         SubscriptionConfiguration.class, ProjectsConfiguration.class, WorkflowConfiguration.class,
-        AssetsConfiguration.class,
+        AssetsConfiguration.class, QualityConfiguration.class,
         ManufacturingConfiguration.class})
 public class ProductionRunTestApplication {
     private static final AtomicReference<String> ARMED_METHOD = new AtomicReference<>();

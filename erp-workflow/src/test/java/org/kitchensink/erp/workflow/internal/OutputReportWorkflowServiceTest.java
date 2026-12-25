@@ -49,6 +49,10 @@ import org.kitchensink.erp.catalog.api.CatalogLifecycle;
 import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
+import org.kitchensink.erp.fulfillment.api.DeliveredEvidenceCompleteness;
+import org.kitchensink.erp.fulfillment.api.DeliveredShipmentEvidencePage;
+import org.kitchensink.erp.fulfillment.api.FulfillmentDeliveryEvidenceSnapshot;
+import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.inventory.api.InventoryMovement;
 import org.kitchensink.erp.inventory.api.InventoryReceipt;
 import org.kitchensink.erp.inventory.api.InventoryService;
@@ -82,6 +86,13 @@ import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderState;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.quality.api.QualityRecallEvidenceCompleteness;
+import org.kitchensink.erp.quality.api.QualityRecallIdentityType;
+import org.kitchensink.erp.quality.api.QualityRecallReport;
+import org.kitchensink.erp.quality.api.QualityRecallReportService;
+import org.kitchensink.erp.quality.api.QualityRecallRequest;
+import org.kitchensink.erp.quality.api.QualityRecallSource;
+import org.kitchensink.erp.quality.api.QualityRecallSourceIdentity;
 import org.kitchensink.erp.workflow.api.OutputReportWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionGenealogyCompleteness;
 import org.kitchensink.erp.workflow.api.ProductionGenealogyLink;
@@ -141,6 +152,7 @@ class OutputReportWorkflowServiceTest {
             + "classpath:META-INF/kitchensink/treasury/db/migration,"
             + "classpath:META-INF/kitchensink/projects/db/migration,"
             + "classpath:META-INF/kitchensink/workforce/db/migration,"
+            + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration";
     private static final AtomicInteger NEXT_FIXTURE = new AtomicInteger();
 
@@ -148,6 +160,7 @@ class OutputReportWorkflowServiceTest {
     static Path temporaryDirectory;
 
     @Autowired private CatalogService catalog;
+    @Autowired private FulfillmentService fulfillment;
     @Autowired private InventoryService inventory;
     @Autowired private InventoryWipSourceVerifier wipSourceVerifier;
     @Autowired private BomRevisionService bomRevisions;
@@ -162,6 +175,7 @@ class OutputReportWorkflowServiceTest {
     @Autowired private WipMaterialReturnWorkflowService materialReturnWorkflow;
     @Autowired private AccountingService accounting;
     @Autowired private PlatformService platform;
+    @Autowired private QualityRecallReportService qualityRecallReports;
     @Autowired private JdbcTemplate jdbc;
     @Autowired private PlatformTransactionManager transactionManager;
     @Autowired private ConfigurableApplicationContext applicationContext;
@@ -295,6 +309,59 @@ class OutputReportWorkflowServiceTest {
         assertEquals(ProductionGenealogyCompleteness.INCOMPLETE, missingEvidence.completeness());
         assertEquals(0, missingEvidence.total());
         assertEquals(firstPage, genealogy.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 0, 1));
+    }
+
+    /** Captures actual Workflow/Inventory owner evidence and reloads the immutable Quality report after restart. */
+    @Test
+    @Order(1)
+    void qualityRecallCapturesRealProductionEvidenceAndSurvivesApplicationRestart() {
+        Fixture fixture = fixture("4", "4", "2.00", "48.0000", "25.0000", "60",
+                TrackingPolicy.LOT, TrackingPolicy.LOT, "ORW-RECALL-RAW-" + suffix);
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(),
+                goodLotRequest(fixture, "ORW-RECALL-RUN-" + suffix, "ORW-RECALL-FG-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+
+        Instant asOf = Instant.parse("2030-07-01T10:00:00Z");
+        String deliveryToken = "ORW-RECALL-DELIVERY-" + suffix;
+        long trackingHighWatermark = 50;
+        org.mockito.Mockito.when(fulfillment.openDeliveredEvidenceSnapshot(ADMIN, ENTITY_ID, asOf))
+                .thenReturn(new FulfillmentDeliveryEvidenceSnapshot(ENTITY_ID, asOf,
+                        trackingHighWatermark, deliveryToken));
+        org.mockito.Mockito.when(fulfillment.searchDeliveredEvidence(
+                        org.mockito.ArgumentMatchers.eq(ADMIN), org.mockito.ArgumentMatchers.eq(ENTITY_ID),
+                        org.mockito.ArgumentMatchers.anyLong(), org.mockito.ArgumentMatchers.anyString(),
+                        org.mockito.ArgumentMatchers.isNull(), org.mockito.ArgumentMatchers.eq(deliveryToken),
+                        org.mockito.ArgumentMatchers.anyInt(), org.mockito.ArgumentMatchers.eq(100)))
+                .thenAnswer(invocation -> new DeliveredShipmentEvidencePage(ENTITY_ID,
+                        invocation.getArgument(2), invocation.getArgument(3), null, asOf, trackingHighWatermark,
+                        deliveryToken, invocation.getArgument(6), 100, 0, false,
+                        DeliveredEvidenceCompleteness.COMPLETE, List.of()));
+
+        QualityRecallSourceIdentity source = new QualityRecallSourceIdentity(fixture.componentSkuId(),
+                QualityRecallIdentityType.LOT, fixture.componentLotCode(), null);
+        QualityRecallReport report = qualityRecallReports.createReport(ADMIN, ENTITY_ID,
+                "ORW-RECALL-" + suffix, new QualityRecallRequest(source, "Trace production output impact"));
+        assertTrue(report.evidence().complete());
+        assertEquals(QualityRecallEvidenceCompleteness.COMPLETE,
+                report.evidence().sources().stream().filter(row -> row.source()
+                        == QualityRecallSource.PRODUCTION_GENEALOGY)
+                        .findFirst().orElseThrow().completeness());
+        assertEquals(1, report.evidence().genealogy().size());
+        assertTrue(report.evidence().inventory().stream().anyMatch(row ->
+                row.movementId() == fixture.run().lines().getFirst().movementId()));
+
+        String databaseUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("output-report-workflow").toAbsolutePath()
+                + ";LOCK_TIMEOUT=10000";
+        try (ConfigurableApplicationContext restarted = new SpringApplicationBuilder(ProductionRunTestApplication.class)
+                .web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=" + databaseUrl, "spring.datasource.username=sa",
+                        "spring.datasource.password=", "spring.flyway.locations=" + MIGRATIONS,
+                        "spring.flyway.out-of-order=true", "spring.flyway.validate-on-migrate=true",
+                        "spring.aop.proxy-target-class=false")
+                .run()) {
+            QualityRecallReportService restartedReports = restarted.getBean(QualityRecallReportService.class);
+            assertEquals(report, restartedReports.report(ADMIN, ENTITY_ID, report.id()));
+        }
     }
 
     /** Keeps both upstream branches when one source lot converges into a shared finished lot. */
