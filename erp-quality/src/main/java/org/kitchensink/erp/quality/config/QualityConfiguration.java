@@ -14,9 +14,12 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
 import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
+import org.kitchensink.erp.quality.api.QualityRecallEvidenceProvider;
+import org.kitchensink.erp.quality.api.QualityRecallReportService;
 import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.quality.internal.JdbcQualityInspectionDispositionService;
 import org.kitchensink.erp.quality.internal.JdbcQualityInspectionPlanService;
+import org.kitchensink.erp.quality.internal.JdbcQualityRecallReportService;
 import org.kitchensink.erp.quality.internal.JdbcQualityService;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
@@ -52,6 +55,19 @@ public class QualityConfiguration {
     public QualityService qualityService(JdbcTemplate jdbc, PlatformService platform, ProcurementService procurement,
                                          ObjectProvider<Clock> clocks) {
         return new JdbcQualityService(jdbc, platform, procurement, clocks.getIfAvailable(Clock::systemUTC));
+    }
+
+    /** Registers persisted recall reports; source collection fails closed until an owner provider is installed.
+     * @param jdbc transactional Quality persistence
+     * @param platform entity authorization and shared audit
+     * @param providers optional future Workflow implementation of the Quality-owned evidence port
+     * @param clocks optional deterministic event clock
+     * @return immutable report creation and read operations
+     */
+    @Bean
+    public QualityRecallReportService qualityRecallReportService(JdbcTemplate jdbc, PlatformService platform,
+            ObjectProvider<QualityRecallEvidenceProvider> providers, ObjectProvider<Clock> clocks) {
+        return new JdbcQualityRecallReportService(jdbc, platform, providers, clocks.getIfAvailable(Clock::systemUTC));
     }
 
     /**
