@@ -15,11 +15,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -71,8 +73,15 @@ import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderDraftRequest;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderState;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.OutputReportWorkflowService;
+import org.kitchensink.erp.workflow.api.ProductionGenealogyCompleteness;
+import org.kitchensink.erp.workflow.api.ProductionGenealogyLink;
+import org.kitchensink.erp.workflow.api.ProductionGenealogyPage;
+import org.kitchensink.erp.workflow.api.ProductionGenealogyService;
+import org.kitchensink.erp.workflow.api.ProductionGenealogySnapshot;
+import org.kitchensink.erp.workflow.api.ProductionLotIdentity;
 import org.kitchensink.erp.workflow.api.ProductionIssueCommand;
 import org.kitchensink.erp.workflow.api.ProductionIssueLine;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
@@ -81,7 +90,10 @@ import org.kitchensink.erp.workflow.api.WipMaterialReturnRequest;
 import org.kitchensink.erp.workflow.api.WipMaterialReturnResult;
 import org.kitchensink.erp.workflow.api.WipMaterialReturnWorkflowService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.WebApplicationType;
+import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -133,6 +145,7 @@ class OutputReportWorkflowServiceTest {
     @Autowired private WorkOrderProductionService production;
     @Autowired private ProductionRunWorkflowService productionWorkflow;
     @Autowired private OutputReportWorkflowService outputWorkflow;
+    @Autowired private ProductionGenealogyService genealogy;
     @Autowired private WipMaterialReturnWorkflowService materialReturnWorkflow;
     @Autowired private AccountingService accounting;
     @Autowired private PlatformService platform;
@@ -185,6 +198,170 @@ class OutputReportWorkflowServiceTest {
         }
         warehouseId = inventory.createWarehouse(ADMIN, ENTITY_ID, "ORW-WH-" + suffix,
                 "Output workflow warehouse " + suffix, null);
+    }
+
+    /** Follows a depleted input lot through two actual output receipts and keeps its page token durable. */
+    @Test
+    @Order(1)
+    void tracesActualMultiLevelLotGenealogyWithStableBoundedPages() {
+        Fixture first = fixture("4", "4", "2.00", "48.0000", "25.0000", "60",
+                TrackingPolicy.LOT, TrackingPolicy.LOT, "ORW-RAW-" + suffix);
+        WorkflowOutputReportResult firstOutput = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                first.workOrder().id(), goodLotRequest(first, "ORW-GENEALOGY-A-" + suffix,
+                        "ORW-SUB-" + suffix), first.finishedBinId(), REPORT_DATE);
+        Fixture second = fixtureUsingComponent(first.finishedSkuId(), first.finishedBinId(),
+                "ORW-SUB-" + suffix, TrackingPolicy.LOT);
+        WorkflowOutputReportResult secondOutput = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                second.workOrder().id(), goodLotRequest(second, "ORW-GENEALOGY-B-" + suffix,
+                        "ORW-FINAL-" + suffix), second.finishedBinId(), REPORT_DATE);
+
+        ProductionLotIdentity source = new ProductionLotIdentity(first.componentSkuId(), TrackingPolicy.LOT,
+                first.componentLotCode(), null);
+        Instant asOf = Instant.parse("2030-07-01T10:00:00Z");
+        ProductionGenealogySnapshot snapshot = genealogy.beginForwardTrace(ADMIN, ENTITY_ID, source, asOf);
+        assertEquals(ProductionGenealogyCompleteness.COMPLETE, snapshot.completeness());
+        assertEquals(2, snapshot.total());
+        assertEquals(BigDecimal.ZERO, onHand(first.sourceBinId(), first.componentSkuId()));
+        assertEquals(BigDecimal.ZERO, onHand(first.finishedBinId(), first.finishedSkuId()));
+
+        ProductionGenealogyPage firstPage = genealogy.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 0, 1);
+        ProductionGenealogyPage secondPage = genealogy.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 1, 1);
+        assertEquals(1, firstPage.entries().size());
+        assertTrue(firstPage.hasNext());
+        assertFalse(secondPage.hasNext());
+        assertEquals(ProductionGenealogyCompleteness.COMPLETE, firstPage.completeness());
+        ProductionGenealogyLink rawToSubassembly = firstPage.entries().getFirst();
+        ProductionGenealogyLink subassemblyToFinished = secondPage.entries().getFirst();
+        assertEquals(first.run().id(), rawToSubassembly.productionRunId());
+        assertEquals(first.run().lines().getFirst().movementId(), rawToSubassembly.inputMovementId());
+        assertEquals(firstOutput.finishedOutputPosting().orElseThrow().inventoryMovementId(),
+                rawToSubassembly.outputMovementId());
+        assertEquals("ORW-SUB-" + suffix, rawToSubassembly.outputIdentity().batchCode());
+        assertEquals(WorkOrderState.IN_PROGRESS, rawToSubassembly.workOrderState());
+        assertEquals(second.run().id(), subassemblyToFinished.productionRunId());
+        assertEquals(second.run().lines().getFirst().movementId(), subassemblyToFinished.inputMovementId());
+        assertEquals(secondOutput.finishedOutputPosting().orElseThrow().inventoryMovementId(),
+                subassemblyToFinished.outputMovementId());
+        assertEquals("ORW-FINAL-" + suffix, subassemblyToFinished.outputIdentity().batchCode());
+
+        String databaseUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("output-report-workflow").toAbsolutePath()
+                + ";LOCK_TIMEOUT=10000";
+        try (ConfigurableApplicationContext restarted = new SpringApplicationBuilder(ProductionRunTestApplication.class)
+                .web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=" + databaseUrl, "spring.datasource.username=sa",
+                        "spring.datasource.password=", "spring.flyway.locations=" + MIGRATIONS,
+                        "spring.flyway.out-of-order=true", "spring.flyway.validate-on-migrate=true",
+                        "spring.aop.proxy-target-class=false")
+                .run()) {
+            ProductionGenealogyService restartedReader = restarted.getBean(ProductionGenealogyService.class);
+            assertEquals(firstPage, restartedReader.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 0, 1));
+            assertEquals(secondPage, restartedReader.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 1, 1));
+        }
+
+        ProductionGenealogySnapshot beforeProduction = genealogy.beginForwardTrace(ADMIN, ENTITY_ID, source,
+                Instant.parse("2030-07-01T09:59:59Z"));
+        assertEquals(ProductionGenealogyCompleteness.COMPLETE, beforeProduction.completeness());
+        assertEquals(0, beforeProduction.total());
+        ProductionGenealogySnapshot absentLot = genealogy.beginForwardTrace(ADMIN, ENTITY_ID,
+                new ProductionLotIdentity(first.componentSkuId(), TrackingPolicy.LOT, "ORW-MISSING-" + suffix, null),
+                asOf);
+        assertEquals(ProductionGenealogyCompleteness.UNAVAILABLE, absentLot.completeness());
+        long bulkSkuId = product("BULK");
+        ProductionGenealogySnapshot bulk = genealogy.beginForwardTrace(ADMIN, ENTITY_ID,
+                new ProductionLotIdentity(bulkSkuId, TrackingPolicy.BULK, null, null), asOf);
+        assertEquals(ProductionGenealogyCompleteness.UNTRACEABLE, bulk.completeness());
+        assertThrows(SecurityException.class, () -> genealogy.tracePage(
+                new Actor("unknown-viewer-" + suffix, Actor.Role.VIEWER), ENTITY_ID,
+                snapshot.snapshotToken(), 0, 1));
+        assertEquals(1, jdbc.update("UPDATE workflow_finished_output_posting SET inventory_movement_id = ? "
+                        + "WHERE entity_id = ? AND output_event_id = ?", 999_999_999L, ENTITY_ID,
+                firstOutput.report().id()));
+        ProductionGenealogySnapshot missingEvidence = genealogy.beginForwardTrace(ADMIN, ENTITY_ID, source, asOf);
+        assertEquals(ProductionGenealogyCompleteness.INCOMPLETE, missingEvidence.completeness());
+        assertEquals(0, missingEvidence.total());
+        assertEquals(firstPage, genealogy.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 0, 1));
+    }
+
+    /** Keeps both upstream branches when one source lot converges into a shared finished lot. */
+    @Test
+    @Order(1)
+    void preservesBothPathsWhenProductionInputsConverge() {
+        String rawLot = "ORW-CONVERGE-RAW-" + suffix;
+        Fixture branchA = fixture("4", "4", "5", "2.00", "48.0000", "25.0000", "60",
+                TrackingPolicy.LOT, TrackingPolicy.LOT, rawLot);
+        WorkflowOutputReportResult branchAOutput = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                branchA.workOrder().id(),
+                goodLotRequest(branchA, "ORW-CNV-A-" + suffix, "ORW-CNV-SUBA-" + suffix),
+                branchA.finishedBinId(), REPORT_DATE);
+        assertEquals(BigDecimal.ONE, onHand(branchA.sourceBinId(), branchA.componentSkuId()));
+        Fixture branchB = fixtureUsingComponent(branchA.componentSkuId(), branchA.sourceBinId(), rawLot,
+                TrackingPolicy.LOT);
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, branchB.workOrder().id(),
+                goodLotRequest(branchB, "ORW-CNV-B-" + suffix, "ORW-CNV-SUBB-" + suffix),
+                branchB.finishedBinId(), REPORT_DATE);
+        assertEquals(branchA.finishedSkuId(), branchAOutput.finishedOutputPosting().orElseThrow()
+                .lines().getFirst().skuId());
+        assertEquals(BigDecimal.ONE, onHand(branchA.finishedBinId(), branchA.finishedSkuId()));
+        assertEquals(BigDecimal.ONE, onHand(branchB.finishedBinId(), branchB.finishedSkuId()));
+        Fixture converged = fixtureUsingComponents(branchA, branchB,
+                "ORW-CNV-SUBA-" + suffix, "ORW-CNV-SUBB-" + suffix);
+        WorkflowOutputReportResult finalOutput = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                converged.workOrder().id(), goodLotRequestForAllInputs(converged,
+                        "ORW-CNV-FINAL-" + suffix, "ORW-CNV-FINAL-" + suffix),
+                converged.finishedBinId(), REPORT_DATE);
+        Fixture downstream = fixtureUsingComponent(converged.finishedSkuId(), converged.finishedBinId(),
+                "ORW-CNV-FINAL-" + suffix, TrackingPolicy.LOT);
+        WorkflowOutputReportResult downstreamOutput = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                downstream.workOrder().id(), goodLotRequest(downstream, "ORW-CNV-DOWN-" + suffix,
+                        "ORW-CNV-DOWNSTREAM-" + suffix), downstream.finishedBinId(), REPORT_DATE);
+
+        ProductionLotIdentity source = new ProductionLotIdentity(branchA.componentSkuId(), TrackingPolicy.LOT,
+                rawLot, null);
+        ProductionGenealogySnapshot snapshot = genealogy.beginForwardTrace(ADMIN, ENTITY_ID, source,
+                Instant.parse("2030-07-01T10:00:00Z"));
+        ProductionGenealogyPage page = genealogy.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 0, 100);
+        List<ProductionGenealogyLink> finalLinks = page.entries().stream()
+                .filter(link -> link.outputIdentity().batchCode().equals("ORW-CNV-FINAL-" + suffix)).toList();
+        List<ProductionGenealogyLink> downstreamLinks = page.entries().stream()
+                .filter(link -> link.outputIdentity().batchCode().equals("ORW-CNV-DOWNSTREAM-" + suffix)).toList();
+        assertEquals(ProductionGenealogyCompleteness.COMPLETE, snapshot.completeness());
+        assertEquals(5, snapshot.total());
+        assertEquals(5, page.entries().stream().distinct().count());
+        assertEquals(2, finalLinks.size());
+        assertEquals(1, finalLinks.stream().map(ProductionGenealogyLink::outputMovementId).distinct().count());
+        assertEquals(2, finalLinks.stream().map(ProductionGenealogyLink::inputMovementId).distinct().count());
+        assertEquals(finalOutput.finishedOutputPosting().orElseThrow().inventoryMovementId(),
+                finalLinks.getFirst().outputMovementId());
+        assertEquals(1, downstreamLinks.size());
+        assertEquals(downstreamOutput.finishedOutputPosting().orElseThrow().inventoryMovementId(),
+                downstreamLinks.getFirst().outputMovementId());
+        assertFalse(page.hasNext());
+    }
+
+    /** Follows an exact serial input through its actual issue line into a posted output lot. */
+    @Test
+    @Order(1)
+    void tracesExactSerialInputThroughProductionAllocation() {
+        String serial = "ORW-SERIAL-" + suffix;
+        Fixture fixture = fixture("1", "1", "2.00", "48.0000", "25.0000", "60",
+                TrackingPolicy.LOT, TrackingPolicy.SERIAL, serial);
+        WorkflowOutputReportResult output = outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), goodLotRequest(fixture, "ORW-SERIAL-OUTPUT-" + suffix,
+                        "ORW-SERIAL-LOT-" + suffix), fixture.finishedBinId(), REPORT_DATE);
+
+        ProductionLotIdentity source = new ProductionLotIdentity(fixture.componentSkuId(),
+                TrackingPolicy.SERIAL, null, serial);
+        ProductionGenealogySnapshot snapshot = genealogy.beginForwardTrace(ADMIN, ENTITY_ID, source,
+                Instant.parse("2030-07-01T10:00:00Z"));
+        ProductionGenealogyLink link = genealogy.tracePage(ADMIN, ENTITY_ID, snapshot.snapshotToken(), 0, 100)
+                .entries().getFirst();
+        assertEquals(ProductionGenealogyCompleteness.COMPLETE, snapshot.completeness());
+        assertEquals(1, snapshot.total());
+        assertEquals(serial, link.inputIdentity().serialCode());
+        assertEquals(serial, link.inputIdentity().batchCode());
+        assertEquals(fixture.run().lines().getFirst().movementId(), link.inputMovementId());
+        assertEquals(fixture.run().recordedAt(), link.productionRunRecordedAt());
+        assertEquals(output.finishedOutputPosting().orElseThrow().inventoryMovementId(), link.outputMovementId());
     }
 
     /** Clears any injected owner failure before the next test. */
@@ -615,8 +792,22 @@ class OutputReportWorkflowServiceTest {
 
     private Fixture fixture(String plannedQuantity, String issueQuantity, String unitCost, String laborRate,
                             String overheadPercent, String actualMinutes) {
-        long finishedSkuId = product("FG");
-        long componentSkuId = product("COMP");
+        return fixture(plannedQuantity, issueQuantity, unitCost, laborRate, overheadPercent, actualMinutes,
+                TrackingPolicy.BULK, TrackingPolicy.BULK, null);
+    }
+
+    private Fixture fixture(String plannedQuantity, String issueQuantity, String unitCost, String laborRate,
+                            String overheadPercent, String actualMinutes, TrackingPolicy finishedPolicy,
+                            TrackingPolicy componentPolicy, String componentLotCode) {
+        return fixture(plannedQuantity, issueQuantity, issueQuantity, unitCost, laborRate, overheadPercent,
+                actualMinutes, finishedPolicy, componentPolicy, componentLotCode);
+    }
+
+    private Fixture fixture(String plannedQuantity, String issueQuantity, String receiptQuantity, String unitCost,
+                            String laborRate, String overheadPercent, String actualMinutes,
+                            TrackingPolicy finishedPolicy, TrackingPolicy componentPolicy, String componentLotCode) {
+        long finishedSkuId = product("FG", finishedPolicy);
+        long componentSkuId = product("COMP", componentPolicy);
         int number = ++documentNumber;
         bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest("ORW-BOM-" + suffix + "-" + number,
                 finishedSkuId, "A", REQUIRED_ON, null,
@@ -637,20 +828,123 @@ class OutputReportWorkflowServiceTest {
                 "Output workflow component bin " + number);
         long finishedBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId,
                 "ORW-FG-" + suffix + "-" + number, "Output workflow finished bin " + number);
-        receive(sourceBinId, componentSkuId, issueQuantity, unitCost);
+        receive(sourceBinId, componentSkuId, receiptQuantity, unitCost, componentLotCode, componentPolicy);
+        String issueLotCode = componentPolicy == TrackingPolicy.LOT ? componentLotCode : null;
+        List<String> issueSerials = componentPolicy == TrackingPolicy.SERIAL
+                ? List.of(componentLotCode) : List.of();
         ProductionRun run = productionWorkflow.issueComponents(ADMIN, ENTITY_ID, released.id(),
                 new ProductionIssueCommand("ORWRUN" + suffix + number, ISSUE_DATE,
-                        List.of(new ProductionIssueLine(1, sourceBinId, new BigDecimal(issueQuantity)))));
+                        List.of(new ProductionIssueLine(1, sourceBinId, new BigDecimal(issueQuantity),
+                                issueLotCode, issueSerials))));
         production.confirmOperation(ADMIN, ENTITY_ID, released.id(), new OperationConfirmationRequest(
                 "ORW-CONF-" + suffix + "-" + number, 10, new BigDecimal(actualMinutes), RELEASE_DATE));
         WorkOrder inProgress = workOrders.workOrder(ADMIN, ENTITY_ID, released.id());
         List<ProductionCostAllocation> costs = production.costAllocations(ADMIN, ENTITY_ID, released.id());
         assertEquals(2, costs.size());
-        postRecognizedOperationCosts(costs);
-        return new Fixture(inProgress, finishedSkuId, componentSkuId, sourceBinId, finishedBinId, run, costs);
+        postRecognizedOperationCosts(costs, number);
+        return new Fixture(inProgress, finishedSkuId, componentSkuId, sourceBinId, finishedBinId, run,
+                componentLotCode, costs);
     }
 
-    private void postRecognizedOperationCosts(List<ProductionCostAllocation> costs) {
+    private Fixture fixtureUsingComponents(Fixture firstComponent, Fixture secondComponent, String firstLot,
+                                           String secondLot) {
+        long finishedSkuId = product("FG", TrackingPolicy.LOT);
+        int number = ++documentNumber;
+        bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest("ORW-BOM-" + suffix + "-" + number,
+                finishedSkuId, "A", REQUIRED_ON, null, List.of(
+                new BomComponent(1, firstComponent.finishedSkuId(), "EA", BigDecimal.ONE, BigDecimal.ZERO),
+                new BomComponent(2, secondComponent.finishedSkuId(), "EA", BigDecimal.ONE, BigDecimal.ZERO))));
+        WorkOrder draft = workOrders.createDraft(ADMIN, ENTITY_ID, new WorkOrderDraftRequest(
+                "ORW-ORDER-" + suffix + "-" + number, "ORW-WO-" + suffix + "-" + number,
+                finishedSkuId, BigDecimal.ONE, REQUIRED_ON));
+        WorkCenter center = routings.createWorkCenter(ADMIN, ENTITY_ID,
+                new WorkCenterRequest("ORW-CENTER-" + suffix + "-" + number, "Converging genealogy center"));
+        rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("ORW-RATE-" + suffix + "-" + number,
+                center.id(), RELEASE_DATE, new BigDecimal("48.0000"), new BigDecimal("25.0000")));
+        routings.createRoutingRevision(ADMIN, ENTITY_ID, new RoutingRevisionRequest(
+                "ORW-ROUTE-" + suffix + "-" + number, finishedSkuId, "A", RELEASE_DATE, null,
+                List.of(new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE))));
+        WorkOrder released = production.release(ADMIN, ENTITY_ID, draft.id(), "Ready for converging genealogy trace");
+        long finishedBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId,
+                "ORW-CNV-FG-" + suffix + "-" + number, "Converging genealogy finished bin " + number);
+        List<ProductionIssueLine> issueLines = new ArrayList<>();
+        for (var material : draft.materials()) {
+            long componentSkuId = material.component().skuId();
+            if (componentSkuId == firstComponent.finishedSkuId()) {
+                issueLines.add(new ProductionIssueLine(material.lineNumber(), firstComponent.finishedBinId(),
+                        BigDecimal.ONE, firstLot, List.of()));
+            } else if (componentSkuId == secondComponent.finishedSkuId()) {
+                issueLines.add(new ProductionIssueLine(material.lineNumber(), secondComponent.finishedBinId(),
+                        BigDecimal.ONE, secondLot, List.of()));
+            }
+        }
+        assertEquals(2, issueLines.size());
+        ProductionRun run = productionWorkflow.issueComponents(ADMIN, ENTITY_ID, released.id(),
+                new ProductionIssueCommand("ORWCNV" + suffix + number, ISSUE_DATE, issueLines));
+        production.confirmOperation(ADMIN, ENTITY_ID, released.id(), new OperationConfirmationRequest(
+                "ORW-CNV-CONF-" + suffix + "-" + number, 10, new BigDecimal("60"), RELEASE_DATE));
+        WorkOrder inProgress = workOrders.workOrder(ADMIN, ENTITY_ID, released.id());
+        List<ProductionCostAllocation> costs = production.costAllocations(ADMIN, ENTITY_ID, released.id());
+        postRecognizedOperationCosts(costs, number);
+        return new Fixture(inProgress, finishedSkuId, firstComponent.finishedSkuId(),
+                firstComponent.finishedBinId(), finishedBinId, run, firstLot, costs);
+    }
+
+    private Fixture fixtureUsingComponent(long componentSkuId, long sourceBinId, String componentLotCode,
+                                          TrackingPolicy finishedPolicy) {
+        long finishedSkuId = product("FG", finishedPolicy);
+        int number = ++documentNumber;
+        bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest("ORW-BOM-" + suffix + "-" + number,
+                finishedSkuId, "A", REQUIRED_ON, null,
+                List.of(new BomComponent(1, componentSkuId, "EA", BigDecimal.ONE, BigDecimal.ZERO))));
+        WorkOrder draft = workOrders.createDraft(ADMIN, ENTITY_ID, new WorkOrderDraftRequest(
+                "ORW-ORDER-" + suffix + "-" + number, "ORW-WO-" + suffix + "-" + number,
+                finishedSkuId, BigDecimal.ONE, REQUIRED_ON));
+        WorkCenter center = routings.createWorkCenter(ADMIN, ENTITY_ID,
+                new WorkCenterRequest("ORW-CENTER-" + suffix + "-" + number, "Genealogy center " + number));
+        rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("ORW-RATE-" + suffix + "-" + number,
+                center.id(), RELEASE_DATE, new BigDecimal("48.0000"), new BigDecimal("25.0000")));
+        routings.createRoutingRevision(ADMIN, ENTITY_ID, new RoutingRevisionRequest(
+                "ORW-ROUTE-" + suffix + "-" + number, finishedSkuId, "A", RELEASE_DATE, null,
+                List.of(new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE))));
+        WorkOrder released = production.release(ADMIN, ENTITY_ID, draft.id(), "Ready for genealogy trace");
+        long finishedBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId,
+                "ORW-GEN-FG-" + suffix + "-" + number, "Genealogy finished bin " + number);
+        int materialLineNumber = draft.materials().stream()
+                .filter(material -> material.component().skuId() == componentSkuId)
+                .mapToInt(material -> material.lineNumber()).findFirst()
+                .orElseThrow(() -> new IllegalStateException("The genealogy component is absent from the work order."));
+        ProductionRun run = productionWorkflow.issueComponents(ADMIN, ENTITY_ID, released.id(),
+                new ProductionIssueCommand("ORWGEN" + suffix + number, ISSUE_DATE,
+                        List.of(new ProductionIssueLine(materialLineNumber, sourceBinId, BigDecimal.ONE,
+                                componentLotCode, List.of()))));
+        production.confirmOperation(ADMIN, ENTITY_ID, released.id(), new OperationConfirmationRequest(
+                "ORW-GEN-CONF-" + suffix + "-" + number, 10, new BigDecimal("60"), RELEASE_DATE));
+        WorkOrder inProgress = workOrders.workOrder(ADMIN, ENTITY_ID, released.id());
+        List<ProductionCostAllocation> costs = production.costAllocations(ADMIN, ENTITY_ID, released.id());
+        postRecognizedOperationCosts(costs, number);
+        return new Fixture(inProgress, finishedSkuId, componentSkuId, sourceBinId, finishedBinId, run,
+                componentLotCode, costs);
+    }
+
+    private OutputReportRequest goodLotRequestForAllInputs(Fixture fixture, String requestKey, String outputLotCode) {
+        List<OutputOperationCostShareRequest> costShares = fixture.costs().stream()
+                .map(allocation -> new OutputOperationCostShareRequest(allocation.allocationId(), allocation.amount()))
+                .toList();
+        List<OutputReportInputAllocationRequest> allocations = fixture.run().lines().stream()
+                .map(line -> new OutputReportInputAllocationRequest(fixture.run().id(), line.lineNumber(),
+                        line.movementId(), line.movementLineNumber(), BigDecimal.ONE))
+                .toList();
+        OutputTrackingIdentityRequest producedIdentity = new OutputTrackingIdentityRequest(
+                Optional.of(outputLotCode), Optional.empty(), List.of());
+        OutputReportLineRequest goodLine = new OutputReportLineRequest(fixture.workOrder().skuId(),
+                fixture.workOrder().unitCode(), BigDecimal.ONE, OutputDisposition.GOOD, allocations, List.of(),
+                costShares, producedIdentity);
+        return new OutputReportRequest(requestKey, REPORT_DATE, List.of(goodLine),
+                fixture.costs().stream().map(ProductionCostAllocation::allocationId).toList(), List.of());
+    }
+
+    private void postRecognizedOperationCosts(List<ProductionCostAllocation> costs, int fixtureNumber) {
         BigDecimal labor = costs.stream().filter(allocation -> allocation.kind() == CostKind.LABOR)
                 .map(ProductionCostAllocation::amount).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal overhead = costs.stream().filter(allocation -> allocation.kind() == CostKind.OVERHEAD)
@@ -670,8 +964,10 @@ class OutputReportWorkflowServiceTest {
         }
         lines.add(new JournalLineRequest(sourceOffsetAccountId, BigDecimal.ZERO, total, null,
                 "Production cost source offset"));
-        accounting.postBalanced(ADMIN, ENTITY_ID, "ORW-SOURCE-" + suffix, "ORW-COST-SOURCE",
-                "OP-COSTS-" + suffix, REPORT_DATE, "Previously recognized production costs", lines);
+        String fixtureSuffix = fixtureNumber == 1 ? "" : "-" + fixtureNumber;
+        accounting.postBalanced(ADMIN, ENTITY_ID, "ORW-SOURCE-" + suffix + fixtureSuffix,
+                "ORW-COST-SOURCE", "OP-COSTS-" + suffix + fixtureSuffix, REPORT_DATE,
+                "Previously recognized production costs", lines);
     }
 
     private void configurePostingAccounts() {
@@ -790,28 +1086,62 @@ class OutputReportWorkflowServiceTest {
 
     private OutputReportLineRequest outputLine(Fixture fixture, OutputDisposition disposition, BigDecimal quantity,
                                                 List<OutputOperationCostShareRequest> costShares) {
+        return outputLine(fixture, disposition, quantity, costShares, OutputTrackingIdentityRequest.empty());
+    }
+
+    private OutputReportLineRequest outputLine(Fixture fixture, OutputDisposition disposition, BigDecimal quantity,
+                                                List<OutputOperationCostShareRequest> costShares,
+                                                OutputTrackingIdentityRequest producedIdentity) {
         var source = fixture.run().lines().getFirst();
         return new OutputReportLineRequest(fixture.workOrder().skuId(), fixture.workOrder().unitCode(),
                 quantity, disposition,
                 List.of(new OutputReportInputAllocationRequest(fixture.run().id(), source.lineNumber(),
                         source.movementId(), source.movementLineNumber(), quantity)),
-                List.of(), costShares, OutputTrackingIdentityRequest.empty());
+                List.of(), costShares, producedIdentity);
+    }
+
+    private OutputReportRequest goodLotRequest(Fixture fixture, String requestKey, String outputLotCode) {
+        List<OutputOperationCostShareRequest> costShares = fixture.costs().stream()
+                .map(allocation -> new OutputOperationCostShareRequest(allocation.allocationId(), allocation.amount()))
+                .toList();
+        OutputTrackingIdentityRequest producedIdentity = new OutputTrackingIdentityRequest(
+                Optional.of(outputLotCode), Optional.empty(), List.of());
+        OutputReportLineRequest goodLine = outputLine(fixture, OutputDisposition.GOOD, BigDecimal.ONE,
+                costShares, producedIdentity);
+        return new OutputReportRequest(requestKey, REPORT_DATE, List.of(goodLine),
+                fixture.costs().stream().map(ProductionCostAllocation::allocationId).toList(), List.of());
     }
 
     private long product(String kind) {
+        return product(kind, TrackingPolicy.BULK);
+    }
+
+    private long product(String kind, TrackingPolicy trackingPolicy) {
         String code = "ORW-" + suffix + "-" + kind + "-" + ++productNumber;
         long skuId = catalog.createProduct(ADMIN, ENTITY_ID, code, code, familyCode, categoryCode, "EA",
-                TrackingPolicy.BULK, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "",
+                trackingPolicy, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, "",
                 Map.of());
         catalog.changeLifecycle(ADMIN, ENTITY_ID, skuId, CatalogLifecycle.ACTIVE);
         return skuId;
     }
 
     private void receive(long binId, long skuId, String quantity, String unitCost) {
+        receive(binId, skuId, quantity, unitCost, null);
+    }
+
+    private void receive(long binId, long skuId, String quantity, String unitCost, String lotCode) {
+        receive(binId, skuId, quantity, unitCost, lotCode,
+                lotCode == null ? TrackingPolicy.BULK : TrackingPolicy.LOT);
+    }
+
+    private void receive(long binId, long skuId, String quantity, String unitCost, String trackingCode,
+                         TrackingPolicy trackingPolicy) {
         String reference = "ORW-RCP-" + suffix + "-" + ++documentNumber;
+        String lotCode = trackingPolicy == TrackingPolicy.LOT ? trackingCode : null;
+        List<String> serials = trackingPolicy == TrackingPolicy.SERIAL ? List.of(trackingCode) : List.of();
         long receiptId = inventory.createReceipt(ADMIN, ENTITY_ID, reference, binId, RECEIVED_ON,
                 "Output workflow component stock", List.of(new StockItemRequest(skuId,
-                        new BigDecimal(quantity), "EA", new BigDecimal(unitCost), null, null, List.of(),
+                        new BigDecimal(quantity), "EA", new BigDecimal(unitCost), lotCode, null, serials,
                         "Output workflow source stock")));
         inventory.postReceipt(ADMIN, ENTITY_ID, receiptId);
     }
@@ -908,7 +1238,8 @@ class OutputReportWorkflowServiceTest {
     }
 
     private record Fixture(WorkOrder workOrder, long finishedSkuId, long componentSkuId, long sourceBinId,
-                           long finishedBinId, ProductionRun run, List<ProductionCostAllocation> costs) {
+                           long finishedBinId, ProductionRun run, String componentLotCode,
+                           List<ProductionCostAllocation> costs) {
         private Fixture {
             costs = List.copyOf(costs);
         }

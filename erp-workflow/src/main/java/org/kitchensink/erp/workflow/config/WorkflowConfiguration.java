@@ -37,6 +37,7 @@ import org.kitchensink.erp.workflow.api.OutputReportWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SupplierReturnPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
+import org.kitchensink.erp.workflow.api.ProductionGenealogyService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ProjectCostImportWorkflowService;
 import org.kitchensink.erp.workflow.api.ServiceAppointmentWorkflowService;
@@ -60,6 +61,7 @@ import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
 import org.kitchensink.erp.workflow.internal.JdbcInventoryWipSourceVerifier;
 import org.kitchensink.erp.workflow.internal.JdbcShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProductionRunWorkflowServiceImpl;
+import org.kitchensink.erp.workflow.internal.JdbcProductionGenealogyService;
 import org.kitchensink.erp.workflow.internal.JdbcPurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.internal.ProjectCostImportWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.ServiceAppointmentTransitionGuard;
@@ -331,6 +333,24 @@ public class WorkflowConfiguration {
             JdbcProductionWipAccountingPostingService postings) {
         return new ProductionRunWorkflowServiceImpl(jdbc, platform, inventory, workOrders, production, wipSources,
                 postings);
+    }
+
+    /** Creates the durable forward production-genealogy read over public Manufacturing and Inventory evidence.
+     * @param jdbc transaction-aware access to Workflow-owned output and snapshot records
+     * @param platform entity authorization
+     * @param catalog owner of SKU tracking policy
+     * @param inventory owner of physical movements and as-of trace snapshots
+     * @param production owner of immutable runs and output reports
+     * @param workOrders owner of current work-order state
+     * @param clock controlled Manufacturing source clock
+     * @return bounded public production genealogy query
+     */
+    @Bean
+    public ProductionGenealogyService productionGenealogyService(
+            JdbcTemplate jdbc, PlatformService platform, CatalogService catalog, InventoryService inventory,
+            WorkOrderProductionService production, WorkOrderService workOrders,
+            @Qualifier("manufacturingClock") Clock clock) {
+        return new JdbcProductionGenealogyService(jdbc, platform, catalog, inventory, production, workOrders, clock);
     }
 
     /** Creates the atomic accepted-Manufacturing-output to Inventory receipt coordinator.
