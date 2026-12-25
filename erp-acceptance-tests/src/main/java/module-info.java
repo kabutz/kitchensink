@@ -15,7 +15,9 @@ module org.kitchensink.erp.acceptance.tests {
     requires org.kitchensink.erp.pricing;
     requires org.kitchensink.erp.procurement;
     requires org.kitchensink.erp.projects;
+    requires org.kitchensink.erp.quality;
     requires org.kitchensink.erp.receivables;
+    requires org.kitchensink.erp.reporting;
     requires org.kitchensink.erp.sales;
     requires org.kitchensink.erp.storefront;
     requires org.kitchensink.erp.subscriptions;

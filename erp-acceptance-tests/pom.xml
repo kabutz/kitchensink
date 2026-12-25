@@ -22,6 +22,8 @@
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-platform</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-foundation</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-projects</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-quality</artifactId><version>${project.version}</version></dependency>
+    <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-reporting</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-assets</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-storefront</artifactId><version>${project.version}</version></dependency>
     <dependency><groupId>org.kitchensink.erp</groupId><artifactId>erp-subscriptions</artifactId><version>${project.version}</version></dependency>
