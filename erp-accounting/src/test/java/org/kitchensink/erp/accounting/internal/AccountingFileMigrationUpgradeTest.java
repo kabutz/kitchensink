@@ -66,7 +66,9 @@ class AccountingFileMigrationUpgradeTest {
                     AccountType.EXPENSE, null);
             long inactiveAccountId = accounting.createAccount(ADMIN, 1, "UPG-OLD", "Upgrade historical account",
                     AccountType.EXPENSE, null);
-            accounting.mapAccount(ADMIN, 1, AccountRole.EXPENSE, activeExpenseId);
+            assertEquals(1, jdbc.update("UPDATE accounting_account_mapping SET account_id = ?, changed_by = ? "
+                            + "WHERE entity_id = ? AND role = ?",
+                    activeExpenseId, "migration-test", 1, AccountRole.EXPENSE.name()));
 
             long draftJournalId = accounting.createDraft(ADMIN, 1, "UPG-DRAFT", "MIGRATION-VERIFY",
                     "UPG-DRAFT-SOURCE", DATE, "V05002 draft journal", lines(activeExpenseId, cashId, "123.45"));
