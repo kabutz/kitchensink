@@ -22,7 +22,14 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.MethodOrderer;
@@ -84,6 +91,9 @@ import org.kitchensink.erp.workflow.api.ProductionGenealogySnapshot;
 import org.kitchensink.erp.workflow.api.ProductionLotIdentity;
 import org.kitchensink.erp.workflow.api.ProductionIssueCommand;
 import org.kitchensink.erp.workflow.api.ProductionIssueLine;
+import org.kitchensink.erp.workflow.api.ProductionCompletionRequest;
+import org.kitchensink.erp.workflow.api.ProductionCompletionResult;
+import org.kitchensink.erp.workflow.api.ProductionCompletionWorkflowService;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowOutputReportResult;
 import org.kitchensink.erp.workflow.api.WipMaterialReturnRequest;
@@ -98,6 +108,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 /** Real-owner regression tests for atomic Workflow output-report orchestration. */
 @SpringBootTest(classes = ProductionRunTestApplication.class,
@@ -145,11 +157,14 @@ class OutputReportWorkflowServiceTest {
     @Autowired private WorkOrderProductionService production;
     @Autowired private ProductionRunWorkflowService productionWorkflow;
     @Autowired private OutputReportWorkflowService outputWorkflow;
+    @Autowired private ProductionCompletionWorkflowService completionWorkflow;
     @Autowired private ProductionGenealogyService genealogy;
     @Autowired private WipMaterialReturnWorkflowService materialReturnWorkflow;
     @Autowired private AccountingService accounting;
     @Autowired private PlatformService platform;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private ConfigurableApplicationContext applicationContext;
 
     private String suffix;
     private Actor secondAdmin;
@@ -782,6 +797,362 @@ class OutputReportWorkflowServiceTest {
         assertEquals(output.id(), sourceJournal("MFG-WIP-OUTPUT", "OUTPUT-REPORT:" + result.report().id()).id());
     }
 
+    /** Completes only after good, scrap, rework and residual material values reconcile to the posted WIP balance. */
+    @Test
+    @Order(1)
+    void completionReconcilesPendingReworkAndResidualMaterialBeforeManufacturingTransition() {
+        Fixture fixture = fixture("4", "4", "2.00", "48.0000", "25.0000", "60");
+        OutputReportRequest request = scrapAndReworkRequest(fixture, "ORW-CLOSE-REWORK-" + suffix);
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(), request,
+                fixture.finishedBinId(), REPORT_DATE);
+
+        ProductionCompletionResult result = completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), new ProductionCompletionRequest("CLOSE-" + suffix));
+
+        assertEquals(WorkOrderState.COMPLETED, result.completedWorkOrder().state());
+        assertEquals(1, result.productionRunCount());
+        assertEquals(1, result.outputReportCount());
+        assertEquals(new BigDecimal("8.00"), result.sourceMaterialCost());
+        assertEquals(new BigDecimal("4.00"), result.productionMaterialCost());
+        assertEquals(new BigDecimal("4.00"), result.residualMaterialCost());
+        assertEquals(new BigDecimal("32.00"), result.scrapOutputCost());
+        assertEquals(new BigDecimal("32.00"), result.pendingReworkCost());
+        assertEquals(new BigDecimal("36.00"), result.finalWorkInProgressCost());
+        assertEquals(1, count("SELECT COUNT(*) FROM workflow_production_completion "
+                + "WHERE entity_id = ? AND work_order_id = ?", ENTITY_ID, fixture.workOrder().id()));
+    }
+
+    /** Reconciles both physical return outcomes with report consumption and accepted output value. */
+    @Test
+    @Order(1)
+    void completionReconcilesRestockableAndNonrestockableReturns() {
+        Fixture fixture = fixture();
+        WipMaterialReturnResult restocked = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "RET-R-" + suffix, "1", true));
+        WipMaterialReturnResult scrapped = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "RET-S-" + suffix, "1", false));
+        OutputReportRequest reportRequest = goodTwoUnitRequest(fixture, "ORW-CLOSE-GOOD-" + suffix);
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(), reportRequest,
+                fixture.finishedBinId(), REPORT_DATE);
+
+        ProductionCompletionResult result = completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), new ProductionCompletionRequest("CLOSE-RET-" + suffix));
+
+        assertEquals(2, result.returnCount());
+        assertEquals(new BigDecimal("8.00"), result.sourceMaterialCost());
+        assertEquals(new BigDecimal("4.00"), result.productionMaterialCost());
+        assertEquals(new BigDecimal("4.00"), result.returnMaterialCost());
+        assertEquals(BigDecimal.ZERO.setScale(2), result.residualMaterialCost());
+        assertEquals(new BigDecimal("64.00"), result.goodOutputCost());
+        assertEquals(BigDecimal.ZERO.setScale(2), result.finalWorkInProgressCost());
+        assertEquals(1, restocked.inventoryDisposition().sequence());
+        assertEquals(2, scrapped.inventoryDisposition().sequence());
+    }
+
+    /** Exact close and return retries are stable; new return identities and changed close-key reuse are rejected. */
+    @Test
+    @Order(1)
+    void completionRetriesAreStableAndRejectNewReturnsAfterClose() {
+        Fixture fixture = fixture();
+        WipMaterialReturnRequest returnRequest = materialReturnRequest(fixture,
+                "RET-RETRY-" + suffix, "1", true);
+        WipMaterialReturnResult returnResult = materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                returnRequest);
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(),
+                goodTwoUnitRequest(fixture, "ORW-CLOSE-RETRY-REPORT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+        ProductionCompletionRequest closeRequest = new ProductionCompletionRequest("CLOSE-RETRY-" + suffix);
+        ProductionCompletionResult result = completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), closeRequest);
+        Snapshot committed = snapshot(fixture);
+        long auditsAfterClose = count("SELECT COUNT(*) FROM organization_audit");
+
+        assertEquals(result, completionWorkflow.completeWorkOrder(secondAdmin, ENTITY_ID,
+                fixture.workOrder().id(), closeRequest));
+        assertEquals(returnResult, materialReturnWorkflow.returnWipMaterial(secondAdmin, ENTITY_ID, returnRequest));
+        assertThrows(IllegalArgumentException.class, () -> outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), goodTwoUnitRequest(fixture, "ORW-CLOSE-LATE-OUTPUT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE));
+        assertThrows(IllegalStateException.class, () -> materialReturnWorkflow.returnWipMaterial(ADMIN, ENTITY_ID,
+                materialReturnRequest(fixture, "RET-LATE-" + suffix, "1", true)));
+        assertThrows(IllegalStateException.class, () -> production.reverseConfirmation(ADMIN, ENTITY_ID,
+                fixture.costs().getFirst().confirmationId(), "REV-C-" + suffix, "Work order is completed"));
+        assertEquals(committed, snapshot(fixture));
+        assertEquals(auditsAfterClose, count("SELECT COUNT(*) FROM organization_audit"));
+
+        Fixture differentWorkOrder = fixture();
+        assertThrows(IllegalArgumentException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                differentWorkOrder.workOrder().id(), closeRequest));
+        assertEquals(0, count("SELECT COUNT(*) FROM workflow_production_completion "
+                + "WHERE entity_id = ? AND work_order_id = ?", ENTITY_ID, differentWorkOrder.workOrder().id()));
+    }
+
+    /** No-output and unrouted work orders remain in progress and create no close evidence. */
+    @Test
+    @Order(1)
+    void completionRejectsMissingOutputAndUnroutedWorkOrdersWithoutEffects() {
+        Fixture routed = fixture();
+        Snapshot beforeRoutedClose = snapshot(routed);
+        Actor viewer = new Actor("viewer-close-" + suffix, Actor.Role.VIEWER);
+        assertThrows(SecurityException.class, () -> completionWorkflow.completeWorkOrder(viewer, ENTITY_ID,
+                routed.workOrder().id(), new ProductionCompletionRequest("CLOSE-VW-" + suffix)));
+        assertEquals(beforeRoutedClose, snapshot(routed));
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                routed.workOrder().id(), new ProductionCompletionRequest("CLOSE-NO-" + suffix)));
+        assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                routed.workOrder().id()).state());
+        assertEquals(beforeRoutedClose, snapshot(routed));
+
+        Fixture unrouted = fixtureWithoutRouting();
+        Snapshot beforeUnroutedClose = snapshot(unrouted);
+        assertTrue(unrouted.workOrder().operations().isEmpty());
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                unrouted.workOrder().id(), new ProductionCompletionRequest("CLOSE-NR-" + suffix)));
+        assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                unrouted.workOrder().id()).state());
+        assertEquals(beforeUnroutedClose, snapshot(unrouted));
+    }
+
+    /** Zero-cost operation confirmations still require a real report; reversed confirmations remain unconfirmed. */
+    @Test
+    @Order(1)
+    void zeroMinuteAndUnconfirmedOrdersRequireActualOutputBeforeClose() {
+        Fixture zeroMinute = fixture("4", "4", "2.00", "48.0000", "25.0000", "0");
+        assertTrue(zeroMinute.costs().stream().allMatch(cost -> cost.amount().signum() == 0));
+        Snapshot beforeNoOutput = snapshot(zeroMinute);
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                zeroMinute.workOrder().id(), new ProductionCompletionRequest("CLOSE-ZM-" + suffix)));
+        assertEquals(beforeNoOutput, snapshot(zeroMinute));
+
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, zeroMinute.workOrder().id(),
+                goodTwoUnitRequest(zeroMinute, "ORW-ZERO-MINUTE-REPORT-" + suffix),
+                zeroMinute.finishedBinId(), REPORT_DATE);
+        ProductionCompletionResult zeroMinuteResult = completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                zeroMinute.workOrder().id(), new ProductionCompletionRequest("CLOSE-ZM-" + suffix));
+        assertEquals(new BigDecimal("4.00"), zeroMinuteResult.goodOutputCost());
+        assertEquals(new BigDecimal("4.00"), zeroMinuteResult.finalWorkInProgressCost());
+
+        Fixture unconfirmed = fixture();
+        production.reverseConfirmation(ADMIN, ENTITY_ID, unconfirmed.costs().getFirst().confirmationId(),
+                "REV-U-" + suffix, "Confirmations reversed before output");
+        Snapshot beforeUnconfirmedClose = snapshot(unconfirmed);
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                unconfirmed.workOrder().id(), new ProductionCompletionRequest("CLOSE-UC-" + suffix)));
+        assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                unconfirmed.workOrder().id()).state());
+        assertEquals(beforeUnconfirmedClose, snapshot(unconfirmed));
+    }
+
+    /** A valid report cannot hide an unconfirmed frozen routing operation or leave partial close effects. */
+    @Test
+    @Order(1)
+    void unconfirmedRoutedOperationRejectsCloseAfterARealOutputReport() {
+        Fixture fixture = fixtureWithUnconfirmedOperation();
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(),
+                goodTwoUnitRequest(fixture, "ORW-UNCONFIRMED-REPORT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+        Snapshot before = snapshot(fixture);
+
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), new ProductionCompletionRequest("CLOSE-UNC-" + suffix)));
+
+        assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id()).state());
+        assertEquals(before, snapshot(fixture));
+    }
+
+    /** A mismatched durable report link fails before completion, accounting or audit writes. */
+    @Test
+    @Order(1)
+    void conflictingReportLinkEvidenceRejectsCloseWithoutEffects() {
+        Fixture fixture = fixture();
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(),
+                goodTwoUnitRequest(fixture, "ORW-CONFLICT-REPORT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+        jdbc.update("UPDATE workflow_output_report_link SET report_request_fingerprint = ? "
+                        + "WHERE entity_id = ? AND work_order_id = ?", "0".repeat(64), ENTITY_ID,
+                fixture.workOrder().id());
+        Snapshot before = snapshot(fixture);
+
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), new ProductionCompletionRequest("CLOSE-CONFLICT-" + suffix)));
+
+        assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id()).state());
+        assertEquals(before, snapshot(fixture));
+    }
+
+    /** A failure after the Workflow close audit rolls back the Manufacturing state and persisted result together. */
+    @Test
+    @Order(1)
+    void completionAuditFailureRollsBackStateAndAllowsExactRetry() {
+        Fixture fixture = fixture();
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(),
+                goodTwoUnitRequest(fixture, "ORW-CLOSE-ROLLBACK-REPORT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+        Snapshot before = snapshot(fixture);
+        ProductionCompletionRequest request = new ProductionCompletionRequest("CLOSE-RB-" + suffix);
+
+        ProductionRunTestApplication.failAfterAudit("Workflow completed production work order");
+        assertThrows(IllegalStateException.class, () -> completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request));
+        ProductionRunTestApplication.clearFault();
+
+        assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id()).state());
+        assertEquals(before, snapshot(fixture));
+        ProductionCompletionResult retry = completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request);
+        assertEquals(WorkOrderState.COMPLETED, retry.completedWorkOrder().state());
+    }
+
+    /** Entity locking serializes both orders: a committed report precedes close, or an early close is rejected. */
+    @Test
+    @Order(1)
+    void outputAndCompletionCommandsSerializeInBothOrders() throws Exception {
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        try {
+            Fixture outputFirst = fixture();
+            OutputReportRequest firstReport = goodTwoUnitRequest(outputFirst, "ORW-RACE-OUT-FIRST-" + suffix);
+            ProductionCompletionRequest firstClose = new ProductionCompletionRequest("CLOSE-O1-" + suffix);
+            AtomicReference<Future<ProductionCompletionResult>> closeAfterOutput = new AtomicReference<>();
+            new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                lockEntityForTest();
+                CountDownLatch closeStarted = new CountDownLatch(1);
+                closeAfterOutput.set(executor.submit(() -> {
+                    closeStarted.countDown();
+                    return completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                            outputFirst.workOrder().id(), firstClose);
+                }));
+                await(closeStarted);
+                outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, outputFirst.workOrder().id(), firstReport,
+                        outputFirst.finishedBinId(), REPORT_DATE);
+            });
+            ProductionCompletionResult outputFirstResult = closeAfterOutput.get().get(10, TimeUnit.SECONDS);
+            assertEquals(WorkOrderState.COMPLETED, outputFirstResult.completedWorkOrder().state());
+
+            Fixture closeAttemptFirst = fixture();
+            OutputReportRequest lateReport = goodTwoUnitRequest(closeAttemptFirst,
+                    "ORW-RACE-CLOSE-OUT-SECOND-" + suffix);
+            ProductionCompletionRequest earlyClose = new ProductionCompletionRequest("CLOSE-C0-" + suffix);
+            AtomicReference<Future<WorkflowOutputReportResult>> outputAfterCloseAttempt = new AtomicReference<>();
+            CountDownLatch outputStarted = new CountDownLatch(1);
+            assertThrows(IllegalStateException.class, () -> new TransactionTemplate(transactionManager)
+                    .execute(status -> {
+                        lockEntityForTest();
+                        outputAfterCloseAttempt.set(executor.submit(() -> {
+                            outputStarted.countDown();
+                            return outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID,
+                                    closeAttemptFirst.workOrder().id(), lateReport,
+                                    closeAttemptFirst.finishedBinId(), REPORT_DATE);
+                        }));
+                        await(outputStarted);
+                        return completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                                closeAttemptFirst.workOrder().id(), earlyClose);
+                    }));
+            assertNotNull(outputAfterCloseAttempt.get().get(10, TimeUnit.SECONDS));
+            assertEquals(WorkOrderState.IN_PROGRESS, workOrders.workOrder(ADMIN, ENTITY_ID,
+                    closeAttemptFirst.workOrder().id()).state());
+            assertEquals(WorkOrderState.COMPLETED, completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                    closeAttemptFirst.workOrder().id(), earlyClose).completedWorkOrder().state());
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    /** A fresh application context reloads the immutable close result from the file-backed H2 database. */
+    @Test
+    @Order(2)
+    @DirtiesContext(methodMode = DirtiesContext.MethodMode.AFTER_METHOD)
+    void completionResultSurvivesApplicationAndDatabaseRestart() {
+        Fixture fixture = fixture();
+        outputWorkflow.recordOutputReport(ADMIN, ENTITY_ID, fixture.workOrder().id(),
+                goodTwoUnitRequest(fixture, "ORW-CLOSE-RESTART-REPORT-" + suffix),
+                fixture.finishedBinId(), REPORT_DATE);
+        ProductionCompletionRequest request = new ProductionCompletionRequest("CLOSE-DB-" + suffix);
+        ProductionCompletionResult original = completionWorkflow.completeWorkOrder(ADMIN, ENTITY_ID,
+                fixture.workOrder().id(), request);
+        long workOrderId = fixture.workOrder().id();
+        String databaseUrl = "jdbc:h2:file:" + temporaryDirectory.resolve("output-report-workflow").toAbsolutePath()
+                + ";LOCK_TIMEOUT=10000";
+        applicationContext.getBean(HikariDataSource.class).close();
+
+        try (ConfigurableApplicationContext restarted = new SpringApplicationBuilder(ProductionRunTestApplication.class)
+                .web(WebApplicationType.NONE)
+                .properties("spring.datasource.url=" + databaseUrl, "spring.datasource.username=sa",
+                        "spring.datasource.password=", "spring.flyway.locations=" + MIGRATIONS,
+                        "spring.flyway.out-of-order=true", "spring.flyway.validate-on-migrate=true",
+                        "spring.aop.proxy-target-class=false")
+                .run()) {
+            ProductionCompletionWorkflowService restartedCompletion =
+                    restarted.getBean(ProductionCompletionWorkflowService.class);
+            ProductionCompletionResult replay = restartedCompletion.completeWorkOrder(ADMIN, ENTITY_ID,
+                    workOrderId, request);
+            assertEquals(original, replay);
+            assertEquals(WorkOrderState.COMPLETED,
+                    restarted.getBean(WorkOrderService.class).workOrder(ADMIN, ENTITY_ID, workOrderId).state());
+        }
+    }
+
+    private Fixture fixtureWithoutRouting() {
+        long finishedSkuId = product("FG");
+        long componentSkuId = product("COMP");
+        int number = ++documentNumber;
+        bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest("ORW-NOROUTE-BOM-" + suffix + "-" + number,
+                finishedSkuId, "A", REQUIRED_ON, null,
+                List.of(new BomComponent(1, componentSkuId, "EA", BigDecimal.ONE, BigDecimal.ZERO))));
+        WorkOrder draft = workOrders.createDraft(ADMIN, ENTITY_ID, new WorkOrderDraftRequest(
+                "ORW-NOROUTE-ORDER-" + suffix + "-" + number, "ORW-NOROUTE-WO-" + suffix + "-" + number,
+                finishedSkuId, BigDecimal.ONE, REQUIRED_ON));
+        WorkOrder released = production.release(ADMIN, ENTITY_ID, draft.id(), "Ready for unrouted close test");
+        long sourceBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId, "ORW-NOROUTE-SRC-" + suffix + "-" + number,
+                "Unrouted WIP source " + number);
+        long finishedBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId,
+                "ORW-NOROUTE-FG-" + suffix + "-" + number, "Unrouted finished bin " + number);
+        receive(sourceBinId, componentSkuId, "1", "2.00");
+        ProductionRun run = productionWorkflow.issueComponents(ADMIN, ENTITY_ID, released.id(),
+                new ProductionIssueCommand("ORWNR" + suffix + number, ISSUE_DATE,
+                        List.of(new ProductionIssueLine(1, sourceBinId, BigDecimal.ONE))));
+        WorkOrder inProgress = workOrders.workOrder(ADMIN, ENTITY_ID, released.id());
+        return new Fixture(inProgress, finishedSkuId, componentSkuId, sourceBinId, finishedBinId, run, null,
+                List.of());
+    }
+
+    private Fixture fixtureWithUnconfirmedOperation() {
+        long finishedSkuId = product("FG");
+        long componentSkuId = product("COMP");
+        int number = ++documentNumber;
+        bomRevisions.createRevision(ADMIN, ENTITY_ID, new BomRevisionRequest("ORW-UNC-BOM-" + suffix + "-" + number,
+                finishedSkuId, "A", REQUIRED_ON, null,
+                List.of(new BomComponent(1, componentSkuId, "EA", BigDecimal.ONE, BigDecimal.ZERO))));
+        WorkOrder draft = workOrders.createDraft(ADMIN, ENTITY_ID, new WorkOrderDraftRequest(
+                "ORW-UNC-ORDER-" + suffix + "-" + number, "ORW-UNC-WO-" + suffix + "-" + number,
+                finishedSkuId, new BigDecimal("4"), REQUIRED_ON));
+        WorkCenter center = routings.createWorkCenter(ADMIN, ENTITY_ID,
+                new WorkCenterRequest("ORW-UNC-CENTER-" + suffix + "-" + number, "Unconfirmed operation center"));
+        rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("ORW-UNC-RATE-" + suffix + "-" + number,
+                center.id(), RELEASE_DATE, new BigDecimal("48.0000"), new BigDecimal("25.0000")));
+        routings.createRoutingRevision(ADMIN, ENTITY_ID, new RoutingRevisionRequest(
+                "ORW-UNC-ROUTE-" + suffix + "-" + number, finishedSkuId, "A", RELEASE_DATE, null,
+                List.of(new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE),
+                        new RoutingOperation(20, center.id(), BigDecimal.ZERO, BigDecimal.ONE))));
+        WorkOrder released = production.release(ADMIN, ENTITY_ID, draft.id(), "Ready for unconfirmed close test");
+        long sourceBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId, "ORW-UNC-SRC-" + suffix + "-" + number,
+                "Unconfirmed WIP source " + number);
+        long finishedBinId = inventory.createBin(ADMIN, ENTITY_ID, warehouseId,
+                "ORW-UNC-FG-" + suffix + "-" + number, "Unconfirmed finished bin " + number);
+        receive(sourceBinId, componentSkuId, "4", "2.00");
+        ProductionRun run = productionWorkflow.issueComponents(ADMIN, ENTITY_ID, released.id(),
+                new ProductionIssueCommand("ORWUNC" + suffix + number, ISSUE_DATE,
+                        List.of(new ProductionIssueLine(1, sourceBinId, new BigDecimal("4")))));
+        production.confirmOperation(ADMIN, ENTITY_ID, released.id(), new OperationConfirmationRequest(
+                "ORW-UNC-CONF-" + suffix + "-" + number, 10, new BigDecimal("60"), RELEASE_DATE));
+        WorkOrder inProgress = workOrders.workOrder(ADMIN, ENTITY_ID, released.id());
+        List<ProductionCostAllocation> costs = production.costAllocations(ADMIN, ENTITY_ID, released.id());
+        postRecognizedOperationCosts(costs, number);
+        return new Fixture(inProgress, finishedSkuId, componentSkuId, sourceBinId, finishedBinId, run, null, costs);
+    }
+
     private Fixture fixture() {
         return fixture("4", "4", "2.00", "48.0000", "25.0000", "60");
     }
@@ -1207,9 +1578,15 @@ class OutputReportWorkflowServiceTest {
                 count("SELECT COUNT(*) FROM workflow_output_report_link WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM workflow_finished_output_posting WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM workflow_finished_output_posting_line WHERE entity_id = ?", ENTITY_ID),
+                count("SELECT COUNT(*) FROM workflow_production_completion WHERE entity_id = ? AND work_order_id = ?",
+                        ENTITY_ID, fixture.workOrder().id()),
                 count("SELECT COUNT(*) FROM workflow_wip_accounting_posting WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM accounting_journal WHERE entity_id = ?", ENTITY_ID),
                 count("SELECT COUNT(*) FROM organization_audit"),
+                decimal("SELECT COALESCE(SUM(CASE WHEN source_type = ? THEN -amount ELSE amount END), 0) "
+                        + "FROM workflow_wip_accounting_posting WHERE entity_id = ?", "MFG-WIP-OUTPUT", ENTITY_ID),
+                decimal("SELECT COALESCE(SUM(amount), 0) FROM workflow_wip_material_return_posting "
+                        + "WHERE entity_id = ?", ENTITY_ID),
                 decimal("SELECT COALESCE(SUM(cumulative_quantity), 0) FROM inventory_wip_disposition_state "
                         + "WHERE entity_id = ? AND issue_movement_id = ? AND issue_line_number = ?",
                         ENTITY_ID, source.movementId(), source.movementLineNumber()),
@@ -1220,6 +1597,21 @@ class OutputReportWorkflowServiceTest {
 
     private long count(String sql, Object... args) {
         return jdbc.queryForObject(sql, Long.class, args);
+    }
+
+    private void lockEntityForTest() {
+        jdbc.queryForObject("SELECT id FROM legal_entity WHERE id = ? FOR UPDATE", Long.class, ENTITY_ID);
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            if (!latch.await(10, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Concurrent Workflow test did not reach its synchronization point.");
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("Concurrent Workflow test was interrupted.", exception);
+        }
     }
 
     private BigDecimal onHand(long binId, long skuId) {
@@ -1249,6 +1641,7 @@ class OutputReportWorkflowServiceTest {
                             long workflowAllocations, long materialReturns, long materialReturnPostings,
                             long reports, long materialEvidence, long markedCosts,
                             long outputLinks, long finishedOutputPostings, long finishedOutputLines,
-                            long wipAccountingPostings, long accountingJournals, long audits,
+                            long productionCompletions, long wipAccountingPostings, long accountingJournals, long audits,
+                            BigDecimal postedWipBalance, BigDecimal returnedWipValue,
                             BigDecimal cumulativeWipQuantity, BigDecimal cumulativeWipSourceCost) {}
 }

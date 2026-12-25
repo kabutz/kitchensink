@@ -209,6 +209,65 @@ public final class JdbcInventoryWipSourceVerifier implements InventoryWipSourceV
                 entityId, issueMovementId, issueLineNumber).stream().findFirst().orElse(null);
     }
 
+    /** Resolves the Manufacturing owner for one exact source line before a new return is authorized. */
+    long sourceWorkOrderId(long entityId, long issueMovementId, int issueLineNumber) {
+        SourceEvent source = sourceEvent(entityId, issueMovementId, issueLineNumber);
+        if (source == null) {
+            throw new IllegalArgumentException("Inventory issue line is not linked to Workflow WIP provenance.");
+        }
+        return source.workOrderId();
+    }
+
+    /** Reads this work order's own persisted WIP source links in Inventory lock order. */
+    List<WipSourceEvent> sourceEvents(long entityId, long workOrderId) {
+        return jdbc.query("SELECT id, issue_movement_id, issue_line_number, production_run_id, material_line_number "
+                        + "FROM workflow_wip_source_event WHERE entity_id = ? AND work_order_id = ? "
+                        + "ORDER BY issue_movement_id, issue_line_number",
+                (rs, row) -> new WipSourceEvent(rs.getLong("id"), entityId, workOrderId,
+                        rs.getLong("production_run_id"), rs.getInt("material_line_number"),
+                        rs.getLong("issue_movement_id"), rs.getInt("issue_line_number")), entityId, workOrderId);
+    }
+
+    /** Reads all Workflow output allocations whose immutable source belongs to this work order. */
+    List<WipOutputAllocationEvent> outputAllocationEvents(long entityId, long workOrderId) {
+        return jdbc.query("SELECT a.id, a.source_workflow_event_id, a.report_request_key, "
+                        + "a.report_request_fingerprint, a.output_line_number, a.disposition, a.production_run_id, "
+                        + "a.production_run_line_number, a.issue_movement_id, a.issue_line_number, "
+                        + "a.base_quantity, a.request_hash, a.created_by, a.created_at "
+                        + "FROM workflow_wip_output_allocation_event a JOIN workflow_wip_source_event s "
+                        + "ON s.entity_id = a.entity_id AND s.id = a.source_workflow_event_id "
+                        + "WHERE a.entity_id = ? AND s.work_order_id = ? "
+                        + "ORDER BY a.issue_movement_id, a.issue_line_number, a.id",
+                (rs, row) -> new WipOutputAllocationEvent(entityId, rs.getLong("id"),
+                        rs.getLong("source_workflow_event_id"), rs.getString("report_request_key"),
+                        rs.getString("report_request_fingerprint"), rs.getInt("output_line_number"),
+                        OutputDisposition.valueOf(rs.getString("disposition")), rs.getLong("production_run_id"),
+                        rs.getInt("production_run_line_number"), rs.getLong("issue_movement_id"),
+                        rs.getInt("issue_line_number"), rs.getBigDecimal("base_quantity"),
+                        rs.getString("request_hash"), rs.getString("created_by"),
+                        rs.getTimestamp("created_at").toInstant()), entityId, workOrderId);
+    }
+
+    /** Reads canonical return authorizations whose immutable source belongs to this work order. */
+    List<WipMaterialReturnEvent> wipMaterialReturnEvents(long entityId, long workOrderId) {
+        String sql = "SELECT e.entity_id, e.id, e.event_kind, e.source_workflow_event_id, s.work_order_id, "
+                + "s.production_run_id, s.material_line_number, e.return_reference, e.issue_movement_id, "
+                + "e.issue_line_number, e.base_quantity, e.destination_bin_id, e.return_date, e.restockable, "
+                + "e.reason, e.request_hash, e.created_by, e.created_at "
+                + "FROM workflow_wip_material_return_event e JOIN workflow_wip_source_event s "
+                + "ON s.entity_id = e.entity_id AND s.id = e.source_workflow_event_id "
+                + "WHERE e.entity_id = ? AND s.work_order_id = ? "
+                + "ORDER BY e.issue_movement_id, e.issue_line_number, e.id";
+        return jdbc.query(sql, (rs, row) -> new WipMaterialReturnEvent(rs.getLong("entity_id"),
+                rs.getLong("id"), rs.getString("event_kind"), rs.getLong("source_workflow_event_id"),
+                rs.getLong("work_order_id"), rs.getLong("production_run_id"), rs.getInt("material_line_number"),
+                new WipMaterialReturnRequest(rs.getString("return_reference"), rs.getLong("issue_movement_id"),
+                        rs.getInt("issue_line_number"), rs.getBigDecimal("base_quantity"),
+                        rs.getLong("destination_bin_id"), rs.getDate("return_date").toLocalDate(),
+                        rs.getBoolean("restockable"), rs.getString("reason")), rs.getString("request_hash"),
+                rs.getString("created_by"), rs.getTimestamp("created_at").toInstant()), entityId, workOrderId);
+    }
+
     /** Resolves report allocations to their immutable source events and computes canonical hashes. */
     private List<WipOutputAllocationPayload> allocationPayloads(long entityId, OutputReportRequest request,
                                                                   String reportRequestFingerprint) {
@@ -460,6 +519,9 @@ public final class JdbcInventoryWipSourceVerifier implements InventoryWipSourceV
             throw new IllegalArgumentException(label + " identifier must be positive.");
         }
     }
+
+    record WipSourceEvent(long id, long entityId, long workOrderId, long productionRunId,
+                          int materialLineNumber, long issueMovementId, int issueLineNumber) {}
 
     private record SourceEvent(long id, long workOrderId, long productionRunId, int materialLineNumber) {
         boolean matches(long expectedWorkOrderId, long expectedProductionRunId, int expectedMaterialLineNumber) {

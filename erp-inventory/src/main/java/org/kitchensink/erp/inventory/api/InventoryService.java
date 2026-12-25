@@ -342,6 +342,21 @@ public interface InventoryService {
     InventoryWipDispositionEvent wipDispositionEvent(Actor actor, long entityId, long workflowEventId,
                                                       long issueMovementId, int issueLineNumber);
 
+    /** Locks one linked WIP issue line after the entity lock and returns its immutable disposition stream.
+     * The source-line lock is held through the caller's REQUIRED transaction so a Workflow terminal close can
+     * reconcile every production and return event before taking the Manufacturing work-order lock.
+     * @param actor persona with read access to the owning entity
+     * @param entityId owning legal entity
+     * @param issueMovementId posted Inventory issue movement
+     * @param issueLineNumber one-based source line within that movement
+     * @return all source-line disposition events in sequence order
+     * @throws IllegalArgumentException if the line is missing or is not a linked WIP source
+     * @throws SecurityException if the actor cannot read this entity
+     */
+    List<InventoryWipDispositionEvent> lockWipDispositionSourceLine(Actor actor, long entityId,
+                                                                      long issueMovementId,
+                                                                      int issueLineNumber);
+
     /**
      * Places a quality hold on unreserved, unheld stock of one bin/SKU/batch. {@code batchCode} is the
      * lot code (LOT), the serial (SERIAL, exactly one base unit) or {@code @BULK}. The hold lowers
