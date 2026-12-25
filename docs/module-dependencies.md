@@ -22,7 +22,7 @@ Its direct first-party JPMS edges are:
 | pricing | foundation, platform, crm, catalog |
 | projects | foundation, platform, crm, catalog, pricing |
 | accounting | foundation, platform |
-| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, receivables, fulfillment, procurement, payables, manufacturing, subscriptions, workflow |
+| reporting | foundation, platform, accounting, risk, projects, workforce, service, quotations, sales, receivables, fulfillment, procurement, payables, manufacturing, quality, subscriptions, workflow |
 | workforce | foundation, platform, accounting |
 | assets | foundation, platform, catalog, accounting |
 | inventory | foundation, platform, catalog |
@@ -91,8 +91,10 @@ executable payment batch, Treasury's statement matching, and Accounting's mapped
 balances; each module retains ownership of its records.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
-Fulfillment, Procurement, Payables, Manufacturing, Subscriptions and Workflow
-APIs. Its cash-conversion report reads Accounting's current mapped trial
+Fulfillment, Procurement, Payables, Manufacturing, Quality, Subscriptions and
+Workflow APIs. Its quality-defects report reads Quality's aggregate-only
+entity-authorized source snapshot and does not join source cases to inspection
+plans or read owner tables. Its cash-conversion report reads Accounting's current mapped trial
 balances and P&L, Receivables' dated gross credit-sales aggregate, and all
 bounded Payables gross invoice/credit groups in one read-only repeatable-read
 snapshot; it does not write owner records or query owner tables. Its

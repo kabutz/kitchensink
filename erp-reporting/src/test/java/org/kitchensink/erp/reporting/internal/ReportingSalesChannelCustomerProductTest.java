@@ -46,6 +46,7 @@ import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocument;
 import org.kitchensink.erp.receivables.api.ReceivableSalesDocumentLine;
@@ -144,6 +145,7 @@ class ReportingSalesChannelCustomerProductTest {
     private ReportingServiceImpl reporting(Clock clock) {
         return new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
+                mock(QualityService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), sales, receivables,
                 fulfillment, mock(ProcurementService.class), mock(PayablesService.class),
                 mock(SubscriptionService.class), mock(SubscriptionBillingWorkflowService.class), clock);

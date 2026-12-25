@@ -30,6 +30,7 @@ import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.reporting.api.ManufacturingYieldReportRow;
@@ -62,6 +63,7 @@ class ReportingManufacturingYieldTest {
         when(platform.entityTimeZone(ADMIN, ENTITY_ID)).thenReturn(ENTITY_ZONE.getId());
         reporting = new ReportingServiceImpl(platform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), manufacturing,
+                mock(QualityService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class),
                 mock(ReceivablesService.class), mock(FulfillmentService.class), mock(ProcurementService.class),
                 mock(PayablesService.class), mock(SubscriptionService.class),

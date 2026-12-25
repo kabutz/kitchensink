@@ -15,6 +15,7 @@ import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.payables.api.PayablesService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
@@ -61,6 +62,11 @@ class ReportingTestSupportConfiguration {
     @Bean
     WorkOrderProductionService reportingTestWorkOrderProductionService() {
         return mock(WorkOrderProductionService.class);
+    }
+
+    @Bean
+    QualityService reportingTestQualityService() {
+        return mock(QualityService.class);
     }
 
     @Bean

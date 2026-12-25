@@ -102,6 +102,22 @@ public interface ReportingService {
                                                       LocalDate startsOn, LocalDate endsOn);
 
     /**
+     * Builds an administrator-only summary of nonconformance cases and sampled receipt inspection evidence.
+     * Dates are inclusive in the selected entity's current time zone; case statuses are current at the Quality
+     * source snapshot, not historical at the selected period end.
+     *
+     * @param actor administrator requesting the report
+     * @param entityId accessible legal entity
+     * @param startsOn inclusive first local date
+     * @param endsOn inclusive final local date, not after the entity-local report date
+     * @return aggregate counts, independently available sample rates, and source snapshot evidence
+     * @throws IllegalArgumentException if the entity or date range is invalid
+     * @throws SecurityException if the actor is not an administrator or cannot access the entity
+     * @throws IllegalStateException if Platform or Quality returns missing or out-of-scope source data
+     */
+    QualityDefectReport qualityDefects(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn);
+
+    /**
      * Builds a bounded administrator-only detail page independently of the full-period summary.
      *
      * @param actor administrator requesting employee details

@@ -44,6 +44,7 @@ import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.procurement.api.PurchaseOrderLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptLineRequest;
 import org.kitchensink.erp.procurement.api.PurchaseReceiptValuationStatus;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.reporting.api.ReportingService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.quotations.api.QuotationService;
@@ -436,6 +437,7 @@ class ReportingProcurementSpendTest {
         when(testPayables.searchPostedPurchaseOrderSpend(ADMIN, 1, fromDate, fromDate, 0, 100)).thenReturn(page);
         return new ReportingServiceImpl(testPlatform, mock(AccountingService.class), mock(RiskService.class),
                 mock(ProjectsService.class), mock(WorkforceService.class), mock(WorkOrderProductionService.class),
+                mock(QualityService.class),
                 mock(ServiceTicketService.class),
                 mock(QuotationService.class), mock(SalesService.class), mock(ReceivablesService.class),
                 mock(FulfillmentService.class), testProcurement,

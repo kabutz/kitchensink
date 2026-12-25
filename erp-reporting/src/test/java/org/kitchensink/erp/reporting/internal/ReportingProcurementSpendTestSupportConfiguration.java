@@ -8,6 +8,7 @@ import java.time.ZoneOffset;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
 import org.kitchensink.erp.risk.api.RiskService;
@@ -75,6 +76,11 @@ class ReportingProcurementSpendTestSupportConfiguration {
     @Bean
     WorkOrderProductionService procurementSpendTestWorkOrderProductionService() {
         return Mockito.mock(WorkOrderProductionService.class);
+    }
+
+    @Bean
+    QualityService procurementSpendTestQualityService() {
+        return Mockito.mock(QualityService.class);
     }
 
     @Bean
