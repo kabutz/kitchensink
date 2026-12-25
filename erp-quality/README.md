@@ -3,7 +3,7 @@
 
 AI-generated educational example. Not production software.
 
-This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, entity-scoped persisted nonconformance/CAPA/supplier complaint history, and persisted finding-only plans/results for actual posted receipt lines (`V15003`). Quality remains outside the root reactor and canonical application; the history/inspection services have no module-owned screen or integrated HTTP route. Explicit quarantine/release decisions that drive Inventory-owned holds are persisted under `V15005`; required-receipt gating, scrap/override, authoritative lot genealogy and recalls remain unimplemented; an acceptable finding does not release stock and a rejected finding does not hold it.
+This module implements deterministic sample-evaluation and caller-snapshot recall-impact trace rules, entity-scoped persisted nonconformance/CAPA/supplier complaint history, and persisted finding-only plans/results for actual posted receipt lines (`V15003`). Explicit quarantine/release decisions that drive Inventory-owned holds are persisted under `V15005`; `V15006` adds the persisted core for immutable recall evidence reports. Quality has no module-owned screen or integrated HTTP route, and no production implementation of the recall evidence provider is wired yet. Required-receipt gating and scrap/override remain unimplemented; an acceptable finding does not release stock and a rejected finding does not hold it.
 
 ## Inspection sample rule (`QLT-SAMPLE-01`–`QLT-SAMPLE-03`)
 
@@ -135,9 +135,54 @@ explicit Flyway location.
 | QLT-TRACE-03 disconnected-cycle isolation and target shipment | `ignoresDisconnectedCyclesAndIncludesTargetLotShipments` |
 | QLT-TRACE-CONTRACT-01–02 entity/value validation and immutable consistent results | `rejectsInvalidTraceRequestsAndValues`, `defensivelyCopiesSnapshotsAndRejectsInconsistentResults` |
 
+## Persisted recall evidence report core (`QLT-RECALL-CORE-01`–`QLT-RECALL-CORE-08`)
+
+`QualityRecallReportService` persists a source identity and factual reason with
+independent production-genealogy, exact-identity Inventory, and delivered-proof
+snapshots. The request does not accept caller-supplied evidence. Quality exposes
+`QualityRecallEvidenceProvider` as its owner-neutral port; until Workflow supplies
+a production provider, report creation fails closed. The test provider verifies
+the core without introducing a competing source implementation.
+
+- Each source retains its own opaque token, inclusive cutoff, capture time,
+  optional native high-water mark, evidence total, and completeness. Combining
+  these snapshots does not claim one globally consistent database cut.
+- A report is `COMPLETE` only when all three required sources are complete. An
+  incomplete, unavailable, or untraceable source remains `INCOMPLETE`; absence
+  of evidence is not a verified no-impact conclusion. Workflow owns genealogy
+  traversal and must reject reachable cycles before returning a complete trace.
+- `V15006` stores report headers, per-source metadata, genealogy movement links,
+  exact physical Inventory movement lines, and delivered shipment/customer/proof
+  snapshots as append-only entity-scoped history. Exact request-key retries
+  return the original report; changed payload reuse fails. Report rows and the
+  Platform audit event share one transaction.
+- Report creation is administrator-only; detail and literal search reads use
+  Platform entity authorization. Creation and reads do not change stock,
+  quarantine, fulfillment, customer notifications, or recall status. No UI or
+  HTTP route is part of this slice.
+- Source evidence is bounded at 10,000 genealogy links, 100,000 Inventory lines,
+  and 50,000 delivered shipment lines. The Workflow provider must scope evidence
+  to the requested trace, deduplicate converging paths, and reject reachable
+  genealogy cycles before returning a complete source snapshot.
+
+| Rule | Test evidence |
+| --- | --- |
+| QLT-RECALL-CORE-01 immutable evidence and exact retry | `persistsEvidenceAndReturnsTheOriginalReportOnExactRetry` |
+| QLT-RECALL-CORE-02 incomplete/unavailable/untraceable evidence status | `persistsIncompleteEvidenceWithoutClaimingCompleteness`, `persistsUnavailableSourceAsIncompleteEvidence`, `retainsPartialRowsFromUntraceableSource` |
+| QLT-RECALL-CORE-04 changed key reuse | `rejectsChangedRequestKeyReuseWithoutPartialRowsOrAudit` |
+| QLT-RECALL-CORE-05 audit rollback | `auditFailureRollsBackReportAndEvidence` |
+| QLT-RECALL-CORE-06 entity/role access | `enforcesWriteRoleAndEntityBoundReads`, `rejectsEvidenceFromAnotherEntity` |
+| QLT-RECALL-CORE-07 literal, filtered paging | `searchesWithLiteralTextAndStatusFilters` |
+| QLT-RECALL-CORE-08 file-backed persistence | `reloadsPersistedReportFromFileDatabase` |
+
+`QualityFlywayRegistrationTest.freshAndLicensedUpgradeApplyEquivalentQualitySchema`
+verifies `V15006` on fresh and licensed-baseline upgrade databases. The service
+remains an evidence-report core only; Workflow source acquisition and a live
+recall process are separate follow-up work.
+
 ## Blocked integrations
 
-Inventory currently reports available stock as on-hand less active reservations and exposes no quality quarantine gate. Manufacturing persists draft work-order BOM lineage but has no released production-batch genealogy; Fulfillment shipment/serial lineage has not been wired to Quality. The trace preview therefore cannot prove an actual customer impact, quarantine, release or recall; those workflows remain blocked until owner contracts and atomic availability enforcement are accepted.
+Inventory currently reports available stock as on-hand less active reservations and exposes no quality quarantine gate. The recall report core has no live provider; the caller-snapshot trace preview cannot prove actual customer impact, quarantine, release or recall. Those workflows remain blocked until source acquisition and atomic availability enforcement are implemented through their owning modules.
 
 The proposed Inventory-owned hold/release boundary is recorded in the
 [logistics contract handoff](../docs/agents/logistics/contracts.md#inventory-owned-quality-holdrelease-proposal-ks-rec-011).

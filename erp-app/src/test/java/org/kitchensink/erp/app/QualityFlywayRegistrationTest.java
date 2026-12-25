@@ -32,7 +32,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 /** Verifies Quality migrations on fresh and licensed-baseline file databases. */
 class QualityFlywayRegistrationTest {
     private static final String QUALITY_LOCATION = "classpath:META-INF/kitchensink/quality/db/migration";
-    private static final Set<String> QUALITY_VERSIONS = Set.of("15001", "15002", "15003", "15004", "15005");
+    private static final Set<String> QUALITY_VERSIONS = Set.of("15001", "15002", "15003", "15004", "15005", "15006");
 
     @TempDir
     Path temporary;
@@ -91,6 +91,8 @@ class QualityFlywayRegistrationTest {
                 .contains("QUALITY_RECORD")), "Quality-owned record DDL was not captured");
         assertTrue(freshSchema.stream().anyMatch(statement -> statement.toUpperCase(Locale.ROOT)
                 .contains("QUALITY_INSPECTION_PLAN")), "Quality-owned inspection DDL was not captured");
+        assertTrue(freshSchema.stream().anyMatch(statement -> statement.toUpperCase(Locale.ROOT)
+                .contains("QUALITY_RECALL_REPORT")), "Quality-owned recall report DDL was not captured");
     }
 
     private static FlywaySettings canonicalSettings() throws Exception {
