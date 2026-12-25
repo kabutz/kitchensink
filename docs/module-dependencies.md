@@ -38,7 +38,7 @@ Its direct first-party JPMS edges are:
 | payables | foundation, platform, crm, pricing, accounting, procurement |
 | treasury | foundation, platform, accounting, receivables, payables |
 | risk | foundation, platform, crm, accounting, inventory, procurement, sales, receivables, payables, treasury, pricing |
-| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets, subscriptions, service, quality |
+| demo-data | foundation, platform, accounting, crm, catalog, pricing, inventory, procurement, quotations, sales, fulfillment, receivables, payables, treasury, projects, workforce, storefront, risk, workflow, assets, subscriptions, service, quality, manufacturing |
 | app | foundation, platform, crm, catalog, manufacturing, quality, pricing, projects, accounting, reporting, workforce, assets, inventory, procurement, quotations, sales, fulfillment, workflow, service, subscriptions, storefront, receivables, payables, treasury, risk, demo-data |
 | acceptance-tests | app, accounting, assets, catalog, crm, foundation, fulfillment, inventory, payables, platform, pricing, procurement, projects, receivables, sales, storefront, subscriptions, treasury, workflow |
 
@@ -98,6 +98,10 @@ balances; each module retains ownership of its records.
 Demo Data consumes Quality's public receipt-inspection and nonconformance operations;
 Quality applies quarantine through Inventory's public hold contract, and Inventory
 retains ownership of stock quantities and FIFO value.
+The ordered Manufacturing recipe-supply part consumes Manufacturing's public BOM,
+routing, work-center and rate APIs. It purchases traceable component lots through
+Procurement and posts the receipt through Workflow; Inventory remains the stock
+owner, and supplier settlement matches the part's isolated PO reference.
 Reporting is registered as a read-only consumer of public Foundation, Platform,
 Accounting, Inventory, Risk, Projects, Workforce, Service, Quotations, Sales, Receivables,
 Fulfillment, Procurement, Payables, Manufacturing, Quality, Subscriptions and

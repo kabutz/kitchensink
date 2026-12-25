@@ -11,15 +11,17 @@ content comes from #831; receipt-matched supplier invoices and payments come fro
 
 ## Sizes and end date
 
-| Size | Loadable | Products | Customers | Suppliers | Employees | Fixed assets |
+| Size | Loadable | Core product target | Customers | Suppliers | Employees | Fixed assets |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Small (default) | yes | 1,200 | 800 | 60 | 30 | 50 |
 | Medium | yes | 4,000 | 2,500 | 200 | 100 | 250 |
 | Big | configured only | 12,000 | 8,000 | 600 | 300 | 1,000 |
 | Huge | configured only | 60,000 | 40,000 | 3,000 | 1,500 | 5,000 |
 
-`DemoProfile.targets()` holds all target counts of the REQ-0002 table (totals over the
-three companies; `DemoTargets.share` splits them). Standard and Large no longer exist.
+`DemoProfile.targets()` holds the core volume targets from the REQ-0002 table (totals
+over the three companies; `DemoTargets.share` splits them). The order-420 Manufacturing
+recipe-supply part adds three active SKUs to each load, so actual catalog totals are
+69 Tiny, 1,203 Small and 4,003 Medium. Standard and Large no longer exist.
 Loading stays an explicit action. Size and end date come from the page or from
 `--erp.demo.profile` and `--erp.demo.end-date`. The end date defaults to the clock's
 current day, may be any earlier day and never the future. History covers the 24 months
@@ -131,9 +133,21 @@ each cycle, and a final open backorder remains visible against reorder point 2.
 The three late receipts are included in the following PO-matched supplier-payables
 settlement and in the per-profile record counts.
 
+`ManufacturingRecipeSupplyPart` runs at order 420 after the order-410 Quality
+inspection example and before supplier settlement. It creates three active
+lot-tracked sink SKUs, a two-component BOM revision, two work centers with effective
+rates, and a two-operation routing. It purchases 30–32 basins and 15–16 bracket sets
+on one deterministic MFG purchase order, records the receipt on `endDate`, and posts
+both lots through Workflow to Inventory. The available stock supports 15–16 sink
+assemblies; this slice starts no production run and leaves the separate Quality
+inspection hold intact. The order-480 supplier-payables part includes the recipe PO
+in receipt matching and posts its invoice; payment continues to follow the existing
+oldest-half rule.
+
 `SupplierPayablesHistoryPart` runs at orders 480–482, after purchase-history
 receipts, fixed assets and Subscription billing. It invoices `DEMO-PO-HIST-*`
-receipts and the Retail `DEMO-PO-LATE-RTL-*` story receipts, using each
+receipts, the Retail `DEMO-PO-LATE-RTL-*` story receipts, and the MFG
+`DEMO-PO-REC-MFG-*` recipe receipt, using each
 Procurement matching snapshot's immutable receipt-line and base-quantity
 allocations through `PayablesService`. Matched invoices are approved and posted
 through Payables; the oldest half by invoice date is grouped into payment
@@ -141,8 +155,9 @@ proposals, executed through Workflow's Treasury-owned batch lifecycle, and
 matched to signed supplier-payment lines in one simulated bank statement per
 entity. The statement opening balance is the Cash ledger balance before the
 payments; its closing balance reconciles to the resulting Cash ledger, and AP
-aging reconciles to the mapped AP control account. TINY has one purchase
-receipt per entity and settles that one invoice; Small and Medium leave half
+aging reconciles to the mapped AP control account. TINY has one purchase-history
+receipt per entity and settles those invoices; Manufacturing contributes its
+separate recipe receipt to the MFG invoice pool. Small and Medium leave half
 their purchase invoices open. The part adds actual PO-invoice and payment counts
 to the manifest and progress summary.
 
@@ -261,7 +276,7 @@ and are included in totals.
 | Sales orders across all three entities | 55 | 1,516 | 7,525 |
 | Posted non-subscription customer invoices | 43 | 1,489 | 7,402 |
 | Allocated customer payments | 43 | date-dependent | date-dependent |
-| Posted PO-matched supplier invoices | 6 | 63 | 303 |
+| Posted PO-matched supplier invoices | 7 | 64 | 304 |
 | Executed supplier payments | 3 | 3 | 3 |
 | Service tickets (open / in progress / waiting / completed) | 4 | 100 | 400 |
 | Registered/capitalized fixed assets | 3 | 50 | 250 |
@@ -271,13 +286,14 @@ and are included in totals.
 | Posted Subscription invoices | date-dependent | date-dependent | date-dependent |
 | Allocated Subscription payments | 0 | date-dependent | date-dependent |
 | Simulated Treasury settlement accounts / statements | 3 / 5 | 3 / 5 | 3 / 5 |
-| Purchase orders (all statuses) | 18 | 309 | 1,509 |
-| Physical inventory movement rows | 118 | 1,617 | 7,770 |
+| Purchase orders (all statuses) | 20 | 311 | 1,511 |
+| Physical inventory movement rows | 119 | 1,618 | 7,771 |
+| Manufacturing recipe SKUs / work centers / BOMs / routing operations | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 |
 | Projects / tasks after seeding | 6 / 12 | 33 / 66 | 103 / 206 |
 | Approved time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
 | Accepted milestones / task links | 3 / 6 | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 | 1 |
-| Discoverable guided scenarios | 37 | 38 | 38 |
+| Discoverable guided scenarios | 38 | 38 | 38 |
 
 Project time/cost counts above use the profile regression end dates: Tiny
 2025-11-30 (24 intersecting months) and Small/Medium 2026-01-01 (25 months).
@@ -306,9 +322,14 @@ SKU and B2C price book.
 `loader-engine-v29` adds deterministic Service ticket histories for delivered serial
 assets in all three companies, with date-bounded lifecycle events and no stock or
 ledger side effects. Migrations `V25005`–`V25008` add fixed-asset, Subscription,
-return, and Service-ticket manifest counts;
-earlier recipe rows are not upgraded or reseeded in place. Use a fresh database
-for the current recipe.
+return, and Service-ticket manifest counts.
+`loader-engine-v30` adds order-410 Manufacturing receipt-inspection samples and a
+Quality nonconformance/Inventory hold on a separate component lot. The rejected
+sample remains open in `ACTION_REQUIRED`; no production run is created.
+`loader-engine-v31` adds the order-420 sink recipe, effective BOM/routing/rates,
+and a keyed Workflow-posted 15–16-assembly component receipt matched by supplier
+payables. Earlier recipe rows are not upgraded or reseeded in place. Use a fresh
+database for the current recipe.
 
 ## Determinism
 

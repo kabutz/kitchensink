@@ -201,7 +201,9 @@ final class SupplierPayablesHistoryAssertions {
                 boolean purchaseHistoryOrder = order.reference().startsWith("DEMO-PO-HIST-" + shortCode + "-");
                 boolean retailLateDeliveryOrder = shortCode.equals("RTL")
                         && order.reference().startsWith("DEMO-PO-LATE-RTL-");
-                if (purchaseHistoryOrder || retailLateDeliveryOrder) {
+                boolean manufacturingRecipeOrder = shortCode.equals("MFG")
+                        && order.reference().startsWith("DEMO-PO-REC-MFG-");
+                if (purchaseHistoryOrder || retailLateDeliveryOrder || manufacturingRecipeOrder) {
                     receipts.add(procurement.receiptMatchingSnapshot(actor, entity.id(), receipt.id()));
                 }
             }

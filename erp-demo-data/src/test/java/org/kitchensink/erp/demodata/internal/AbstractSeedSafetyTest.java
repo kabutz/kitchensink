@@ -51,6 +51,7 @@ abstract class AbstractSeedSafetyTest {
             + "classpath:META-INF/kitchensink/projects/db/migration,classpath:META-INF/kitchensink/workforce/db/migration,"
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,"
+            + "classpath:META-INF/kitchensink/manufacturing/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
             + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
@@ -88,7 +89,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(35, demo.progress(ADMIN).partsCompleted());
+            assertEquals(36, demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");

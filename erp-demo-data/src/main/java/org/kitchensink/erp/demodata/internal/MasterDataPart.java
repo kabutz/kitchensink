@@ -293,9 +293,9 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Fictional customer contacts", "Customer organizations have shipping addresses and example.invalid buyer emails.", "/crm/accounts?text=DEMO-CUST");
             scenario(scenarios, entity, "Supplier sourcing catalog", "First supplier offers sink SKU 1 at 40 each with a seven-day lead time.", "/procurement");
             scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
-            scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; no fabricated BOM or production order.", "/catalog/sku/" + skus.get(sampleAssembly));
+            scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; a separate sink SKU has an effective BOM and routing; no production order is started.", "/catalog/sku/" + skus.get(sampleAssembly));
             scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
-            scenario(scenarios, entity, "Physical FIFO valuation", "Opening stock is posted to Inventory; four dispatched valve cartridges remain owned in transit. Later Sales and purchase-history receipts add separately valued stock.", "/inventory/valuation");
+            scenario(scenarios, entity, "Physical FIFO valuation", "Opening stock is posted to Inventory; four dispatched valve cartridges remain owned in transit. Sales, purchase history and the MFG recipe-supply receipt add separately valued stock.", "/inventory/valuation");
             scenario(scenarios, entity, "Opening receipt audit", "Twenty immutable opening receipts each have a separate date-matched Inventory balance.", "/inventory/movements?text=DEMO-OPEN");
             scenario(scenarios, entity, "Fictional showroom locations", "Two platform locations represent this entity's showrooms.", "/locations/search");
             scenario(scenarios, entity, "Regional warehouse arrival", "Branch has four in-transit units awaiting the real transfer receipt action.", "/inventory");

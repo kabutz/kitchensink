@@ -9,6 +9,6 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 class DemoDataSeedSafetyTest extends AbstractSeedSafetyTest {
     @Override DemoProfile profile() { return DemoProfile.SMALL; }
     @Override DemoProfile conflicting() { return DemoProfile.MEDIUM; }
-    @Override int skus() { return 1_200; }
+    @Override int skus() { return 1_203; }
     @Override int accounts() { return 860; }
 }

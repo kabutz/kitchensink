@@ -10,6 +10,7 @@ requires org.kitchensink.erp.receivables;
 requires org.kitchensink.erp.storefront;
 requires org.kitchensink.erp.crm;
 requires org.kitchensink.erp.catalog;
+requires org.kitchensink.erp.manufacturing;
 requires org.kitchensink.erp.pricing;
 requires org.kitchensink.erp.inventory;
 requires org.kitchensink.erp.procurement;

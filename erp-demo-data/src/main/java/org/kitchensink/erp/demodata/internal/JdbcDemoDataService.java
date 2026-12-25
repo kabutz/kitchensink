@@ -36,7 +36,7 @@ import org.springframework.transaction.support.TransactionTemplate;
  */
 public class JdbcDemoDataService implements DemoDataService {
     /** Loader version recorded in the manifest and in the seed fingerprint. */
-    static final String VERSION = "loader-engine-v30";
+    static final String VERSION = "loader-engine-v31";
     private static final int MAX_FAILURE = 500;
 
     private final JdbcTemplate jdbc;

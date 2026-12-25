@@ -63,6 +63,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         + "classpath:META-INF/kitchensink/workforce/db/migration,classpath:META-INF/kitchensink/risk/db/migration,"
         + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
         + "classpath:META-INF/kitchensink/service/db/migration,"
+        + "classpath:META-INF/kitchensink/manufacturing/db/migration,"
         + "classpath:META-INF/kitchensink/workflow/db/migration,"
         + "classpath:META-INF/kitchensink/quality/db/migration,"
         + "classpath:META-INF/kitchensink/demodata/db/migration",
@@ -137,17 +138,18 @@ class DemoDataServiceTest {
             run = first.get(180, TimeUnit.SECONDS);
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
-        assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
+        assertEquals(1203, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
         assertEquals(39, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(DemoProfile.SMALL.targets().purchaseOrders() + 11, run.purchaseOrders());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1516, run.salesOrders());
         assertEquals(1489, run.receivableInvoices());
-        assertEquals(63, run.payableInvoices());
+        assertEquals(64, run.payableInvoices());
         assertEquals(3, run.payablePayments());
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v30", run.version());
+        assertEquals("loader-engine-v31", run.version());
         assertEquals(100, run.serviceTickets());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
@@ -156,7 +158,7 @@ class DemoDataServiceTest {
                 + "; Inventory movements=" + run.movements());
         reporter.publishEntry("small-fiscal-opening-summary", String.join("\n",
                 FiscalOpeningAssertions.assertOpeningData(ADMIN, run, platform, accounting)));
-        assertEquals(1200, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
+        assertEquals(1203, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
         assertEquals(860, jdbc.queryForObject("SELECT COUNT(*) FROM crm_account", Integer.class));
         assertEquals(run.movements(), jdbc.queryForObject("SELECT COUNT(*) FROM inventory_movement", Integer.class));
         assertEquals(run.receivableInvoices() + run.subscriptionInvoices(),
@@ -228,7 +230,7 @@ class DemoDataServiceTest {
         reporter.publishEntry("small-project-history", String.join("\n", projectHistorySummary));
         DemoDataTestAssertions.assertWholesaleLatePayer(ADMIN, platform, crm, receivables, run.endDate());
         DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
-        assertEquals(java.util.Map.of("DEMO-MFG", 400, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);
+        assertEquals(java.util.Map.of("DEMO-MFG", 403, "DEMO-WHOLESALE", 400, "DEMO-RETAIL", 400), productCounts);
         assertEquals(java.util.Map.of("DEMO-MFG", 267, "DEMO-WHOLESALE", 267, "DEMO-RETAIL", 266), customerCounts);
         assertEquals(java.util.Map.of("DEMO-MFG", 20, "DEMO-WHOLESALE", 20, "DEMO-RETAIL", 20), supplierCounts);
         assertEquals(java.util.Map.of("DEMO-MFG", 10, "DEMO-WHOLESALE", 10, "DEMO-RETAIL", 10), employeeCounts);
