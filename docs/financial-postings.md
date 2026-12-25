@@ -221,17 +221,53 @@ Each positive accepted output report has its own `MFG-WIP-OUTPUT` /
 `OUTPUT-REPORT:<outputReportId>` journal. It debits `INVENTORY` for accepted
 good output and `PRODUCTION_SCRAP_EXPENSE` for accepted scrap, then credits WIP
 for those exact values. Rework, unreported output and residual cost remain in
-WIP; this slice does not post unused-material returns.
+WIP.
+
+`WipMaterialReturnWorkflowService.returnWipMaterial` records an explicit
+physical return against one exact Workflow-linked Inventory issue line. Its
+entity-unique return reference and reason are trimmed (the reference is also
+uppercased); the request hash uses the fixed-order UTF-8/hex preimage described
+by the Workflow contract: schema version, event kind, entity, UTF-8-hex
+reference, issue movement, issue line, destination bin, normalized quantity,
+return date, restockable decision, and UTF-8-hex reason, each in a fixed order
+with a trailing newline. Caller-provided unit costs are not accepted. Inventory
+allocates the return's source value from the same ordered cumulative quantity
+and cent stream used by production dispositions, and Workflow subtracts prior
+returns when checking remaining WIP before a later posting.
+
+Each positive returned source value posts `MFG-WIP-MAT-RETURN` /
+`RETURN-MOVEMENT:<inventoryMovementId>`: restockable material debits
+`INVENTORY`; material that cannot be restocked debits
+`PRODUCTION_SCRAP_EXPENSE`; both credit `WORK_IN_PROGRESS` by Inventory's
+allocated source value. A proven zero-cent return persists an immutable
+no-journal result. Return request and posting events, the Inventory movement,
+the journal or no-journal result, and the audit record share one transaction.
+Exact canonical retries reuse persisted evidence even after period close;
+changed payload reuse conflicts. The operation does not edit an output report,
+reverse previously received finished goods, or turn direct Inventory return
+commands into financial postings.
+
+For example, issuing 5 EA at EUR 10 creates EUR 50 of WIP. An output report
+first allocates 2 EA to good output and consumes EUR 20. A later one-unit
+restockable return receives EUR 10 and debits Inventory; a separate
+non-restockable one-unit return receives EUR 10 and debits production scrap
+expense. Both returns credit WIP, leaving the final 1 EA and EUR 10 in WIP.
+The source quantity and value reconcile as `2 + 1 + 1 + 1 = 5 EA` and
+`20 + 10 + 10 + 10 = EUR 50`; Workflow infers no return for the remainder.
+Workflow migration `V23022` owns the immutable return authorization and WIP
+posting evidence.
 
 Workflow posting rows, source-owner writes, the output-report link when
 applicable, and Accounting journals share the owning transaction.
-`workflow_wip_accounting_posting` stores each event's canonical payload hash
-and journal or durable no-journal result. Exact retries reuse the saved
+`workflow_wip_accounting_posting` and
+`workflow_wip_material_return_posting` store each event's canonical payload
+hash and journal or durable no-journal result. Exact retries reuse the saved
 event/journal, including after fiscal period close; changed payloads conflict.
-The recorded WIP and Inventory account IDs prevent mid-work-order remapping
-from splitting the same control balance across different accounts.
+The recorded WIP and applicable Inventory account IDs prevent mid-work-order
+remapping from splitting the same control balance across different accounts.
 New positive journals require explicit same-entity role mappings and an open
-business-date period in Platform and Accounting; material and good-output
-postings require distinct WIP and Inventory accounts. A proven zero-cent event
-is recorded without an empty journal; missing or unavailable cost evidence
-fails closed. Workflow migration `V23021` owns the posting evidence table.
+business-date period in Platform and Accounting; material issues, restockable
+returns and good output require distinct WIP and Inventory accounts. A proven
+zero-cent event is recorded without an empty journal; missing or unavailable
+cost evidence fails closed. Workflow migrations `V23021` and `V23022` own the
+production posting and return event/posting evidence, respectively.

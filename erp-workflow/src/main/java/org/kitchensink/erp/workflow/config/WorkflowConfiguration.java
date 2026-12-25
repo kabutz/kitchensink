@@ -46,12 +46,14 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnWorkflowService;
 import org.kitchensink.erp.workflow.internal.FixedAssetDepreciationJobServiceImpl;
 import org.kitchensink.erp.workflow.internal.FixedAssetPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CheckoutWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.JdbcWorkflowFinishedOutputService;
 import org.kitchensink.erp.workflow.internal.JdbcOutputReportWorkflowService;
 import org.kitchensink.erp.workflow.internal.JdbcProductionWipAccountingPostingService;
+import org.kitchensink.erp.workflow.internal.WipMaterialReturnWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.CustomerReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.SupplierReturnPostingWorkflowServiceImpl;
 import org.kitchensink.erp.workflow.internal.InventoryProductionIssueEvidence;
@@ -365,6 +367,21 @@ public class WorkflowConfiguration {
             JdbcProductionWipAccountingPostingService postings) {
         return new JdbcOutputReportWorkflowService(jdbc, platform, workOrders, production, inventory,
                 wipSources, finishedOutputs, postings);
+    }
+
+    /** Creates the atomic Workflow producer for explicit unused-material returns.
+     * @param jdbc transaction-aware access to immutable Workflow return events
+     * @param platform entity authorization, fiscal-period checks and audit trail
+     * @param inventory owner of physical WIP returns and allocated source cost
+     * @param wipSources Workflow return events and Inventory authorization port
+     * @param postings Workflow owner of the corresponding Accounting WIP journal
+     * @return public atomic WIP material-return operation
+     */
+    @Bean
+    public WipMaterialReturnWorkflowService wipMaterialReturnWorkflowService(
+            JdbcTemplate jdbc, PlatformService platform, InventoryService inventory,
+            JdbcInventoryWipSourceVerifier wipSources, JdbcProductionWipAccountingPostingService postings) {
+        return new WipMaterialReturnWorkflowServiceImpl(jdbc, platform, inventory, wipSources, postings);
     }
   
     /** Creates the Service ticket transition guard over Workflow-owned appointment records. Service resolves it

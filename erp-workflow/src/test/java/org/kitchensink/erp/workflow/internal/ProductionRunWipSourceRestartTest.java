@@ -17,6 +17,7 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.inventory.api.InventoryWipDispositionEvent;
 import org.kitchensink.erp.inventory.api.InventoryWipSourceClassification;
 import org.kitchensink.erp.inventory.api.InventoryWipSourceResolution;
 import org.kitchensink.erp.inventory.api.InventoryWipSourceVerifier;
@@ -36,6 +37,9 @@ import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.workflow.api.ProductionIssueCommand;
 import org.kitchensink.erp.workflow.api.ProductionIssueLine;
 import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnRequest;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnResult;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnWorkflowService;
 import org.springframework.boot.WebApplicationType;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
@@ -92,6 +96,9 @@ class ProductionRunWipSourceRestartTest {
         long allocationEventId;
         String allocationRequestHash;
         int materialLineNumber;
+        WipMaterialReturnRequest materialReturnRequest;
+        WipMaterialReturnResult materialReturnResult;
+        InventoryWipDispositionEvent productionDisposition;
 
         try (ConfigurableApplicationContext first = start(databaseUrl)) {
             CatalogService catalog = first.getBean(CatalogService.class);
@@ -150,6 +157,14 @@ class ProductionRunWipSourceRestartTest {
                             .recordOutputAllocationEvents(ADMIN, ENTITY_ID, outputRequest, reportFingerprint));
             allocationEventId = allocationEvents.getFirst().workflowEventId();
             allocationRequestHash = allocationEvents.getFirst().requestHash();
+            materialReturnRequest = new WipMaterialReturnRequest("WIP-RST-RETURN", movementId,
+                    movementLineNumber, BigDecimal.ONE, sourceBinId, DATE.plusDays(1), true,
+                    "Unused material returned after setup");
+            materialReturnResult = first.getBean(WipMaterialReturnWorkflowService.class)
+                    .returnWipMaterial(ADMIN, ENTITY_ID, materialReturnRequest);
+            productionDisposition = inventory.recordWipProductionDisposition(ADMIN, ENTITY_ID, allocationEventId,
+                    movementId, movementLineNumber, BigDecimal.ONE, allocationRequestHash);
+            assertEquals(2, productionDisposition.sequence());
             long movementsBeforeReturn = count(jdbc, "inventory_movement");
             assertThrows(IllegalArgumentException.class, () -> inventory.receiveReturn(ADMIN, ENTITY_ID,
                     "WIP-RST-ORDINARY-RETURN", movementId, movementLineNumber, sourceBinId, sourceQuantity,
@@ -162,8 +177,22 @@ class ProductionRunWipSourceRestartTest {
 
         try (ConfigurableApplicationContext restarted = start(databaseUrl)) {
             InventoryWipSourceVerifier verifier = restarted.getBean(InventoryWipSourceVerifier.class);
+            InventoryService inventory = restarted.getBean(InventoryService.class);
             assertEquals(beforeRestart, verifier.resolveWipSourceLink(ADMIN, ENTITY_ID, movementId,
                     movementLineNumber));
+            WipMaterialReturnWorkflowService returns = restarted.getBean(WipMaterialReturnWorkflowService.class);
+            assertEquals(materialReturnResult,
+                    returns.returnWipMaterial(ADMIN, ENTITY_ID, materialReturnRequest));
+            assertEquals(materialReturnResult.inventoryDisposition(), inventory.wipDispositionEvent(ADMIN, ENTITY_ID,
+                    materialReturnResult.workflowEventId(), movementId, movementLineNumber));
+            assertEquals(productionDisposition, inventory.wipDispositionEvent(ADMIN, ENTITY_ID,
+                    allocationEventId, movementId, movementLineNumber));
+            JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
+            assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_material_return_event "
+                    + "WHERE entity_id = ? AND return_reference = ?", Long.class, ENTITY_ID, "WIP-RST-RETURN"));
+            assertEquals(1L, jdbc.queryForObject("SELECT COUNT(*) FROM workflow_wip_material_return_posting "
+                    + "WHERE entity_id = ? AND workflow_event_id = ?", Long.class, ENTITY_ID,
+                    materialReturnResult.workflowEventId()));
             var replayedEvents = new TransactionTemplate(restarted.getBean(PlatformTransactionManager.class))
                     .execute(status -> restarted.getBean(JdbcInventoryWipSourceVerifier.class)
                             .recordOutputAllocationEvents(ADMIN, ENTITY_ID, outputRequest,
@@ -174,7 +203,6 @@ class ProductionRunWipSourceRestartTest {
             assertEquals(allocationRequestHash, replayedEvents.getFirst().requestHash());
             assertEquals(allocationEventId, verifier.authorizeWipDisposition(ADMIN, ENTITY_ID, allocationEventId,
                     movementId, movementLineNumber, "PRODUCTION", allocationRequestHash).workflowEventId());
-            JdbcTemplate jdbc = restarted.getBean(JdbcTemplate.class);
             long movementsBeforeClosedIssue = count(jdbc, "inventory_movement");
             long postingsBeforeClosedIssue = jdbc.queryForObject("SELECT COUNT(*) FROM "
                     + "workflow_wip_accounting_posting WHERE entity_id = ?", Long.class, ENTITY_ID);

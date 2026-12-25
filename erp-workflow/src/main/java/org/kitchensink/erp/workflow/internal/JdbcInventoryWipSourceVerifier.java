@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HexFormat;
@@ -27,6 +28,8 @@ import org.kitchensink.erp.manufacturing.api.OutputReportLineRequest;
 import org.kitchensink.erp.manufacturing.api.OutputReportRequest;
 import org.kitchensink.erp.manufacturing.api.ProductionRunLine;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnRequest;
+import org.kitchensink.erp.workflow.api.WipMaterialReturnResult;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 /** Persists Workflow-owned WIP source events and supplies Inventory's fail-closed provenance verifier. */
@@ -163,6 +166,22 @@ public final class JdbcInventoryWipSourceVerifier implements InventoryWipSourceV
         Objects.requireNonNull(kind, "kind");
         Objects.requireNonNull(requestHash, "requestHash");
         SourceEvent event = sourceEvent(entityId, issueMovementId, issueLineNumber);
+        if ("RETURN".equals(kind)) {
+            WipMaterialReturnEvent materialReturn = wipMaterialReturnEvent(entityId, workflowEventId);
+            if (materialReturn == null || event == null
+                    || !WipMaterialReturnResult.EVENT_KIND.equals(materialReturn.eventKind())
+                    || materialReturn.sourceWorkflowEventId() != event.id()
+                    || materialReturn.request().issueMovementId() != issueMovementId
+                    || materialReturn.request().issueLineNumber() != issueLineNumber
+                    || !materialReturn.requestHash().equals(requestHash)) {
+                throw new IllegalArgumentException("Workflow event does not authorize this WIP material return.");
+            }
+            return new InventoryWipDispositionAuthorization(InventoryWipSourceClassification.LINKED,
+                    workflowEventId, issueMovementId, issueLineNumber, kind, requestHash);
+        }
+        if (!"PRODUCTION".equals(kind)) {
+            throw new IllegalArgumentException("Workflow event has an unsupported WIP disposition kind.");
+        }
         WipOutputAllocationEvent allocation = outputAllocationEvent(entityId, workflowEventId);
         if (allocation != null) {
             if (event == null || allocation.sourceWorkflowEventId() != event.id()
@@ -252,6 +271,83 @@ public final class JdbcInventoryWipSourceVerifier implements InventoryWipSourceV
                         rs.getInt("issue_line_number"), new BigDecimal(rs.getString("base_quantity")),
                         rs.getString("request_hash"), rs.getString("created_by"),
                         rs.getTimestamp("created_at").toInstant()), entityId, eventId).stream().findFirst().orElse(null);
+    }
+
+    /** Persists one canonical return authorization using the shared Workflow WIP event-ID stream. */
+    WipMaterialReturnEvent recordWipMaterialReturnEvent(Actor actor, long entityId,
+                                                         WipMaterialReturnRequest request, String requestHash) {
+        requireAdministrator(actor);
+        requirePositive(entityId, "Legal entity");
+        Objects.requireNonNull(request, "request");
+        requireFingerprint(requestHash, "WIP material return request hash");
+        requirePositive(request.issueMovementId(), "Inventory movement");
+        requirePositive(request.issueLineNumber(), "Inventory movement line");
+        requirePositive(request.destinationBinId(), "Destination bin");
+        Objects.requireNonNull(request.returnDate(), "returnDate");
+        BigDecimal quantity = persistedQuantity(request.baseQuantity());
+        if (request.returnReference() == null
+                || !Pattern.matches("[A-Z0-9][A-Z0-9_-]{0,19}", request.returnReference())
+                || request.reason() == null || request.reason().isBlank()
+                || !request.reason().equals(request.reason().strip()) || request.reason().length() > 240) {
+            throw new IllegalArgumentException("WIP material return event requires canonical reference and reason.");
+        }
+        platform.legalEntity(actor, entityId);
+        lockEntity(entityId);
+        SourceEvent source = sourceEvent(entityId, request.issueMovementId(), request.issueLineNumber());
+        if (source == null) {
+            throw new IllegalArgumentException("Inventory issue line is not linked to Workflow WIP provenance.");
+        }
+
+        WipMaterialReturnEvent existing = wipMaterialReturnEvent(entityId, request.returnReference());
+        if (existing != null) {
+            if (!existing.matches(source.id(), request, quantity, requestHash)) {
+                throw new IllegalArgumentException("WIP material return reference already belongs to another request.");
+            }
+            return existing;
+        }
+
+        jdbc.update("INSERT INTO workflow_wip_material_return_event (entity_id, id, event_kind, "
+                        + "source_workflow_event_id, "
+                        + "issue_movement_id, issue_line_number, return_reference, base_quantity, destination_bin_id, "
+                        + "return_date, restockable, reason, request_hash, created_by) "
+                        + "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                entityId, nextWorkflowEventId(), WipMaterialReturnResult.EVENT_KIND, source.id(),
+                request.issueMovementId(), request.issueLineNumber(),
+                request.returnReference(), quantity, request.destinationBinId(), request.returnDate(),
+                request.restockable(), request.reason(), requestHash, actor.id());
+        WipMaterialReturnEvent saved = wipMaterialReturnEvent(entityId, request.returnReference());
+        if (saved == null || !saved.matches(source.id(), request, quantity, requestHash)) {
+            throw new IllegalStateException("Persisted WIP material return event does not match its authorization.");
+        }
+        return saved;
+    }
+
+    /** Reads one entity-owned return event by its canonical idempotency reference. */
+    WipMaterialReturnEvent wipMaterialReturnEvent(long entityId, String returnReference) {
+        return wipMaterialReturnEvent("e.entity_id = ? AND e.return_reference = ?", entityId, returnReference);
+    }
+
+    private WipMaterialReturnEvent wipMaterialReturnEvent(long entityId, long eventId) {
+        return wipMaterialReturnEvent("e.entity_id = ? AND e.id = ?", entityId, eventId);
+    }
+
+    private WipMaterialReturnEvent wipMaterialReturnEvent(String predicate, Object... args) {
+        String sql = "SELECT e.entity_id, e.id, e.event_kind, e.source_workflow_event_id, s.work_order_id, s.production_run_id, "
+                + "s.material_line_number, e.return_reference, e.issue_movement_id, e.issue_line_number, "
+                + "e.base_quantity, e.destination_bin_id, e.return_date, e.restockable, e.reason, e.request_hash, "
+                + "e.created_by, e.created_at FROM workflow_wip_material_return_event e "
+                + "JOIN workflow_wip_source_event s ON s.entity_id = e.entity_id AND s.id = e.source_workflow_event_id "
+                + "WHERE " + predicate;
+        return jdbc.query(sql, (rs, row) -> new WipMaterialReturnEvent(rs.getLong("entity_id"),
+                rs.getLong("id"), rs.getString("event_kind"), rs.getLong("source_workflow_event_id"),
+                rs.getLong("work_order_id"),
+                rs.getLong("production_run_id"), rs.getInt("material_line_number"),
+                new WipMaterialReturnRequest(rs.getString("return_reference"), rs.getLong("issue_movement_id"),
+                        rs.getInt("issue_line_number"), rs.getBigDecimal("base_quantity"),
+                        rs.getLong("destination_bin_id"), rs.getDate("return_date").toLocalDate(),
+                        rs.getBoolean("restockable"), rs.getString("reason")), rs.getString("request_hash"),
+                rs.getString("created_by"), rs.getTimestamp("created_at").toInstant()), args)
+                .stream().findFirst().orElse(null);
     }
 
     /** Compares the complete requested event set with persisted immutable event payloads. */
@@ -395,6 +491,26 @@ public final class JdbcInventoryWipSourceVerifier implements InventoryWipSourceV
                                     int outputLineNumber, OutputDisposition disposition, long productionRunId,
                                     int productionRunLineNumber, long issueMovementId, int issueLineNumber,
                                     BigDecimal baseQuantity, String requestHash, String createdBy, Instant recordedAt) {}
+
+    /** Persisted canonical return request and its original Manufacturing provenance. */
+    record WipMaterialReturnEvent(long entityId, long workflowEventId, String eventKind, long sourceWorkflowEventId,
+                                  long workOrderId, long productionRunId, int materialLineNumber,
+                                  WipMaterialReturnRequest request, String requestHash,
+                                  String createdBy, Instant recordedAt) {
+        boolean matches(long expectedSourceEventId, WipMaterialReturnRequest expected,
+                        BigDecimal expectedQuantity, String expectedHash) {
+            return WipMaterialReturnResult.EVENT_KIND.equals(eventKind)
+                    && sourceWorkflowEventId == expectedSourceEventId
+                    && request.returnReference().equals(expected.returnReference())
+                    && request.issueMovementId() == expected.issueMovementId()
+                    && request.issueLineNumber() == expected.issueLineNumber()
+                    && request.baseQuantity().compareTo(expectedQuantity) == 0
+                    && request.destinationBinId() == expected.destinationBinId()
+                    && request.returnDate().equals(expected.returnDate())
+                    && request.restockable() == expected.restockable()
+                    && request.reason().equals(expected.reason()) && requestHash.equals(expectedHash);
+        }
+    }
 
     /** Canonical allocation payload used for persistence and exact retry comparison.
      *
