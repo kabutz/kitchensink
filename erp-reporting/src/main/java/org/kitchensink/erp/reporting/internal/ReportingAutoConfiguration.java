@@ -15,6 +15,7 @@ import org.kitchensink.erp.platform.api.NavigationEntry;
 import org.kitchensink.erp.platform.api.NavigationGroup;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.risk.api.RiskService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.reporting.api.ReportingService;
@@ -43,6 +44,7 @@ public class ReportingAutoConfiguration {
      * @param projects project owner queries
      * @param workforce entity-wide utilization source and employee detail pages
      * @param manufacturing Manufacturing output-yield source snapshot
+     * @param quality Quality-owned aggregate defect and inspection snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
      * @param receivables posted Sales document and Accounting reversal evidence
@@ -59,14 +61,15 @@ public class ReportingAutoConfiguration {
     public ReportingService reportingService(PlatformService platform, AccountingService accounting,
             RiskService risk, ProjectsService projects, WorkforceService workforce,
             WorkOrderProductionService manufacturing,
+            QualityService quality,
             QuotationService quotations, SalesService sales, ReceivablesService receivables,
             FulfillmentService fulfillment,
             ServiceTicketService serviceTickets,
             ProcurementService procurement, PayablesService payables, SubscriptionService subscriptions,
             SubscriptionBillingWorkflowService subscriptionBillingWorkflow,
             @Qualifier("reportingClock") Clock clock) {
-        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, serviceTickets,
-                quotations, sales, receivables, fulfillment, procurement, payables, subscriptions,
+        return new ReportingServiceImpl(platform, accounting, risk, projects, workforce, manufacturing, quality,
+                serviceTickets, quotations, sales, receivables, fulfillment, procurement, payables, subscriptions,
                 subscriptionBillingWorkflow, clock);
     }
 

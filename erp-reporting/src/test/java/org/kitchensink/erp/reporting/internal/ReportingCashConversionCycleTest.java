@@ -36,6 +36,7 @@ import org.kitchensink.erp.platform.api.LegalEntity;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.quotations.api.QuotationService;
 import org.kitchensink.erp.receivables.api.ReceivableGrossCreditSalesAggregate;
 import org.kitchensink.erp.receivables.api.ReceivablesService;
@@ -246,6 +247,7 @@ class ReportingCashConversionCycleTest {
     private ReportingServiceImpl service() {
         return new ReportingServiceImpl(platform, accounting, mock(RiskService.class), mock(ProjectsService.class),
                 mock(WorkforceService.class), mock(WorkOrderProductionService.class),
+                mock(QualityService.class),
                 mock(ServiceTicketService.class), mock(QuotationService.class), mock(SalesService.class),
                 receivables, mock(FulfillmentService.class), mock(ProcurementService.class), payables,
                 mock(SubscriptionService.class), mock(SubscriptionBillingWorkflowService.class),

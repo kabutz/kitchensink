@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.Currency;
 import java.util.EnumMap;
+import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
@@ -52,6 +53,10 @@ import org.kitchensink.erp.procurement.api.PurchaseReceiptSummary;
 import org.kitchensink.erp.projects.api.Project;
 import org.kitchensink.erp.projects.api.ProjectStatus;
 import org.kitchensink.erp.projects.api.ProjectsService;
+import org.kitchensink.erp.quality.api.QualityDefectSnapshot;
+import org.kitchensink.erp.quality.api.QualityService;
+import org.kitchensink.erp.reporting.api.QualityDefectReport;
+import org.kitchensink.erp.reporting.api.QualityDefectReportStatus;
 import org.kitchensink.erp.reporting.api.ProjectMarginReport;
 import org.kitchensink.erp.reporting.api.ProjectMarginRow;
 import org.kitchensink.erp.reporting.api.ProcurementSpendCurrencyTotal;
@@ -221,6 +226,7 @@ public class ReportingServiceImpl implements ReportingService {
     private final ProjectsService projects;
     private final WorkforceService workforce;
     private final WorkOrderProductionService manufacturing;
+    private final QualityService quality;
     private final ServiceTicketService serviceTickets;
     private final QuotationService quotations;
     private final SalesService sales;
@@ -239,6 +245,7 @@ public class ReportingServiceImpl implements ReportingService {
      * @param projects project searches and cost summaries
      * @param workforce workforce utilization source queries
      * @param manufacturing Manufacturing output-yield source snapshot
+     * @param quality Quality-owned aggregate defect and inspection snapshot
      * @param serviceTickets Service-owned SLA population snapshot
      * @param quotations accepted quotation cohort and history reads
      * @param sales accepted quote conversion evidence and order pages
@@ -252,7 +259,7 @@ public class ReportingServiceImpl implements ReportingService {
      */
     public ReportingServiceImpl(PlatformService platform, AccountingService accounting,
                                 RiskService risk, ProjectsService projects, WorkforceService workforce,
-                                WorkOrderProductionService manufacturing,
+                                WorkOrderProductionService manufacturing, QualityService quality,
                                 ServiceTicketService serviceTickets,
                                 QuotationService quotations, SalesService sales, ReceivablesService receivables,
                                 FulfillmentService fulfillment,
@@ -265,6 +272,7 @@ public class ReportingServiceImpl implements ReportingService {
         this.projects = projects;
         this.workforce = workforce;
         this.manufacturing = manufacturing;
+        this.quality = quality;
         this.serviceTickets = serviceTickets;
         this.quotations = quotations;
         this.sales = sales;
@@ -699,6 +707,54 @@ public class ReportingServiceImpl implements ReportingService {
                 source.approvedWorkedSeconds(), values.overPlanSeconds(), values.scheduledHours(),
                 values.approvedLeaveHours(), values.availableHours(), values.approvedWorkedHours(),
                 values.utilizationPercent(), values.overPlanHours(), values.status(), WORKFORCE_LIMITATION_NOTE);
+    }
+
+    /** {@inheritDoc} */
+    @Override
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ,
+            propagation = Propagation.REQUIRES_NEW)
+    public QualityDefectReport qualityDefects(Actor actor, long entityId, LocalDate startsOn, LocalDate endsOn) {
+        requireQualityDefectAdministrator(actor);
+        validateQualityDefectDates(entityId, startsOn, endsOn);
+        Instant generatedAt = clock.instant();
+        var entity = platform.legalEntity(actor, entityId);
+        if (entity == null || entity.id() != entityId) {
+            throw new IllegalStateException("Platform returned a missing or out-of-scope legal entity.");
+        }
+        ZoneId timeZone;
+        try {
+            timeZone = ZoneId.of(platform.entityTimeZone(actor, entityId));
+        } catch (DateTimeException | NullPointerException exception) {
+            throw new IllegalStateException("Platform returned an invalid entity reporting time zone.", exception);
+        }
+        if (endsOn.isAfter(LocalDate.ofInstant(generatedAt, timeZone))) {
+            throw new IllegalArgumentException("Quality defect report end date cannot be after the entity-local report date.");
+        }
+        Instant fromInclusive;
+        Instant beforeExclusive;
+        try {
+            fromInclusive = startsOn.atStartOfDay(timeZone).toInstant();
+            beforeExclusive = endsOn.plusDays(1).atStartOfDay(timeZone).toInstant();
+        } catch (DateTimeException exception) {
+            throw new IllegalArgumentException("Quality defect report dates are outside the supported range.", exception);
+        }
+
+        QualityDefectSnapshot source = quality.qualityDefectSnapshot(actor, entityId, fromInclusive,
+                beforeExclusive, generatedAt);
+        validateQualityDefectSnapshot(source, entityId, fromInclusive, beforeExclusive, generatedAt);
+        EnumSet<QualityDefectReportStatus> statuses = EnumSet.noneOf(QualityDefectReportStatus.class);
+        if (source.inspectedUnits() == 0) statuses.add(QualityDefectReportStatus.NO_INSPECTED_UNITS);
+        if (source.terminalPlans() == 0) statuses.add(QualityDefectReportStatus.NO_TERMINAL_SAMPLE_DECISIONS);
+        if (source.nonconformanceCases() == 0 && source.inspectedUnits() == 0 && source.terminalPlans() == 0) {
+            statuses.add(QualityDefectReportStatus.NO_QUALITY_ACTIVITY);
+        }
+        BigDecimal observedSampleDefectPercent = qualityRatePercent(source.observedDefects(), source.inspectedUnits());
+        BigDecimal rejectedSampleRatePercent = qualityRatePercent(source.rejectedPlans(), source.terminalPlans());
+        return new QualityDefectReport(entity.id(), entity.code(), entity.name(), startsOn, endsOn, timeZone,
+                generatedAt, fromInclusive, beforeExclusive, source.sourceSnapshotAt(), source.nonconformanceCases(),
+                source.nonconformanceCasesByStatus(), source.inspectedUnits(), source.observedDefects(),
+                observedSampleDefectPercent, source.terminalPlans(), source.rejectedPlans(), rejectedSampleRatePercent,
+                statuses);
     }
 
     /** {@inheritDoc} */
@@ -2132,6 +2188,31 @@ public class ReportingServiceImpl implements ReportingService {
     private static void validateUtilizationDates(long entityId, LocalDate startsOn, LocalDate endsOn) {
         if (entityId < 1 || startsOn == null || endsOn == null || endsOn.isBefore(startsOn)) {
             throw new IllegalArgumentException("Choose a legal entity and an ordered inclusive date range.");
+        }
+    }
+
+    private static void validateQualityDefectDates(long entityId, LocalDate startsOn, LocalDate endsOn) {
+        if (entityId < 1 || startsOn == null || endsOn == null || endsOn.isBefore(startsOn)) {
+            throw new IllegalArgumentException("Choose a legal entity and an ordered inclusive quality report range.");
+        }
+    }
+
+    private static void validateQualityDefectSnapshot(QualityDefectSnapshot source, long entityId,
+            Instant fromInclusive, Instant beforeExclusive, Instant generatedAt) {
+        if (source == null || source.entityId() != entityId || !fromInclusive.equals(source.fromInclusive())
+                || !beforeExclusive.equals(source.beforeExclusive()) || !generatedAt.equals(source.generatedAt())) {
+            throw new IllegalStateException("Quality returned a missing or out-of-scope defect snapshot.");
+        }
+    }
+
+    private static BigDecimal qualityRatePercent(long numerator, long denominator) {
+        return denominator == 0 ? null : BigDecimal.valueOf(numerator).multiply(BigDecimal.valueOf(100))
+                .divide(BigDecimal.valueOf(denominator), DISPLAY_PERCENT_SCALE, RoundingMode.HALF_UP);
+    }
+
+    private static void requireQualityDefectAdministrator(Actor actor) {
+        if (actor == null || actor.role() != Actor.Role.ADMIN) {
+            throw new SecurityException("Only administrators may view quality defect reports.");
         }
     }
 

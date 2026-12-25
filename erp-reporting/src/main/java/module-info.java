@@ -16,6 +16,7 @@ module org.kitchensink.erp.reporting {
     requires org.kitchensink.erp.workforce;
     requires org.kitchensink.erp.service;
     requires org.kitchensink.erp.manufacturing;
+    requires transitive org.kitchensink.erp.quality;
     requires org.kitchensink.erp.subscriptions;
     requires org.kitchensink.erp.workflow;
     requires spring.boot.autoconfigure;
