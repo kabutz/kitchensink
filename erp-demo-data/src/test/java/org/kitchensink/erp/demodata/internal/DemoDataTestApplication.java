@@ -26,6 +26,7 @@ import org.kitchensink.erp.service.config.ServiceConfiguration;
 import org.kitchensink.erp.subscriptions.config.SubscriptionConfiguration;
 import org.kitchensink.erp.treasury.config.TreasuryConfiguration;
 import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
+import org.kitchensink.erp.quality.config.QualityConfiguration;
 /** Real public-service wiring with disposable migrated H2. */
 @SpringBootConfiguration
 @EnableAutoConfiguration
@@ -36,6 +37,7 @@ import org.kitchensink.erp.demodata.config.DemoDataConfiguration;
         WorkforceConfiguration.class, StorefrontConfiguration.class, PayablesConfiguration.class,
         RiskConfiguration.class, AssetsConfiguration.class, ManufacturingConfiguration.class,
         ServiceConfiguration.class, SubscriptionConfiguration.class, TreasuryConfiguration.class,
+        QualityConfiguration.class,
         DemoDataConfiguration.class, DemoDataTestShellContextAdvice.class})
 public class DemoDataTestApplication {
     /** Creates the test configuration. */

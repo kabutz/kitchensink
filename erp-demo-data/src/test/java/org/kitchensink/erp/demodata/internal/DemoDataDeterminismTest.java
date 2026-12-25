@@ -2,6 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -49,9 +50,13 @@ class DemoDataDeterminismTest {
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "quotation_revision", "quotation_line",
+            "inventory_quality_hold", "inventory_quality_hold_event",
+            "quality_record", "quality_record_history", "quality_inspection_plan", "quality_inspection_result",
+            "quality_inspection_disposition", "quality_disposition_hold_effect",
             "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
             "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
             "sales_order_reservation",
@@ -92,6 +97,7 @@ class DemoDataDeterminismTest {
                 .properties("spring.datasource.url=jdbc:h2:mem:" + name + ";DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
                         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false").run()) {
+            Instant loadingStartedAt = Instant.now();
             DemoRun run = context.getBean(DemoDataService.class).seed(ADMIN, DemoProfile.SMALL, END);
             PlatformService platform = context.getBean(PlatformService.class);
             List<String> quotationHistory = QuotationHistoryAssertions.assertHistory(ADMIN, run, platform,
@@ -126,6 +132,13 @@ class DemoDataDeterminismTest {
                     context.getBean(org.kitchensink.erp.crm.api.CrmService.class),
                     context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
                     context.getBean(SalesService.class), context.getBean(ReceivablesService.class));
+            storySummaries = java.util.stream.Stream.concat(storySummaries.stream(),
+                    DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt, platform,
+                            context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                            context.getBean(CatalogService.class),
+                            context.getBean(org.kitchensink.erp.quality.api.QualityInspectionPlanService.class),
+                            context.getBean(org.kitchensink.erp.quality.api.QualityInspectionDispositionService.class),
+                            context.getBean(org.kitchensink.erp.quality.api.QualityService.class)).stream()).toList();
             List<String> projectHistorySummary = ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(org.kitchensink.erp.projects.api.ProjectsService.class),
                     context.getBean(org.kitchensink.erp.workforce.api.WorkforceService.class));
@@ -161,7 +174,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
         assertEquals(first.projectHistorySummary(), second.projectHistorySummary());
-        assertEquals("loader-engine-v29", first.run().version());
+        assertEquals("loader-engine-v30", first.run().version());
         assertEquals(63, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -191,6 +204,7 @@ class DemoDataDeterminismTest {
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "QUALITY-INSPECTION-HISTORY:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
@@ -198,7 +212,7 @@ class DemoDataDeterminismTest {
                         + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE,"
-                        + "PROJECT-HISTORY:COMPLETE",
+                        + "service-ticket-history:COMPLETE,PROJECT-HISTORY:COMPLETE",
                 first.partStatuses());
     }
 }

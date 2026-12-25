@@ -64,14 +64,20 @@ final class PurchaseHistoryAssertions {
             LegalEntity entity = entities.get(entityIndex);
             List<PurchaseOrder> orders = purchaseOrders(actor, entity.id(), procurement).stream()
                     .filter(order -> !order.reference().startsWith("DEMO-PO-LATE-RTL-")).toList();
+            List<PurchaseOrder> qualityOrders = orders.stream()
+                    .filter(order -> order.reference().equals("DEMO-PO-QUALITY-MFG-001")).toList();
+            assertEquals(entity.code().equals("DEMO-MFG") ? 1 : 0, qualityOrders.size(),
+                    entity.code() + " has its authorized inspection-source purchase order");
             List<PurchaseOrder> historyOrders = orders.stream()
-                    .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")).toList();
-            Set<Long> seededPurchaseOrderIds = historyOrders.stream()
-                    .filter(order -> order.reference().startsWith("DEMO-PO-HIST-"))
+                    .filter(order -> !order.reference().startsWith("DEMO-PO-APPROVAL-")
+                            && !order.reference().equals("DEMO-PO-QUALITY-MFG-001")).toList();
+            Set<Long> seededPurchaseOrderIds = java.util.stream.Stream.concat(historyOrders.stream()
+                            .filter(order -> order.reference().startsWith("DEMO-PO-HIST-")), qualityOrders.stream())
                     .map(PurchaseOrder::id).collect(java.util.stream.Collectors.toSet());
             int historyTarget = DemoTargets.share(run.profile().targets().purchaseOrders(), entityIndex);
             assertEquals(historyTarget, historyOrders.size(), entity.code() + " purchase history order target");
-            assertEquals(historyTarget + 2, orders.size(), entity.code() + " total orders including approvals");
+            assertEquals(historyTarget + 2 + qualityOrders.size(), orders.size(),
+                    entity.code() + " total orders including approvals and inspection-source purchase");
             assertTrue(orders.stream().anyMatch(order -> order.status().equals("ACKNOWLEDGED")),
                     entity.code() + " has an acknowledged order without a receipt");
             assertTrue(orders.stream().anyMatch(order -> order.status().equals("PARTIALLY_RECEIVED")),

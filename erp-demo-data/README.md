@@ -23,7 +23,7 @@ customer invoices, 43 customer payments, 6 posted PO-matched supplier invoices, 
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 37 scenarios, rejection without the
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 38 scenarios, rejection without the
 property and project history), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
@@ -117,10 +117,10 @@ records quotation lifecycle history only; neither quote creates an order, reserv
 or journal.
 TINY finishes with 6 projects / 12 tasks, 72 approved time entries / 72 cost
 snapshots, three accepted milestones, six milestone-task links and one approved
-Manufacturing budget reduction; its 37 guided scenarios include the over-budget
+Manufacturing budget reduction; its 38 guided scenarios include the over-budget
 project. At the Tiny regression end date (2025-11-30), its history intersects 24
 calendar months. At the Small/Medium regression end date (2026-01-01), each has
-75 monthly entries / snapshots across 25 months and 38 scenarios. For other end
+75 monthly entries / snapshots across 25 months and 39 scenarios. For other end
 dates, counts change with the number of intersecting months.
 
 Each entity also has two separate one-sink master-data Sales orders with current Pricing
@@ -293,6 +293,11 @@ completed recipes remain immutable; use a fresh database for the current recipe.
 SKU and B2C price book; use a fresh database for this recipe as well.
 `loader-engine-v29` adds date-bounded Service ticket histories for delivered serial
 assets across all three companies; use a fresh database for this recipe.
+`loader-engine-v30` adds Manufacturing receiving-inspection plans and results for
+eligible whole-unit posted Inventory receipt lines, including partial samples and a rejected
+component line quarantined through Quality and Inventory. Its linked nonconformance
+remains open in `ACTION_REQUIRED`; Quality events retain their actual loading time.
+Use a fresh database for this recipe.
 
 ## Fiscal periods and opening balances
 
@@ -316,7 +321,7 @@ per-receipt opening operation; no receivable, payable or bank balance is fabrica
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, an open count and an
-unstocked reorder shortage. Tiny has 37 named scenarios; Small and Medium have 38.
+unstocked reorder shortage. Tiny has 38 named scenarios; Small and Medium have 39.
 They link real records, including quotation states, a Sales draft, a credit-held
 Sales order, a planned customer project, the employee directory, and the approved
 project-overrun story. Their initial-state text does not claim that later operator
@@ -345,6 +350,10 @@ allocated manual invoices and four later manual invoices with due dates 15, 45, 
 120 days before the selected end date; its existing CRM account is left on credit hold.
 These manually entered invoice records are counted in customer receivables, not as
 Sales-origin invoices.
+Manufacturing receiving inspections use existing posted purchase-receipt lines
+with discrete whole-unit quantities. Quality records sample findings through its public
+contracts and places the failed component line on an Inventory-owned hold; the hold reduces
+availability without changing on-hand quantity or FIFO value.
 Illustrative pricing tax is 20%; it is not statutory advice or a posted tax result.
 
 ## Transactions, recovery and migration

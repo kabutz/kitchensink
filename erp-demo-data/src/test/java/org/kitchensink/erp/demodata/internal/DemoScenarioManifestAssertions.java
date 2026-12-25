@@ -103,6 +103,10 @@ final class DemoScenarioManifestAssertions {
                         "Available stock returned to zero after each of three replenishment/fulfillment cycles; it is "
                                 + "now at zero against reorder point 2 with open Sales order DEMO-OUT-RTL-BACKLOG.",
                         "/inventory\\?text=DEMO-SKU-[0-9]{5}"),
+                new ExpectedScenario("A failed inspection and its consequences",
+                        "A received purchase line failed sampling; the entire line is on Inventory quality hold and "
+                                + "its linked nonconformance remains ACTION_REQUIRED when loading completes.",
+                        "/inventory\\?text=DEMO-SKU-[0-9]{5}"),
                 new ExpectedScenario("A large customer who has stopped paying",
                         "<named customer> paid two earlier invoices; four later invoices are fully open in the "
                         + "1–30, 31–60, 61–90, 90+ day aging buckets. Its last payment predates the past year "
@@ -144,15 +148,15 @@ final class DemoScenarioManifestAssertions {
         assertEquals(expected.size(), run.scenarios().size());
         long scenarioEntity = run.scenarios().getFirst().entityId();
         long retailScenarioEntity = run.scenarios().get(25).entityId();
-        int serialManufacturingIndex = tinyProfile ? 29 : 30;
-        int serialWholesaleIndex = tinyProfile ? 30 : 31;
+        int serialManufacturingIndex = tinyProfile ? 30 : 31;
+        int serialWholesaleIndex = tinyProfile ? 31 : 32;
         int serialRetailIndex = serialWholesaleIndex + 1;
         int serviceManufacturingIndex = serialRetailIndex + 1;
         int serviceWholesaleIndex = serviceManufacturingIndex + 1;
         int serviceRetailIndex = serviceWholesaleIndex + 1;
         int serviceCompletedIndex = serviceRetailIndex + 1;
         int projectHistoryIndex = expected.size() - 1;
-        long wholesaleScenarioEntity = run.scenarios().get(tinyProfile ? serialWholesaleIndex : 29).entityId();
+        long wholesaleScenarioEntity = run.scenarios().get(tinyProfile ? serialWholesaleIndex : 30).entityId();
         long serialManufacturingEntity = run.scenarios().get(serialManufacturingIndex).entityId();
         long serialWholesaleEntity = run.scenarios().get(serialWholesaleIndex).entityId();
         long serialRetailEntity = run.scenarios().get(serialRetailIndex).entityId();
@@ -167,7 +171,8 @@ final class DemoScenarioManifestAssertions {
             DemoScenario actual = run.scenarios().get(index);
             assertEquals(index + 1, actual.number());
             long expectedEntityId = index < 25 ? scenarioEntity : index < 29 ? retailScenarioEntity
-                    : !tinyProfile && index == 29 ? wholesaleScenarioEntity
+                    : !tinyProfile && index == 30 ? wholesaleScenarioEntity
+                    : index == 29 ? scenarioEntity
                     : index == serialManufacturingIndex ? serialManufacturingEntity
                     : index == serialWholesaleIndex ? serialWholesaleEntity
                     : index == serialRetailIndex ? serialRetailEntity

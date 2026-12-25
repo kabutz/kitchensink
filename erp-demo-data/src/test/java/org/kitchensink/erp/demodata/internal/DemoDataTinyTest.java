@@ -2,6 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
 
+import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +18,9 @@ import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
+import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
+import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -59,9 +63,13 @@ class DemoDataTinyTest {
             + "classpath:META-INF/kitchensink/risk/db/migration,classpath:META-INF/kitchensink/subscriptions/db/migration,"
             + "classpath:META-INF/kitchensink/service/db/migration,"
             + "classpath:META-INF/kitchensink/workflow/db/migration,"
+            + "classpath:META-INF/kitchensink/quality/db/migration,"
             + "classpath:META-INF/kitchensink/demodata/db/migration";
     private static final List<String> TABLES = List.of("catalog_sku", "crm_account", "crm_contact", "crm_address",
             "inventory_movement", "quotation_quote", "quotation_revision", "quotation_line",
+            "inventory_quality_hold", "inventory_quality_hold_event",
+            "quality_record", "quality_record_history", "quality_inspection_plan", "quality_inspection_result",
+            "quality_inspection_disposition", "quality_disposition_hold_effect",
             "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
             "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
             "sales_order_reservation",
@@ -105,6 +113,7 @@ class DemoDataTinyTest {
                         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
                         "spring.flyway.locations=" + LOCATIONS, "spring.aop.proxy-target-class=false", "kitchensink.demo.allow-tiny=true").run()) {
             DemoDataService demo = context.getBean(DemoDataService.class);
+            Instant loadingStartedAt = Instant.now();
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
             assertEquals(run, demo.seed(ADMIN, DemoProfile.TINY, END));
             JdbcTemplate jdbc = context.getBean(JdbcTemplate.class);
@@ -159,6 +168,11 @@ class DemoDataTinyTest {
                             org.kitchensink.erp.service.api.ServiceTicketService.class)));
             storySummaries.addAll(ProjectHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(ProjectsService.class), context.getBean(WorkforceService.class)));
+            storySummaries.addAll(DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt, platform,
+                    context.getBean(InventoryService.class), context.getBean(ProcurementService.class),
+                    context.getBean(CatalogService.class),
+                    context.getBean(QualityInspectionPlanService.class),
+                    context.getBean(QualityInspectionDispositionService.class), context.getBean(QualityService.class)));
             DemoDataTestAssertions.assertB2bSalesOrderDates(ADMIN, run, platform, sales);
             assertEquals(DemoDataTestAssertions.expectedReceivableInvoiceCounts(ADMIN, run, platform, receivables),
                     DemoDataTestAssertions.countsByCompany(jdbc, "receivables_invoice"));
@@ -303,7 +317,7 @@ class DemoDataTinyTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v29", first.run().version());
+        assertEquals("loader-engine-v30", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(66, first.counts().get("catalog_sku"));
@@ -318,14 +332,23 @@ class DemoDataTinyTest {
         assertEquals(first.run().subscriptionInvoices(), second.run().subscriptionInvoices());
         assertEquals(0, first.run().subscriptionPayments());
         assertTrue(first.run().movements() > 106, "restockable returns add Inventory movements");
-        assertEquals(18, first.run().purchaseOrders());
+        assertEquals(19, first.run().purchaseOrders());
         assertEquals(first.run().salesOrders(), first.counts().get("sales_order"));
         assertEquals(first.run().receivableInvoices() + first.run().subscriptionInvoices(),
                 first.counts().get("receivables_invoice"));
         assertEquals(first.run().receivablePayments() + first.run().subscriptionPayments(),
                 first.counts().get("receivables_payment"));
         assertEquals(first.run().movements(), first.counts().get("inventory_movement"));
-        assertEquals(37, first.run().scenarios().size());
+        assertEquals(first.run().purchaseOrders(), first.counts().get("procurement_purchase_order"));
+        assertTrue(first.counts().get("quality_inspection_plan") > 0);
+        assertEquals(first.counts().get("quality_inspection_plan"), first.counts().get("quality_inspection_result"));
+        assertEquals(1, first.counts().get("quality_inspection_disposition"));
+        assertEquals(1, first.counts().get("quality_disposition_hold_effect"));
+        assertEquals(1, first.counts().get("inventory_quality_hold"));
+        assertEquals(1, first.counts().get("inventory_quality_hold_event"));
+        assertEquals(1, first.counts().get("quality_record"));
+        assertEquals(3, first.counts().get("quality_record_history"));
+        assertEquals(38, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
         reporter.publishEntry("tiny-operational-stories", String.join("\n", first.storySummaries()));
         reporter.publishEntry("tiny-customer-return-counts", "Sales returns=" + first.run().salesReturns()
@@ -349,6 +372,7 @@ class DemoDataTinyTest {
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
+                        + "QUALITY-INSPECTION-HISTORY:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"

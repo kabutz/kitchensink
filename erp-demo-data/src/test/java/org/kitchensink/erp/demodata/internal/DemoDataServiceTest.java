@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
-import java.time.LocalDate;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
 import java.util.concurrent.*;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetService;
@@ -38,6 +39,9 @@ import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
+import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
+import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
+import org.kitchensink.erp.quality.api.QualityService;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -60,6 +64,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
         + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
         + "classpath:META-INF/kitchensink/service/db/migration,"
         + "classpath:META-INF/kitchensink/workflow/db/migration,"
+        + "classpath:META-INF/kitchensink/quality/db/migration,"
         + "classpath:META-INF/kitchensink/demodata/db/migration",
  "spring.aop.proxy-target-class=false"
 })
@@ -91,6 +96,9 @@ class DemoDataServiceTest {
     @Autowired StorefrontService storefront;
     @Autowired SubscriptionService subscriptions;
     @Autowired SubscriptionBillingWorkflowService subscriptionBilling;
+    @Autowired QualityInspectionPlanService qualityPlans;
+    @Autowired QualityInspectionDispositionService qualityDispositions;
+    @Autowired QualityService quality;
     @Autowired org.kitchensink.erp.catalog.api.CatalogService catalog;
     @Autowired JdbcTemplate jdbc;
     @Autowired PlatformTransactionManager transactions;
@@ -115,6 +123,7 @@ class DemoDataServiceTest {
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("End date")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("scripts/reset-demo.sh --confirm")));
         int before = platform.legalEntities(ADMIN).size();
+        Instant loadingStartedAt = Instant.now();
         DemoRun run;
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -129,7 +138,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1200, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(38, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(39, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1516, run.salesOrders());
         assertEquals(1489, run.receivableInvoices());
@@ -138,7 +147,7 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v29", run.version());
+        assertEquals("loader-engine-v30", run.version());
         assertEquals(100, run.serviceTickets());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
@@ -206,6 +215,10 @@ class DemoDataServiceTest {
                 storefront, pricing);
         var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
                 sales, receivables);
+        reporter.publishEntry("small-quality-inspection-history", String.join("\n",
+                DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt, platform,
+                        inventory, procurement, catalog,
+                        qualityPlans, qualityDispositions, quality)));
         var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                 fulfillment, inventory, receivables, installedAssets, accounting);
         var serviceTicketSummary = ServiceTicketHistoryAssertions.assertHistory(ADMIN, run, platform,

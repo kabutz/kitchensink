@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
+import java.time.Instant;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
@@ -31,6 +32,9 @@ import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.service.api.InstalledAssetService;
 import org.kitchensink.erp.service.api.ServiceTicketService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
+import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
+import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
+import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.projects.api.ProjectsService;
 import org.kitchensink.erp.workforce.api.WorkforceService;
@@ -54,6 +58,7 @@ import static org.junit.jupiter.api.Assertions.*;
                 + "classpath:META-INF/kitchensink/subscriptions/db/migration,"
                 + "classpath:META-INF/kitchensink/service/db/migration,"
                 + "classpath:META-INF/kitchensink/workflow/db/migration,"
+                + "classpath:META-INF/kitchensink/quality/db/migration,"
                 + "classpath:META-INF/kitchensink/demodata/db/migration",
         "spring.aop.proxy-target-class=false"
 })
@@ -81,6 +86,9 @@ class DemoDataMediumProfileTest {
     @Autowired CustomerReturnPostingWorkflowService customerReturnPosting;
     @Autowired SubscriptionService subscriptions;
     @Autowired SubscriptionBillingWorkflowService subscriptionBilling;
+    @Autowired QualityInspectionPlanService qualityPlans;
+    @Autowired QualityInspectionDispositionService qualityDispositions;
+    @Autowired QualityService quality;
     @Autowired InstalledAssetService installedAssets;
     @Autowired ServiceTicketService serviceTickets;
     @Autowired ProjectsService projects;
@@ -91,6 +99,7 @@ class DemoDataMediumProfileTest {
     /** DEMO-04: creates and counts the default volume in its own disposable database. */
     @Test
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
+        Instant loadingStartedAt = Instant.now();
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
         assertRiskCustomerLookupRequiresLaterPage();
         var purchaseHistory = PurchaseHistoryAssertions.assertHistory(ADMIN, run, platform, catalog, inventory,
@@ -99,6 +108,8 @@ class DemoDataMediumProfileTest {
                 payables, treasury, accounting);
         var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
                 sales, receivables);
+        var qualitySummary = DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt,
+                platform, inventory, procurement, catalog, qualityPlans, qualityDispositions, quality);
         var serialSalesSummary = SerialSalesHistoryAssertions.assertHistory(ADMIN, run, platform, sales, pricing,
                 fulfillment, inventory, receivables, installedAssets, accounting);
         var serviceTicketSummary = ServiceTicketHistoryAssertions.assertHistory(ADMIN, run, platform,
@@ -115,6 +126,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
         reporter.publishEntry("medium-operational-stories", String.join("\n", storySummaries));
+        reporter.publishEntry("medium-quality-inspections", String.join("\n", qualitySummary));
         reporter.publishEntry("medium-serial-sales-assets", String.join("\n", serialSalesSummary));
         reporter.publishEntry("medium-service-ticket-history", String.join("\n", serviceTicketSummary));
         reporter.publishEntry("medium-subscription-history", String.join("\n", subscriptionHistory));
@@ -125,7 +137,7 @@ class DemoDataMediumProfileTest {
                 + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
                 + "; Inventory movements=" + run.movements());
 
-        assertEquals("loader-engine-v29", run.version());
+        assertEquals("loader-engine-v30", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -143,8 +155,10 @@ class DemoDataMediumProfileTest {
         assertEquals(6, run.warehouses());
         assertEquals(4, run.storeLocations());
         assertTrue(run.movements() > 7_743, "customer-return dispositions add Inventory movements");
-        assertEquals(1_509, run.purchaseOrders());
-        assertEquals(38, run.scenarios().size());
+        assertEquals(1_510, run.purchaseOrders());
+        assertEquals(39, run.scenarios().size());
+        assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM quality_inspection_plan", Integer.class) > 0,
+                "Medium Manufacturing has inspection plans");
         assertEquals(400, run.serviceTickets());
         assertEquals(run.serviceTickets(), jdbc.queryForObject("SELECT COUNT(*) FROM service_ticket", Integer.class));
         assertTrue(run.salesReturns() > 0);
@@ -234,9 +248,9 @@ class DemoDataMediumProfileTest {
         assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee WHERE active = TRUE", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project WHERE reference = 'DEMO-PROJECT-001'", Integer.class));
         assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
-        assertEquals(38, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(39, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
-        assertEquals(38, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(39, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 
     private void assertRiskCustomerLookupRequiresLaterPage() {
