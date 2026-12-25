@@ -1,11 +1,171 @@
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# Quality recall-impact trace preview contract proposal
+# Quality recall evidence and report contract
 
 AI-generated educational example. Not production software.
 
-Status: PROPOSED. This is a pure, non-persisting Quality calculation over caller-supplied same-entity snapshots. It does not expose a production recall workflow, prove real customer impact, or alter stock availability.
+## Current evidence audit — issue #1546
 
-## Proposed API
+**Audit baseline:** `origin/master` `bfa4b936d8c3b2f3ccd47d4b8bffb3a42b93e766`;
+Workflow genealogy PR #1545 merged as `b263af75567ef654acaf0491e4407c1650e321ee`.
+Inventory snapshot pages (#373) and delivered-evidence pages (#374) are also
+integrated. This is a documentation audit only: Quality still has no persisted
+recall-report consumer, and issue #162 remains blocked until Planning publishes
+and resolves the bounded slices below.
+
+The current #162 evidence summary still describes #380 as unavailable and
+lists it as a prerequisite; Planning should reconcile that stale text after
+this proposal merges, without removing #162's blocked status prematurely.
+
+This section is authoritative for current source availability and module
+boundaries. The older #336, #720 and #732 sections remain below as historical
+design context; their claims that production genealogy is unavailable, their
+proposed duplicate producer APIs, and their module/migration status are
+superseded by this audit.
+
+### Integrated public evidence sources
+
+**Workflow — `ProductionGenealogyService`**
+
+- Public reads: `beginForwardTrace(Actor, long, ProductionLotIdentity, Instant)` and
+  `tracePage(Actor, long, String, int, int)`.
+- The durable entity-bound trace composes actual Manufacturing runs/output
+  reports and Inventory movement lines. Its snapshot records the exact source
+  identity, `asOf`, `capturedAt`, token, total and completeness; stable sorted
+  pages are bounded to 100 rows and 1,000 pages. Links include work-order/run,
+  source/output movement-line IDs, exact lot/serial identities, quantities,
+  units and recorded times.
+- Use this API, not planned BOM materials or caller-asserted edges.
+  `UNAVAILABLE`, `UNTRACEABLE` and `INCOMPLETE` are not empty complete traces.
+  The visited-identity traversal deduplicates reachable links and terminates,
+  but exposes no cycle-specific completeness state. The Quality evidence
+  adapter must reject a reachable cycle before persisting a complete report.
+  `OutputReportWorkflowServiceTest.tracesActualMultiLevelLotGenealogyWithStableBoundedPages`
+  covers multilevel lineage, depletion, paging and restart, not cycles. Output
+  allocations that cannot map unambiguously to receipt lines already make the
+  producer result incomplete.
+
+**Inventory — stable exact-identity movement snapshots**
+
+- Public reads: `InventoryService.openTraceSnapshot(Actor, long, Instant)` and
+  `traceBatch(Actor, long, long, String, String, int, int)`.
+- Pages include physical movement lines for exact identities, including
+  depleted lots, return disposition and original issue links. Tokens bind an
+  inclusive recorded-time cutoff and movement high-water mark; pages expose
+  exact totals and `COMPLETE`, `INCOMPLETE` or `UNAVAILABLE`.
+- Use the snapshot overload for every page, follow `hasNext`, and retain its
+  token/cutoff/watermark. The legacy offset-only overload is not stable across
+  multi-page reads. Movement business dates are not the evidence-time cutoff.
+  Inventory remains the owner of physical quantity and cost evidence.
+
+**Fulfillment — delivered shipment evidence**
+
+- Public reads: `FulfillmentService.openDeliveredEvidenceSnapshot(Actor, long, Instant)`
+  and `searchDeliveredEvidence(Actor, long, long, String, String, String, int, int)`.
+- Evidence exists only when an exact SKU/batch/serial shipment line has an
+  Inventory issue link and matching persisted `DELIVERED` event/proof. Results
+  carry Inventory movement/line, Sales order and customer-account snapshot,
+  recipient/proof, event IDs and times; pages expose exact totals and
+  `COMPLETE`, `INCOMPLETE`, `UNAVAILABLE` or `UNTRACEABLE`.
+- Confirmed/in-transit status is not delivery proof. Customer identity comes
+  from the Sales order snapshot; recipient text is proof detail, not the
+  customer. Capture and exhaust a stable token for each identity, including the
+  root when no production output links exist.
+
+These are independent owner snapshots, not one cross-module database cut. A
+Quality report must retain each token, cutoff/high-water mark, capture time and
+completeness, and describe the evidence as a composition of separately
+captured sources. It must not claim global snapshot consistency. It must not
+turn missing, denied, truncated, `UNAVAILABLE` or `UNTRACEABLE` evidence into
+a complete report or a verified no-impact result.
+These APIs establish physical identity and movement/delivery evidence, not
+authoritative production cost or variance. Cost authority and unrelated
+cost-variance work remain outside #162.
+
+### Quality boundary and dependency direction
+
+The existing `QualityRecallTraceCalculator` remains a pure calculation over
+caller-supplied preview snapshots. It is not production evidence, a persisted
+report, or an authorization to change stock. A future report request should
+contain only the entity-scoped source identity, factual reason and request key;
+the caller must not provide the genealogy or shipment rows that are treated as
+authoritative.
+
+`specs/00-architecture.md` says lower modules do not depend on Workflow and
+its allowed graph includes `workflow → quality`; `specs/15-quality.md` does not
+allow a Quality → Workflow edge. The current `docs/module-dependencies.md`,
+Quality POM and JPMS descriptor likewise have no Quality → Workflow edge. Keep
+that direction: Quality should declare its own `QualityRecallEvidenceProvider`
+port and Quality-owned evidence DTOs, and its report service should call that
+port with a root identity. Workflow implements the port using its public
+`ProductionGenealogyService` plus the already-public Inventory and Fulfillment
+snapshot APIs. This avoids a Quality → Workflow Maven/JPMS dependency and
+prevents the user from submitting a caller-asserted evidence graph. Future
+implementation must add only the allowed Workflow → Quality Maven/JPMS edge,
+update the `workflow` row in `docs/module-dependencies.md`, and run
+`ModuleRegistrationConsistencyTest`; it needs no direct Quality → Fulfillment
+edge. No edge or application wiring is changed by this documentation issue.
+
+As of this audit, Quality migration files run through `V15005`.
+`V15006` is a candidate for the first Quality-owned report migration, not an
+authorized or created migration; recheck the integrated baseline and migration
+ordering when Planning publishes an implementation issue. No migration or
+fresh/upgrade test was run for this documentation change.
+
+### Proposed bounded split for #162
+
+The estimates separate production code from tests and documentation. Both
+implementation slices remain unassigned until Planning publishes them; #162
+stays blocked until both are integrated and its full acceptance is verified.
+
+#### 1. Quality-owned persisted report core — Quality
+
+- **Scope and acceptance:** Add the report service, Quality-owned provider
+  port/DTOs, immutable report/evidence persistence and authorized detail/search
+  reads. The request contains a source identity and reason only. Exact request
+  retries return the unchanged report; changed reuse fails without partial
+  rows/audit; incomplete evidence can never be labeled complete. Cover
+  entity/permission checks, rollback, file-backed reload and history
+  immutability. Use a test provider until Workflow implements the port; the
+  caller-snapshot preview cannot satisfy the report.
+- **Migration:** Candidate `V15006` for Quality-owned report/evidence rows;
+  additive only, with fresh and previous-integrated upgrade verification.
+- **Estimate:** 400–550 production LOC, 400–550 test LOC, 35–50 documentation LOC.
+
+#### 2. Workflow evidence adapter — Integration (Workflow), with Quality
+
+- **Scope and acceptance:** Implement the Quality port in Workflow from actual
+  Workflow genealogy, stable Inventory traces and delivered Fulfillment
+  evidence. Exhaust every bounded page; preserve independent cutoff/token/
+  completeness; deduplicate converging paths and deliveries; reject reachable
+  cycles; distinguish shipment confirmation from delivered proof; retain root
+  delivery evidence and depleted-lot history. Add Workflow → Quality wiring
+  and the module-map edge. Test real cross-module entity/denial behavior,
+  incomplete sources, partial production, persistence/restart and each
+  source boundary.
+- **Migration:** None expected if slice 1 persists all returned evidence. If a
+  distinct stored evidence shape is necessary, append a Quality migration
+  (candidate `V15007`) only after rechecking the integrated baseline; never edit
+  an applied migration.
+- **Estimate:** 300–450 production LOC, 350–500 test LOC, 35–50 documentation LOC.
+
+The current #162 scope covers the persisted public report and its source
+evidence; it does not imply quarantine, stock/financial effects, customer
+notices or a Quality web screen. The broader Quality recall-dashboard
+requirement in spec 15 should be a separate follow-up if it remains desired.
+The existing snapshot calculator's cycle tests remain useful for that pure
+preview, but do not verify Workflow-backed reports.
+
+### Historical proposal archive
+
+The sections marked historical preserve earlier design context and test-rule
+names. Their source-availability, dependency and migration statements describe
+older baselines and do not override the current audit above.
+
+## Existing caller-snapshot preview
+
+Status: The existing calculation is pure and non-persisting over caller-supplied same-entity snapshots. It does not expose a production recall workflow, prove real customer impact, or alter stock availability.
+
+### Preview calculation API
 
 Named module: `org.kitchensink.erp.quality`; package: `org.kitchensink.erp.quality.api`.
 
@@ -30,9 +190,9 @@ Before a persisted recall workflow, owners must provide actual production geneal
 - `QLT-TRACE-03`: disconnected cycles do not contaminate the target trace; target-lot shipments remain reportable — `ignoresDisconnectedCyclesAndIncludesTargetLotShipments`.
 - `QLT-TRACE-CONTRACT-01`–`02`: references/entity claims, immutable snapshots, deduplicated and sorted output, and inconsistent public results — `rejectsInvalidTraceRequestsAndValues` and `defensivelyCopiesSnapshotsAndRejectsInconsistentResults`.
 
-Standalone Java 25 verification at this earlier calculator-only checkpoint: 11 tests passed, 0 failures/errors/skips; 100% line and 90.4% branch coverage. No module dependencies, migrations, UI, or production adapters were added by that slice. Manufacturing and Quality are now registered in the root application; actual production genealogy, Inventory quarantine/release enforcement, Quality consumption of Fulfillment evidence, and integrated trace-to-customer behavior remain unavailable.
+Standalone Java 25 verification at this earlier calculator-only checkpoint: 11 tests passed, 0 failures/errors/skips; 100% line and 90.4% branch coverage. The preview itself added no module dependencies, migrations, UI, or production adapters. This historical result is not verification of the current producer APIs or the proposed persisted report.
 
-## Evidence-backed production genealogy and delivered-lot recall — issue #336
+## Historical proposal — issue #336 (superseded by the current audit)
 
 Status: **PROPOSED**. This issue records public contracts and owner follow-ups;
 it adds no application code, module edge, migration, adapter, or authoritative
@@ -276,7 +436,7 @@ reversal and entity rules; `QLT-RECALL-EVIDENCE-01` verified customer delivery;
 by Inventory issue #373 and Fulfillment issue #374, with no Quality consumer
 claimed here.
 
-## Correction: Workflow orchestrates actual production runs — issue #720 (PROPOSED)
+## Historical correction — issue #720 (superseded by the current audit)
 
 Status: **PROPOSED; append-only and docs only.** This correction records the
 owner decision of 2026-12-18 (#377, #720): **Workflow is the single
@@ -470,7 +630,7 @@ verification versus its producer supplement; cost-source table) and
 ACCEPT/REVISE on #377. Until they accept it, #377 and its successors stay
 blocked and nothing here is `AVAILABLE`.
 
-## Correction: Inventory references and complete FIFO genealogy — issue #732 (PROPOSED)
+## Historical correction — issue #732 (superseded by the current audit)
 
 Status: **PROPOSED; append-only and docs only.** This correction amends the
 Workflow-orchestrated production-run proposal above, reviewed at blob
