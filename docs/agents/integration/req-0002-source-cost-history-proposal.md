@@ -1,17 +1,15 @@
-*** Begin Patch
-*** Add File: docs/agents/integration/req-0002-source-cost-history-proposal.md
 <!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
-# REQ-0002 stage 4B: DEMO-MFG source-cost history proposal
+# REQ-0002 stage 4B: DEMO-MFG source-cost history contract
 
 AI-generated educational example. Not production software.
 
-**Status: PROPOSED, documentation only.** This proposal adds no application code, account mapping, migration, or posting capability. It does not unblock #1566: Finance review #1585 and the implementation slice #1586 remain separate prerequisites.
+**Status: #1586 implementation slice in `loader-engine-v32`.** Finance accepted this design in #1585. This change implements the dated Workforce/Workflow payroll and Payables overhead sources described here; it does not create production orders or output and does not change Workflow's recognized-expense guard. #1566 remains the separate dependent production-history slice.
 
-**Audit baseline:** `origin/master` `ec8cba15465632baf2de5b15147077568c81af03`.
+**Proposal audit baseline:** `origin/master` `ec8cba15465632baf2de5b15147077568c81af03`. The accepted proposal is integrated in `origin/master` `ae8420e55f551ecb0e99291eab2178c94a705e97`.
 
-## Decision requested
+## Accepted design
 
-Seed a small, date-bounded DEMO-MFG payroll and workshop-overhead history through existing Workforce, Workflow, Payables, and Accounting public operations. Production must continue to consume actual persisted `ProductionCostAllocation`s; neither the loader nor this proposal supplies a production cost or changes Workflow's recognized-expense guard.
+Seed a small, date-bounded DEMO-MFG payroll and workshop-overhead history through existing Workforce, Workflow, Payables, and Accounting public operations. Production must continue to consume actual persisted `ProductionCostAllocation`s; the loader supplies no production cost and does not change Workflow's recognized-expense guard.
 
 The live `JdbcProductionWipAccountingPostingService.requireRecognizedExpenseBalance` reads the mapped expense account's `debitBalance` from `AccountingService.trialBalance(entityId, businessDate)` and rejects a positive production allocation when that balance is below the allocation. Labor requires prior `PAYROLL_EXPENSE`; overhead requires prior `EXPENSE`. Stage 4B must preserve this check and demonstrate that its real allocation events pass it.
 
@@ -21,7 +19,7 @@ The live `JdbcProductionWipAccountingPostingService.requireRecognizedExpenseBala
 
 `MasterDataPart` already creates the DEMO-MFG employees from the profile's employee target and assigns illustrative hourly rates from EUR 18 through EUR 24. Reuse those employees; do not make a second roster. `ProjectHistoryPart` already records and approves one four-hour Workforce time entry per history month for each company, including DEMO-MFG.
 
-For each covered calendar month, the proposed loader sequence is:
+For each covered calendar month, the loader sequence is:
 
 1. Record any additional, deterministic manufacturing timesheet lines with `WorkforceService.recordTimeEntry`, using actual fictional hours, stable entity-scoped references, and no project/task reference. Approve them with `decideTimeEntry(..., APPROVED, ...)`. Keep them separate from project-cost snapshots.
 2. Generate one monthly snapshot with `generatePayrollPreview` for the first through last day of that calendar month and a stable month key; approve it with `approvePayrollPreview`.
@@ -76,9 +74,9 @@ The employee figures are `DemoTargets.share(profile.targets().employees(), 0)`; 
 
 ### Tiny worked example
 
-For Tiny with `endDate = 2025-11-30`, the history starts `2023-12-01`. The two existing DEMO-MFG employees have rates EUR 18 and EUR 19. In December 2023, ProjectHistory supplies an approved four-hour entry for the first employee (EUR 72 gross); add two approved hours for that employee on another in-window workday. The monthly run therefore recognizes at least EUR 108 gross payroll and posts on `2023-12-31`.
+For Tiny with `endDate = 2025-11-30`, the history starts `2023-12-01`. The two existing DEMO-MFG employees have rates EUR 18 and EUR 19. In December 2023, ProjectHistory supplies an approved four-hour entry for the first employee (EUR 72 gross); the source part adds one approved hour for each employee on in-window workdays. The monthly run therefore recognizes EUR 109 gross payroll and posts on `2023-12-31`.
 
-Schedule one of Tiny's three production orders in that month. Its two 60-minute actual confirmations yield EUR 78.00 labor and EUR 17.70 overhead. Before output, the as-of trial balance has at least EUR 108.00 debit in `PAYROLL_EXPENSE` and the period's EUR 22.13 net overhead bill in `EXPENSE`; both exceed the EUR 97.50 and EUR 22.125 (rounded up to EUR 22.13) 25%-margin budgets. The overhead bill at the 20% tax rate posts EUR 4.43 input VAT and EUR 26.56 AP gross. The output uses only the actual persisted Manufacturing allocations; it credits their source expenses once and debits the corresponding accepted WIP/output dispositions. Repeat the same construction for the other two Tiny orders in distinct months.
+Schedule one of Tiny's three production orders in that month. Its two 60-minute actual confirmations yield EUR 78.00 labor and EUR 17.70 overhead. Before output, the as-of trial balance has EUR 109.00 debit in `PAYROLL_EXPENSE` and the period's EUR 22.13 net overhead bill in `EXPENSE`; both exceed the EUR 97.50 and EUR 22.125 (rounded up to EUR 22.13) 25%-margin budgets. The overhead bill at the 20% tax rate posts EUR 4.43 input VAT and EUR 26.56 AP gross. #1586 verifies the source balances and unchanged guard inputs; #1566 owns production-output events and their accepted WIP/output dispositions. Repeat the same construction for the other two Tiny orders in distinct months.
 
 ## Reconciliation, existing parts, and R13
 
@@ -95,15 +93,15 @@ For an intentional correction after a completed load, use owner-module reversal/
 
 No new Maven/JPMS edge is proposed: `erp-demo-data` already directly depends on Accounting, CRM, Payables, Projects, Workforce, Workflow, and Platform in its POM and `module-info.java`, and `docs/module-dependencies.md` records those edges. The new part and the `ProjectHistoryPart` order change use public APIs only; no owner tables are read or written.
 
-Proposed implementation slice #1586: **250–400 production LOC and 300–450 test LOC**, including the source-cost part, account-role setup, part-order/AP-reconciliation integration, and tests. This is within the 100–750 production-LOC package range; split only if implementation or measured volume recovery exceeds it.
+Implementation slice #1586: record actual production/test LOC in its PR, including the source-cost part, account-role setup, part-order/AP-reconciliation integration, and tests. The package must remain within the 100–750 production-LOC limit; request a split if measured scope exceeds it.
 
 Required behavioral evidence:
 
-1. Tiny fixed-date end-to-end: existing employees and project time feed one approved monthly run; Payroll journal debits gross to `PAYROLL_EXPENSE`; an actual non-PO invoice supplies net `EXPENSE`; a production output passes the unchanged guard and posts accepted dispositions exactly once.
-2. Fixed-date coverage for the first partial history month, full months, final partial month, and no posting after `endDate`; every source journal/bill date is no later than its output allocation date. Verify the calendar-month payroll lock and that ProjectHistory time is approved before the lock.
-3. Deterministic profile counts and amounts for Tiny/Small/Medium, with parameterized coverage for configured Big/Huge; 25% cumulative planned-source margin and the owner read-API debit balance before every labor/overhead event. A deliberate underfunded fixture must fail closed without changing the production guard.
+1. Tiny fixed-date source history: existing employees and project time feed 24 approved monthly runs; payroll journals debit gross to `PAYROLL_EXPENSE`; actual non-PO invoices supply net `EXPENSE`; the as-of source balances cover the planned labor/overhead budgets. Production output and dispositions are verified by the dependent #1566 slice.
+2. Fixed-date coverage for the first partial history month, full months, final partial month, and no posting after `endDate`; payroll and invoice business dates stay inside the history window. Verify the calendar-month payroll lock and that ProjectHistory time is approved before the lock. The dependent #1566 slice schedules each output only after its recognized source date.
+3. Deterministic profile counts and amounts for Tiny/Small/Medium, with parameterized coverage for configured Big/Huge; 25% planned-source margins and owner read-API debit-balance evidence after each source posting. The dependent #1566 slice verifies actual allocations against the unchanged guard and fails closed when underfunded.
 4. DEMO-MFG isolation: no payroll source or overhead invoice in Wholesale/Retail; Payroll liabilities, Payables aging/AP control, input VAT, cash/bank and complete trial balance reconcile. Check that the fixed-asset invoice/capitalization pair is not treated as source expense.
-5. Injected source-part failure after posting activity: assert the part transaction rolls back every source effect and retry matches an uninterrupted seed with no duplicate workforce lines, payroll journals, expense invoices, audit events, or count rows. Also fail the later production part and prove the completed source part is skipped on retry.
+5. Injected source-part failure after posting activity: assert the part transaction rolls back every source effect, then retry with no duplicate Workforce lines, payroll journals, expense invoices, audit events, or count rows. Inject a later-part failure and prove the completed source part is skipped on retry.
 6. Preserve tests for AP settlement and project-overrun scenario identity after the part-order move; verify module registration consistency without adding a direct edge.
 
 Owner-approved #1568 load budgets (2 CPUs, file-backed H2, Java 25; Tiny has no time limit): Small 5 minutes, Medium 20 minutes, Big 2 hours and Huge 10 hours, with Big/Huge limits to be revisited after the Medium measurement. Existing 121-second Small and 615-second Medium figures are in-memory baselines, not comparable file-backed measurements. The new history adds 24 payroll cycles per profile, up to 24 non-PO overhead invoices, and monthly supplemental time entries (at the max-order month: 2/13/67/267/1,351 hours for Tiny/Small/Medium/Big/Huge); distribute hours into valid lines. Measure Tiny first, then Small/Medium on fresh file-backed databases and record duration, database size, environment, counts, and reconciliation. Do not promise the budget or enable Big/Huge until measured; report an overrun rather than cutting source evidence.

@@ -183,7 +183,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
         assertEquals(first.projectHistorySummary(), second.projectHistorySummary());
-        assertEquals("loader-engine-v31", first.run().version());
+        assertEquals("loader-engine-v32", first.run().version());
         assertEquals(64, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -220,8 +220,8 @@ class DemoDataDeterminismTest {
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
-                        + "QUALITY-INSPECTION-HISTORY:COMPLETE,"
-                        + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,"
+                        + "QUALITY-INSPECTION-HISTORY:COMPLETE,PROJECT-HISTORY:COMPLETE,"
+                        + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,MANUFACTURING-SOURCE-COST:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
@@ -229,7 +229,7 @@ class DemoDataDeterminismTest {
                         + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE,"
-                        + "service-ticket-history:COMPLETE,PROJECT-HISTORY:COMPLETE",
+                        + "service-ticket-history:COMPLETE",
                 first.partStatuses());
     }
 }

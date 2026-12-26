@@ -23,6 +23,7 @@ import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.accounting.api.TrialBalanceRow;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.payables.api.PayableInvoice;
+import org.kitchensink.erp.payables.api.PayableInvoiceKind;
 import org.kitchensink.erp.payables.api.PayableInvoiceLineRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceReceiptAllocationRequest;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
@@ -112,6 +113,7 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
         }
         List<PayableInvoice> invoices = createInvoices(actor, entity, context, receipts);
         List<PayableInvoice> assetInvoices = assetInvoices(actor, entity.id());
+        List<PayableInvoice> sourceCostInvoices = sourceCostInvoices(actor, entity.id());
         int paidCount = Math.max(1, invoices.size() / 2);
         List<PayableInvoice> paidInvoices = invoices.stream()
                 .sorted(Comparator.comparing(PayableInvoice::invoiceDate).thenComparing(PayableInvoice::reference))
@@ -121,7 +123,7 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
         BigDecimal openingBalance = cashBalance(actor, entity.id(), context.endDate());
         List<PayablePayment> payments = executeBatches(actor, entity, context.endDate(), proposalIds);
         reconcilePayments(actor, entity, context.endDate(), openingBalance, payments);
-        verifyPayablesBalance(actor, entity.id(), context.endDate(), invoices, assetInvoices);
+        verifyPayablesBalance(actor, entity.id(), context.endDate(), invoices, assetInvoices, sourceCostInvoices);
 
         int batchCount = (proposalIds.size() + PROPOSALS_PER_BATCH - 1) / PROPOSALS_PER_BATCH;
         int otherRecords = 2 + proposalIds.size() + batchCount;
@@ -356,9 +358,26 @@ public final class SupplierPayablesHistoryPart implements DemoPart {
         }
     }
 
+    private List<PayableInvoice> sourceCostInvoices(Actor actor, long entityId) {
+        if (!companyCode.equals("DEMO-MFG")) {
+            return List.of();
+        }
+        List<PayableInvoice> invoices = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = payables.searchInvoices(actor, entityId, ManufacturingSourceCostPart.OVERHEAD_REFERENCE_PREFIX,
+                    PayableInvoiceStatus.POSTED, page, 100);
+            invoices.addAll(result.entries().stream().filter(invoice -> invoice.invoiceKind() == PayableInvoiceKind.EXPENSE
+                    && invoice.purchaseOrderId() == null
+                    && invoice.reference().startsWith(ManufacturingSourceCostPart.OVERHEAD_REFERENCE_PREFIX)).toList());
+            if (!result.hasNext()) return List.copyOf(invoices);
+        }
+    }
+
     private void verifyPayablesBalance(Actor actor, long entityId, LocalDate asOf, List<PayableInvoice> invoices,
-                                       List<PayableInvoice> assetInvoices) {
-        BigDecimal openInvoiceBalance = Stream.concat(invoices.stream(), assetInvoices.stream())
+                                       List<PayableInvoice> assetInvoices,
+                                       List<PayableInvoice> sourceCostInvoices) {
+        BigDecimal openInvoiceBalance = Stream.concat(Stream.concat(invoices.stream(), assetInvoices.stream()),
+                        sourceCostInvoices.stream())
                 .map(invoice -> payables.invoice(actor, entityId, invoice.id()))
                 .map(PayableInvoice::openBalance).reduce(ZERO, BigDecimal::add);
         BigDecimal agingBalance = payables.aging(actor, entityId, asOf).stream()

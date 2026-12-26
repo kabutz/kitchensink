@@ -23,6 +23,7 @@ import org.kitchensink.erp.demodata.internal.ServiceTicketHistoryPart;
 import org.kitchensink.erp.demodata.internal.ProjectHistoryPart;
 import org.kitchensink.erp.demodata.internal.DemoQualityInspectionHistoryPart;
 import org.kitchensink.erp.demodata.internal.ManufacturingRecipeSupplyPart;
+import org.kitchensink.erp.demodata.internal.ManufacturingSourceCostPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -55,6 +56,7 @@ import org.kitchensink.erp.quality.api.QualityService;
 import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
+import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
@@ -287,6 +289,15 @@ public class DemoDataConfiguration {
                 bomRevisions, routings, rates);
     }
 
+    /** Registers dated Manufacturing payroll and overhead sources before production outputs. */
+    @Bean
+    @Order(425)
+    public ManufacturingSourceCostPart manufacturingSourceCostHistory(PlatformService platform,
+            AccountingService accounting, CrmService crm, WorkforceService workforce,
+            WorkforcePostingWorkflowService payrollPosting, PayablesService payables) {
+        return new ManufacturingSourceCostPart(platform, accounting, crm, workforce, payrollPosting, payables);
+    }
+
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */
     @Bean
     @Order(480)
@@ -336,9 +347,9 @@ public class DemoDataConfiguration {
         return new ServiceTicketHistoryPart(platform, installedAssets, tickets);
     }
 
-    /** Registers dated Projects/Workforce history after all three companies and employees exist. */
+    /** Registers dated Projects/Workforce history before the monthly payroll period locks are created. */
     @Bean
-    @Order(500)
+    @Order(415)
     public DemoPart projectHistory(PlatformService platform, ProjectsService projects, WorkforceService workforce) {
         return new ProjectHistoryPart(platform, projects, workforce);
     }

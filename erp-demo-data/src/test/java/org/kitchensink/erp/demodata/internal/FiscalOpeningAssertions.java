@@ -64,21 +64,39 @@ final class FiscalOpeningAssertions {
             assertEquals(run.endDate(), periods.getLast().endsOn());
 
             List<AccountingAccount> accounts = accounting.accounts(actor, entity.id(), true);
-            List<String> expectedCodes = List.of("1000", "1100", "1200", "1400", "1405", "1600", "1690",
-                    "1695", "2100", "2200", "2300", "3000", "4000", "5000", "5900", "6100", "6105",
-                    "6106", "7400");
+            boolean manufacturing = entity.code().equals("DEMO-MFG");
+            List<String> expectedCodes = manufacturing
+                    ? List.of("1000", "1100", "1200", "1400", "1405", "1600", "1690", "1695", "2100",
+                    "2110", "2120", "2200", "2300", "3000", "4000", "5000", "5100", "5900", "6100",
+                    "6105", "6106", "7400")
+                    : List.of("1000", "1100", "1200", "1400", "1405", "1600", "1690", "1695", "2100",
+                    "2200", "2300", "3000", "4000", "5000", "5900", "6100", "6105", "6106", "7400");
             assertEquals(expectedCodes, accounts.stream().map(AccountingAccount::code).toList(),
                     entity.code() + " chart accounts");
             assertTrue(accounts.stream().noneMatch(account -> account.name().toLowerCase(java.util.Locale.ROOT)
                     .contains("bank")), entity.code() + " opening chart has no Treasury bank account");
-            List<String> expectedNames = List.of("Cash in hand", "Trade receivables", "Inventory",
-                    "Recoverable input VAT", "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation",
-                    "Accumulated impairment", "Trade payables", "Output VAT payable", "Receipt accrual",
-                    "Opening equity", "Sales revenue", "Cost of goods sold", "Purchase price variance expense",
-                    "Depreciation expense", "Impairment loss", "Asset disposal loss", "Asset disposal gain");
+            List<String> expectedNames = manufacturing
+                    ? List.of("Cash in hand", "Trade receivables", "Inventory", "Recoverable input VAT",
+                    "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation", "Accumulated impairment",
+                    "Trade payables", "Illustrative payroll withholding payable", "Net payroll payable",
+                    "Output VAT payable", "Receipt accrual", "Opening equity", "Sales revenue", "Cost of goods sold",
+                    "Gross payroll expense", "Purchase price variance expense", "Depreciation expense", "Impairment loss",
+                    "Asset disposal loss", "Asset disposal gain")
+                    : List.of("Cash in hand", "Trade receivables", "Inventory", "Recoverable input VAT",
+                    "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation", "Accumulated impairment",
+                    "Trade payables", "Output VAT payable", "Receipt accrual", "Opening equity", "Sales revenue",
+                    "Cost of goods sold", "Purchase price variance expense", "Depreciation expense", "Impairment loss",
+                    "Asset disposal loss", "Asset disposal gain");
             assertEquals(expectedNames, accounts.stream().map(AccountingAccount::name).toList());
-            List<AccountType> expectedTypes = List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
-                    AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+            List<AccountType> expectedTypes = manufacturing
+                    ? List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+                    AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+                    AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
+                    AccountType.LIABILITY, AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE,
+                    AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE,
+                    AccountType.EXPENSE, AccountType.REVENUE)
+                    : List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+                    AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
                     AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
                     AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE, AccountType.EXPENSE,
                     AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE, AccountType.REVENUE);
