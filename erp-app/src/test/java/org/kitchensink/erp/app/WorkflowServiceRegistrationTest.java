@@ -68,7 +68,8 @@ class WorkflowServiceRegistrationTest {
             "V05003__accounting_posting_batches.sql",
             "V05004__payroll_and_reimbursement_account_roles.sql",
             "V05005__fixed_asset_account_roles.sql",
-            "V05006__production_account_roles.sql");
+            "V05006__production_account_roles.sql",
+            "V05007__accounting_cogs_mapping_history.sql");
     private static final Set<String> INVENTORY_SCRIPTS = Set.of(
             "V06001__inventory_stock_control.sql",
             "V06002__inventory_quality_hold.sql",
@@ -106,6 +107,9 @@ class WorkflowServiceRegistrationTest {
             "V23021__production_wip_accounting_postings.sql";
     private static final String WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT =
             "V23022__wip_material_return_events_and_postings.sql";
+    private static final String WORKFLOW_PRODUCTION_GENEALOGY_SCRIPT =
+            "V23023__production_genealogy_snapshots.sql";
+    private static final String WORKFLOW_PRODUCTION_COMPLETION_SCRIPT = "V23024__workflow_production_completion.sql";
     private static final Set<String> WORKFLOW_SCRIPTS = Set.of(
             WORKFLOW_SCRIPT,
             "V23002__subscription_billing_result.sql",
@@ -127,7 +131,9 @@ class WorkflowServiceRegistrationTest {
             WORKFLOW_FINISHED_OUTPUT_SCRIPT,
             WORKFLOW_OUTPUT_REPORT_SCRIPT,
             WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
-            WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT);
+            WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT,
+            WORKFLOW_PRODUCTION_GENEALOGY_SCRIPT,
+            WORKFLOW_PRODUCTION_COMPLETION_SCRIPT);
 
     @TempDir
     Path temporary;
@@ -370,11 +376,13 @@ class WorkflowServiceRegistrationTest {
     }
 
     private static void assertCrossModuleMigrationOrder(Flyway flyway) {
-        List<String> scripts = List.of("V05006__production_account_roles.sql",
+        List<String> scripts = List.of("V05007__accounting_cogs_mapping_history.sql",
                 "V06005__supplier_return_source_layers.sql",
                 "V14012__manufacturing_output_report_accepted_evidence.sql",
                 WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
-                WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT);
+                WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT,
+                WORKFLOW_PRODUCTION_GENEALOGY_SCRIPT,
+                WORKFLOW_PRODUCTION_COMPLETION_SCRIPT);
         int previousInstalledRank = 0;
         for (String script : scripts) {
             MigrationInfo migration = migration(flyway, script);
