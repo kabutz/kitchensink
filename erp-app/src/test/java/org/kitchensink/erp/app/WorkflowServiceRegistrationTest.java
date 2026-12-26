@@ -88,7 +88,8 @@ class WorkflowServiceRegistrationTest {
             "V14009__manufacturing_operation_reversals_and_completion.sql",
             "V14010__manufacturing_output_reports.sql",
             "V14011__manufacturing_output_report_entity_date_index.sql",
-            "V14012__manufacturing_output_report_accepted_evidence.sql");
+            "V14012__manufacturing_output_report_accepted_evidence.sql",
+            "V14013__manufacturing_work_order_release_business_date.sql");
     private static final Set<String> PROCUREMENT_SCRIPTS = Set.of(
             "V07001__procurement_sourcing_and_orders.sql",
             "V07002__supplier_return_reversals.sql",
@@ -379,6 +380,7 @@ class WorkflowServiceRegistrationTest {
         List<String> scripts = List.of("V05007__accounting_cogs_mapping_history.sql",
                 "V06005__supplier_return_source_layers.sql",
                 "V14012__manufacturing_output_report_accepted_evidence.sql",
+                "V14013__manufacturing_work_order_release_business_date.sql",
                 WORKFLOW_PRODUCTION_WIP_ACCOUNTING_SCRIPT,
                 WORKFLOW_WIP_MATERIAL_RETURN_SCRIPT,
                 WORKFLOW_PRODUCTION_GENEALOGY_SCRIPT,

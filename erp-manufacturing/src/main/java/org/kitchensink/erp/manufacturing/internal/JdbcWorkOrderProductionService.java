@@ -175,25 +175,49 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
     @Override
     @Transactional(isolation = Isolation.READ_COMMITTED, propagation = Propagation.REQUIRED)
     public WorkOrder release(Actor actor, long entityId, long workOrderId, String reason) {
+        return release(actor, entityId, workOrderId, reason, null, false);
+    }
+
+    WorkOrder releaseAsOf(Actor actor, long entityId, long workOrderId, String reason, LocalDate releaseDate) {
+        return release(actor, entityId, workOrderId, reason, releaseDate, true);
+    }
+
+    private WorkOrder release(Actor actor, long entityId, long workOrderId, String reason,
+                              LocalDate requestedReleaseDate, boolean historical) {
         requireAdministrator(actor);
         requireEntityAccess(actor, entityId);
         requirePositiveWorkOrderId(workOrderId);
+        Instant requestedAt = null;
+        if (historical) {
+            Objects.requireNonNull(requestedReleaseDate, "releaseDate");
+            requestedAt = clock.instant();
+            if (requestedReleaseDate.isAfter(LocalDate.ofInstant(requestedAt, ZoneOffset.UTC))) {
+                throw new IllegalArgumentException("Release date cannot be in the future");
+            }
+        }
         String normalizedReason = normalizeReason(reason);
         WorkOrder current = lockWorkOrder(actor, entityId, workOrderId);
         if (current.state() == WorkOrderState.RELEASED) {
             WorkOrderHistoryEntry latest = current.history().getLast();
-            if (normalizedReason.equals(latest.reason())) {
+            if (normalizedReason.equals(latest.reason())
+                    && (!historical || requestedReleaseDate.equals(latest.releaseBusinessDate()))) {
                 return current;
             }
-            throw new IllegalArgumentException("A released work order cannot be retried with a different reason");
+            throw new IllegalArgumentException(historical
+                    ? "A released work order cannot be retried with different release details"
+                    : "A released work order cannot be retried with a different reason");
         }
         if (current.state() != WorkOrderState.DRAFT) {
             throw new IllegalArgumentException("Only a draft work order can be released");
         }
 
-        Instant occurredAt = clock.instant();
-        List<RouteOperationSnapshot> operations = effectiveRoutingOperations(entityId, current,
-                LocalDate.ofInstant(occurredAt, ZoneOffset.UTC));
+        Instant occurredAt = historical ? requestedAt : clock.instant();
+        LocalDate today = LocalDate.ofInstant(occurredAt, ZoneOffset.UTC);
+        LocalDate releaseBusinessDate = historical ? requestedReleaseDate : today;
+        if (releaseBusinessDate.isAfter(today)) {
+            throw new IllegalArgumentException("Release date cannot be in the future");
+        }
+        List<RouteOperationSnapshot> operations = effectiveRoutingOperations(entityId, current, releaseBusinessDate);
         int changed = jdbc.update("UPDATE manufacturing_work_order SET state = ? WHERE entity_id = ? AND id = ?"
                         + " AND state = ?", WorkOrderState.RELEASED.name(), entityId, workOrderId,
                 WorkOrderState.DRAFT.name());
@@ -202,7 +226,7 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         }
         insertWorkOrderOperations(entityId, workOrderId, operations);
         insertWorkOrderEvent(entityId, workOrderId, current.history().size() + 1, WorkOrderState.DRAFT,
-                WorkOrderState.RELEASED, normalizedReason, actor.id(), occurredAt);
+                WorkOrderState.RELEASED, normalizedReason, actor.id(), occurredAt, releaseBusinessDate);
         platform.recordAuditEvent(actor, "Manufacturing work order released entity " + entityId
                 + " work order " + workOrderId);
         return workOrders.workOrder(actor, entityId, workOrderId);
@@ -256,7 +280,7 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
                 throw new IllegalStateException("Work-order state changed while recording its first issue run");
             }
             insertWorkOrderEvent(entityId, workOrderId, workOrder.history().size() + 1, WorkOrderState.RELEASED,
-                    WorkOrderState.IN_PROGRESS, "First component issue run " + runId, actor.id(), recordedAt);
+                    WorkOrderState.IN_PROGRESS, "First component issue run " + runId, actor.id(), recordedAt, null);
         }
         platform.recordAuditEvent(actor, "Manufacturing component issue run entity " + entityId + " work order "
                 + workOrderId + " run " + runId + " lines " + lines.size());
@@ -468,7 +492,8 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         Instant confirmedAt = clock.instant();
         LocalDate releaseDate = workOrder.history().stream()
                 .filter(event -> event.toState() == WorkOrderState.RELEASED)
-                .map(event -> LocalDate.ofInstant(event.occurredAt(), ZoneOffset.UTC))
+                .map(event -> event.releaseBusinessDate() == null
+                        ? LocalDate.ofInstant(event.occurredAt(), ZoneOffset.UTC) : event.releaseBusinessDate())
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Work order has no release date"));
         LocalDate today = LocalDate.ofInstant(confirmedAt, ZoneOffset.UTC);
@@ -663,7 +688,7 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
         }
         Instant completedAt = clock.instant();
         insertWorkOrderEvent(entityId, workOrderId, workOrder.history().size() + 1, WorkOrderState.IN_PROGRESS,
-                WorkOrderState.COMPLETED, null, actor.id(), completedAt);
+                WorkOrderState.COMPLETED, null, actor.id(), completedAt, null);
         platform.recordAuditEvent(actor, "Manufacturing work order completed entity " + entityId
                 + " work order " + workOrderId);
         return workOrders.workOrder(actor, entityId, workOrderId);
@@ -954,12 +979,14 @@ public class JdbcWorkOrderProductionService implements WorkOrderProductionServic
 
     /** Appends one work-order lifecycle event in the caller's transaction. */
     private void insertWorkOrderEvent(long entityId, long workOrderId, int eventNumber, WorkOrderState fromState,
-                                      WorkOrderState toState, String reason, String actorId, Instant occurredAt) {
+                                      WorkOrderState toState, String reason, String actorId, Instant occurredAt,
+                                      LocalDate releaseBusinessDate) {
         jdbc.update("INSERT INTO manufacturing_work_order_event"
-                        + " (entity_id, work_order_id, event_number, from_state, to_state, reason, actor_id, occurred_at)"
-                        + " VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                        + " (entity_id, work_order_id, event_number, from_state, to_state, reason, actor_id, occurred_at,"
+                        + " release_business_date) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 entityId, workOrderId, eventNumber, fromState == null ? null : fromState.name(), toState.name(),
-                reason, actorId, occurredAt.toString());
+                reason, actorId, occurredAt.toString(),
+                releaseBusinessDate == null ? null : Date.valueOf(releaseBusinessDate));
     }
 
     /** Selects and snapshots the unique route effective on the UTC release date; no route yields no operations. */

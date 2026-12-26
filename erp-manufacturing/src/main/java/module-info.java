@@ -18,6 +18,7 @@ module org.kitchensink.erp.manufacturing {
 
     exports org.kitchensink.erp.manufacturing.api;
     exports org.kitchensink.erp.manufacturing.config;
+    exports org.kitchensink.erp.manufacturing.loader to org.kitchensink.erp.demodata;
     opens org.kitchensink.erp.manufacturing.internal to spring.core, spring.beans, spring.context;
     opens org.kitchensink.erp.manufacturing.web to spring.core, spring.beans, spring.context, spring.expression,
             spring.web, spring.webmvc;
