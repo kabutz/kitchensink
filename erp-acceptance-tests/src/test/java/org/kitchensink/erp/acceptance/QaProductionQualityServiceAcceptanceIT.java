@@ -163,10 +163,10 @@ class QaProductionQualityServiceAcceptanceIT {
                     new OutputTrackingIdentityRequest(Optional.of(SUBASSEMBLY_LOT), Optional.empty(), List.of()));
             ProductionStage finished = produce(context, fixture, "PUMP", fixture.finishedSkuId(),
                     fixture.subassemblySkuId(), fixture.subassemblyBinId(), fixture.finishedBinId(), SUBASSEMBLY_LOT,
-                    "59.00",
+                    "40.00",
                     new OutputTrackingIdentityRequest(Optional.empty(), Optional.empty(), List.of(FINISHED_SERIAL)));
-            assertProductionStage(subassembly, "10.00", "59.00");
-            assertProductionStage(finished, "59.00", "108.00");
+            assertProductionStage(subassembly, "10.00", "40.00");
+            assertProductionStage(finished, "40.00", "70.00");
 
             QualityInspectionPlanRequest inspectionRequest = new QualityInspectionPlanRequest(
                     "00000000-0000-4000-8000-000000000001",
@@ -464,7 +464,11 @@ class QaProductionQualityServiceAcceptanceIT {
                 "QA235-SERVICE-TICKET", asset.id(), "MECHANICAL_FAILURE", "Fictional pump repair",
                 new ServiceSlaPolicy(Duration.ofHours(8)), businessCalendar(), "QA235-SLA-EVIDENCE"));
         assertEquals(DATE.atTime(7, 0).toInstant(ZoneOffset.UTC), ticket.openedAt());
-        Instant slaBoundary = DATE.plusDays(1).atTime(17, 0).toInstant(ZoneOffset.UTC);
+        Instant afterHours = DATE.plusDays(1).atTime(17, 0).toInstant(ZoneOffset.UTC).plusSeconds(1);
+        var afterHoursStatus = tickets.slaStatus(ADMIN, fixture.entityId(), ticket.id(), afterHours).evaluation();
+        assertEquals(Duration.ofHours(8), afterHoursStatus.elapsedBusinessTime());
+        assertFalse(afterHoursStatus.breached());
+        Instant slaBoundary = DATE.plusDays(2).atTime(9, 0).toInstant(ZoneOffset.UTC);
         var atSlaBoundary = tickets.slaStatus(ADMIN, fixture.entityId(), ticket.id(), slaBoundary).evaluation();
         assertEquals(Duration.ofHours(8), atSlaBoundary.elapsedBusinessTime());
         assertEquals(Duration.ZERO, atSlaBoundary.remainingBusinessTime());
@@ -703,7 +707,8 @@ class QaProductionQualityServiceAcceptanceIT {
     }
 
     private static void assertMoney(String expected, BigDecimal actual) {
-        assertEquals(0, new BigDecimal(expected).compareTo(actual));
+        assertEquals(0, new BigDecimal(expected).compareTo(actual),
+                () -> "Expected " + expected + " but was " + actual);
     }
 
     private static final class MutableTestClock extends Clock {
