@@ -149,7 +149,7 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v31", run.version());
+        assertEquals("loader-engine-v32", run.version());
         assertEquals(100, run.serviceTickets());
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
@@ -187,7 +187,10 @@ class DemoDataServiceTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone", Integer.class));
         assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task", Integer.class));
         assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task_snapshot", Integer.class));
-        assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry", Integer.class));
+        int supplementalTimeEntries = jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry "
+                + "WHERE reference LIKE 'MFG-SC-TIME-%'", Integer.class);
+        assertEquals(75 + supplementalTimeEntries,
+                jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry", Integer.class));
         assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM projects_change_request", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
@@ -203,8 +206,11 @@ class DemoDataServiceTest {
                 procurement, sales);
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
                 payables, treasury, accounting);
+        var manufacturingSourceCost = ManufacturingSourceCostAssertions.assertHistory(ADMIN, run, platform,
+                accounting, workforce, payables);
         var fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform, assets, accounting);
         reporter.publishEntry("small-fixed-asset-history", String.join("\n", fixedAssetSummary));
+        reporter.publishEntry("small-manufacturing-source-cost", String.join("\n", manufacturingSourceCost));
         var subscriptionSummary = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
                 subscriptions, subscriptionBilling, receivables, accounting, false);
         reporter.publishEntry("small-subscription-history", String.join("\n", subscriptionSummary));

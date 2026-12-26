@@ -18,13 +18,16 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 ## Tests: normal build equals TINY, slow tests on demand
 
 The default build loads only the test-only `TINY` size (69 SKUs, 30 customers, 6 suppliers, 55 Sales orders, 43
-customer invoices, 43 customer payments, 7 posted PO-matched supplier invoices, 3 supplier payments, 4 Service tickets,
-3 fixed assets and 3 subscriptions with catch-up billing). TINY keeps Subscription invoices open for the normal-build billing example
+customer invoices, 43 customer payments, 7 posted PO-matched supplier invoices, 3 supplier payments, 3 open non-PO MFG
+overhead invoices, 24 monthly payroll runs, 4 Service tickets, 3 fixed assets and 3 subscriptions with catch-up billing).
+TINY keeps Subscription invoices open for the normal-build billing example
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 38 scenarios, rejection without the
-property and project history), `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
+property, project history and manufacturing source costs), `ManufacturingSourceCostPlanTest` and
+`ManufacturingSourceCostRollbackTest` (source budgets, date bounds, transactional rollback and retry),
+`PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
 `DemoDataSeedSafetyTinyTest` (audit-failure retry, conflicts, restart, concurrency), `DemoDataTinyPageTest` (page flow).
 Slow: `DemoDataServiceTest`, `DemoDataSeedSafetyTest` (same checks at Small, via `AbstractSeedSafetyTest`),
@@ -77,7 +80,10 @@ The first usable spec 25 slice includes:
 | Master-data Sales orders (DRAFT / ON_HOLD) | 3 / 3 | 3 / 3 |
 | Open risks / incidents / pending invoices / submitted POs / credit holds | 6 / 6 / 6 / 6 / 3 | 6 / 6 / 6 / 6 / 3 |
 | Customer projects / tasks after seeding | 33 / 66 | 103 / 206 |
-| Approved project time entries / cost snapshots | 75 / 75 | 75 / 75 |
+| Approved project time entries / project cost snapshots | 75 / 75 | 75 / 75 |
+| DEMO-MFG posted monthly payroll runs | 24 | 24 |
+| DEMO-MFG posted workshop-overhead invoices | 24 | 24 |
+| Additional DEMO-MFG payroll expense/liability accounts | 3 | 3 |
 | Accepted milestones / linked tasks | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
@@ -91,6 +97,10 @@ Small and Medium.
 These project-history counts are from the fixed acceptance-test dates: Small and
 Medium use 2026-01-01, which intersects 25 history months. At other end dates,
 the part records one time entry and cost snapshot per intersecting month.
+Supplemental source-cost time entries are separate Workforce records without
+project/task links; their quantity depends on selected employee rates and the
+monthly production budget. The source part posts only 24 complete payroll periods
+and excludes a final partial month when its month-end exceeds `endDate`.
 
 | Profile | Entity | Sales orders | Posted customer invoices | Allocated customer payments |
 | --- | --- | ---: | ---: | ---: |
@@ -121,7 +131,7 @@ keeping the same curated transaction/scenario set. Each entity has one non-posti
 two-sink draft and one one-sink quote submitted for administrator review. Submission
 records quotation lifecycle history only; neither quote creates an order, reservation,
 or journal.
-TINY finishes with 6 projects / 12 tasks, 72 approved time entries / 72 cost
+TINY finishes with 6 projects / 12 tasks, 72 approved project time entries / 72 cost
 snapshots, three accepted milestones, six milestone-task links and one approved
 Manufacturing budget reduction; its 38 guided scenarios include the over-budget
 project. At the Tiny regression end date (2025-11-30), its history intersects 24
@@ -168,7 +178,16 @@ Small seeds 10 and Medium 33 or 34 fictional employees per entity
 (30 / 100 total), assigned to one entity-owned operations team. Their display
 labels and illustrative hourly rates contain no real personal, banking, or tax
 details. The directory is available at `/workforce`; no expense reimbursements or
-payroll runs are created.
+payroll payments are created.
+`ManufacturingSourceCostPart` runs at order 425 after project history and the
+order-420 recipe/supply part. It posts 24 complete DEMO-MFG monthly payroll runs
+through Workforce and Workflow, using approved project time plus separate
+non-project supplemental hours where needed. For each production month it also
+posts one ordinary non-PO workshop-overhead invoice through Payables. The sources
+have a 25% margin over planned labor and overhead, remain unpaid, and reconcile
+with the Payroll liability and AP control accounts. The part creates no production
+output and does not change Workflow's recognized-expense guard; `DemoRun.payableInvoices`
+continues to count PO-matched supplier invoices only.
 The B2B history uses 15% of each profile's order target for Manufacturing and 40%
 for Wholesale. Manufacturing plans two months of stock cover; Wholesale plans three.
 Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
@@ -309,6 +328,14 @@ routing, effective work-center rates, and a Workflow-posted two-line component
 receipt. Its part-keyed random stream supplies 15–16 assemblies; the order-480
 settlement matches and posts the receipt invoice while retaining the existing
 oldest-half payment rule. Use a fresh database for the new manifest.
+`loader-engine-v32` moves project history to order 415 so approved project time
+exists before payroll period locks. Order 420 remains the recipe/supply part;
+order 425 posts 24 date-bounded DEMO-MFG payroll periods through Workforce and
+Workflow and one open non-PO workshop-overhead invoice for each month containing
+planned production. These source records carry a 25% margin over planned labor
+and overhead, use entity-local mapped accounts, and remain unpaid. Production
+output still consumes actual persisted allocations under the unchanged Workflow
+guard. Use a fresh database for this loader version.
 
 ## Fiscal periods and opening balances
 
@@ -387,8 +414,8 @@ migrations or enable out-of-order migrations to conceal upgrade-ordering problem
 under a one-second database lock timeout, exact counts/quantities/valuation, draft
 and submitted quotation lifecycle, Sales draft and credit-hold states without
 reservation, approved project time/cost snapshots and the reduced-budget overrun
-without billing or ledger effects, fictional employees without payroll, storefront
-publication, B2B Sales and
+without billing or ledger effects, DEMO-MFG payroll and overhead source history,
+storefront publication, B2B Sales and
 Receivables counts/statuses, five AR-aging buckets, invoice/payment records and
 monthly revenue coverage, permission failures, changed parameters, rendered GET/POST
 routes and the size and end-date form. `DemoDataMediumProfileTest` checks the Medium size's configured scale.

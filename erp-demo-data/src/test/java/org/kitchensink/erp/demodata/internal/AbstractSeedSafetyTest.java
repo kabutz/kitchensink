@@ -89,7 +89,7 @@ abstract class AbstractSeedSafetyTest {
             assertTrue(demo.current(ADMIN).isEmpty());
             assertEquals(0, count(jdbc, "demo_seed_run"));
             assertEquals("FAILED", demo.progress(ADMIN).state());
-            assertEquals(36, demo.progress(ADMIN).partsCompleted());
+            assertEquals(demo.progress(ADMIN).partCount(), demo.progress(ADMIN).partsCompleted());
             assertEquals(entityCount + 3, platform.legalEntities(ADMIN).size());
 
             jdbc.execute("ALTER TABLE organization_audit DROP CONSTRAINT ck_test_seed_audit_failure");

@@ -15,6 +15,7 @@ import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.demodata.api.DemoTargets;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.payables.api.PayableInvoice;
+import org.kitchensink.erp.payables.api.PayableInvoiceKind;
 import org.kitchensink.erp.payables.api.PayableInvoiceStatus;
 import org.kitchensink.erp.payables.api.PayableMatchStatus;
 import org.kitchensink.erp.payables.api.PayablePayment;
@@ -60,6 +61,7 @@ final class SupplierPayablesHistoryAssertions {
             int companyIndex = companyIndex(entity.code());
             assertEquals(DemoTargets.share(run.profile().targets().fixedAssets(), companyIndex), assetInvoices.size(),
                     entity.code() + " has one posted expense invoice per fixed asset");
+            List<PayableInvoice> sourceCostInvoices = postedSourceCostInvoices(actor, entity, payables);
             for (PayableInvoice invoice : assetInvoices) {
                 assertNull(invoice.purchaseOrderId(), "fixed-asset acquisition is a non-PO expense invoice");
                 assertEquals(PayableInvoiceStatus.POSTED, invoice.status());
@@ -124,7 +126,9 @@ final class SupplierPayablesHistoryAssertions {
                 assertTrue(paidInvoices.size() < invoices.size(), entity.code() + " retains posted AP balances");
             }
 
-            BigDecimal openInvoiceBalance = java.util.stream.Stream.concat(invoices.stream(), assetInvoices.stream())
+            BigDecimal openInvoiceBalance = java.util.stream.Stream.concat(
+                            java.util.stream.Stream.concat(invoices.stream(), assetInvoices.stream()),
+                            sourceCostInvoices.stream())
                     .map(PayableInvoice::openBalance)
                     .reduce(ZERO, BigDecimal::add);
             BigDecimal agingBalance = payables.aging(actor, entity.id(), run.endDate()).stream()
@@ -181,6 +185,7 @@ final class SupplierPayablesHistoryAssertions {
             paymentCount += payments.size();
             evidence.add(entity.code() + ": " + invoices.size() + " posted supplier invoices, "
                     + paidInvoices.size() + " settled, " + assetInvoices.size() + " asset expense invoices, "
+                    + sourceCostInvoices.size() + " production overhead invoices, "
                     + payments.size() + " payments, AP "
                     + openInvoiceBalance + " = ledger, statement " + reconciliation.statementBalance()
                     + " = Cash ledger.");
@@ -228,6 +233,24 @@ final class SupplierPayablesHistoryAssertions {
             var result = payables.searchInvoices(actor, entityId, "", PayableInvoiceStatus.POSTED, page, 100);
             invoices.addAll(result.entries().stream().filter(invoice -> invoice.purchaseOrderId() == null
                     && invoice.reference().startsWith(prefix)).toList());
+            if (!result.hasNext()) return List.copyOf(invoices);
+        }
+    }
+
+    private static List<PayableInvoice> postedSourceCostInvoices(Actor actor, LegalEntity entity,
+                                                                  PayablesService payables) {
+        if (!entity.code().equals("DEMO-MFG")) {
+            return List.of();
+        }
+        List<PayableInvoice> invoices = new ArrayList<>();
+        for (int page = 0; ; page++) {
+            var result = payables.searchInvoices(actor, entity.id(),
+                    ManufacturingSourceCostPart.OVERHEAD_REFERENCE_PREFIX, PayableInvoiceStatus.POSTED, page, 100);
+            invoices.addAll(result.entries().stream()
+                    .filter(invoice -> invoice.invoiceKind() == PayableInvoiceKind.EXPENSE
+                            && invoice.purchaseOrderId() == null
+                            && invoice.reference().startsWith(ManufacturingSourceCostPart.OVERHEAD_REFERENCE_PREFIX))
+                    .toList());
             if (!result.hasNext()) return List.copyOf(invoices);
         }
     }

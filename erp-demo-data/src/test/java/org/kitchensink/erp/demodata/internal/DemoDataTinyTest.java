@@ -48,7 +48,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class DemoDataTinyTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate END = LocalDate.of(2025, 11, 30);
-    private static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
+    static final String LOCATIONS = "classpath:META-INF/kitchensink/db/migration,"
             + "classpath:META-INF/kitchensink/accounting/db/migration,classpath:META-INF/kitchensink/assets/db/migration,"
             + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
@@ -107,6 +107,7 @@ class DemoDataTinyTest {
                             List<String> content, List<String> openingSummary, List<String> agingSummary,
                             List<String> revenueByMonth, List<String> retailHistory, List<String> retailCatalog,
                             List<String> riskApprovalSummary, List<String> supplierPayablesSummary,
+                            List<String> manufacturingSourceCostSummary,
                             List<String> fixedAssetSummary, List<String> subscriptionSummary,
                             List<String> quotationHistory, List<String> storySummaries) {}
 
@@ -138,6 +139,9 @@ class DemoDataTinyTest {
             List<String> supplierPayablesSummary = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run,
                     platform, context.getBean(ProcurementService.class), context.getBean(PayablesService.class),
                     context.getBean(TreasuryService.class), accounting);
+            List<String> manufacturingSourceCostSummary = ManufacturingSourceCostAssertions.assertHistory(ADMIN,
+                    run, platform, accounting, context.getBean(WorkforceService.class),
+                    context.getBean(PayablesService.class));
             List<String> fixedAssetSummary = FixedAssetHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(AssetService.class), accounting);
             List<String> subscriptionSummary = SubscriptionHistoryAssertions.assertHistory(ADMIN, run, platform,
@@ -184,7 +188,7 @@ class DemoDataTinyTest {
                 counts.put(table, jdbc.queryForObject("SELECT COUNT(*) FROM " + table, Integer.class));
             }
             assertEquals(run.receivablePayments() + run.subscriptionPayments(), counts.get("receivables_payment"));
-            assertEquals(16, counts.get("payables_invoice"));
+            assertEquals(19, counts.get("payables_invoice"));
             assertEquals(8, counts.get("payables_invoice_receipt_allocation"));
             assertEquals(2, counts.get("manufacturing_work_center"));
             assertEquals(2, counts.get("manufacturing_work_center_rate"));
@@ -240,7 +244,9 @@ class DemoDataTinyTest {
             assertEquals(3, counts.get("projects_milestone"));
             assertEquals(6, counts.get("projects_milestone_task"));
             assertEquals(6, counts.get("projects_milestone_task_snapshot"));
-            assertEquals(72, counts.get("workforce_time_entry"));
+            int supplementalTimeEntries = jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry "
+                    + "WHERE reference LIKE 'MFG-SC-TIME-%'", Integer.class);
+            assertEquals(72 + supplementalTimeEntries, counts.get("workforce_time_entry"));
             assertEquals(72, counts.get("projects_cost_snapshot"));
             assertEquals(1, counts.get("projects_change_request"));
             assertEquals(0, counts.get("projects_billing_preview"));
@@ -258,8 +264,9 @@ class DemoDataTinyTest {
             content.addAll(jdbc.queryForList("SELECT 'EMAIL ' || email FROM crm_contact ORDER BY id", String.class));
             content.add("CATEGORIES " + jdbc.queryForObject("SELECT COUNT(*) FROM catalog_category", Integer.class));
             return new Snapshot(run, counts, last, statuses, content, openingSummary, agingSummary, revenueByMonth,
-                    retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary, fixedAssetSummary,
-                    subscriptionSummary, quotationHistory, storySummaries);
+                    retailHistory, retailCatalog, riskApprovalSummary, supplierPayablesSummary,
+                    manufacturingSourceCostSummary, fixedAssetSummary, subscriptionSummary, quotationHistory,
+                    storySummaries);
         }
     }
 
@@ -322,11 +329,12 @@ class DemoDataTinyTest {
         assertEquals(first.retailCatalog(), second.retailCatalog());
         assertEquals(first.riskApprovalSummary(), second.riskApprovalSummary());
         assertEquals(first.supplierPayablesSummary(), second.supplierPayablesSummary());
+        assertEquals(first.manufacturingSourceCostSummary(), second.manufacturingSourceCostSummary());
         assertEquals(first.fixedAssetSummary(), second.fixedAssetSummary());
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v31", first.run().version());
+        assertEquals("loader-engine-v32", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(69, first.counts().get("catalog_sku"));
@@ -381,8 +389,8 @@ class DemoDataTinyTest {
                         + "PURCHASE-HISTORY-DEMO-MFG:COMPLETE,PURCHASE-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "PURCHASE-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
-                        + "QUALITY-INSPECTION-HISTORY:COMPLETE,"
-                        + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,"
+                        + "QUALITY-INSPECTION-HISTORY:COMPLETE,PROJECT-HISTORY:COMPLETE,"
+                        + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,MANUFACTURING-SOURCE-COST:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"
@@ -390,7 +398,7 @@ class DemoDataTinyTest {
                         + "WHOLESALE-STOPPED-PAYER:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-MFG:COMPLETE,SUPPLIER-PAYABLES-DEMO-WHOLESALE:COMPLETE,"
                         + "SUPPLIER-PAYABLES-DEMO-RETAIL:COMPLETE,SERIAL-SALES-ASSETS:COMPLETE,"
-                        + "service-ticket-history:COMPLETE,PROJECT-HISTORY:COMPLETE",
+                        + "service-ticket-history:COMPLETE",
                 first.partStatuses());
     }
 

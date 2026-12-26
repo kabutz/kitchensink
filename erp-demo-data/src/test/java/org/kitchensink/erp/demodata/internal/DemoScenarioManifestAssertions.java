@@ -2,7 +2,10 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
 
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.demodata.api.DemoScenario;
 import static org.junit.jupiter.api.Assertions.*;
@@ -147,39 +150,27 @@ final class DemoScenarioManifestAssertions {
                     .filter(row -> !row.title().equals("A large customer who has stopped paying")).toList();
         }
         assertEquals(expected.size(), run.scenarios().size());
-        long scenarioEntity = run.scenarios().getFirst().entityId();
-        long retailScenarioEntity = run.scenarios().get(25).entityId();
-        int serialManufacturingIndex = tinyProfile ? 30 : 31;
-        int serialWholesaleIndex = tinyProfile ? 31 : 32;
-        int serialRetailIndex = serialWholesaleIndex + 1;
-        int serviceManufacturingIndex = serialRetailIndex + 1;
-        int serviceWholesaleIndex = serviceManufacturingIndex + 1;
-        int serviceRetailIndex = serviceWholesaleIndex + 1;
-        int serviceCompletedIndex = serviceRetailIndex + 1;
-        int projectHistoryIndex = expected.size() - 1;
-        long wholesaleScenarioEntity = run.scenarios().get(tinyProfile ? serialWholesaleIndex : 30).entityId();
-        long serialManufacturingEntity = run.scenarios().get(serialManufacturingIndex).entityId();
-        long serialWholesaleEntity = run.scenarios().get(serialWholesaleIndex).entityId();
-        long serialRetailEntity = run.scenarios().get(serialRetailIndex).entityId();
-        assertTrue(scenarioEntity > 0 && retailScenarioEntity > 0 && wholesaleScenarioEntity > 0
-                && scenarioEntity != retailScenarioEntity && scenarioEntity != wholesaleScenarioEntity
-                && retailScenarioEntity != wholesaleScenarioEntity);
-        assertEquals(scenarioEntity, serialManufacturingEntity);
-        assertEquals(wholesaleScenarioEntity, serialWholesaleEntity);
-        assertEquals(retailScenarioEntity, serialRetailEntity);
+        Map<String, DemoScenario> actualByTitle = new HashMap<>();
+        for (DemoScenario scenario : run.scenarios()) {
+            assertNull(actualByTitle.put(scenario.title(), scenario), "scenario titles remain unique");
+        }
+        Set<String> expectedTitles = expected.stream().map(ExpectedScenario::title)
+                .collect(java.util.stream.Collectors.toSet());
+        assertEquals(expectedTitles, actualByTitle.keySet());
+        long manufacturingEntity = actualByTitle.get("Manufactured assembly master").entityId();
+        long wholesaleEntity = actualByTitle.get("Wholesale serial sales and installed assets").entityId();
+        long retailEntity = actualByTitle.get("Retail serial sales and installed assets").entityId();
+        assertTrue(manufacturingEntity > 0 && retailEntity > 0 && wholesaleEntity > 0
+                && manufacturingEntity != retailEntity && manufacturingEntity != wholesaleEntity
+                && retailEntity != wholesaleEntity);
+        for (int index = 0; index < run.scenarios().size(); index++) {
+            assertEquals(index + 1, run.scenarios().get(index).number(), "scenario numbers remain contiguous");
+        }
         for (int index = 0; index < expected.size(); index++) {
             ExpectedScenario expectation = expected.get(index);
-            DemoScenario actual = run.scenarios().get(index);
-            assertEquals(index + 1, actual.number());
-            long expectedEntityId = index < 25 ? scenarioEntity : index < 29 ? retailScenarioEntity
-                    : !tinyProfile && index == 30 ? wholesaleScenarioEntity
-                    : index == 29 ? scenarioEntity
-                    : index == serialManufacturingIndex ? serialManufacturingEntity
-                    : index == serialWholesaleIndex ? serialWholesaleEntity
-                    : index == serialRetailIndex ? serialRetailEntity
-                    : index == serviceManufacturingIndex || index == serviceCompletedIndex ? scenarioEntity
-                    : index == serviceWholesaleIndex ? wholesaleScenarioEntity
-                    : index == serviceRetailIndex ? retailScenarioEntity : scenarioEntity;
+            DemoScenario actual = actualByTitle.get(expectation.title());
+            long expectedEntityId = expectedEntity(expectation.title(), manufacturingEntity, wholesaleEntity,
+                    retailEntity);
             assertEquals(expectedEntityId, actual.entityId());
             assertEquals(expectation.title(), actual.title());
             if (expectation.expected().startsWith("<named customer>")) {
@@ -195,7 +186,6 @@ final class DemoScenarioManifestAssertions {
                 assertTrue(actual.expected().matches("Approved Workforce time cost of [0-9]+\\.[0-9]{2} EUR "
                         + "exceeds the current 700\\.00 EUR budget after an approved 1,800\\.00 EUR reduction "
                         + "from the 2,500\\.00 EUR baseline\\. No invoice or ledger posting\\."));
-                assertTrue(index == projectHistoryIndex);
             } else {
                 assertEquals(expectation.expected(), actual.expected());
             }
@@ -204,6 +194,19 @@ final class DemoScenarioManifestAssertions {
         }
         assertEquals(3L, run.scenarios().stream().map(DemoScenario::entityId).distinct().count());
         assertThrows(UnsupportedOperationException.class, () -> run.scenarios().clear());
+    }
+
+    private static long expectedEntity(String title, long manufacturingEntity, long wholesaleEntity,
+                                       long retailEntity) {
+        if (title.startsWith("Wholesale ") || title.equals("A large customer who has stopped paying")) {
+            return wholesaleEntity;
+        }
+        if (title.startsWith("Retail ") || Set.of("A customer who returns goods unusually often",
+                "Recent customer return awaiting inspection", "A supplier whose deliveries are getting later",
+                "A product that repeatedly runs out").contains(title)) {
+            return retailEntity;
+        }
+        return manufacturingEntity;
     }
 
     /** Expected public scenario title, state text, and destination pattern. */

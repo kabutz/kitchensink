@@ -235,7 +235,7 @@ or ledger posting. Request keys and business dates are deterministic, while Serv
 retains actual audit timestamps. The part registers four scenario links to persisted
 tickets and remains independently transactional and restartable.
 
-`ProjectHistoryPart` runs at order 500 after the master projects, fictional
+`ProjectHistoryPart` runs at order 415 after the master projects, fictional
 employees and serial history exist. Per company it adds one dated `ACTIVE`
 customer-linked project with two tasks and an accepted milestone. In each
 calendar month intersecting the history window, it selects one deterministic
@@ -248,8 +248,24 @@ Project budgets vary by company: Manufacturing starts at 2,500.00 EUR, Wholesale
 at 5,000.00 GBP and Retail at 7,500.00 USD. Manufacturing receives one approved
 1,800.00 EUR budget reduction to 700.00 EUR after approved time cost has exceeded
 the reduced budget. The project is linked from the R11 over-budget scenario.
-This content creates no billing preview, invoice, expense reimbursement, payroll
-run or journal. It does not add project producer APIs or write owner tables.
+The project-history operations themselves create no billing preview, invoice,
+expense reimbursement or journal. They do not add project producer APIs or write
+owner tables.
+
+`ManufacturingSourceCostPart` runs at order 425 after recipe/supply setup and
+before production output history. It reuses the approved project entry in each
+covered month, adds deterministic non-project time only when needed to meet that
+month's planned labor budget, and approves it before the monthly Workforce
+preview locks the period. Workforce payroll is posted through Workflow on each of
+24 complete month-ends; the journal debits gross payroll expense and credits the
+mapped illustrative withholding and net-pay liabilities, without paying cash.
+For each month with planned production it also creates and posts one ordinary
+non-PO workshop invoice through Payables. The net expense line is sized above the
+planned overhead allocation, while VAT and AP remain in their normal balances.
+Both source paths use stable entity/period keys, owner APIs, and one part
+transaction; business dates stay inside the history window, and an incomplete
+final month is not posted. This source history does not create production output
+or alter Workflow's recognized-expense guard.
 
 `QuotationHistoryPart` runs at orders 320–322 after B2B/Retail Sales history and before
 Risk content. It creates five stable references per company: a DRAFT quote, a
@@ -290,19 +306,26 @@ and are included in totals.
 | Physical inventory movement rows | 119 | 1,618 | 7,771 |
 | Manufacturing recipe SKUs / work centers / BOMs / routing operations | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 |
 | Projects / tasks after seeding | 6 / 12 | 33 / 66 | 103 / 206 |
-| Approved time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
+| Approved project time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
+| DEMO-MFG posted monthly payroll runs | 24 | 24 | 24 |
+| DEMO-MFG posted workshop-overhead invoices | 3 | 24 | 24 |
 | Accepted milestones / task links | 3 / 6 | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 | 1 |
 | Discoverable guided scenarios | 38 | 38 | 38 |
 
 Project time/cost counts above use the profile regression end dates: Tiny
 2025-11-30 (24 intersecting months) and Small/Medium 2026-01-01 (25 months).
-For other dates, the part records one entry and snapshot per intersecting month.
+For other dates, the project part records one entry and snapshot per intersecting
+month. Supplemental source-cost Workforce entries are separate, non-project time
+records whose count depends on employee rates and the monthly production budget;
+the payroll part posts only 24 complete months and excludes an incomplete final
+month.
 
 Small/Medium customer payment totals vary with the chosen end date because current
 and overdue balances are intentionally retained; Subscription invoices are
 separately paid through Receivables. Supplier invoices are deterministic per
-receipt, with half paid through one or more batch payments per company. Recipe
+receipt, with half paid through one or more batch payments per company. PO-matched
+supplier invoices remain separate from MFG non-PO overhead invoices.
 `loader-engine-v23` adds 15 date-bounded historical quotations across the three entities,
 covering draft, submitted, accepted-and-converted, expired, and rejected states.
 `loader-engine-v24` adds deterministic Retail/Wholesale customer returns, physical
@@ -330,6 +353,16 @@ sample remains open in `ACTION_REQUIRED`; no production run is created.
 and a keyed Workflow-posted 15–16-assembly component receipt matched by supplier
 payables. Earlier recipe rows are not upgraded or reseeded in place. Use a fresh
 database for the current recipe.
+`loader-engine-v32` moves project history to order 415 so approved project time
+exists before monthly payroll locks. Order 420 remains the recipe/supply part;
+order 425 posts date-bounded DEMO-MFG payroll through Workforce and Workflow and
+one unpaid non-PO overhead invoice for each month containing planned production.
+Payroll uses mapped expense/liability roles without making employee payments;
+Payables keeps net Expense, VAT, and open AP in their usual ledgers. The source
+budgets carry a 25% margin over planned allocations, while future production must
+still use actual persisted allocations and the unchanged Workflow guard. No
+production run is created by this part. Use a fresh database for this loader
+version.
 
 ## Determinism
 
@@ -347,9 +380,9 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 120.667 s |
-| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 279.319 s total |
-| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 615.345 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 101.7 s |
+| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 197.9 s total |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 515.6 s |
 
 Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
 container; they include the stated assertions and are not isolated seed-only timings.

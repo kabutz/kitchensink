@@ -115,6 +115,8 @@ class DemoDataMediumProfileTest {
                 procurement, fulfillment, receivables, payables, customerReturnPosting, accounting);
         var supplierPayables = SupplierPayablesHistoryAssertions.assertHistory(ADMIN, run, platform, procurement,
                 payables, treasury, accounting);
+        var manufacturingSourceCost = ManufacturingSourceCostAssertions.assertHistory(ADMIN, run, platform,
+                accounting, workforce, payables);
         var storySummaries = DemoStoriesAssertions.assertAll(ADMIN, run, platform, crm, inventory, procurement,
                 sales, receivables);
         var qualitySummary = DemoQualityInspectionHistoryAssertions.assertHistory(ADMIN, run, loadingStartedAt,
@@ -134,6 +136,7 @@ class DemoDataMediumProfileTest {
         reporter.publishEntry("medium-purchase-ratios", String.join("\n", purchaseHistory.ratios()));
         reporter.publishEntry("medium-risk-and-approval-content", String.join("\n", riskApprovalEvidence));
         reporter.publishEntry("medium-supplier-payables", String.join("\n", supplierPayables));
+        reporter.publishEntry("medium-manufacturing-source-cost", String.join("\n", manufacturingSourceCost));
         reporter.publishEntry("medium-operational-stories", String.join("\n", storySummaries));
         reporter.publishEntry("medium-quality-inspections", String.join("\n", qualitySummary));
         reporter.publishEntry("medium-serial-sales-assets", String.join("\n", serialSalesSummary));
@@ -146,7 +149,7 @@ class DemoDataMediumProfileTest {
                 + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
                 + "; Inventory movements=" + run.movements());
 
-        assertEquals("loader-engine-v31", run.version());
+        assertEquals("loader-engine-v32", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
@@ -248,7 +251,10 @@ class DemoDataMediumProfileTest {
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone", Integer.class));
         assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task", Integer.class));
         assertEquals(6, jdbc.queryForObject("SELECT COUNT(*) FROM projects_milestone_task_snapshot", Integer.class));
-        assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry", Integer.class));
+        int supplementalTimeEntries = jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry "
+                + "WHERE reference LIKE 'MFG-SC-TIME-%'", Integer.class);
+        assertEquals(75 + supplementalTimeEntries,
+                jdbc.queryForObject("SELECT COUNT(*) FROM workforce_time_entry", Integer.class));
         assertEquals(75, jdbc.queryForObject("SELECT COUNT(*) FROM projects_cost_snapshot", Integer.class));
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM projects_change_request", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM projects_billing_preview", Integer.class));
