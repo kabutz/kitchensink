@@ -17,8 +17,10 @@ import org.kitchensink.erp.manufacturing.internal.JdbcBomRevisionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcMrpPlanService;
 import org.kitchensink.erp.manufacturing.internal.JdbcRoutingService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkCenterRateService;
+import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderProductionLoaderService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.internal.JdbcWorkOrderService;
+import org.kitchensink.erp.manufacturing.loader.WorkOrderProductionLoaderService;
 import org.kitchensink.erp.manufacturing.web.BomRevisionController;
 import org.kitchensink.erp.manufacturing.web.ManufacturingController;
 import org.kitchensink.erp.manufacturing.web.SchedulingController;
@@ -135,6 +137,27 @@ public class ManufacturingConfiguration {
                                                                  ObjectProvider<ProductionIssueEvidence> evidence,
                                                                  @Qualifier("manufacturingClock") Clock clock) {
         return new JdbcWorkOrderProductionService(jdbc, platform, catalog, workOrders, rates, evidence, clock);
+    }
+
+    /**
+     * Creates restricted historical work-order release commands for the Demo Data module only.
+     * @param jdbc transaction-aware Manufacturing persistence
+     * @param platform entity access and shared audit operations
+     * @param catalog public Catalog contract
+     * @param workOrders public immutable work-order snapshot service
+     * @param rates effective-dated work-center cost rates
+     * @param evidence optional Inventory evidence port used by the shared release implementation
+     * @param clock deterministic UTC timestamp source
+     * @return the Demo-Data-qualified historical release operation
+     */
+    @Bean
+    public WorkOrderProductionLoaderService workOrderProductionLoaderService(
+            JdbcTemplate jdbc, PlatformService platform, CatalogService catalog, WorkOrderService workOrders,
+            WorkCenterRateService rates, ObjectProvider<ProductionIssueEvidence> evidence,
+            @Qualifier("manufacturingClock") Clock clock) {
+        JdbcWorkOrderProductionService production = new JdbcWorkOrderProductionService(jdbc, platform, catalog,
+                workOrders, rates, evidence, clock);
+        return new JdbcWorkOrderProductionLoaderService(production);
     }
 
     /**

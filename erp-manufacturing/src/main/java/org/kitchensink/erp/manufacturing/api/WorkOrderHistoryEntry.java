@@ -3,6 +3,7 @@
 package org.kitchensink.erp.manufacturing.api;
 
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.Objects;
 
 /** Immutable audit-friendly state event for a persisted work order.
@@ -13,9 +14,18 @@ import java.util.Objects;
  * @param reason release/cancellation/production-start reason, or null for creation and completion
  * @param actorId stable local persona identifier
  * @param occurredAt UTC event timestamp
+ * @param releaseBusinessDate optional business date for the RELEASED transition; null for legacy releases and other
+ *     events
  */
 public record WorkOrderHistoryEntry(int eventNumber, WorkOrderState fromState, WorkOrderState toState,
-                                    String reason, String actorId, Instant occurredAt) {
+                                    String reason, String actorId, Instant occurredAt,
+                                    LocalDate releaseBusinessDate) {
+    /** Preserves the original constructor for callers without persisted release-date evidence. */
+    public WorkOrderHistoryEntry(int eventNumber, WorkOrderState fromState, WorkOrderState toState,
+                                 String reason, String actorId, Instant occurredAt) {
+        this(eventNumber, fromState, toState, reason, actorId, occurredAt, null);
+    }
+
     /** Validates persisted draft, release, cancellation, production-start and completion transitions. */
     public WorkOrderHistoryEntry {
         Objects.requireNonNull(toState, "toState");
@@ -32,7 +42,9 @@ public record WorkOrderHistoryEntry(int eventNumber, WorkOrderState fromState, W
                     && reason == null;
             default -> false;
         };
-        if (actorId.isBlank() || actorId.length() > 80 || !validTransition) {
+        boolean invalidReleaseDate = releaseBusinessDate != null
+                && (eventNumber != 2 || toState != WorkOrderState.RELEASED);
+        if (actorId.isBlank() || actorId.length() > 80 || !validTransition || invalidReleaseDate) {
             throw new IllegalArgumentException("Work-order history event is invalid");
         }
     }

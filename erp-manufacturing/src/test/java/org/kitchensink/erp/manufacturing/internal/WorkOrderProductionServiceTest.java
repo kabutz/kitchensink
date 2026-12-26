@@ -5,6 +5,8 @@ package org.kitchensink.erp.manufacturing.internal;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doReturn;
@@ -83,11 +85,13 @@ import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRequest;
 import org.kitchensink.erp.manufacturing.api.WorkOrder;
 import org.kitchensink.erp.manufacturing.api.WorkOrderDraftRequest;
+import org.kitchensink.erp.manufacturing.api.WorkOrderHistoryEntry;
 import org.kitchensink.erp.manufacturing.api.WorkOrderOperation;
 import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.manufacturing.api.WorkOrderState;
 import org.kitchensink.erp.manufacturing.config.ManufacturingConfiguration;
+import org.kitchensink.erp.manufacturing.loader.WorkOrderProductionLoaderService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.platform.config.PlatformConfiguration;
 import org.springframework.beans.factory.ObjectProvider;
@@ -108,6 +112,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
 
 /** Verifies work-order release, issue genealogy, operation costs, reversals, consumption and completion. */
 @SpringBootTest(classes = WorkOrderProductionServiceTest.TestApplication.class, properties = {
@@ -144,6 +149,8 @@ class WorkOrderProductionServiceTest {
     @Autowired MutableProductionIssueEvidence issueEvidence;
     @Autowired AuditFailureSwitch auditFailure;
     @Autowired PlatformTransactionManager transactionManager;
+    @Autowired RequestMappingHandlerMapping handlerMapping;
+    @Autowired WorkOrderProductionLoaderService productionLoader;
 
     private int suffix;
     private String familyCode;
@@ -214,6 +221,7 @@ class WorkOrderProductionServiceTest {
         WorkOrder released = production.release(ADMIN, ENTITY_ID, fixture.order().id(), " Ready for production ");
         assertEquals(WorkOrderState.RELEASED, released.state());
         assertEquals(2, released.history().size());
+        assertEquals(LocalDate.ofInstant(NOW, ZoneOffset.UTC), released.history().getLast().releaseBusinessDate());
         assertEquals(WorkOrderState.DRAFT, released.history().getLast().fromState());
         assertEquals("Ready for production", released.history().getLast().reason());
         assertEquals(auditsBefore + 1, auditCount());
@@ -228,6 +236,151 @@ class WorkOrderProductionServiceTest {
                 () -> workOrders.cancelDraft(ADMIN, ENTITY_ID, fixture.order().id(), "Cannot cancel released order"));
         assertEquals(released, workOrders.searchWorkOrders(ADMIN, ENTITY_ID, released.reference(), "RELEASED", 0, 10)
                 .entries().getFirst());
+    }
+
+    /** Keeps historical release behind its qualified loader contract and off ordinary work-order routes. */
+    @Test
+    void loaderApiIsQualifiedAndNotExposedThroughProductionRoutes() {
+        assertFalse(production instanceof WorkOrderProductionLoaderService);
+        var descriptor = WorkOrderProductionLoaderService.class.getModule().getDescriptor();
+        assertNotNull(descriptor);
+        var loaderExport = descriptor.exports().stream()
+                .filter(exported -> exported.source().equals("org.kitchensink.erp.manufacturing.loader"))
+                .findFirst().orElseThrow();
+        assertTrue(loaderExport.isQualified());
+        assertEquals(Set.of("org.kitchensink.erp.demodata"), loaderExport.targets());
+        assertTrue(handlerMapping.getHandlerMethods().keySet().stream()
+                .flatMap(mapping -> mapping.getPatternValues().stream())
+                .noneMatch(path -> path.toLowerCase(java.util.Locale.ROOT).contains("as-of")
+                        || path.toLowerCase(java.util.Locale.ROOT).contains("asof")));
+    }
+
+    /** Uses a historical routing revision while release events and shared audit retain actual processing time. */
+    @Test
+    void loaderReleaseSelectsHistoricalRouteAndRetriesOnlyExactDetails() {
+        WorkOrderFixture fixture = createWorkOrder("1");
+        LocalDate releaseDate = REQUIRED_ON.minusDays(2);
+        WorkCenter historicalCenter = createWorkCenter("HISTORICAL", "Historical route center");
+        WorkCenter currentCenter = createWorkCenter("CURRENT", "Current route center");
+        RoutingRevision historicalRoute = createRouting("HISTORICAL-ROUTE", fixture, "A", releaseDate.minusDays(5),
+                releaseDate, new RoutingOperation(10, historicalCenter.id(), BigDecimal.ZERO, BigDecimal.ONE));
+        createRouting("CURRENT-ROUTE", fixture, "B", releaseDate.plusDays(1), null,
+                new RoutingOperation(20, currentCenter.id(), BigDecimal.ZERO, BigDecimal.ONE));
+        long auditsBefore = auditCount();
+        Instant auditStartedAt = Instant.now();
+
+        WorkOrder released = productionLoader.releaseAsOf(ADMIN, ENTITY_ID, fixture.order().id(),
+                " Historical release ", releaseDate);
+
+        Instant auditFinishedAt = Instant.now();
+        WorkOrderHistoryEntry releaseEvent = released.history().getLast();
+        assertEquals(WorkOrderState.RELEASED, released.state());
+        assertEquals("Historical release", releaseEvent.reason());
+        assertEquals(releaseDate, releaseEvent.releaseBusinessDate());
+        assertEquals(NOW, releaseEvent.occurredAt());
+        assertEquals(List.of(10), released.operations().stream().map(WorkOrderOperation::operationSequence).toList());
+        assertEquals(historicalRoute.id(), released.operations().getFirst().routingRevisionId());
+        assertEquals(auditsBefore + 1, auditCount());
+        Instant auditAt = platform.audit(ADMIN).getFirst().occurredAt();
+        assertFalse(auditAt.isBefore(auditStartedAt));
+        assertFalse(auditAt.isAfter(auditFinishedAt));
+
+        assertEquals(released, productionLoader.releaseAsOf(ADMIN, ENTITY_ID, fixture.order().id(),
+                "Historical release", releaseDate));
+        assertEquals(auditsBefore + 1, auditCount());
+        assertThrows(IllegalArgumentException.class, () -> productionLoader.releaseAsOf(ADMIN, ENTITY_ID,
+                fixture.order().id(), "Historical release", releaseDate.minusDays(1)));
+        assertThrows(IllegalArgumentException.class, () -> productionLoader.releaseAsOf(ADMIN, ENTITY_ID,
+                fixture.order().id(), "Changed release reason", releaseDate));
+        assertEquals(released, workOrders.workOrder(ADMIN, ENTITY_ID, fixture.order().id()));
+        assertEquals(auditsBefore + 1, auditCount());
+    }
+
+    /** Validates loader authorization and date boundaries before changes and rolls back a failed audit. */
+    @Test
+    void loaderReleaseRejectsUnauthorizedFutureAndCrossEntityCallsAndRollsBackAuditFailure() {
+        WorkOrderFixture fixture = createWorkOrder("1");
+        long auditsBefore = auditCount();
+        assertThrows(SecurityException.class, () -> productionLoader.releaseAsOf(VIEWER, ENTITY_ID,
+                fixture.order().id(), "Denied", REQUIRED_ON));
+        assertThrows(IllegalArgumentException.class, () -> productionLoader.releaseAsOf(ADMIN, 999_999,
+                fixture.order().id(), "Foreign entity", REQUIRED_ON));
+        assertThrows(IllegalArgumentException.class, () -> productionLoader.releaseAsOf(ADMIN, ENTITY_ID,
+                fixture.order().id(), "Future release", REQUIRED_ON.plusDays(1)));
+        assertEquals(WorkOrderState.DRAFT, workOrders.workOrder(ADMIN, ENTITY_ID, fixture.order().id()).state());
+        assertEquals(1, workOrders.workOrder(ADMIN, ENTITY_ID, fixture.order().id()).history().size());
+        assertEquals(0, operationCount(fixture.order().id()));
+        assertEquals(auditsBefore, auditCount());
+
+        WorkOrder releasedToday = productionLoader.releaseAsOf(ADMIN, ENTITY_ID, fixture.order().id(),
+                "Release today", LocalDate.ofInstant(NOW, ZoneOffset.UTC));
+        assertEquals(LocalDate.ofInstant(NOW, ZoneOffset.UTC), releasedToday.history().getLast().releaseBusinessDate());
+
+        WorkOrderFixture rollbackFixture = createWorkOrder("1");
+        long auditsBeforeFailure = auditCount();
+        auditFailure.failReleaseAudit = true;
+        try {
+            assertThrows(IllegalStateException.class, () -> productionLoader.releaseAsOf(ADMIN, ENTITY_ID,
+                    rollbackFixture.order().id(), "Audit rollback", REQUIRED_ON.minusDays(1)));
+        } finally {
+            auditFailure.failReleaseAudit = false;
+        }
+        WorkOrder unchanged = workOrders.workOrder(ADMIN, ENTITY_ID, rollbackFixture.order().id());
+        assertEquals(WorkOrderState.DRAFT, unchanged.state());
+        assertEquals(1, unchanged.history().size());
+        assertTrue(unchanged.operations().isEmpty());
+        assertEquals(0, operationCount(rollbackFixture.order().id()));
+        assertEquals(auditsBeforeFailure, auditCount());
+    }
+
+    /** Allows dated confirmations from the persisted release business date and retains the legacy timestamp fallback. */
+    @Test
+    void historicalReleaseDateControlsConfirmationBoundaryAndLegacyRowsFallBackToOccurredAt() {
+        WorkOrderFixture fixture = createWorkOrder("1");
+        LocalDate releaseDate = REQUIRED_ON.minusDays(7);
+        WorkCenter center = createWorkCenter("AS-OF-CONFIRM", "Historical confirmation center");
+        createRouting("AS-OF-CONFIRM", fixture, "A", releaseDate, null,
+                new RoutingOperation(10, center.id(), BigDecimal.ZERO, BigDecimal.ONE),
+                new RoutingOperation(20, center.id(), BigDecimal.ZERO, BigDecimal.ONE));
+        rates.createRate(ADMIN, ENTITY_ID, new WorkCenterRateRequest("AS-OF-RATE-" + suffix, center.id(),
+                releaseDate, new BigDecimal("48.0000"), new BigDecimal("25.0000")));
+        testClock.setInstant(NOW.plusSeconds(86_400));
+        WorkOrder released = productionLoader.releaseAsOf(ADMIN, ENTITY_ID, fixture.order().id(),
+                "Historical confirmation release", releaseDate);
+        long movementId = 950_000L + suffix;
+        issueEvidence.put(movementId, snapshot(fixture, movementId, "MFGI-ASOFISSUE-1", releaseDate,
+                "ISSUE", "POSTED", List.of(issueLine(fixture, 1, movementId, 95_000 + suffix,
+                        "ASOF-LOT", "1", "1.00", "1.00"))));
+        production.recordComponentIssueRun(ADMIN, ENTITY_ID, fixture.order().id(),
+                runRequest("ASOFISSUE", releaseDate, new ComponentIssueSelection(1, movementId, 1)));
+
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID,
+                fixture.order().id(), confirmationRequest("ASOF-BEFORE", 10, BigDecimal.ONE,
+                        releaseDate.minusDays(1))));
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID,
+                fixture.order().id(), confirmationRequest("ASOF-FUTURE", 10, BigDecimal.ONE,
+                        REQUIRED_ON.plusDays(2))));
+        OperationConfirmation onRelease = production.confirmOperation(ADMIN, ENTITY_ID, fixture.order().id(),
+                confirmationRequest("ASOF-ON", 10, BigDecimal.ONE, releaseDate));
+        OperationConfirmation afterRelease = production.confirmOperation(ADMIN, ENTITY_ID, fixture.order().id(),
+                confirmationRequest("ASOF-AFTER", 20, BigDecimal.ONE, releaseDate.plusDays(1)));
+        assertEquals(releaseDate, onRelease.confirmedOn());
+        assertEquals(releaseDate.plusDays(1), afterRelease.confirmedOn());
+        assertEquals(NOW.plusSeconds(86_400), onRelease.confirmedAt());
+        assertEquals(releaseDate, released.history().getLast().releaseBusinessDate());
+
+        testClock.setInstant(NOW);
+        ConfirmationFixture legacy = createConfirmableWorkOrder(new BigDecimal("48.0000"),
+                new BigDecimal("25.0000"), true);
+        long legacyWorkOrderId = legacy.workOrder().order().id();
+        jdbc.update("UPDATE manufacturing_work_order_event SET release_business_date = NULL"
+                + " WHERE entity_id = ? AND work_order_id = ? AND to_state = 'RELEASED'", ENTITY_ID, legacyWorkOrderId);
+        assertNull(workOrders.workOrder(ADMIN, ENTITY_ID, legacyWorkOrderId).history().get(1).releaseBusinessDate());
+        assertThrows(IllegalArgumentException.class, () -> production.confirmOperation(ADMIN, ENTITY_ID,
+                legacyWorkOrderId, confirmationRequest("LEGACY-BEFORE", 10, BigDecimal.ONE,
+                        REQUIRED_ON.minusDays(1))));
+        assertEquals(REQUIRED_ON, production.confirmOperation(ADMIN, ENTITY_ID, legacyWorkOrderId,
+                confirmationRequest("LEGACY-ON", 10, BigDecimal.ONE, REQUIRED_ON)).confirmedOn());
     }
 
     /** Freezes the route effective at release and keeps its operation snapshot after a later revision takes effect. */

@@ -351,15 +351,17 @@ public class JdbcWorkOrderService implements WorkOrderService {
     }
 
     private List<WorkOrderHistoryEntry> loadHistory(long entityId, long workOrderId) {
-        return jdbc.query("SELECT event_number, from_state, to_state, reason, actor_id, occurred_at"
+        return jdbc.query("SELECT event_number, from_state, to_state, reason, actor_id, occurred_at, release_business_date"
                         + " FROM manufacturing_work_order_event WHERE entity_id = ? AND work_order_id = ?"
                         + " ORDER BY event_number",
                 (rs, row) -> {
                     String fromState = rs.getString("from_state");
+                    Date releaseBusinessDate = rs.getDate("release_business_date");
                     return new WorkOrderHistoryEntry(rs.getInt("event_number"),
                             fromState == null ? null : WorkOrderState.valueOf(fromState),
                             WorkOrderState.valueOf(rs.getString("to_state")), rs.getString("reason"),
-                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")));
+                            rs.getString("actor_id"), Instant.parse(rs.getString("occurred_at")),
+                            releaseBusinessDate == null ? null : releaseBusinessDate.toLocalDate());
                 }, entityId, workOrderId);
     }
 

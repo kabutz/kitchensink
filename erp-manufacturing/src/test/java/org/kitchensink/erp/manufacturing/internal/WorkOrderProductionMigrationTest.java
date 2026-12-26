@@ -3,6 +3,7 @@
 package org.kitchensink.erp.manufacturing.internal;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -79,6 +80,7 @@ class WorkOrderProductionMigrationTest {
         assertEquals(2, cancelled.history().size());
         assertEquals("Demand withdrawn", cancelled.history().getLast().reason());
         assertEquals(WorkOrderState.RELEASED, released.state());
+        assertNull(released.history().getLast().releaseBusinessDate());
         assertTrue(released.operations().isEmpty());
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_work_order_operation", Integer.class));
         assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM manufacturing_operation_confirmation", Integer.class));
@@ -90,6 +92,37 @@ class WorkOrderProductionMigrationTest {
         assertEquals(1, jdbc.queryForObject("SELECT COUNT(*) FROM INFORMATION_SCHEMA.INDEXES"
                 + " WHERE TABLE_NAME = 'MANUFACTURING_OUTPUT_REPORT'"
                 + " AND INDEX_NAME = 'IX_MFG_OUTPUT_REPORT_ENTITY_DATE'", Integer.class));
+    }
+
+    /** Adds the release-date migration to a populated V14012 database without inferring legacy dates. */
+    @Test
+    void upgradesV14012AndLeavesLegacyReleaseBusinessDateNull() {
+        DriverManagerDataSource dataSource = new DriverManagerDataSource(
+                "jdbc:h2:file:" + temporary.resolve("work-order-release-date-upgrade").toAbsolutePath(), "sa", "");
+        String[] locations = {"classpath:META-INF/kitchensink/db/migration",
+                "classpath:META-INF/kitchensink/platform/db/migration",
+                "classpath:META-INF/kitchensink/catalog/db/migration",
+                "classpath:META-INF/kitchensink/manufacturing/db/migration"};
+        Flyway.configure().dataSource(dataSource).locations(locations)
+                .target(MigrationVersion.fromVersion("14012")).load().migrate();
+        JdbcTemplate jdbc = new JdbcTemplate(dataSource);
+        seedBom(jdbc);
+        seedWorkOrder(jdbc, RELEASED_ID, "V14012-RELEASED", "WO-V14012-RELEASED", "RELEASED");
+
+        Flyway.configure().dataSource(dataSource).locations(locations).load().migrate();
+
+        PlatformService platform = mock(PlatformService.class);
+        when(platform.legalEntity(eq(ADMIN), eq(ENTITY_ID)))
+                .thenReturn(new LegalEntity(ENTITY_ID, "ENTITY-1", "Legacy entity", "EUR"));
+        WorkOrderService workOrders = new JdbcWorkOrderService(jdbc, platform, mock(CatalogService.class),
+                mock(BomRevisionService.class), Clock.fixed(CREATED_AT, ZoneOffset.UTC));
+        WorkOrder released = workOrders.workOrder(ADMIN, ENTITY_ID, RELEASED_ID);
+
+        assertEquals(WorkOrderState.RELEASED, released.state());
+        assertNull(released.history().getLast().releaseBusinessDate());
+        assertNull(jdbc.queryForObject("SELECT release_business_date FROM manufacturing_work_order_event"
+                + " WHERE entity_id = ? AND work_order_id = ? AND to_state = 'RELEASED'", java.sql.Date.class,
+                ENTITY_ID, RELEASED_ID));
     }
 
     /** Seeds the BOM revision referenced by a legacy work-order material path. */
