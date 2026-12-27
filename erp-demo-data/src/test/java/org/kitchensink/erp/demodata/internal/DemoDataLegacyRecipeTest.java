@@ -164,7 +164,7 @@ class DemoDataLegacyRecipeTest {
                 .<DemoPart>map(key -> new CountingPart(key, partCalls)).toList();
         return new JdbcDemoDataService(context.getBean(JdbcTemplate.class),
                 context.getBean(PlatformTransactionManager.class), context.getBean(PlatformService.class),
-                parts, CLOCK, false);
+                parts, CLOCK, false, false);
     }
 
     private void insertLegacyManifest(JdbcTemplate jdbc, String version) {

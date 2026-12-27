@@ -55,7 +55,7 @@ class DemoLoadTimingTest {
             @Override public DemoCounts load(DemoLoadContext context) { return DemoCounts.NONE; }
         };
         Clock clock = Clock.fixed(Instant.parse("2026-06-15T10:00:00Z"), ZoneOffset.UTC);
-        var engine = new JdbcDemoDataService(jdbc, transactions, platform, List.of(trivial), clock, false);
+        var engine = new JdbcDemoDataService(jdbc, transactions, platform, List.of(trivial), clock, false, false);
         long start = System.nanoTime();
         engine.seed(new Actor("admin", Actor.Role.ADMIN), DemoProfile.SMALL, LocalDate.of(2026, 6, 15));
         long millis = (System.nanoTime() - start) / 1_000_000;

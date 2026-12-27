@@ -470,8 +470,9 @@ public class DemoDataConfiguration {
     @Bean
     public DemoDataService demoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
             PlatformService platform, ObjectProvider<DemoPart> parts, Clock clock,
-            @Value("${kitchensink.demo.allow-tiny:false}") boolean allowTiny) {
+            @Value("${kitchensink.demo.allow-tiny:false}") boolean allowTiny,
+            @Value("${kitchensink.demo.allow-large-profile-run:false}") boolean allowManualLargeProfileRun) {
         return new JdbcDemoDataService(jdbc, transactionManager, platform, parts.orderedStream().toList(), clock,
-                allowTiny);
+                allowTiny, allowManualLargeProfileRun);
     }
 }

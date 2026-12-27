@@ -46,6 +46,7 @@ public class JdbcDemoDataService implements DemoDataService {
     private final List<DemoPart> parts;
     private final Clock clock;
     private final boolean allowTestOnlySizes;
+    private final boolean allowManualLargeProfileRun;
     private final ReentrantLock loadLock = new ReentrantLock();
 
     /**
@@ -56,10 +57,11 @@ public class JdbcDemoDataService implements DemoDataService {
      * @param parts ordered parts; their keys must be unique and at most 60 characters
      * @param clock controlled clock; the wall clock is never read directly
      * @param allowTestOnlySizes whether the test-only TINY size may be loaded (tests only)
+     * @param allowManualLargeProfileRun whether an owner-authorized manual Big/Huge run is enabled
      */
     public JdbcDemoDataService(JdbcTemplate jdbc, PlatformTransactionManager transactionManager,
                                PlatformService platform, List<DemoPart> parts, Clock clock,
-                               boolean allowTestOnlySizes) {
+                               boolean allowTestOnlySizes, boolean allowManualLargeProfileRun) {
         this.jdbc = jdbc;
         this.required = new TransactionTemplate(transactionManager);
         this.independent = new TransactionTemplate(transactionManager);
@@ -68,6 +70,7 @@ public class JdbcDemoDataService implements DemoDataService {
         this.parts = List.copyOf(parts);
         this.clock = clock;
         this.allowTestOnlySizes = allowTestOnlySizes;
+        this.allowManualLargeProfileRun = allowManualLargeProfileRun;
         if (this.parts.stream().map(DemoPart::key).distinct().count() != this.parts.size()) {
             throw new IllegalArgumentException("Demo part keys must be unique.");
         }
@@ -92,7 +95,7 @@ public class JdbcDemoDataService implements DemoDataService {
             if (previous.isPresent()) {
                 return sameParameters(previous.orElseThrow(), profile, endDate);
             }
-            if (!profile.available()) {
+            if (!profile.availableForManualRun(allowManualLargeProfileRun)) {
                 throw new IllegalArgumentException("The " + profile + " size is not available yet.");
             }
             startOrContinue(profile, endDate);

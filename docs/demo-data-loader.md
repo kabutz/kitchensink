@@ -15,8 +15,8 @@ content comes from #831; receipt-matched supplier invoices and payments come fro
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Small (default) | yes | 1,200 | 800 | 60 | 30 | 50 |
 | Medium | yes | 4,000 | 2,500 | 200 | 100 | 250 |
-| Big | configured; disabled | 12,000 | 8,000 | 600 | 300 | 1,000 |
-| Huge | configured; disabled | 60,000 | 40,000 | 3,000 | 1,500 | 5,000 |
+| Big | owner-gated; disabled by default | 12,000 | 8,000 | 600 | 300 | 1,000 |
+| Huge | owner-gated; disabled by default | 60,000 | 40,000 | 3,000 | 1,500 | 5,000 |
 
 `DemoProfile.targets()` holds the core volume targets from the REQ-0002 table (totals
 over the three companies; `DemoTargets.share` splits them). The order-420 Manufacturing
@@ -31,8 +31,14 @@ up to and including it (`DemoRun.historyStartsOn()` to `DemoRun.endDate()`).
 
 Big and Huge content parts use the same domain recipes as the smaller profiles and
 derive their base record volumes from `DemoProfile.targets()`. They remain
-`available=false`; tests verify their definitions, bounded samples and computed
-plans, but never seed either dataset.
+`available=false` by default; tests verify their definitions, bounded samples and
+computed plans, but never seed either dataset. A manual full-size run requires the
+owner-authorized `kitchensink.demo.allow-large-profile-run=true` setting and an
+explicit Big or Huge profile selection. This temporary run gate does not change
+`DemoProfile.available()` or enable either profile for ordinary loads.
+For a page-driven run, launch with the gate enabled but without `erp.demo.profile`,
+then explicitly select Big or Huge on the administrator page. The startup path still
+does nothing unless `erp.demo.profile` is also explicitly supplied.
 
 | Target | Big | Huge |
 | --- | ---: | ---: |
@@ -72,10 +78,14 @@ per-domain transaction boundaries and rollback behavior remain unchanged.
 #### Owner-triggered full-size run
 
 These commands are operational instructions only, not a test recipe. Run them only
-after the owner explicitly requests a Big or Huge run and authorizes the profile gate
-change through the approved process. As committed, both profiles reject loading; do
-not bypass their availability guard. Use one fresh file-backed database per size,
-Java 25, and the same two-CPU file-H2 environment used for the Medium baseline.
+after the owner explicitly requests a Big or Huge run. The gate defaults to false;
+set `--kitchensink.demo.allow-large-profile-run=true` only for that authorized run,
+and also select `--erp.demo.profile=BIG` or `HUGE` explicitly. Without the gate, both
+profiles are rejected by the service and omitted from the operator page; without an
+explicit profile, application startup does not seed data. No test profile sets this
+gate. The profile remains `available=false` until the owner records the manual
+validation. Use one fresh file-backed database per size, Java 25, and the same
+two-CPU file-H2 environment used for the Medium baseline.
 On the measured Linux host, apply the same CPU affinity with `taskset -c 0,1`;
 record the actual Java version, visible processor count and maximum heap for each run.
 
@@ -93,7 +103,7 @@ taskset -c 0,1 java --add-modules ALL-MODULE-PATH --module-path erp-app/target/d
   --module org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication \
   --server.port=8087 \
   --spring.datasource.url="jdbc:h2:file:$PWD/target/demo-volume-big/kitchensink" \
-  --erp.demo.profile=BIG --erp.demo.end-date=2026-01-01
+  --kitchensink.demo.allow-large-profile-run=true --erp.demo.profile=BIG --erp.demo.end-date=2026-01-01
 ```
 
 Stop the Big run cleanly, preserve its database for inspection, then launch Huge
@@ -104,7 +114,7 @@ taskset -c 0,1 java --add-modules ALL-MODULE-PATH --module-path erp-app/target/d
   --module org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication \
   --server.port=8087 \
   --spring.datasource.url="jdbc:h2:file:$PWD/target/demo-volume-huge/kitchensink" \
-  --erp.demo.profile=HUGE --erp.demo.end-date=2026-01-01
+  --kitchensink.demo.allow-large-profile-run=true --erp.demo.profile=HUGE --erp.demo.end-date=2026-01-01
 ```
 
 Do not reuse the Big database. The application should print `DEMO_DATA_READY` with the
