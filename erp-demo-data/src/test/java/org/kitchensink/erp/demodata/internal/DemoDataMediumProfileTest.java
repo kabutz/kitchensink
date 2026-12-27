@@ -1,15 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
+import java.lang.management.ManagementFactory;
+import java.lang.management.MemoryType;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestReporter;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.kitchensink.erp.accounting.api.AccountingService;
 import org.kitchensink.erp.assets.api.AssetService;
@@ -48,7 +53,6 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** REQ-0002: verifies the Medium size's configured master volume and curated transactions. */
 @SpringBootTest(properties = {
-        "spring.datasource.url=jdbc:h2:mem:demo-data-medium-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000",
         "spring.thymeleaf.prefix=classpath:/META-INF/kitchensink/templates/",
         "spring.flyway.locations=classpath:META-INF/kitchensink/db/migration,classpath:META-INF/kitchensink/accounting/db/migration,"
                 + "classpath:META-INF/kitchensink/assets/db/migration,"
@@ -74,6 +78,15 @@ import static org.junit.jupiter.api.Assertions.*;
 class DemoDataMediumProfileTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final LocalDate DATE = LocalDate.of(2026, 1, 1);
+    private static final String MEDIUM_DATABASE_URL_PROPERTY = "kitchensink.demo.medium.datasource-url";
+    private static final String DEFAULT_MEDIUM_DATABASE_URL =
+            "jdbc:h2:mem:demo-data-medium-test;DB_CLOSE_DELAY=-1;LOCK_TIMEOUT=1000";
+
+    @DynamicPropertySource
+    static void mediumDatabaseUrl(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", () -> System.getProperty(
+                MEDIUM_DATABASE_URL_PROPERTY, DEFAULT_MEDIUM_DATABASE_URL));
+    }
     @Autowired DemoDataService demo;
     @Autowired CrmService crm;
     @Autowired PlatformService platform;
@@ -113,7 +126,17 @@ class DemoDataMediumProfileTest {
     @Test
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         Instant loadingStartedAt = Instant.now();
+        long seedStartedAt = System.nanoTime();
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
+        long seedElapsedMillis = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - seedStartedAt);
+        String configuredDatabaseUrl = System.getProperty(MEDIUM_DATABASE_URL_PROPERTY,
+                DEFAULT_MEDIUM_DATABASE_URL);
+        String actualDatabaseUrl;
+        try (var connection = jdbc.getDataSource().getConnection()) {
+            actualDatabaseUrl = connection.getMetaData().getURL();
+        }
+        assertEquals(configuredDatabaseUrl.startsWith("jdbc:h2:file:"),
+                actualDatabaseUrl.startsWith("jdbc:h2:file:"), "Medium test H2 storage mode");
         ManufacturingProductionHistoryAssertions.assertHistory(ADMIN, run, platform, workOrders, production,
                 inventory, accounting, clock);
         ManufacturingRecipeAssertions.assertRecipe(ADMIN, run, platform, catalog, bomRevisions, routings, rates,
@@ -275,6 +298,35 @@ class DemoDataMediumProfileTest {
         assertEquals(40, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
         assertEquals(40, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        long heapPoolPeakBytes = ManagementFactory.getMemoryPoolMXBeans().stream()
+                .filter(pool -> pool.getType() == MemoryType.HEAP)
+                .mapToLong(pool -> pool.getPeakUsage().getUsed()).sum();
+        reporter.publishEntry("medium-baseline", String.join("\n",
+                "storage=" + (actualDatabaseUrl.startsWith("jdbc:h2:file:") ? "file-backed H2" : "in-memory H2"),
+                "seedCallMillis=" + seedElapsedMillis,
+                "seedVersion=" + run.version(),
+                "fixedEndDate=" + run.endDate(),
+                "java=" + System.getProperty("java.version"),
+                "os=" + System.getProperty("os.name") + " " + System.getProperty("os.version")
+                        + " " + System.getProperty("os.arch"),
+                "availableProcessors=" + Runtime.getRuntime().availableProcessors(),
+                "maxHeapBytes=" + Runtime.getRuntime().maxMemory(),
+                "sumOfHeapPoolPeakBytes=" + heapPoolPeakBytes,
+                "manifestCounts=entities:" + run.entities() + ", skus:" + run.skus() + ", customers:"
+                        + run.customers() + ", suppliers:" + run.suppliers() + ", warehouses:"
+                        + run.warehouses() + ", stores:" + run.storeLocations() + ", movements:"
+                        + run.movements() + ", purchaseOrders:" + run.purchaseOrders() + ", salesOrders:"
+                        + run.salesOrders() + ", receivableInvoices:" + run.receivableInvoices()
+                        + ", receivablePayments:" + run.receivablePayments() + ", payableInvoices:"
+                        + run.payableInvoices() + ", payablePayments:" + run.payablePayments()
+                        + ", subscriptions:" + run.subscriptions() + ", subscriptionInvoices:"
+                        + run.subscriptionInvoices() + ", subscriptionPayments:" + run.subscriptionPayments()
+                        + ", fixedAssets:" + run.fixedAssets() + ", salesReturns:" + run.salesReturns()
+                        + ", fulfillmentReturns:" + run.fulfillmentReturns() + ", customerReturnDispositions:"
+                        + run.customerReturnDispositions() + ", receivableCredits:" + run.receivableCredits()
+                        + ", receivableRefunds:" + run.receivableRefunds() + ", serviceTickets:"
+                        + run.serviceTickets() + ", productionOrders:" + run.productionOrders(),
+                "reconciliation=PASS; the existing Medium public-API regression assertions completed"));
     }
 
     private void assertRiskCustomerLookupRequiresLaterPage() {

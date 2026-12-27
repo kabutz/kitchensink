@@ -394,6 +394,45 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 214.5 s total |
 | Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest and production checks) | 532.4 s |
 
-Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
-container; they include the stated assertions and are not isolated seed-only timings.
-The framework adds no measurable cost; most of the time is spent in the content parts.
+The original figures above are in-memory H2 exercises on the Java 25, two-CPU
+agent container. They include their stated assertions and are not isolated
+seed-only timings. The REQ-0002 planning document's 615.345 s Medium figure is a
+separate pre-production in-memory baseline; neither in-memory result is directly
+comparable to the following file-backed measurement.
+
+### Post-stage-4 Medium file-backed baseline (issue #1568)
+
+The fixed-date `MEDIUM` profile was loaded into a fresh file-backed H2 database
+with `loader-engine-v33`. The test ran on 2026-12-27 using Temurin Java
+25.0.5.1+2-LTS on Linux `5.4.0-216-generic` (`amd64`), with CPU affinity pinned
+to CPUs 0–1 (two processors visible to the JVM; 12 online on the host). The
+default JVM maximum heap estimate was 1.50 GiB. The test collects heap-pool
+high-water counters, but Surefire did not retain that reporter entry, so no
+verified peak-used-heap value is recorded here.
+
+| Measurement | Result |
+| --- | --- |
+| Fixed end date | 2026-01-01 |
+| Seed interval (`demo_load` start to completion) | 553.908 s |
+| Surefire test method (including assertions) | 565.335 s |
+| Surefire test suite | 572.666 s |
+| Closed `.mv.db` size | 466,112,512 bytes (444.52 MiB) |
+| Test result | 1 passed; 0 failures, errors, or skips |
+| Reconciliation | All three entities passed balanced trial-balance, AR/AP-control, Treasury statement/Cash-ledger, and Inventory/receipt-accrual/COGS checks; DEMO-MFG production output and WIP assertions passed |
+
+The completed manifest reported 3 entities, 4,003 SKUs, 2,500 customers,
+200 suppliers, 6 warehouses, 4 stores, 8,128 Inventory movements, 1,511
+purchase orders, 7,525 Sales orders, 7,402 Receivables invoices and 5,400
+Receivables payments, 304 Payables invoices and 3 Payables payments, 250
+subscriptions with 2,911 invoices and 2,911 payments, 250 fixed assets, 28
+Sales returns, 28 Fulfillment return receipts, 26 return dispositions, 26
+Receivables credits, 26 refunds, 400 Service tickets, 300 production orders,
+and 40 guided scenarios.
+
+The file-backed Surefire method took 32.935 s longer than the existing 532.4 s
+post-production in-memory exercise. It is 50.010 s lower than the 615.345 s
+pre-production in-memory figure as a raw number, but that is not evidence of a
+speedup: the content versions and storage modes differ. These are observed
+comparisons, not equal-conditions benchmarks. The result is below the approved
+20-minute Medium budget and is reported to the owner rather than addressed by
+cutting content; Big and Huge remain unavailable and were not run.
