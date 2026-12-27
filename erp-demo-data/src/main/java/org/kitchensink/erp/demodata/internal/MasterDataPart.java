@@ -283,7 +283,7 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Sales order awaiting credit review", "DEMO-SO-CREDIT-001 is ON_HOLD because CRM credit is UNASSESSED; it has no reservation or posting.", "/sales/orders/" + creditReviewOrder);
             scenario(scenarios, entity, "Customer showroom planning project", "DEMO-PROJECT-001 is ACTIVE with two PLANNED tasks and a 1,500.00 functional-currency budget ceiling; no work, billing, cost, invoice, or journal is recorded.", "/projects/" + scenarioProject);
             scenario(scenarios, entity, "Fictional employee directory", employeeCount
-                    + " active fictional employees belong to DEMO-TEAM-OPERATIONS; no timesheets or payroll runs are recorded.",
+                    + " active fictional employees belong to DEMO-TEAM-OPERATIONS; project time and production payroll are recorded separately.",
                     "/workforce");
             scenario(scenarios, entity, "Serial genealogy", "Two available serials DEMO-SERIAL-001/002.", "/inventory/serials?text=DEMO-SERIAL");
             scenario(scenarios, entity, "Dated lot selection", "DEMO-LOT-001 expires 90 days after the fixed reference date.", "/inventory/lots?text=DEMO-LOT");
@@ -293,7 +293,7 @@ public class MasterDataPart implements DemoPart {
             scenario(scenarios, entity, "Fictional customer contacts", "Customer organizations have shipping addresses and example.invalid buyer emails.", "/crm/accounts?text=DEMO-CUST");
             scenario(scenarios, entity, "Supplier sourcing catalog", "First supplier offers sink SKU 1 at 40 each with a seven-day lead time.", "/procurement");
             scenario(scenarios, entity, "Spare parts master", "Replacement parts are categorized independently from manufactured assemblies.", "/catalog?text=DEMO-SKU-00001");
-            scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; a separate sink SKU has an effective BOM and routing; no production order is started.", "/catalog/sku/" + skus.get(sampleAssembly));
+            scenario(scenarios, entity, "Manufactured assembly master", "Assembly SKUs exist; a separate sink SKU has an effective BOM and routing for date-bounded production.", "/catalog/sku/" + skus.get(sampleAssembly));
             scenario(scenarios, entity, "Serial product master", "Serial policy is explicit on SKU 3, independent of physical serial history.", "/catalog/sku/" + skus.get(2));
             scenario(scenarios, entity, "Physical FIFO valuation", "Opening stock is posted to Inventory; four dispatched valve cartridges remain owned in transit. Sales, purchase history and the MFG recipe-supply receipt add separately valued stock.", "/inventory/valuation");
             scenario(scenarios, entity, "Opening receipt audit", "Twenty immutable opening receipts each have a separate date-matched Inventory balance.", "/inventory/movements?text=DEMO-OPEN");

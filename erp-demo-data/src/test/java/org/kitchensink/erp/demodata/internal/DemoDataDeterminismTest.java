@@ -60,6 +60,15 @@ class DemoDataDeterminismTest {
             "quality_inspection_disposition", "quality_disposition_hold_effect",
             "manufacturing_work_center", "manufacturing_work_center_rate", "manufacturing_bom_revision",
             "manufacturing_bom_component", "manufacturing_routing_revision", "manufacturing_routing_operation",
+            "manufacturing_work_order", "manufacturing_work_order_material", "manufacturing_work_order_material_path",
+            "manufacturing_work_order_event", "manufacturing_work_order_operation", "manufacturing_production_run",
+            "manufacturing_production_run_line", "manufacturing_operation_confirmation",
+            "manufacturing_operation_cost_allocation", "manufacturing_output_report",
+            "manufacturing_output_report_line", "manufacturing_output_report_input_allocation",
+            "manufacturing_output_report_operation_allocation", "manufacturing_output_report_receipt_link",
+            "manufacturing_output_report_material_evidence", "manufacturing_output_report_operation_cost_share",
+            "manufacturing_output_report_residual_operation_cost_share", "manufacturing_output_report_serial_identity",
+            "workflow_output_report_link",
             "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
             "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
             "sales_order_reservation",
@@ -183,7 +192,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
         assertEquals(first.projectHistorySummary(), second.projectHistorySummary());
-        assertEquals("loader-engine-v32", first.run().version());
+        assertEquals("loader-engine-v33", first.run().version());
         assertEquals(64, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());
@@ -206,6 +215,11 @@ class DemoDataDeterminismTest {
         assertEquals(2, first.counts().get("manufacturing_bom_component"));
         assertEquals(1, first.counts().get("manufacturing_routing_revision"));
         assertEquals(2, first.counts().get("manufacturing_routing_operation"));
+        assertEquals(60, first.run().productionOrders());
+        assertEquals(first.run().productionOrders(), first.counts().get("manufacturing_work_order"));
+        assertEquals(first.run().productionOrders(), first.counts().get("manufacturing_production_run"));
+        assertEquals(first.run().productionOrders(), first.counts().get("manufacturing_output_report"));
+        assertEquals(first.run().productionOrders(), first.counts().get("workflow_output_report_link"));
         assertFalse(first.lastMovement().isAfter(END), "no movement after the end date: " + first.lastMovement());
         assertFalse(second.lastMovement().isAfter(END));
         assertEquals("MASTER-DEMO-MFG:COMPLETE,MASTER-DEMO-WHOLESALE:COMPLETE,MASTER-DEMO-RETAIL:COMPLETE,"
@@ -222,6 +236,7 @@ class DemoDataDeterminismTest {
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "QUALITY-INSPECTION-HISTORY:COMPLETE,PROJECT-HISTORY:COMPLETE,"
                         + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,MANUFACTURING-SOURCE-COST:COMPLETE,"
+                        + "MANUFACTURING-PRODUCTION-HISTORY:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"

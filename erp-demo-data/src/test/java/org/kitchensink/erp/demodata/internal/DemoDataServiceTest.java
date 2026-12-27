@@ -2,6 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.concurrent.*;
@@ -39,6 +40,8 @@ import org.kitchensink.erp.storefront.api.StorefrontService;
 import org.kitchensink.erp.treasury.api.TreasuryService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
 import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
 import org.kitchensink.erp.quality.api.QualityService;
@@ -81,6 +84,9 @@ class DemoDataServiceTest {
     @Autowired CrmService crm;
     @Autowired PlatformService platform;
     @Autowired InventoryService inventory;
+    @Autowired WorkOrderService workOrders;
+    @Autowired WorkOrderProductionService production;
+    @Autowired Clock clock;
     @Autowired FulfillmentService fulfillment;
     @Autowired InstalledAssetService installedAssets;
     @Autowired ServiceTicketService serviceTickets;
@@ -139,7 +145,7 @@ class DemoDataServiceTest {
             assertEquals(run, second.get(180, TimeUnit.SECONDS));
         }
         assertEquals(1203, run.skus()); assertEquals(800, run.customers()); assertEquals(60, run.suppliers());
-        assertEquals(39, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
+        assertEquals(40, run.scenarios().size()); assertEquals(64, run.fingerprint().length());
         assertEquals(DemoProfile.SMALL.targets().purchaseOrders() + 11, run.purchaseOrders());
         assertEquals(before + 3, platform.legalEntities(ADMIN).size());
         assertEquals(1516, run.salesOrders());
@@ -149,8 +155,11 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v32", run.version());
+        assertEquals("loader-engine-v33", run.version());
         assertEquals(100, run.serviceTickets());
+        assertEquals(60, run.productionOrders());
+        ManufacturingProductionHistoryAssertions.assertHistory(ADMIN, run, platform, workOrders, production,
+                inventory, accounting, clock);
         reporter.publishEntry("small-customer-return-counts", "Sales returns=" + run.salesReturns()
                 + "; Fulfillment receipts=" + run.fulfillmentReturns()
                 + "; posted dispositions=" + run.customerReturnDispositions()

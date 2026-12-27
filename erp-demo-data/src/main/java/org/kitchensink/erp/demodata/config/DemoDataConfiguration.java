@@ -24,6 +24,7 @@ import org.kitchensink.erp.demodata.internal.ProjectHistoryPart;
 import org.kitchensink.erp.demodata.internal.DemoQualityInspectionHistoryPart;
 import org.kitchensink.erp.demodata.internal.ManufacturingRecipeSupplyPart;
 import org.kitchensink.erp.demodata.internal.ManufacturingSourceCostPart;
+import org.kitchensink.erp.demodata.internal.ManufacturingProductionHistoryPart;
 import org.kitchensink.erp.demodata.internal.WholesaleStoppedPayingHistoryPart;
 import org.kitchensink.erp.demodata.web.DemoDataController;
 import org.kitchensink.erp.foundation.api.Actor;
@@ -37,6 +38,9 @@ import org.kitchensink.erp.catalog.api.CatalogService;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.manufacturing.loader.WorkOrderProductionLoaderService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.procurement.api.ProcurementService;
@@ -59,6 +63,8 @@ import org.kitchensink.erp.workflow.api.ShipmentPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkforcePostingWorkflowService;
 import org.kitchensink.erp.workflow.api.SubscriptionBillingWorkflowService;
 import org.kitchensink.erp.workflow.api.WorkflowService;
+import org.kitchensink.erp.workflow.api.OutputReportWorkflowService;
+import org.kitchensink.erp.workflow.api.ProductionRunWorkflowService;
 import org.kitchensink.erp.workflow.api.FixedAssetPostingWorkflowService;
 import org.kitchensink.erp.workflow.api.CustomerReturnPostingWorkflowService;
 import org.kitchensink.erp.subscriptions.api.SubscriptionService;
@@ -296,6 +302,17 @@ public class DemoDataConfiguration {
             AccountingService accounting, CrmService crm, WorkforceService workforce,
             WorkforcePostingWorkflowService payrollPosting, PayablesService payables) {
         return new ManufacturingSourceCostPart(platform, accounting, crm, workforce, payrollPosting, payables);
+    }
+
+    /** Registers dated Manufacturing orders and Workflow-posted production output before supplier settlements. */
+    @Bean
+    @Order(430)
+    public DemoPart manufacturingProductionHistory(PlatformService platform, CatalogService catalog,
+            InventoryService inventory, WorkOrderService workOrders, WorkOrderProductionService production,
+            WorkOrderProductionLoaderService productionLoader, RoutingService routings,
+            ProductionRunWorkflowService productionRuns, OutputReportWorkflowService outputReports) {
+        return new ManufacturingProductionHistoryPart(platform, catalog, inventory, workOrders, production,
+                productionLoader, routings, productionRuns, outputReports);
     }
 
     /** Registers Manufacturing's receipt-matched supplier invoices and Treasury-settled payments. */

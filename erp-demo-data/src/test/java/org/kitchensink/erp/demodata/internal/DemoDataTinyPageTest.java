@@ -169,7 +169,7 @@ class DemoDataTinyPageTest {
                 .filter(scenario -> scenario.title().equals("A customer who returns goods unusually often"))
                 .findFirst().orElseThrow().expected();
         assertTrue(done.contains(frequentReturner), done);
-        assertTrue(done.contains("38 guided scenarios") && done.contains("Reserved sink demand"), done);
+        assertTrue(done.contains("39 guided scenarios") && done.contains("Reserved sink demand"), done);
         assertTrue(done.contains("events carry their actual loading time"), done);
         assertFalse(done.contains("A large customer who has stopped paying"), done);
         assertTrue(done.contains("Stage 2 posts receipt-matched supplier invoices")

@@ -303,15 +303,16 @@ and are included in totals.
 | Allocated Subscription payments | 0 | date-dependent | date-dependent |
 | Simulated Treasury settlement accounts / statements | 3 / 5 | 3 / 5 | 3 / 5 |
 | Purchase orders (all statuses) | 20 | 311 | 1,511 |
-| Physical inventory movement rows | 119 | 1,618 | 7,771 |
+| Physical inventory movement rows | 123 | 1,684 | 8,101 |
 | Manufacturing recipe SKUs / work centers / BOMs / routing operations | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 | 3 / 2 / 1 / 2 |
 | Projects / tasks after seeding | 6 / 12 | 33 / 66 | 103 / 206 |
 | Approved project time entries / project cost snapshots | 72 / 72 | 75 / 75 | 75 / 75 |
 | DEMO-MFG posted monthly payroll runs | 24 | 24 | 24 |
 | DEMO-MFG posted workshop-overhead invoices | 3 | 24 | 24 |
+| DEMO-MFG production orders with output reports | 3 | 60 | 300 |
 | Accepted milestones / task links | 3 / 6 | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 | 1 |
-| Discoverable guided scenarios | 38 | 38 | 38 |
+| Discoverable guided scenarios | 39 | 40 | 40 |
 
 Project time/cost counts above use the profile regression end dates: Tiny
 2025-11-30 (24 intersecting months) and Small/Medium 2026-01-01 (25 months).
@@ -361,8 +362,17 @@ Payroll uses mapped expense/liability roles without making employee payments;
 Payables keeps net Expense, VAT, and open AP in their usual ledgers. The source
 budgets carry a 25% margin over planned allocations, while future production must
 still use actual persisted allocations and the unchanged Workflow guard. No
-production run is created by this part. Use a fresh database for this loader
-version.
+production run is created by this part.
+`loader-engine-v33` adds order-430 production history after that recognized cost
+source. It creates the profile target (3 Tiny, 60 Small, 300 Medium) of routed,
+date-released work orders across the complete payroll months, issues the purchased
+lot-tracked components through Workflow, confirms both effective-rate operations,
+and posts good, scrap, rework, and residual-WIP allocations through Workflow.
+Good output receives distinct traceable lots; only good output reaches stock, and
+the production order remains in progress. The component receipt is dated on or
+before the first monthly production posting and is committed earlier in part order.
+Migration `V25009` records production-order counts in the load progress and
+completed manifest. Use a fresh database for this loader version.
 
 ## Determinism
 
@@ -380,9 +390,9 @@ Measured on Java 25 in the agent container (2 CPUs, in-memory H2), values vary b
 | Measurement | Result |
 | --- | --- |
 | Small load, framework with one trivial part (`DemoLoadTimingTest`) | 1 ms |
-| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 101.7 s |
-| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 197.9 s total |
-| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest checks) | 515.6 s |
+| Small full-load exercise (`DemoDataServiceTest`, including concurrent retry and page assertions) | 103.3 s |
+| Small determinism check (`DemoDataDeterminismTest`, two fresh-database loads) | 214.5 s total |
+| Medium full-load exercise (`DemoDataMediumProfileTest`, including manifest and production checks) | 532.4 s |
 
 Times are Surefire test-method wall-clock durations from this Java 25, two-CPU
 container; they include the stated assertions and are not isolated seed-only timings.
