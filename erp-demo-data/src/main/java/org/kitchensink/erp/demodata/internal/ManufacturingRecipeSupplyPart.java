@@ -4,6 +4,7 @@ package org.kitchensink.erp.demodata.internal;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.YearMonth;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -119,7 +120,8 @@ public final class ManufacturingRecipeSupplyPart implements DemoPart {
                 "DEMO-ASSEMBLIES", "Single-bowl stainless sink with finished rim and mounting brackets.");
 
         createComponentReceipt(actor, entity, mainBin(actor, entity.id()), historySupplier(actor, entity.id()),
-                basin, bracket, basinQuantity, bracketQuantity, context.endDate());
+                basin, bracket, basinQuantity, bracketQuantity, context.historyStartsOn(),
+                componentReceiptDate(context.historyStartsOn()));
         createBom(actor, entity.id(), finished, basin, bracket, effectiveFrom);
         createRouting(actor, entity.id(), finished, effectiveFrom);
         assertAvailableLot(actor, entity.id(), basin, COMPONENT_A_LOT, basinQuantity);
@@ -175,12 +177,13 @@ public final class ManufacturingRecipeSupplyPart implements DemoPart {
 
     private void createComponentReceipt(Actor actor, LegalEntity entity, InventoryBin bin, long supplierId,
                                         CatalogSku basin, CatalogSku bracket, BigDecimal basinQuantity,
-                                        BigDecimal bracketQuantity, LocalDate receiptDate) {
+                                        BigDecimal bracketQuantity, LocalDate historyStartsOn, LocalDate receiptDate) {
         procurement.setSupplierCatalogItem(actor, entity.id(), supplierId, basin.id(),
                 "DEMO-REC-MFG-BASIN", basin.unitCode(), BASIN_UNIT_COST, entity.currency(), 14);
         procurement.setSupplierCatalogItem(actor, entity.id(), supplierId, bracket.id(),
                 "DEMO-REC-MFG-BRACKET", bracket.unitCode(), BRACKET_UNIT_COST, entity.currency(), 14);
-        LocalDate orderDate = receiptDate.minusDays(14);
+        LocalDate orderDate = receiptDate.minusDays(14).isBefore(historyStartsOn)
+                ? historyStartsOn : receiptDate.minusDays(14);
         long orderId = procurement.createPurchaseOrder(actor, entity.id(), PO_REFERENCE, supplierId,
                 entity.currency(), orderDate, List.of(
                         new PurchaseOrderLineRequest(basin.id(), basinQuantity, basin.unitCode(), BASIN_UNIT_COST,
@@ -195,7 +198,7 @@ public final class ManufacturingRecipeSupplyPart implements DemoPart {
         procurement.approvePurchaseOrder(approver, entity.id(), orderId,
                 "Approved fictional component supply for Manufacturing recipes");
         procurement.acknowledgePurchaseOrder(actor, entity.id(), orderId, ACKNOWLEDGEMENT_REFERENCE,
-                orderDate.plusDays(1));
+                orderDate.plusDays(1).isAfter(receiptDate) ? receiptDate : orderDate.plusDays(1));
         long receiptId = procurement.recordReceipt(actor, entity.id(), orderId, RECEIPT_KEY, RECEIPT_REFERENCE,
                 receiptDate, List.of(new PurchaseReceiptLineRequest(1, basinQuantity, basin.unitCode(),
                                 COMPONENT_A_LOT, null),
@@ -206,6 +209,12 @@ public final class ManufacturingRecipeSupplyPart implements DemoPart {
                 || posted.inventoryMovementId() < 1) {
             throw new IllegalStateException("Workflow did not post the complete DEMO-MFG component receipt.");
         }
+    }
+
+    static LocalDate componentReceiptDate(LocalDate historyStartsOn) {
+        LocalDate firstProductionDate = YearMonth.from(historyStartsOn).atEndOfMonth();
+        LocalDate plannedReceiptDate = historyStartsOn.plusDays(14);
+        return plannedReceiptDate.isAfter(firstProductionDate) ? firstProductionDate : plannedReceiptDate;
     }
 
     private void assertAvailableLot(Actor actor, long entityId, CatalogSku sku, String lotCode,

@@ -115,12 +115,6 @@ final class ManufacturingSourceCostAssertions {
             assertFalse(journal.lines().stream().anyMatch(line -> line.accountId() == cash.id()),
                     "payroll posting does not settle employee cash");
 
-            if (budget.minimumPayrollGross().signum() > 0) {
-                TrialBalanceRow row = row(accounting, actor, manufacturing.id(), payrollExpense.id(),
-                        budget.month().atEndOfMonth());
-                assertTrue(row.debitBalance().compareTo(budget.minimumPayrollGross()) >= 0,
-                        "as-of payroll expense balance funds the planned labor allocation");
-            }
             totalWithholding = totalWithholding.add(payrollRun.illustrativeWithholding());
             totalNet = totalNet.add(payrollRun.netAmount());
         }
@@ -159,10 +153,11 @@ final class ManufacturingSourceCostAssertions {
             assertEquals(0, invoice.grossAmount().compareTo(invoice.netAmount().add(invoice.taxAmount())));
             assertEquals(0, invoice.openBalance().compareTo(invoice.grossAmount()),
                     "production overhead remains unpaid and distinct from receipt-payment proposals");
-            TrialBalanceRow row = row(accounting, actor, manufacturing.id(), expenseAccount.id(),
-                    budget.month().atEndOfMonth());
-            assertTrue(row.debitBalance().compareTo(budget.minimumOverheadNet()) >= 0,
-                    "as-of Expense balance funds the planned overhead allocation");
+            JournalEntry journal = accounting.journal(actor, manufacturing.id(), invoice.journalId());
+            assertEquals(JournalStatus.POSTED, journal.status());
+            assertEquals(invoice.invoiceDate(), journal.journalDate());
+            assertEquals(0, debits(journal.lines(), expenseAccount.id()).compareTo(invoice.netAmount()),
+                    "overhead source is recognized before Workflow capitalizes its production allocation");
             openOverhead = openOverhead.add(invoice.openBalance());
         }
 

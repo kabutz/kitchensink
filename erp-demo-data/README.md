@@ -19,13 +19,13 @@ Sizes, parts, progress, determinism and the load-time measurement are described 
 
 The default build loads only the test-only `TINY` size (69 SKUs, 30 customers, 6 suppliers, 55 Sales orders, 43
 customer invoices, 43 customer payments, 7 posted PO-matched supplier invoices, 3 supplier payments, 3 open non-PO MFG
-overhead invoices, 24 monthly payroll runs, 4 Service tickets, 3 fixed assets and 3 subscriptions with catch-up billing).
+overhead invoices, 24 monthly payroll runs, 3 Manufacturing production orders, 4 Service tickets, 3 fixed assets and 3 subscriptions with catch-up billing).
 TINY keeps Subscription invoices open for the normal-build billing example
 and also includes four overdue Wholesale customer invoices. The service rejects TINY unless
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
-with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 38 scenarios, rejection without the
-property, project history and manufacturing source costs), `ManufacturingSourceCostPlanTest` and
+with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 39 scenarios, rejection without the
+property, project history, manufacturing source costs and production history), `ManufacturingSourceCostPlanTest` and
 `ManufacturingSourceCostRollbackTest` (source budgets, date bounds, transactional rollback and retry),
 `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
@@ -55,7 +55,7 @@ The first usable spec 25 slice includes:
 | Supplier accounts / with contact | 60 / 60 | 200 / 60 |
 | Active trade / retail books | 3 / 3 | 3 / 3 |
 | Active B2C catalog publications | 3 | 3 |
-| Physical inventory movement rows | 1,618 | 7,771 |
+| Physical inventory movement rows | 1,684 | 8,101 |
 | Purchase orders (all statuses) | 311 | 1,511 |
 | Sales orders (all statuses) | 1,516 | 7,525 |
 | Posted non-subscription customer invoices | 1,489 | 7,402 |
@@ -83,11 +83,12 @@ The first usable spec 25 slice includes:
 | Approved project time entries / project cost snapshots | 75 / 75 | 75 / 75 |
 | DEMO-MFG posted monthly payroll runs | 24 | 24 |
 | DEMO-MFG posted workshop-overhead invoices | 24 | 24 |
-| Additional DEMO-MFG payroll expense/liability accounts | 3 | 3 |
+| DEMO-MFG production orders with output reports | 60 | 300 |
+| Additional DEMO-MFG source/WIP/scrap accounts | 5 | 5 |
 | Accepted milestones / linked tasks | 3 / 6 | 3 / 6 |
 | Approved project budget reductions | 1 | 1 |
 | Fictional employees / teams | 30 / 3 | 100 / 3 |
-| Discoverable guided scenarios | 38 | 38 |
+| Discoverable guided scenarios | 40 | 40 |
 
 Each profile's SKU target remains the core master-data volume; the order-420
 Manufacturing recipe-supply part adds three active SKUs. Its keyed random stream
@@ -133,10 +134,10 @@ records quotation lifecycle history only; neither quote creates an order, reserv
 or journal.
 TINY finishes with 6 projects / 12 tasks, 72 approved project time entries / 72 cost
 snapshots, three accepted milestones, six milestone-task links and one approved
-Manufacturing budget reduction; its 38 guided scenarios include the over-budget
-project. At the Tiny regression end date (2025-11-30), its history intersects 24
+Manufacturing budget reduction; its 39 guided scenarios include accepted production
+output and the over-budget project. At the Tiny regression end date (2025-11-30), its history intersects 24
 calendar months. At the Small/Medium regression end date (2026-01-01), each has
-75 monthly entries / snapshots across 25 months and 39 scenarios. For other end
+75 monthly entries / snapshots across 25 months and 40 scenarios. For other end
 dates, counts change with the number of intersecting months.
 
 Each entity also has two separate one-sink master-data Sales orders with current Pricing
@@ -185,9 +186,16 @@ through Workforce and Workflow, using approved project time plus separate
 non-project supplemental hours where needed. For each production month it also
 posts one ordinary non-PO workshop-overhead invoice through Payables. The sources
 have a 25% margin over planned labor and overhead, remain unpaid, and reconcile
-with the Payroll liability and AP control accounts. The part creates no production
-output and does not change Workflow's recognized-expense guard; `DemoRun.payableInvoices`
-continues to count PO-matched supplier invoices only.
+with the Payroll liability and AP control accounts. `ManufacturingProductionHistoryPart`
+runs at order 430 after these costs. It creates 3 Tiny, 60 Small or 300 Medium dated
+work orders, issues recipe lots through Workflow, confirms both effective-rate
+operations and reports good, scrap and rework output with explicit material/cost
+allocations. Small/Medium accept one order in ten as good; Tiny includes all three
+dispositions. A partial good report keeps residual material and cost in WIP; good
+output receives a distinct lot and only good output reaches finished stock. Orders
+remain in progress. This history uses actual persisted cost allocations and does
+not change Workflow's recognized-expense guard; `DemoRun.payableInvoices` continues
+to count PO-matched supplier invoices only.
 The B2B history uses 15% of each profile's order target for Manufacturing and 40%
 for Wholesale. Manufacturing plans two months of stock cover; Wholesale plans three.
 Retail uses 45% for fulfilled B2C Sales orders, one posted invoice per
@@ -336,6 +344,12 @@ planned production. These source records carry a 25% margin over planned labor
 and overhead, use entity-local mapped accounts, and remain unpaid. Production
 output still consumes actual persisted allocations under the unchanged Workflow
 guard. Use a fresh database for this loader version.
+`loader-engine-v33` adds order-430 date-bounded Manufacturing work orders, Workflow
+component issues and accepted good/scrap/rework output reports. Good output is
+received into traceable lot stock; partial output retains material and labor/overhead
+cost in WIP. The source accounts include mapped WIP and scrap roles, and the run
+manifest records production-order counts in migration `V25009`. Use a fresh database
+for this loader version.
 
 ## Fiscal periods and opening balances
 
@@ -359,7 +373,7 @@ per-receipt opening operation; no receivable, payable or bank balance is fabrica
 
 Each entity has opening stock for 20 SKUs, two serialized units, one dated lot,
 five reserved sink units, four valve cartridges in transit, an open count and an
-unstocked reorder shortage. Tiny has 38 named scenarios; Small and Medium have 39.
+unstocked reorder shortage. Tiny has 39 named scenarios; Small and Medium have 40.
 They link real records, including quotation states, a Sales draft, a credit-held
 Sales order, a planned customer project, the employee directory, and the approved
 project-overrun story. Their initial-state text does not claim that later operator
@@ -407,7 +421,8 @@ retries return the manifest; changed profile/date rejects. DEMO-03: registered A
 only, including metadata reads, with the composed application's standard session/CSRF
 protection. No foreign-table writes or new reverse dependencies. V25001 owns the
 control/manifest/scenario tables, V25002 owns per-part progress, V25003 adds actual
-Sales-order/Receivables counts, and V25004 adds Payables counts; never change applied
+Sales-order/Receivables counts, V25004 adds Payables counts, and V25009 adds
+Manufacturing production-order counts; never change applied
 migrations or enable out-of-order migrations to conceal upgrade-ordering problems.
 
 `DemoDataServiceTest` verifies a real database fresh seed, simultaneous retry

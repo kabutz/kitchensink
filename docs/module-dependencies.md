@@ -342,7 +342,7 @@ The shared APIs available in this checkout include:
   uses public module commands in per-part transactions, and writes only Demo Data's
   V25001 control/manifest/scenario, V25002 progress table, V25003 Sales/Receivables
   counts, V25004 Payables, V25005 fixed assets, V25006 subscriptions, V25007 returns,
-  and V25008 Service ticket counts.
+  V25008 Service ticket counts, and V25009 Manufacturing production-order counts.
 
 These signatures are the public API declarations in the current revision; the
 named module descriptors primarily export each module's `api` package. Service
@@ -371,7 +371,7 @@ V09001, Fulfillment V10001, Receivables V11001, Payables V12001,
 Treasury V13001–V13002, Manufacturing V14001–V14004, Service V16001–V16011,
 Projects V17001–V17005, Workforce V18001–V18005, Assets V19001–V19002,
 Subscriptions V20001, Risk V22001, Workflow V23001–V23011, and Demo Data
-V25001–V25008. Applied migrations are immutable; add a new version for
+V25001–V25009. Applied migrations are immutable; add a new version for
 corrections. Storefront owns V21001–V21999 and currently ends at V21002. The
 canonical application uses
 `spring.flyway.out-of-order=true` with migration validation and checksum
@@ -387,7 +387,7 @@ strictly increasing, and a new version must be greater than every migration
 already published for that module on `master`. A migration may reference only
 objects owned by its module or by lower-range modules in its declared
 dependencies; it must not rely on tables owned by a later-range module. Seed
-and data migrations, including Demo Data V25001–V25008, must work whether a late
+and data migrations, including Demo Data V25001–V25009, must work whether a late
 lower-range migration runs before them on a fresh install or after them on an
 upgrade.
 

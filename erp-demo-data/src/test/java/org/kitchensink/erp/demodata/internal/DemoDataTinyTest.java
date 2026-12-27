@@ -2,6 +2,7 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
 
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.ArrayList;
@@ -17,6 +18,8 @@ import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoRun;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.quality.api.QualityInspectionDispositionService;
 import org.kitchensink.erp.quality.api.QualityInspectionPlanService;
@@ -73,6 +76,15 @@ class DemoDataTinyTest {
             "quality_inspection_disposition", "quality_disposition_hold_effect",
             "manufacturing_work_center", "manufacturing_work_center_rate", "manufacturing_bom_revision",
             "manufacturing_bom_component", "manufacturing_routing_revision", "manufacturing_routing_operation",
+            "manufacturing_work_order", "manufacturing_work_order_material", "manufacturing_work_order_material_path",
+            "manufacturing_work_order_event", "manufacturing_work_order_operation", "manufacturing_production_run",
+            "manufacturing_production_run_line", "manufacturing_operation_confirmation",
+            "manufacturing_operation_cost_allocation", "manufacturing_output_report",
+            "manufacturing_output_report_line", "manufacturing_output_report_input_allocation",
+            "manufacturing_output_report_operation_allocation", "manufacturing_output_report_receipt_link",
+            "manufacturing_output_report_material_evidence", "manufacturing_output_report_operation_cost_share",
+            "manufacturing_output_report_residual_operation_cost_share", "manufacturing_output_report_serial_identity",
+            "workflow_output_report_link",
             "quotation_alternative", "quotation_acceptance", "quotation_acceptance_line", "quotation_conversion",
             "quotation_conversion_line", "quotation_history", "sales_order", "sales_order_line",
             "sales_order_reservation",
@@ -124,9 +136,12 @@ class DemoDataTinyTest {
             List<String> openingSummary = FiscalOpeningAssertions.assertOpeningData(ADMIN, run,
                     context.getBean(PlatformService.class), context.getBean(AccountingService.class));
             PlatformService platform = context.getBean(PlatformService.class);
+            AccountingService accounting = context.getBean(AccountingService.class);
+            ManufacturingProductionHistoryAssertions.assertHistory(ADMIN, run, platform,
+                    context.getBean(WorkOrderService.class), context.getBean(WorkOrderProductionService.class),
+                    context.getBean(InventoryService.class), accounting, context.getBean(Clock.class));
             List<String> quotationHistory = QuotationHistoryAssertions.assertHistory(ADMIN, run, platform,
                     context.getBean(QuotationService.class));
-            AccountingService accounting = context.getBean(AccountingService.class);
             SalesService sales = context.getBean(SalesService.class);
             FulfillmentService fulfillment = context.getBean(FulfillmentService.class);
             assertFrequentReturner(run, platform, sales, fulfillment);
@@ -196,6 +211,19 @@ class DemoDataTinyTest {
             assertEquals(2, counts.get("manufacturing_bom_component"));
             assertEquals(1, counts.get("manufacturing_routing_revision"));
             assertEquals(2, counts.get("manufacturing_routing_operation"));
+            assertEquals(run.productionOrders(), counts.get("manufacturing_work_order"));
+            assertEquals(2 * run.productionOrders(), counts.get("manufacturing_work_order_material"));
+            assertEquals(2 * run.productionOrders(), counts.get("manufacturing_work_order_operation"));
+            assertEquals(3 * run.productionOrders(), counts.get("manufacturing_work_order_event"));
+            assertEquals(run.productionOrders(), counts.get("manufacturing_production_run"));
+            assertEquals(2 * run.productionOrders(), counts.get("manufacturing_production_run_line"));
+            assertEquals(2 * run.productionOrders(), counts.get("manufacturing_operation_confirmation"));
+            assertEquals(4 * run.productionOrders(), counts.get("manufacturing_operation_cost_allocation"));
+            assertEquals(run.productionOrders(), counts.get("manufacturing_output_report"));
+            assertEquals(run.productionOrders(), counts.get("manufacturing_output_report_line"));
+            assertEquals(2 * run.productionOrders(), counts.get("manufacturing_output_report_input_allocation"));
+            assertEquals(4 * run.productionOrders(), counts.get("manufacturing_output_report_operation_allocation"));
+            assertEquals(run.productionOrders(), counts.get("workflow_output_report_link"));
             assertEquals(run.fixedAssets(), counts.get("assets_asset"));
             assertEquals(run.serviceTickets(), counts.get("service_ticket"));
             assertEquals(4, run.serviceTickets());
@@ -334,7 +362,7 @@ class DemoDataTinyTest {
         assertEquals(first.subscriptionSummary(), second.subscriptionSummary());
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
-        assertEquals("loader-engine-v32", first.run().version());
+        assertEquals("loader-engine-v33", first.run().version());
         assertNotEquals(DemoDataLegacyRecipeTest.legacyFingerprint("loader-engine-v11", DemoProfile.TINY, END),
                 first.run().fingerprint());
         assertEquals(69, first.counts().get("catalog_sku"));
@@ -365,7 +393,7 @@ class DemoDataTinyTest {
         assertEquals(1, first.counts().get("inventory_quality_hold_event"));
         assertEquals(1, first.counts().get("quality_record"));
         assertEquals(3, first.counts().get("quality_record_history"));
-        assertEquals(38, first.run().scenarios().size());
+        assertEquals(39, first.run().scenarios().size());
         DemoScenarioManifestAssertions.assertManifest(first.run(), 2);
         reporter.publishEntry("tiny-operational-stories", String.join("\n", first.storySummaries()));
         reporter.publishEntry("tiny-customer-return-counts", "Sales returns=" + first.run().salesReturns()
@@ -391,6 +419,7 @@ class DemoDataTinyTest {
                         + "SUPPLY-CHAIN-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "QUALITY-INSPECTION-HISTORY:COMPLETE,PROJECT-HISTORY:COMPLETE,"
                         + "MANUFACTURING-RECIPE-SUPPLY:COMPLETE,MANUFACTURING-SOURCE-COST:COMPLETE,"
+                        + "MANUFACTURING-PRODUCTION-HISTORY:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-MFG:COMPLETE,ASSET-HISTORY-DEMO-WHOLESALE:COMPLETE,"
                         + "ASSET-HISTORY-DEMO-RETAIL:COMPLETE,"
                         + "SUBSCRIPTION-HISTORY-DEMO-MFG:COMPLETE,SUBSCRIPTION-HISTORY-DEMO-WHOLESALE:COMPLETE,"

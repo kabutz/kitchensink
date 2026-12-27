@@ -27,6 +27,7 @@ package org.kitchensink.erp.demodata.internal;
  * @param receivableCredits posted Receivables credit notes
  * @param receivableRefunds posted allocated-payment refunds
  * @param serviceTickets date-bounded Service tickets
+ * @param productionOrders date-bounded Manufacturing orders
  * @param items other records, for progress only
  */
 public record DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
@@ -34,7 +35,19 @@ public record DemoCounts(int entities, int skus, int customers, int suppliers, i
                          int receivablePayments, int payableInvoices, int payablePayments, int subscriptions,
                          int subscriptionInvoices, int subscriptionPayments, int fixedAssets, int salesReturns,
                          int fulfillmentReturns, int customerReturnDispositions, int receivableCredits,
-                         int receivableRefunds, int serviceTickets, int items) {
+                         int receivableRefunds, int serviceTickets, int productionOrders, int items) {
+    /** Retains the part-count constructor before production-order counts were added. */
+    public DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
+                      int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
+                      int receivablePayments, int payableInvoices, int payablePayments, int subscriptions,
+                      int subscriptionInvoices, int subscriptionPayments, int fixedAssets, int salesReturns,
+                      int fulfillmentReturns, int customerReturnDispositions, int receivableCredits,
+                      int receivableRefunds, int serviceTickets, int items) {
+        this(entities, skus, customers, suppliers, warehouses, stores, movements, purchaseOrders, salesOrders,
+                receivableInvoices, receivablePayments, payableInvoices, payablePayments, subscriptions,
+                subscriptionInvoices, subscriptionPayments, fixedAssets, salesReturns, fulfillmentReturns,
+                customerReturnDispositions, receivableCredits, receivableRefunds, serviceTickets, 0, items);
+    }
     /** Retains the manifest constructor before Service ticket counts were added. */
     public DemoCounts(int entities, int skus, int customers, int suppliers, int warehouses, int stores,
                       int movements, int purchaseOrders, int salesOrders, int receivableInvoices,
@@ -119,7 +132,13 @@ public record DemoCounts(int entities, int skus, int customers, int suppliers, i
                 + salesOrders + receivableInvoices + receivablePayments + payableInvoices + payablePayments
                 + subscriptions + subscriptionInvoices + subscriptionPayments + fixedAssets + salesReturns
                 + fulfillmentReturns + customerReturnDispositions + receivableCredits + receivableRefunds
-                + serviceTickets + items;
+                + serviceTickets + productionOrders + items;
+    }
+
+    /** Counts the Manufacturing orders and their physical issue/output movements. */
+    static DemoCounts forProductionHistory(int movements, int productionOrders, int items) {
+        return new DemoCounts(0, 0, 0, 0, 0, 0, movements, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, productionOrders, items);
     }
 
     /** Creates the count for a part that only creates Service tickets. */

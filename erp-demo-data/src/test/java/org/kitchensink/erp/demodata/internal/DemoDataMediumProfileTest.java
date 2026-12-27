@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.internal;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
@@ -22,6 +23,8 @@ import org.kitchensink.erp.inventory.api.InventoryService;
 import org.kitchensink.erp.manufacturing.api.BomRevisionService;
 import org.kitchensink.erp.manufacturing.api.RoutingService;
 import org.kitchensink.erp.manufacturing.api.WorkCenterRateService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderProductionService;
+import org.kitchensink.erp.manufacturing.api.WorkOrderService;
 import org.kitchensink.erp.platform.api.PlatformService;
 import org.kitchensink.erp.pricing.api.PricingService;
 import org.kitchensink.erp.payables.api.PayablesService;
@@ -84,6 +87,9 @@ class DemoDataMediumProfileTest {
     @Autowired SalesService sales;
     @Autowired ReceivablesService receivables;
     @Autowired AccountingService accounting;
+    @Autowired Clock clock;
+    @Autowired WorkOrderService workOrders;
+    @Autowired WorkOrderProductionService production;
     @Autowired PricingService pricing;
     @Autowired PayablesService payables;
     @Autowired TreasuryService treasury;
@@ -108,6 +114,8 @@ class DemoDataMediumProfileTest {
     void mediumProfileCreatesDeclaredVolumeAndCuratedTransactions(TestReporter reporter) throws Exception {
         Instant loadingStartedAt = Instant.now();
         var run = demo.seed(ADMIN, DemoProfile.MEDIUM, DATE);
+        ManufacturingProductionHistoryAssertions.assertHistory(ADMIN, run, platform, workOrders, production,
+                inventory, accounting, clock);
         ManufacturingRecipeAssertions.assertRecipe(ADMIN, run, platform, catalog, bomRevisions, routings, rates,
                 inventory, procurement);
         assertRiskCustomerLookupRequiresLaterPage();
@@ -149,8 +157,9 @@ class DemoDataMediumProfileTest {
                 + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
                 + "; Inventory movements=" + run.movements());
 
-        assertEquals("loader-engine-v32", run.version());
+        assertEquals("loader-engine-v33", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
+        assertEquals(300, run.productionOrders());
         DemoScenarioManifestAssertions.assertManifest(run, 34);
         assertEquals(3, run.entities());
         assertEquals(4_003, run.skus());
@@ -168,7 +177,7 @@ class DemoDataMediumProfileTest {
         assertEquals(4, run.storeLocations());
         assertTrue(run.movements() > 7_743, "customer-return dispositions add Inventory movements");
         assertEquals(1_511, run.purchaseOrders());
-        assertEquals(39, run.scenarios().size());
+        assertEquals(40, run.scenarios().size());
         assertTrue(jdbc.queryForObject("SELECT COUNT(*) FROM quality_inspection_plan", Integer.class) > 0,
                 "Medium Manufacturing has inspection plans");
         assertEquals(400, run.serviceTickets());
@@ -263,9 +272,9 @@ class DemoDataMediumProfileTest {
         assertEquals(100, jdbc.queryForObject("SELECT COUNT(*) FROM workforce_employee WHERE active = TRUE", Integer.class));
         assertEquals(3, jdbc.queryForObject("SELECT COUNT(*) FROM projects_project WHERE reference = 'DEMO-PROJECT-001'", Integer.class));
         assertEquals(200, jdbc.queryForObject("SELECT COUNT(*) FROM projects_task WHERE reference LIKE 'DEMO-PROJECT-TASK-%'", Integer.class));
-        assertEquals(39, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(40, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
         assertEquals(run, demo.seed(ADMIN, DemoProfile.MEDIUM, DATE));
-        assertEquals(39, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
+        assertEquals(40, jdbc.queryForObject("SELECT COUNT(*) FROM demo_seed_scenario", Integer.class));
     }
 
     private void assertRiskCustomerLookupRequiresLaterPage() {

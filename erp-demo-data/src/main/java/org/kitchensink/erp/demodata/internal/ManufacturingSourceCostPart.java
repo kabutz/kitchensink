@@ -65,6 +65,9 @@ public final class ManufacturingSourceCostPart implements DemoPart {
             new AccountSpec(AccountRole.ILLUSTRATIVE_PAYROLL_WITHHOLDING_PAYABLE, "2110",
                     "Illustrative payroll withholding payable", AccountType.LIABILITY),
             new AccountSpec(AccountRole.NET_PAYROLL_PAYABLE, "2120", "Net payroll payable", AccountType.LIABILITY),
+            new AccountSpec(AccountRole.WORK_IN_PROGRESS, "1210", "Manufacturing work in progress", AccountType.ASSET),
+            new AccountSpec(AccountRole.PRODUCTION_SCRAP_EXPENSE, "5800", "Production scrap expense",
+                    AccountType.EXPENSE),
             new AccountSpec(AccountRole.EXPENSE, "5900", "Purchase price variance expense", AccountType.EXPENSE),
             new AccountSpec(AccountRole.INPUT_VAT, "1400", "Recoverable input VAT", AccountType.ASSET),
             new AccountSpec(AccountRole.ACCOUNTS_PAYABLE, "2100", "Trade payables", AccountType.LIABILITY));

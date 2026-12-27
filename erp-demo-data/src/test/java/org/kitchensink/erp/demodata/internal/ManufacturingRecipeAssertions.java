@@ -98,15 +98,20 @@ final class ManufacturingRecipeAssertions {
         }
         var receipts = procurement.searchReceipts(actor, entity.id(), "DEMO-DELIVERY-MFG-REC-001", 0, 10).entries();
         assertEquals(1, receipts.size());
-        assertEquals(run.endDate(), receipts.getFirst().receivedOn());
+        assertEquals(ManufacturingRecipeSupplyPart.componentReceiptDate(run.historyStartsOn()),
+                receipts.getFirst().receivedOn());
         assertEquals(2, receipts.getFirst().lines().size());
         assertEquals(0, basinQuantity.compareTo(receipts.getFirst().lines().getFirst().quantity()));
         assertEquals(0, bracketQuantity.compareTo(receipts.getFirst().lines().get(1).quantity()));
         assertEquals("DEMO-MFG-REC-BASIN-001", receipts.getFirst().lines().getFirst().lotCode());
         assertEquals("DEMO-MFG-REC-BRACKET-001", receipts.getFirst().lines().get(1).lotCode());
 
-        availableLot(actor, entity.id(), inventory, basin, "DEMO-MFG-REC-BASIN-001", basinQuantity);
-        availableLot(actor, entity.id(), inventory, bracket, "DEMO-MFG-REC-BRACKET-001", bracketQuantity);
+        BigDecimal consumedAssemblies = run.productionOrders() == 0 ? BigDecimal.ZERO
+                : ManufacturingProductionHistoryPart.TOTAL_ASSEMBLY_UNITS;
+        availableLot(actor, entity.id(), inventory, basin, "DEMO-MFG-REC-BASIN-001",
+                basinQuantity.subtract(consumedAssemblies.multiply(new BigDecimal("2"))));
+        availableLot(actor, entity.id(), inventory, bracket, "DEMO-MFG-REC-BRACKET-001",
+                bracketQuantity.subtract(consumedAssemblies));
     }
 
     private static CatalogSku sku(Actor actor, LegalEntity entity, CatalogService catalog, String code) {
@@ -118,6 +123,9 @@ final class ManufacturingRecipeAssertions {
                                      String lotCode, BigDecimal expectedQuantity) {
         var balances = inventory.searchStock(actor, entityId, sku.sku(), null, null, 0, 100).entries().stream()
                 .filter(balance -> balance.skuId() == sku.id() && lotCode.equals(balance.batchCode())).toList();
+        if (expectedQuantity.signum() == 0 && balances.isEmpty()) {
+            return;
+        }
         assertEquals(1, balances.size());
         InventoryBalance balance = balances.getFirst();
         assertEquals(0, expectedQuantity.compareTo(balance.available()));

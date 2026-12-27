@@ -66,9 +66,9 @@ final class FiscalOpeningAssertions {
             List<AccountingAccount> accounts = accounting.accounts(actor, entity.id(), true);
             boolean manufacturing = entity.code().equals("DEMO-MFG");
             List<String> expectedCodes = manufacturing
-                    ? List.of("1000", "1100", "1200", "1400", "1405", "1600", "1690", "1695", "2100",
-                    "2110", "2120", "2200", "2300", "3000", "4000", "5000", "5100", "5900", "6100",
-                    "6105", "6106", "7400")
+                    ? List.of("1000", "1100", "1200", "1210", "1400", "1405", "1600", "1690", "1695",
+                    "2100", "2110", "2120", "2200", "2300", "3000", "4000", "5000", "5100", "5800",
+                    "5900", "6100", "6105", "6106", "7400")
                     : List.of("1000", "1100", "1200", "1400", "1405", "1600", "1690", "1695", "2100",
                     "2200", "2300", "3000", "4000", "5000", "5900", "6100", "6105", "6106", "7400");
             assertEquals(expectedCodes, accounts.stream().map(AccountingAccount::code).toList(),
@@ -76,11 +76,13 @@ final class FiscalOpeningAssertions {
             assertTrue(accounts.stream().noneMatch(account -> account.name().toLowerCase(java.util.Locale.ROOT)
                     .contains("bank")), entity.code() + " opening chart has no Treasury bank account");
             List<String> expectedNames = manufacturing
-                    ? List.of("Cash in hand", "Trade receivables", "Inventory", "Recoverable input VAT",
-                    "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation", "Accumulated impairment",
+                    ? List.of("Cash in hand", "Trade receivables", "Inventory", "Manufacturing work in progress",
+                    "Recoverable input VAT", "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation",
+                    "Accumulated impairment",
                     "Trade payables", "Illustrative payroll withholding payable", "Net payroll payable",
                     "Output VAT payable", "Receipt accrual", "Opening equity", "Sales revenue", "Cost of goods sold",
-                    "Gross payroll expense", "Purchase price variance expense", "Depreciation expense", "Impairment loss",
+                    "Gross payroll expense", "Production scrap expense", "Purchase price variance expense",
+                    "Depreciation expense", "Impairment loss",
                     "Asset disposal loss", "Asset disposal gain")
                     : List.of("Cash in hand", "Trade receivables", "Inventory", "Recoverable input VAT",
                     "Asset disposal clearing", "Fixed-asset cost", "Accumulated depreciation", "Accumulated impairment",
@@ -91,9 +93,11 @@ final class FiscalOpeningAssertions {
             List<AccountType> expectedTypes = manufacturing
                     ? List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
                     AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
+                    AccountType.ASSET,
                     AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY, AccountType.LIABILITY,
                     AccountType.LIABILITY, AccountType.EQUITY, AccountType.REVENUE, AccountType.EXPENSE,
                     AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE,
+                    AccountType.EXPENSE,
                     AccountType.EXPENSE, AccountType.REVENUE)
                     : List.of(AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
                     AccountType.ASSET, AccountType.ASSET, AccountType.ASSET, AccountType.ASSET,
@@ -102,6 +106,11 @@ final class FiscalOpeningAssertions {
                     AccountType.EXPENSE, AccountType.EXPENSE, AccountType.EXPENSE, AccountType.REVENUE);
             assertEquals(expectedTypes, accounts.stream().map(AccountingAccount::type).toList());
             assertEquals("1200", accounting.requireMappedAccount(actor, entity.id(), AccountRole.INVENTORY).code());
+            if (manufacturing) {
+                assertEquals("1210", accounting.requireMappedAccount(actor, entity.id(), AccountRole.WORK_IN_PROGRESS).code());
+                assertEquals("5800", accounting.requireMappedAccount(actor, entity.id(),
+                        AccountRole.PRODUCTION_SCRAP_EXPENSE).code());
+            }
             assertEquals("2300", accounting.requireMappedAccount(actor, entity.id(), AccountRole.RECEIPT_ACCRUAL).code());
             assertEquals("5000", accounting.requireMappedAccount(actor, entity.id(), AccountRole.COGS).code());
             var openingSource = accounting.sourceJournals(actor, entity.id(), "OPENING",

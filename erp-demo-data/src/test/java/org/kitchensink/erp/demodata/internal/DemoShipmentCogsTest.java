@@ -72,7 +72,7 @@ class DemoShipmentCogsTest {
 
             jdbc.execute("ALTER TABLE accounting_journal DROP CONSTRAINT ck_test_shipment_cogs_failure");
             DemoRun run = demo.seed(ADMIN, DemoProfile.TINY, END);
-            assertEquals("loader-engine-v32", run.version());
+            assertEquals("loader-engine-v33", run.version());
             assertEquals(3, run.fixedAssets());
             assertEquals(3, run.subscriptions());
             assertEquals(0, run.subscriptionInvoices());
