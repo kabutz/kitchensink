@@ -8,6 +8,7 @@ import java.util.Locale;
 import org.kitchensink.erp.demodata.api.*;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.platform.api.PlatformService;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Controller;
 import org.springframework.ui.Model;
@@ -21,9 +22,12 @@ import org.springframework.web.servlet.mvc.support.RedirectAttributes;
 public class DemoDataController {
     private final DemoDataService demo;
     private final PlatformService platform;
+    private final boolean allowManualLargeProfileRun;
     /** Captures the public seed and local session contracts. */
-    public DemoDataController(DemoDataService demo, PlatformService platform) {
-        this.demo = demo; this.platform = platform;
+    public DemoDataController(DemoDataService demo, PlatformService platform,
+                              @Value("${kitchensink.demo.allow-large-profile-run:false}")
+                              boolean allowManualLargeProfileRun) {
+        this.demo = demo; this.platform = platform; this.allowManualLargeProfileRun = allowManualLargeProfileRun;
     }
     /** Displays the completed manifest, persisted progress timing and current seed limitations. */
     @GetMapping("/demo-data")
@@ -35,6 +39,8 @@ public class DemoDataController {
             model.addAttribute("progress", progress);
             model.addAttribute("elapsedTime", elapsedTime(progress.elapsed()));
             model.addAttribute("defaultEndDate", demo.defaultEndDate());
+            model.addAttribute("profiles", DemoProfile.operatorOptions(allowManualLargeProfileRun));
+            model.addAttribute("manualLargeProfileRunEnabled", allowManualLargeProfileRun);
             return "demodata/index";
         } catch (SecurityException ex) { throw new ResponseStatusException(HttpStatus.FORBIDDEN, ex.getMessage()); }
     }

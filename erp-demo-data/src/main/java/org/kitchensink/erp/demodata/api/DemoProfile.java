@@ -2,6 +2,9 @@
 // AI-generated educational example. Not production software.
 package org.kitchensink.erp.demodata.api;
 
+import java.util.Arrays;
+import java.util.List;
+
 /** Explicit demo-data size. Small is the default. Loading is always an explicit action. */
 public enum DemoProfile {
     /**
@@ -54,8 +57,41 @@ public enum DemoProfile {
         return (int) Math.round(targets.salesOrders() * proportion);
     }
 
-    /** @return whether this size can be loaded in the current stage */
+    /** @return whether this profile is available for ordinary loads in the current stage */
     public boolean available() {
         return available;
+    }
+
+    /**
+     * Returns whether the availability gate accepts this profile, including an explicitly owner-authorized full-size
+     * validation run. The separate test-only policy is still enforced by the service; this does not change
+     * {@link #available()}.
+     * @param ownerAuthorizedManualRun whether the process was explicitly enabled for a manual Big/Huge run
+     * @return whether this profile passes the availability gate
+     */
+    public boolean availableForManualRun(boolean ownerAuthorizedManualRun) {
+        return available || (ownerAuthorizedManualRun && (this == BIG || this == HUGE));
+    }
+
+    /**
+     * Returns profiles that may be offered on the operator page. Tiny remains test-only and is never offered.
+     * @param ownerAuthorizedManualRun whether the process was explicitly enabled for a manual Big/Huge run
+     * @return the operator-selectable profiles
+     */
+    public static List<DemoProfile> operatorOptions(boolean ownerAuthorizedManualRun) {
+        return Arrays.stream(values())
+                .filter(profile -> !profile.testOnly && profile.availableForManualRun(ownerAuthorizedManualRun))
+                .toList();
+    }
+
+    /** @return operator-facing label for this profile */
+    public String displayName() {
+        return switch (this) {
+            case TINY -> "Tiny";
+            case SMALL -> "Small (default)";
+            case MEDIUM -> "Medium";
+            case BIG -> "Big";
+            case HUGE -> "Huge";
+        };
     }
 }

@@ -80,11 +80,17 @@ class DemoLoadEngineTest {
     }
 
     private DemoDataService engine(DemoPart... parts) {
+        return engine(false, false, parts);
+    }
+
+    private DemoDataService engine(boolean allowTestOnlySizes, boolean allowManualLargeProfileRun,
+                                   DemoPart... parts) {
         jdbc.update("DELETE FROM demo_seed_scenario");
         jdbc.update("DELETE FROM demo_seed_run");
         jdbc.update("DELETE FROM demo_load_part");
         jdbc.update("DELETE FROM demo_load");
-        return new JdbcDemoDataService(jdbc, transactions, platform, List.of(parts), CLOCK, false);
+        return new JdbcDemoDataService(jdbc, transactions, platform, List.of(parts), CLOCK, allowTestOnlySizes,
+                allowManualLargeProfileRun);
     }
 
     /** Small is the default, Big and Huge are configured, and the old Standard and Large are gone. */
@@ -102,14 +108,73 @@ class DemoLoadEngineTest {
         assertTrue(DemoProfile.TINY.testOnly() && !DemoProfile.SMALL.testOnly());
         assertThrows(IllegalArgumentException.class, () -> engine(new TestPart("A")).seed(ADMIN, DemoProfile.TINY, TODAY));
         assertTrue(DemoProfile.SMALL.available() && DemoProfile.MEDIUM.available());
+        assertEquals(List.of(DemoProfile.SMALL, DemoProfile.MEDIUM), DemoProfile.operatorOptions(false));
+        assertEquals(List.of(DemoProfile.SMALL, DemoProfile.MEDIUM, DemoProfile.BIG, DemoProfile.HUGE),
+                DemoProfile.operatorOptions(true));
+        assertFalse(DemoProfile.operatorOptions(true).contains(DemoProfile.TINY));
         for (DemoProfile profile : List.of(DemoProfile.BIG, DemoProfile.HUGE)) {
             assertFalse(profile.available());
+            assertFalse(profile.availableForManualRun(false));
+            assertTrue(profile.availableForManualRun(true));
             TestPart neverRun = new TestPart("UNAVAILABLE-" + profile.name());
-            assertThrows(IllegalArgumentException.class, () -> engine(neverRun).seed(ADMIN, profile, TODAY));
+            assertThrows(IllegalArgumentException.class,
+                    () -> engine(true, false, neverRun).seed(ADMIN, profile, TODAY));
             assertEquals(0, neverRun.runs.get(), profile.name() + " must not invoke a content part");
             assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM demo_load", Integer.class),
                     profile.name() + " must not start a dataset load");
         }
+    }
+
+    /** A synthetic manifest row exercises Big/Huge reads without creating a demo load or invoking any part. */
+    @Test
+    void largeProfileManifestShapeCanBeReadWithoutSeeding() {
+        DemoDataService demo = engine();
+        for (DemoProfile profile : List.of(DemoProfile.BIG, DemoProfile.HUGE)) {
+            jdbc.update("DELETE FROM demo_seed_scenario");
+            jdbc.update("DELETE FROM demo_seed_run");
+            String fingerprint = "a".repeat(64);
+            insertLargeProfileManifest(profile, fingerprint);
+            for (int scenario = 1; scenario <= 40; scenario++) {
+                jdbc.update("INSERT INTO demo_seed_scenario(scenario_number, entity_id, title, expected_state, path) "
+                                + "VALUES(?, 1, ?, 'READY', '/demo')",
+                        scenario, "Scenario " + scenario);
+            }
+
+            DemoRun run = demo.current(ADMIN).orElseThrow();
+            assertEquals(JdbcDemoDataService.VERSION, run.version());
+            assertEquals(profile, run.profile());
+            assertEquals(fingerprint, run.fingerprint());
+            assertEquals(TODAY, run.endDate());
+            assertEquals(3, run.entities());
+            assertEquals(profile.targets().products() + 3, run.skus());
+            assertEquals(profile.targets().customers(), run.customers());
+            assertEquals(profile.targets().suppliers(), run.suppliers());
+            assertEquals(6, run.warehouses());
+            assertEquals(4, run.storeLocations());
+            assertEquals(profile.targets().purchaseOrders(), run.purchaseOrders());
+            assertEquals(profile.targets().salesOrders(), run.salesOrders());
+            assertEquals(profile.targets().serviceTickets(), run.serviceTickets());
+            assertEquals(profile.targets().productionOrders(), run.productionOrders());
+            assertEquals(40, run.scenarios().size());
+        }
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM demo_load", Integer.class));
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM catalog_sku", Integer.class));
+    }
+
+    private void insertLargeProfileManifest(DemoProfile profile, String fingerprint) {
+        var targets = profile.targets();
+        Object[] values = {JdbcDemoDataService.VERSION, profile.name(), TODAY, fingerprint, 3,
+                targets.products() + 3, targets.customers(), targets.suppliers(), 6, 4, 0,
+                targets.purchaseOrders(), targets.salesOrders(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+                0, 0, targets.serviceTickets(), targets.productionOrders()};
+        String columns = "seed_version, profile, reference_date, fingerprint, entities, skus, customers, suppliers, "
+                + "warehouses, stores, movements, purchase_orders, sales_orders, receivable_invoices, "
+                + "receivable_payments, payable_invoices, payable_payments, subscriptions, subscription_invoices, "
+                + "subscription_payments, fixed_assets, sales_returns, fulfillment_returns, "
+                + "customer_return_dispositions, receivable_credits, receivable_refunds, service_tickets, "
+                + "production_orders";
+        String placeholders = String.join(", ", java.util.Collections.nCopies(values.length, "?"));
+        jdbc.update("INSERT INTO demo_seed_run(id, " + columns + ") VALUES (1, " + placeholders + ")", values);
     }
 
     /** The end date defaults to the clock's day, may be any past day, and never the future. */

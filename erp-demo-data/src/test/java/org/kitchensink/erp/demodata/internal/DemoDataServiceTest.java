@@ -119,6 +119,10 @@ class DemoDataServiceTest {
         assertThrows(SecurityException.class, () -> demo.current(new Actor("viewer", Actor.Role.ADMIN)));
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, null, DATE));
         assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, DemoProfile.SMALL, null));
+        for (DemoProfile profile : new DemoProfile[]{DemoProfile.BIG, DemoProfile.HUGE}) {
+            assertThrows(IllegalArgumentException.class, () -> demo.seed(ADMIN, profile, DATE), profile.name());
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM demo_load", Integer.class), profile.name());
+        }
         mvc.perform(get("/demo-data")).andExpect(status().isForbidden());
         mvc.perform(get("/demo-data").sessionAttr("persona", "admin"))
                 .andExpect(status().isOk())
@@ -127,6 +131,8 @@ class DemoDataServiceTest {
                         "No completed demo seed is recorded in this database")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Load fictional demo data")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("Small (default)")))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("value=\"BIG\""))))
+                .andExpect(content().string(org.hamcrest.Matchers.not(org.hamcrest.Matchers.containsString("value=\"HUGE\""))))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("End date")))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString("scripts/reset-demo.sh --confirm")));
         int before = platform.legalEntities(ADMIN).size();
