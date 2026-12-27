@@ -14,9 +14,9 @@ public enum DemoProfile {
     SMALL(new DemoTargets(1_200, 800, 60, 30, 1_500, 300, 60, 100, 30, 50, 50), true, false),
     /** Demonstrations. */
     MEDIUM(new DemoTargets(4_000, 2_500, 200, 100, 7_500, 1_500, 300, 400, 100, 250, 250), true, false),
-    /** Realistic volume. Configured now; not loadable until its content packages exist. */
+    /** Realistic volume. Configured now; unavailable until owner-approved full-size validation. */
     BIG(new DemoTargets(12_000, 8_000, 600, 300, 30_000, 6_000, 1_200, 2_000, 300, 1_000, 1_000), false, false),
-    /** Performance exercises. Configured now; not loadable until its content packages exist. */
+    /** Performance exercises. Configured now; unavailable until owner-approved full-size validation. */
     HUGE(new DemoTargets(60_000, 40_000, 3_000, 1_500, 150_000, 30_000, 6_000, 10_000, 1_500, 5_000, 5_000), false, false);
 
     private final DemoTargets targets;
@@ -37,6 +37,21 @@ public enum DemoProfile {
     /** @return approximate target counts over all three companies */
     public DemoTargets targets() {
         return targets;
+    }
+
+    /**
+     * Returns this profile's Sales-order target for a demo company, preserving REQ-0002's 15/40/45 proportions.
+     * @param companyIndex zero-based company index: 0 Manufacturing, 1 Wholesale, 2 Retail
+     * @return the rounded target count for that company
+     */
+    public int salesOrdersForCompany(int companyIndex) {
+        double proportion = switch (companyIndex) {
+            case 0 -> 0.15;
+            case 1 -> 0.40;
+            case 2 -> 0.45;
+            default -> throw new IllegalArgumentException("Demo company index must be 0, 1 or 2.");
+        };
+        return (int) Math.round(targets.salesOrders() * proportion);
     }
 
     /** @return whether this size can be loaded in the current stage */

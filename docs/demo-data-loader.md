@@ -15,8 +15,8 @@ content comes from #831; receipt-matched supplier invoices and payments come fro
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
 | Small (default) | yes | 1,200 | 800 | 60 | 30 | 50 |
 | Medium | yes | 4,000 | 2,500 | 200 | 100 | 250 |
-| Big | configured only | 12,000 | 8,000 | 600 | 300 | 1,000 |
-| Huge | configured only | 60,000 | 40,000 | 3,000 | 1,500 | 5,000 |
+| Big | configured; disabled | 12,000 | 8,000 | 600 | 300 | 1,000 |
+| Huge | configured; disabled | 60,000 | 40,000 | 3,000 | 1,500 | 5,000 |
 
 `DemoProfile.targets()` holds the core volume targets from the REQ-0002 table (totals
 over the three companies; `DemoTargets.share` splits them). The order-420 Manufacturing
@@ -26,6 +26,105 @@ Loading stays an explicit action. Size and end date come from the page or from
 `--erp.demo.profile` and `--erp.demo.end-date`. The end date defaults to the clock's
 current day, may be any earlier day and never the future. History covers the 24 months
 up to and including it (`DemoRun.historyStartsOn()` to `DemoRun.endDate()`).
+
+### Big/Huge target allocation and availability gate
+
+Big and Huge content parts use the same domain recipes as the smaller profiles and
+derive their base record volumes from `DemoProfile.targets()`. They remain
+`available=false`; tests verify their definitions, bounded samples and computed
+plans, but never seed either dataset.
+
+| Target | Big | Huge |
+| --- | ---: | ---: |
+| Core products (three companies) | 12,000 | 60,000 |
+| Customers / suppliers / employees | 8,000 / 600 / 300 | 40,000 / 3,000 / 1,500 |
+| Sales orders (Manufacturing / Wholesale / Retail) | 4,500 / 12,000 / 13,500 | 22,500 / 60,000 / 67,500 |
+| Purchase orders | 6,000 | 30,000 |
+| DEMO-MFG production orders | 1,200 | 6,000 |
+| Service tickets / projects | 2,000 / 300 | 10,000 / 1,500 |
+| Subscriptions / fixed assets | 1,000 / 1,000 | 5,000 / 5,000 |
+
+Other evenly assigned targets use `DemoTargets.share`, so company counts sum to the
+profile total and differ by at most one. The three Manufacturing recipe SKUs are
+additional to the core product target; each other part records its actual documented
+story records without padding any profile target. The production part
+distributes its fixed 15.000 supplied assembly units over the target order count at
+three-decimal precision; the first order retains an exact 80% partial output and the
+remainder is apportioned deterministically. Small and Medium quantities are
+unchanged. Big/Huge Retail uses a shared 65% unit-cost rate in Sales and purchase
+planning, giving a modeled 35% gross margin within R9; Tiny/Small/Medium retain the
+existing 48% cost rate. Loader version `loader-engine-v34` records these recipe
+changes; use a fresh database for that version.
+
+Fast scaling tests verify target definitions, company allocations, the 1–3-week
+open-sales and six-week open-purchase projections, 20% overdue targets, the
+profile-dependent Retail gross-margin calculation, source-cost budget ratios,
+deterministic small content samples, unique production/Retail open-order keys, and
+the scale-3 production quantity plan without loading a Big or Huge dataset. These
+formula checks do not establish actual full-size gross margin, stock
+coverage, receivable days/aging, or reconciliation. Actual record counts, R9 ranges,
+R11 stories, R13 reconciliation, elapsed time, per-order cost, database size and
+required heap are **not yet measured**.
+No bounded sub-partitions were added: the #1568 measurement reports whole-load time
+and closed database size, not evidence that any single part is unsafe. Existing
+per-domain transaction boundaries and rollback behavior remain unchanged.
+
+#### Owner-triggered full-size run
+
+These commands are operational instructions only, not a test recipe. Run them only
+after the owner explicitly requests a Big or Huge run and authorizes the profile gate
+change through the approved process. As committed, both profiles reject loading; do
+not bypass their availability guard. Use one fresh file-backed database per size,
+Java 25, and the same two-CPU file-H2 environment used for the Medium baseline.
+On the measured Linux host, apply the same CPU affinity with `taskset -c 0,1`;
+record the actual Java version, visible processor count and maximum heap for each run.
+
+Package the named-module distribution from the repository root:
+
+```bash
+./mvnw -B -pl erp-app -am package
+```
+
+Big, with a dedicated database path:
+
+```bash
+mkdir -p "$PWD/target/demo-volume-big"
+taskset -c 0,1 java --add-modules ALL-MODULE-PATH --module-path erp-app/target/distribution/lib \
+  --module org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication \
+  --server.port=8087 \
+  --spring.datasource.url="jdbc:h2:file:$PWD/target/demo-volume-big/kitchensink" \
+  --erp.demo.profile=BIG --erp.demo.end-date=2026-01-01
+```
+
+Stop the Big run cleanly, preserve its database for inspection, then launch Huge
+separately with its own path:
+```bash
+mkdir -p "$PWD/target/demo-volume-huge"
+taskset -c 0,1 java --add-modules ALL-MODULE-PATH --module-path erp-app/target/distribution/lib \
+  --module org.kitchensink.erp.app/org.kitchensink.erp.app.KitchenSinkApplication \
+  --server.port=8087 \
+  --spring.datasource.url="jdbc:h2:file:$PWD/target/demo-volume-huge/kitchensink" \
+  --erp.demo.profile=HUGE --erp.demo.end-date=2026-01-01
+```
+
+Do not reuse the Big database. The application should print `DEMO_DATA_READY` with the
+requested profile, `skus` equal to the core product target plus the three recipe
+SKUs (12,003 Big; 60,003 Huge), the customer and supplier target counts, a positive
+movement count, and a fingerprint. `/demo-data` should show a completed manifest,
+the profile's production-order target (1,200 or 6,000), the actual full counts and
+40 guided scenarios. Manually reconcile all three entities through their existing
+public read views/services: balanced trial balances, AR/AP controls, Treasury
+statement and cash ledger, Inventory/receipt accrual/COGS, accepted production
+output and WIP. Capture the exact manifest counts and confirm R9 ranges and R11
+story links before reporting success; targets are not a substitute for observed counts.
+
+The run must remain within the owner-approved 2-hour Big and 10-hour Huge time
+budgets. Compare `(seed seconds / actual manifest Sales orders)` with the Medium
+file-backed reference `(553.908 seconds / 7,525 Sales orders)`; Big/Huge must not
+exceed 1.5 times that per-order figure. Disk size is report-only. Record heap
+requirements and environment details; process RSS is not a substitute for a JVM
+peak-heap measurement. Leave all Big/Huge timing, disk and heap fields marked
+**not yet measured** until the owner-triggered run is completed.
 
 ## Parts, status and recovery
 
@@ -373,6 +472,11 @@ the production order remains in progress. The component receipt is dated on or
 before the first monthly production posting and is committed earlier in part order.
 Migration `V25009` records production-order counts in the load progress and
 completed manifest. Use a fresh database for this loader version.
+`loader-engine-v34` keeps the same 15.000-unit component supply while distributing
+it at scale-3 precision across the configured 1,200 Big or 6,000 Huge production
+orders. The first partial order has an exact 80% output allocation. Tiny, Small and
+Medium per-order production quantities are unchanged; Big and Huge remain disabled
+pending the owner-triggered verification described above.
 
 ## Determinism
 

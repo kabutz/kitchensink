@@ -94,21 +94,19 @@ final class ManufacturingProductionHistoryAssertions {
             }
         }
 
-        BigDecimal quantityPerOrder = ManufacturingProductionHistoryPart.TOTAL_ASSEMBLY_UNITS
-                .divide(BigDecimal.valueOf(targetOrders), 3, java.math.RoundingMode.UNNECESSARY);
         int goodOrders = ManufacturingProductionHistoryPart.dispositionCount(targetOrders, OutputDisposition.GOOD);
-        int scrapOrders = ManufacturingProductionHistoryPart.dispositionCount(targetOrders, OutputDisposition.SCRAP);
-        int reworkOrders = ManufacturingProductionHistoryPart.dispositionCount(targetOrders, OutputDisposition.REWORK);
-        BigDecimal expectedGood = quantityPerOrder.multiply(BigDecimal.valueOf(goodOrders)).subtract(quantityPerOrder
-                .multiply(new BigDecimal("0.20")));
+        BigDecimal firstOrderQuantity = ManufacturingProductionHistoryPart.quantityForOrder(targetOrders, 1);
+        BigDecimal firstOutputQuantity = ManufacturingProductionHistoryPart.outputQuantity(firstOrderQuantity, true);
+        BigDecimal expectedGood = quantityForDisposition(targetOrders, OutputDisposition.GOOD)
+                .subtract(firstOrderQuantity.subtract(firstOutputQuantity));
         var yield = production.yieldSnapshot(actor, entityId, demoRun.historyStartsOn(), demoRun.endDate(),
                 clock.instant());
         assertEquals(1, yield.rows().size());
         ManufacturingYieldRow row = yield.rows().getFirst();
         assertEquals(ManufacturingProductionHistoryPart.FINISHED_SKU, row.skuCode());
         assertEquals(0, expectedGood.compareTo(row.goodQuantity()));
-        assertEquals(0, quantityPerOrder.multiply(BigDecimal.valueOf(scrapOrders)).compareTo(row.scrapQuantity()));
-        assertEquals(0, quantityPerOrder.multiply(BigDecimal.valueOf(reworkOrders)).compareTo(row.reworkQuantity()));
+        assertEquals(0, quantityForDisposition(targetOrders, OutputDisposition.SCRAP).compareTo(row.scrapQuantity()));
+        assertEquals(0, quantityForDisposition(targetOrders, OutputDisposition.REWORK).compareTo(row.reworkQuantity()));
 
         var stock = inventory.searchStock(actor, entityId, ManufacturingProductionHistoryPart.FINISHED_SKU,
                 null, null, 0, 100);
@@ -131,5 +129,15 @@ final class ManufacturingProductionHistoryAssertions {
         TrialBalanceRow row = accounting.trialBalance(actor, entityId, demoRun.endDate()).stream()
                 .filter(candidate -> candidate.accountId() == account.id()).findFirst().orElseThrow();
         assertTrue(row.debitBalance().signum() > 0, role + " has no recognized production cost");
+    }
+
+    private static BigDecimal quantityForDisposition(int orderCount, OutputDisposition disposition) {
+        BigDecimal total = BigDecimal.ZERO;
+        for (int sequence = 1; sequence <= orderCount; sequence++) {
+            if (ManufacturingProductionHistoryPart.disposition(sequence) == disposition) {
+                total = total.add(ManufacturingProductionHistoryPart.quantityForOrder(orderCount, sequence));
+            }
+        }
+        return total;
     }
 }

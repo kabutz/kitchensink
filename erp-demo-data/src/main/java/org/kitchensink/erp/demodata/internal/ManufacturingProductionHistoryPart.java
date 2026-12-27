@@ -117,8 +117,6 @@ public final class ManufacturingProductionHistoryPart implements DemoPart {
                 != targetOrders) {
             throw new IllegalStateException("The selected demo profile has no complete Manufacturing order plan.");
         }
-        BigDecimal quantityPerOrder = TOTAL_ASSEMBLY_UNITS.divide(BigDecimal.valueOf(targetOrders), 3,
-                RoundingMode.UNNECESSARY);
         int sequence = 0;
         int movements = 0;
         int records = 0;
@@ -131,13 +129,14 @@ public final class ManufacturingProductionHistoryPart implements DemoPart {
             }
             for (int monthOrder = 0; monthOrder < budget.orders(); monthOrder++) {
                 sequence++;
-                WorkOrder order = createReleasedOrder(actor, entity.id(), finished, quantityPerOrder, businessDate,
+                BigDecimal quantity = quantityForOrder(targetOrders, sequence);
+                WorkOrder order = createReleasedOrder(actor, entity.id(), finished, quantity, businessDate,
                         context.profile(), sequence);
                 ProductionRun run = issueComponents(actor, entity.id(), bin, componentLots, order, businessDate,
                         context.profile(), sequence);
                 movements += (int) run.lines().stream().map(line -> line.movementId()).distinct().count();
                 records++;
-                confirmOperations(actor, entity.id(), order, budget.month(), quantityPerOrder,
+                confirmOperations(actor, entity.id(), order, budget.month(), quantity,
                         context.profile(), sequence);
                 records += order.operations().size();
                 WorkflowOutputReportResult result = recordOutput(actor, entity.id(), bin, order, run, businessDate,
@@ -159,6 +158,43 @@ public final class ManufacturingProductionHistoryPart implements DemoPart {
                 scenarioOrder.reference() + " has a date-bounded output report and a real finished-goods receipt.",
                 "/manufacturing/work-orders/" + scenarioOrder.id()));
         return DemoCounts.forProductionHistory(movements, sequence, records);
+    }
+
+    /**
+     * Distributes the fixed component supply over the selected number of orders at Inventory's three-decimal precision.
+     * The first order is rounded up to a five-milliunit multiple so its 80% partial output is exact; the remaining
+     * quantity is divided deterministically across the other sequence numbers.
+     * @param orderCount number of production orders in the profile
+     * @param sequence one-based stable order sequence
+     * @return the positive quantity assigned to this production order
+     */
+    static BigDecimal quantityForOrder(int orderCount, int sequence) {
+        int totalMilliUnits = TOTAL_ASSEMBLY_UNITS.movePointRight(3).intValueExact();
+        if (orderCount <= 0 || sequence < 1 || sequence > orderCount || orderCount > totalMilliUnits) {
+            throw new IllegalArgumentException("Production quantity requires a valid order count and sequence.");
+        }
+        int firstCeiling = (totalMilliUnits + orderCount - 1) / orderCount;
+        int firstQuantityMilliUnits = ((firstCeiling + 4) / 5) * 5;
+        int remainingOrders = orderCount - 1;
+        if (remainingOrders == 0) {
+            return BigDecimal.valueOf(firstQuantityMilliUnits, 3);
+        }
+        int remainingMilliUnits = totalMilliUnits - firstQuantityMilliUnits;
+        if (remainingMilliUnits < remainingOrders) {
+            throw new IllegalArgumentException("Production quantity cannot give every order a positive amount.");
+        }
+        if (sequence == 1) {
+            return BigDecimal.valueOf(firstQuantityMilliUnits, 3);
+        }
+        int baseMilliUnits = remainingMilliUnits / remainingOrders;
+        int remainder = remainingMilliUnits % remainingOrders;
+        int remainingSequence = sequence - 2;
+        return BigDecimal.valueOf(baseMilliUnits + (remainingSequence < remainder ? 1 : 0), 3);
+    }
+
+    static BigDecimal outputQuantity(BigDecimal orderQuantity, boolean partial) {
+        return partial ? orderQuantity.multiply(PARTIAL_OUTPUT_RATIO).setScale(3, RoundingMode.UNNECESSARY)
+                : orderQuantity;
     }
 
     private WorkOrder createReleasedOrder(Actor actor, long entityId, CatalogSku finished, BigDecimal quantity,
@@ -229,8 +265,7 @@ public final class ManufacturingProductionHistoryPart implements DemoPart {
                                                     DemoProfile profile, int sequence) {
         OutputDisposition disposition = disposition(sequence);
         boolean partial = sequence == 1;
-        BigDecimal outputQuantity = partial ? order.quantity().multiply(PARTIAL_OUTPUT_RATIO)
-                .setScale(3, RoundingMode.UNNECESSARY) : order.quantity();
+        BigDecimal outputQuantity = outputQuantity(order.quantity(), partial);
         BigDecimal inputRatio = outputQuantity.divide(order.quantity(), 6, RoundingMode.UNNECESSARY);
         List<OutputReportInputAllocationRequest> inputAllocations = run.lines().stream()
                 .map(line -> new OutputReportInputAllocationRequest(run.id(), line.lineNumber(), line.movementId(),
@@ -294,7 +329,7 @@ public final class ManufacturingProductionHistoryPart implements DemoPart {
         return lotCode;
     }
 
-    private static String requestKey(DemoProfile profile, char operation, int sequence) {
+    static String requestKey(DemoProfile profile, char operation, int sequence) {
         return "M4B" + profileCode(profile) + operation + orderNumber(sequence);
     }
 
@@ -320,7 +355,7 @@ public final class ManufacturingProductionHistoryPart implements DemoPart {
         return profile.name().substring(0, 1);
     }
 
-    private static String orderNumber(int sequence) {
+    static String orderNumber(int sequence) {
         return String.format(Locale.ROOT, "%06d", sequence);
     }
 }
