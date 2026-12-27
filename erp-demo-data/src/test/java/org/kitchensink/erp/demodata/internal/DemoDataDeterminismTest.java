@@ -192,7 +192,7 @@ class DemoDataDeterminismTest {
         assertEquals(first.quotationHistory(), second.quotationHistory());
         assertEquals(first.storySummaries(), second.storySummaries());
         assertEquals(first.projectHistorySummary(), second.projectHistorySummary());
-        assertEquals("loader-engine-v33", first.run().version());
+        assertEquals("loader-engine-v34", first.run().version());
         assertEquals(64, first.run().payableInvoices());
         assertEquals(3, first.run().payablePayments());
         assertEquals(50, first.run().fixedAssets());

@@ -102,8 +102,14 @@ class DemoLoadEngineTest {
         assertTrue(DemoProfile.TINY.testOnly() && !DemoProfile.SMALL.testOnly());
         assertThrows(IllegalArgumentException.class, () -> engine(new TestPart("A")).seed(ADMIN, DemoProfile.TINY, TODAY));
         assertTrue(DemoProfile.SMALL.available() && DemoProfile.MEDIUM.available());
-        assertFalse(DemoProfile.BIG.available() || DemoProfile.HUGE.available());
-        assertThrows(IllegalArgumentException.class, () -> engine(new TestPart("A")).seed(ADMIN, DemoProfile.HUGE, TODAY));
+        for (DemoProfile profile : List.of(DemoProfile.BIG, DemoProfile.HUGE)) {
+            assertFalse(profile.available());
+            TestPart neverRun = new TestPart("UNAVAILABLE-" + profile.name());
+            assertThrows(IllegalArgumentException.class, () -> engine(neverRun).seed(ADMIN, profile, TODAY));
+            assertEquals(0, neverRun.runs.get(), profile.name() + " must not invoke a content part");
+            assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM demo_load", Integer.class),
+                    profile.name() + " must not start a dataset load");
+        }
     }
 
     /** The end date defaults to the clock's day, may be any past day, and never the future. */

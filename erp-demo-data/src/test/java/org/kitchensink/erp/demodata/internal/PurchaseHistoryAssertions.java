@@ -328,7 +328,7 @@ final class PurchaseHistoryAssertions {
             if (!result.hasNext()) break;
         }
         BigDecimal rate = entity.code().equals("DEMO-RETAIL")
-                ? new BigDecimal("0.48") : new BigDecimal("0.65");
+                ? DemoProfileFinancialPlan.retailCostRate(run.profile()) : new BigDecimal("0.65");
         BigDecimal cost = netSales.multiply(rate).setScale(2, RoundingMode.HALF_UP);
         assertTrue(cost.signum() > 0, entity.code() + " has modeled cost of sales");
         return cost;

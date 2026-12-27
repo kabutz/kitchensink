@@ -155,7 +155,7 @@ class DemoDataServiceTest {
         assertEquals(50, run.fixedAssets());
         assertEquals(50, run.subscriptions());
         assertEquals(run.subscriptionInvoices(), run.subscriptionPayments());
-        assertEquals("loader-engine-v33", run.version());
+        assertEquals("loader-engine-v34", run.version());
         assertEquals(100, run.serviceTickets());
         assertEquals(60, run.productionOrders());
         ManufacturingProductionHistoryAssertions.assertHistory(ADMIN, run, platform, workOrders, production,

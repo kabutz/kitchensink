@@ -180,7 +180,7 @@ class DemoDataMediumProfileTest {
                 + "; credits=" + run.receivableCredits() + "; refunds=" + run.receivableRefunds()
                 + "; Inventory movements=" + run.movements());
 
-        assertEquals("loader-engine-v33", run.version());
+        assertEquals("loader-engine-v34", run.version());
         assertEquals(DemoProfile.MEDIUM, run.profile());
         assertEquals(300, run.productionOrders());
         DemoScenarioManifestAssertions.assertManifest(run, 34);

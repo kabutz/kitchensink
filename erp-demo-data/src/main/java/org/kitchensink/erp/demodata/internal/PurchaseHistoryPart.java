@@ -19,6 +19,7 @@ import org.kitchensink.erp.catalog.api.CatalogSku;
 import org.kitchensink.erp.catalog.api.TrackingPolicy;
 import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.demodata.api.DemoTargets;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.inventory.api.InventoryBin;
@@ -42,7 +43,6 @@ import org.kitchensink.erp.workflow.api.PurchaseReceiptPostingWorkflowService;
 /** Adds approved purchase history and Workflow-posted receipts for one company without supplier invoices. */
 public final class PurchaseHistoryPart implements DemoPart {
     private static final BigDecimal B2B_COST_RATE = new BigDecimal("0.65");
-    private static final BigDecimal RETAIL_COST_RATE = new BigDecimal("0.48");
     private static final BigDecimal OPEN_PURCHASE_WEEKS = new BigDecimal("6");
     private static final BigDecimal PARTIAL_RECEIPT_RATE = new BigDecimal("0.50");
     private static final BigDecimal MINIMUM_OPEN_PER_ORDER = new BigDecimal("0.10");
@@ -119,12 +119,11 @@ public final class PurchaseHistoryPart implements DemoPart {
         if (approver.role() != Actor.Role.ADMIN) {
             throw new IllegalStateException("The demo procurement approver must be an administrator.");
         }
-        List<PurchaseProduct> products = purchaseProducts(actor, entity.id());
+        List<PurchaseProduct> products = purchaseProducts(actor, entity.id(), context.profile());
         long supplierId = historySupplier(actor, entity.id());
         InventoryBin bin = mainBin(actor, entity.id());
         BigDecimal existingOpenValue = outstandingValue(previousOrders);
-        BigDecimal targetOpenValue = costOfSales(actor, entity.id(), context)
-                .multiply(OPEN_PURCHASE_WEEKS).divide(BigDecimal.valueOf(WEEKS_PER_YEAR), 2, RoundingMode.HALF_UP);
+        BigDecimal targetOpenValue = targetOpenPurchaseValue(costOfSales(actor, entity.id(), context));
         BigDecimal newOpenValue = targetOpenValue.subtract(existingOpenValue);
         BigDecimal minimumOpenValue = MINIMUM_OPEN_PER_ORDER.multiply(BigDecimal.valueOf(orderCount));
         if (newOpenValue.compareTo(minimumOpenValue) < 0) newOpenValue = minimumOpenValue;
@@ -169,6 +168,11 @@ public final class PurchaseHistoryPart implements DemoPart {
         return new DemoCounts(0, 0, 0, 0, 0, 0, movements, orderCount, 0, 0, 0, 0);
     }
 
+    static BigDecimal targetOpenPurchaseValue(BigDecimal annualCostOfSales) {
+        return annualCostOfSales.multiply(OPEN_PURCHASE_WEEKS)
+                .divide(BigDecimal.valueOf(WEEKS_PER_YEAR), 2, RoundingMode.HALF_UP);
+    }
+
     /** Reads the existing profile orders through the public Procurement query. */
     private List<PurchaseOrder> purchaseOrders(Actor actor, long entityId) {
         List<PurchaseOrder> orders = new ArrayList<>();
@@ -180,7 +184,7 @@ public final class PurchaseHistoryPart implements DemoPart {
     }
 
     /** Selects one active, bulk, each-unit SKU in each of the company's six categories. */
-    private List<PurchaseProduct> purchaseProducts(Actor actor, long entityId) {
+    private List<PurchaseProduct> purchaseProducts(Actor actor, long entityId, DemoProfile profile) {
         PricingPriceBook book = pricing.searchPriceBooks(actor, entityId, "DEMO-TRADE", PricingChannel.WHOLESALE,
                         PricingStatus.ACTIVE, 0, 10).entries().stream()
                 .filter(candidate -> candidate.code().equals("DEMO-TRADE")).findFirst()
@@ -193,7 +197,7 @@ public final class PurchaseHistoryPart implements DemoPart {
             throw new IllegalStateException("Six inventory categories are required for " + companyCode);
         }
         List<PurchaseProduct> products = new ArrayList<>(CATEGORY_COUNT);
-        BigDecimal costRate = companyIndex == 2 ? RETAIL_COST_RATE : B2B_COST_RATE;
+        BigDecimal costRate = companyIndex == 2 ? DemoProfileFinancialPlan.retailCostRate(profile) : B2B_COST_RATE;
         for (CatalogCategory category : categories) {
             CatalogSku sku = activeBulkSku(actor, entityId, category.code());
             BigDecimal tradePrice = prices.get(sku.id());
@@ -277,7 +281,8 @@ public final class PurchaseHistoryPart implements DemoPart {
             }
             if (!result.hasNext()) break;
         }
-        BigDecimal rate = companyIndex == 2 ? RETAIL_COST_RATE : B2B_COST_RATE;
+        BigDecimal rate = companyIndex == 2
+                ? DemoProfileFinancialPlan.retailCostRate(context.profile()) : B2B_COST_RATE;
         BigDecimal costOfSales = netSales.multiply(rate).setScale(2, RoundingMode.HALF_UP);
         if (costOfSales.signum() <= 0) {
             throw new IllegalStateException("Sales history has no cost of sales for " + companyCode);

@@ -58,4 +58,31 @@ class ManufacturingSourceCostPlanTest {
             assertEquals(minimumHours[index], ManufacturingSourceCostPart.minimumSupplementalHours(busiest.orders()));
         }
     }
+
+    @Test
+    void productionOrdersConserveSupplyAtThreeDecimalPrecisionForEveryProfile() {
+        String[] firstOrderQuantities = {"5.000", "0.250", "0.050", "0.015", "0.005"};
+        String[] firstPartialOutputs = {"4.000", "0.200", "0.040", "0.012", "0.004"};
+        int profileIndex = 0;
+        for (DemoProfile profile : DemoProfile.values()) {
+            int orderCount = profile.targets().productionOrders();
+            List<BigDecimal> quantities = java.util.stream.IntStream.rangeClosed(1, orderCount)
+                    .mapToObj(sequence -> ManufacturingProductionHistoryPart.quantityForOrder(orderCount, sequence))
+                    .toList();
+            BigDecimal firstQuantity = quantities.getFirst();
+            assertEquals(new BigDecimal(firstOrderQuantities[profileIndex++]), firstQuantity);
+            assertEquals(ManufacturingProductionHistoryPart.TOTAL_ASSEMBLY_UNITS,
+                    quantities.stream().reduce(BigDecimal.ZERO, BigDecimal::add), profile.name());
+            assertTrue(quantities.stream().allMatch(quantity -> quantity.signum() > 0 && quantity.scale() == 3),
+                    profile.name());
+            assertEquals(new BigDecimal(firstPartialOutputs[profileIndex - 1]),
+                    ManufacturingProductionHistoryPart.outputQuantity(firstQuantity, true), profile.name());
+            assertEquals(quantities, java.util.stream.IntStream.rangeClosed(1, orderCount)
+                    .mapToObj(sequence -> ManufacturingProductionHistoryPart.quantityForOrder(orderCount, sequence))
+                    .toList(), profile.name() + " stable sequence distribution");
+        }
+        assertThrows(IllegalArgumentException.class, () -> ManufacturingProductionHistoryPart.quantityForOrder(0, 1));
+        assertThrows(IllegalArgumentException.class, () -> ManufacturingProductionHistoryPart.quantityForOrder(1, 0));
+        assertThrows(IllegalArgumentException.class, () -> ManufacturingProductionHistoryPart.quantityForOrder(1, 2));
+    }
 }

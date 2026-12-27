@@ -24,7 +24,7 @@
 <section th:if="${run == null}"><h2>Load a dataset</h2>
 <p>No completed demo seed is recorded in this database.</p>
 <p>Creates three new DEMO entities, six warehouses and four showroom locations. Existing records are preserved.
-Small: 1,200 SKUs, 800 customers, 60 suppliers. Medium: about three times the master records. Big and Huge are configured but not loadable until their content packages exist. History covers 24 months up to the end date. Guided examples include approved project time and an over-budget project.
+Small: 1,200 SKUs, 800 customers, 60 suppliers. Medium: about three times the master records. Big and Huge remain disabled until owner-approved full-size validation; tests never load either dataset. History covers 24 months up to the end date. Guided examples include approved project time and an over-budget project.
 The load runs in named parts, each in its own transaction; an interrupted load is continued by repeating it with the same size and end date.</p>
 <form method="post" th:action="@{/demo-data}"><label for="profile">Size</label>
 <select class="form-select mb-3" id="profile" name="profile"><option value="SMALL" selected>Small (default)</option><option value="MEDIUM">Medium</option></select>

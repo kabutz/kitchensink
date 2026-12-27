@@ -25,7 +25,9 @@ and also includes four overdue Wholesale customer invoices. The service rejects 
 `kitchensink.demo.allow-tiny=true` (set only by tests); the page and
 `--erp.demo.profile` never offer it. Everything that seeds Small or Medium is tagged `slow` and excluded by default; run it
 with `-Pslow` (the nightly run does). Tiny tests: `DemoDataTinyTest` (determinism, end date, 39 scenarios, rejection without the
-property, project history, manufacturing source costs and production history), `ManufacturingSourceCostPlanTest` and
+property, project history, manufacturing source costs and production history),
+`DemoProfileScalingTest` (Big/Huge target math, stable small samples and request keys;
+no datasets are seeded), `ManufacturingSourceCostPlanTest` and
 `ManufacturingSourceCostRollbackTest` (source budgets, date bounds, transactional rollback and retry),
 `PurchaseHistoryBehaviorTest` (profile target, receipt allocations, AP/bank
 reconciliation and ledger agreement),
@@ -350,6 +352,14 @@ received into traceable lot stock; partial output retains material and labor/ove
 cost in WIP. The source accounts include mapped WIP and scrap roles, and the run
 manifest records production-order counts in migration `V25009`. Use a fresh database
 for this loader version.
+`loader-engine-v34` distributes the same 15.000 assembly units over Big's 1,200
+or Huge's 6,000 production orders at the supported three-decimal precision, keeping
+the first 80% partial output exact. Big/Huge Retail uses a shared 65% Sales and
+purchase cost basis (modeled 35% gross margin); Tiny, Small and Medium retain the
+existing 48% basis and production quantities. Big and Huge remain unavailable until
+the owner-triggered full-size checks in
+[`docs/demo-data-loader.md`](../docs/demo-data-loader.md) are completed; no test loads
+either dataset. Use a fresh database for this loader version.
 
 ## Fiscal periods and opening balances
 

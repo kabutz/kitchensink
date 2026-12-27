@@ -58,9 +58,9 @@ public final class B2BSalesHistoryPart implements DemoPart {
     private static final int OPEN_ORDER_WEEKS = 2;
     private static final int DRAFT_PERCENT = 1;
     private static final int AR_OVERDUE_PERCENT = 20;
-    private static final BigDecimal GROSS_MARGIN = new BigDecimal("0.35");
-    private static final BigDecimal MANUFACTURING_STOCK_MONTHS = new BigDecimal("2");
-    private static final BigDecimal WHOLESALE_STOCK_MONTHS = new BigDecimal("3");
+    static final BigDecimal GROSS_MARGIN = new BigDecimal("0.35");
+    static final BigDecimal MANUFACTURING_STOCK_MONTHS = new BigDecimal("2");
+    static final BigDecimal WHOLESALE_STOCK_MONTHS = new BigDecimal("3");
     private static final int B2B_CUSTOMER_POOL = 20;
     private static final int FIRST_B2B_CUSTOMER = 2;
     private static final double[] SEASONAL_WEIGHTS = {0.82, 0.88, 0.98, 1.0, 1.05, 1.1,
@@ -157,7 +157,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
         InventoryBin bin = mainBin(actor, entity.id());
         mapFinancialAccounts(actor, entity.id());
 
-        int targetOrders = orderTarget(context.profile().targets().salesOrders());
+        int targetOrders = context.profile().salesOrdersForCompany(companyIndex);
         int newOrders = targetOrders - 2;
         int openOrderCount = openOrderCount(targetOrders);
         int draftCount = Math.max(1, (int) Math.round(newOrders * DRAFT_PERCENT / 100.0));
@@ -276,11 +276,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
         return List.copyOf(products);
     }
 
-    private int orderTarget(int totalOrders) {
-        return (int) Math.round(totalOrders * (companyIndex == 0 ? 0.15 : 0.40));
-    }
-
-    private int openOrderCount(int targetOrders) {
+    static int openOrderCount(int targetOrders) {
         int totalOpen = (int) Math.ceil((double) targetOrders * OPEN_ORDER_WEEKS / (WEEKS_PER_YEAR * 2.0));
         return Math.max(0, totalOpen - 1);
     }
@@ -432,8 +428,7 @@ public final class B2BSalesHistoryPart implements DemoPart {
             }
         }
         if (currentBalance.signum() <= 0) throw new IllegalStateException("B2B history has no current receivables.");
-        BigDecimal overdueTarget = currentBalance.multiply(BigDecimal.valueOf(AR_OVERDUE_PERCENT))
-                .divide(BigDecimal.valueOf(100 - AR_OVERDUE_PERCENT), 2, RoundingMode.HALF_UP);
+        BigDecimal overdueTarget = overdueTargetForCurrentBalance(currentBalance);
         BigDecimal bucketTarget = overdueTarget.divide(BigDecimal.valueOf(4), 2, RoundingMode.DOWN);
         Map<AgingBucketCode, BigDecimal> targets = new java.util.EnumMap<>(AgingBucketCode.class);
         targets.put(AgingBucketCode.DAYS_1_30, bucketTarget);
@@ -449,6 +444,11 @@ public final class B2BSalesHistoryPart implements DemoPart {
             allocateBucket(candidates, targets.getOrDefault(bucket, BigDecimal.ZERO), bucket, openBalances);
         }
         return Map.copyOf(openBalances);
+    }
+
+    static BigDecimal overdueTargetForCurrentBalance(BigDecimal currentBalance) {
+        return currentBalance.multiply(BigDecimal.valueOf(AR_OVERDUE_PERCENT))
+                .divide(BigDecimal.valueOf(100 - AR_OVERDUE_PERCENT), 2, RoundingMode.HALF_UP);
     }
 
     private int postCustomerPayments(Actor actor, long entityId, List<InvoiceRecord> invoices,

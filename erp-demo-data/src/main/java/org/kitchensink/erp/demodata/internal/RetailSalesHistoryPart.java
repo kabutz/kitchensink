@@ -27,6 +27,7 @@ import org.kitchensink.erp.crm.api.CreditStatus;
 import org.kitchensink.erp.crm.api.CrmAccount;
 import org.kitchensink.erp.crm.api.CrmAddress;
 import org.kitchensink.erp.crm.api.CrmService;
+import org.kitchensink.erp.demodata.api.DemoProfile;
 import org.kitchensink.erp.foundation.api.Actor;
 import org.kitchensink.erp.fulfillment.api.FulfillmentService;
 import org.kitchensink.erp.fulfillment.api.ShippingRate;
@@ -57,10 +58,12 @@ public final class RetailSalesHistoryPart implements DemoPart {
     private static final String COMPANY_CODE = "DEMO-RETAIL";
     private static final int CUSTOMER_POOL = 20;
     private static final int PRODUCT_POOL = 12;
+    private static final int WEEKS_PER_YEAR = 52;
+    private static final int OPEN_ORDER_WEEKS = 2;
     private static final int AR_OVERDUE_PERCENT = 20;
     private static final BigDecimal ONE = BigDecimal.ONE;
     private static final BigDecimal ZERO = BigDecimal.ZERO;
-    private static final BigDecimal STOCK_MARGIN = new BigDecimal("0.48");
+    static final BigDecimal STOCK_MONTHS = new BigDecimal("3");
     private static final double[] SEASONAL_WEIGHTS = {0.62, 0.68, 0.82, 0.9, 0.95, 0.95,
             1.0, 1.0, 1.05, 1.15, 1.4, 2.8};
 
@@ -130,16 +133,19 @@ public final class RetailSalesHistoryPart implements DemoPart {
         buyers.forEach(buyer -> crm.setCreditStatus(actor, entity.id(), buyer.account().id(), CreditStatus.APPROVED));
         pricing.setShippingRule(actor, entity.id(), PricingChannel.B2C, "GB", entity.currency(), ZERO, ZERO,
                 null, "DEMO-STANDARD");
-        List<RetailSku> products = retailProducts(actor, entity.id(), book.id());
+        List<RetailSku> products = retailProducts(actor, entity.id(), book.id(), context.profile());
         verifyStorefrontQuotes(actor, entity, book, buyers.getFirst(), products, context.historyStartsOn());
         mapFinancialAccounts(actor, entity.id());
 
-        int targetOrders = (int) Math.round(context.profile().targets().salesOrders() * 0.45);
-        int orderCount = targetOrders - 2;
+        int targetOrders = context.profile().salesOrdersForCompany(2);
+        int additionalOpenOrders = additionalOpenOrderCount(context.profile());
+        int orderCount = targetOrders - 2 - additionalOpenOrders;
         if (orderCount < 1) throw new IllegalStateException("Retail target has no generated B2C orders.");
         List<YearMonth> months = historyMonths(context.historyStartsOn(), context.endDate());
         List<PlannedOrder> orders = planOrders(orderCount, months, context.historyStartsOn(), context.endDate(),
                 buyers, products, context.random(key() + ":sales-history"));
+        List<PlannedOrder> openOrders = planOpenOrders(additionalOpenOrders, buyers, products, context.endDate(),
+                context.random(key() + ":open-sales-orders"));
         InventoryBin bin = mainBin(actor, entity.id());
         int openingStockJournals = postOpeningStock(actor, entity.id(), bin.id(), products, orders,
                 context.historyStartsOn(), months.size());
@@ -169,8 +175,17 @@ public final class RetailSalesHistoryPart implements DemoPart {
                 context.profile().testOnly());
         int paymentCount = postCustomerPayments(actor, entity.id(), invoices, openBalances, context.endDate(),
                 entity.currency());
+        openOrders.forEach(order -> createOpenOrder(actor, entity.id(), book.id(), order));
         return new DemoCounts(0, 0, 0, 0, 0, 0, movementCount, 0,
-                orders.size(), invoices.size(), paymentCount, openingStockJournals);
+                orders.size() + openOrders.size(), invoices.size(), paymentCount, openingStockJournals);
+    }
+
+    static int additionalOpenOrderCount(DemoProfile profile) {
+        if (profile != DemoProfile.BIG && profile != DemoProfile.HUGE) return 0;
+        int targetOrders = profile.salesOrdersForCompany(2);
+        int targetOpenOrders = (int) Math.ceil((double) targetOrders * OPEN_ORDER_WEEKS
+                / (WEEKS_PER_YEAR * 2));
+        return Math.max(0, targetOpenOrders - 1);
     }
 
     private PricingPriceBook retailBook(Actor actor, long entityId) {
@@ -209,7 +224,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
         }
     }
 
-    private List<RetailSku> retailProducts(Actor actor, long entityId, long priceBookId) {
+    private List<RetailSku> retailProducts(Actor actor, long entityId, long priceBookId, DemoProfile profile) {
         Map<Long, PricingBookItem> pricedSkus = new HashMap<>();
         for (PricingBookItem item : pricing.bookItems(actor, entityId, priceBookId)) {
             pricedSkus.put(item.skuId(), item);
@@ -224,7 +239,8 @@ public final class RetailSalesHistoryPart implements DemoPart {
                 if (sku.lifecycle() != CatalogLifecycle.ACTIVE || sku.trackingPolicy() != TrackingPolicy.BULK
                         || priced == null || priced.unitPrice().signum() <= 0) continue;
                 products.add(new RetailSku(sku, item,
-                        priced.unitPrice().multiply(STOCK_MARGIN).setScale(2, RoundingMode.HALF_UP)));
+                        priced.unitPrice().multiply(DemoProfileFinancialPlan.retailCostRate(profile))
+                                .setScale(2, RoundingMode.HALF_UP)));
                 if (products.size() == PRODUCT_POOL) break;
             }
             if (products.size() == PRODUCT_POOL || !page.hasNext()) break;
@@ -270,6 +286,17 @@ public final class RetailSalesHistoryPart implements DemoPart {
             }
         }
         if (planned.size() != count) throw new IllegalStateException("Monthly Retail allocations lost order volume.");
+        return List.copyOf(planned);
+    }
+
+    private List<PlannedOrder> planOpenOrders(int count, List<Buyer> buyers, List<RetailSku> products,
+                                               LocalDate endDate, SplittableRandom random) {
+        List<PlannedOrder> planned = new ArrayList<>(count);
+        for (int number = 1; number <= count; number++) {
+            LocalDate orderDate = endDate.minusDays(random.nextLong(1, 15));
+            planned.add(new PlannedOrder(number, orderDate, chooseBuyer(buyers, random),
+                    chooseProduct(products, random), orderQuantity(random)));
+        }
         return List.copyOf(planned);
     }
 
@@ -369,7 +396,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
         for (RetailSku product : products) {
             BigDecimal shipped = demand.getOrDefault(product.sku().id(), ZERO);
             if (shipped.signum() == 0) continue;
-            BigDecimal reserve = shipped.multiply(new BigDecimal("3"))
+            BigDecimal reserve = shipped.multiply(STOCK_MONTHS)
                     .divide(BigDecimal.valueOf(monthCount), 0, RoundingMode.CEILING);
             BigDecimal required = shipped.add(reserve);
             BigDecimal receiptQuantity = required.subtract(product.storefrontItem().available());
@@ -399,6 +426,13 @@ public final class RetailSalesHistoryPart implements DemoPart {
         return sales.createOrder(actor, entityId, orderReference(order.orderNumber()), order.buyer().account().id(),
                 priceBookId, order.orderDate(), order.buyer().shipping().countryCode(),
                 List.of(new SalesOrderLineRequest(order.product().sku().id(), order.quantity(), null, null)));
+    }
+
+    private void createOpenOrder(Actor actor, long entityId, long priceBookId, PlannedOrder order) {
+        long orderId = sales.createOrder(actor, entityId, openOrderReference(order.orderNumber()),
+                order.buyer().account().id(), priceBookId, order.orderDate(), order.buyer().shipping().countryCode(),
+                List.of(new SalesOrderLineRequest(order.product().sku().id(), order.quantity(), null, null)));
+        sales.submitOrder(actor, entityId, orderId);
     }
 
     private long shipReservation(Actor actor, long entityId, long orderId, long reservationId, PlannedOrder order) {
@@ -458,8 +492,7 @@ public final class RetailSalesHistoryPart implements DemoPart {
             }
         }
         if (currentBalance.signum() <= 0) throw new IllegalStateException("Retail history has no current receivables.");
-        BigDecimal overdueTarget = currentBalance.multiply(BigDecimal.valueOf(AR_OVERDUE_PERCENT))
-                .divide(BigDecimal.valueOf(100 - AR_OVERDUE_PERCENT), 2, RoundingMode.HALF_UP);
+        BigDecimal overdueTarget = overdueTargetForCurrentBalance(currentBalance);
         BigDecimal bucketTarget = overdueTarget.divide(BigDecimal.valueOf(4), 2, RoundingMode.DOWN);
         Map<AgingBucketCode, BigDecimal> targets = new java.util.EnumMap<>(AgingBucketCode.class);
         targets.put(AgingBucketCode.DAYS_1_30, bucketTarget);
@@ -475,6 +508,11 @@ public final class RetailSalesHistoryPart implements DemoPart {
             allocateBucket(candidates, targets.getOrDefault(bucket, ZERO), bucket, openBalances);
         }
         return Map.copyOf(openBalances);
+    }
+
+    static BigDecimal overdueTargetForCurrentBalance(BigDecimal currentBalance) {
+        return currentBalance.multiply(BigDecimal.valueOf(AR_OVERDUE_PERCENT))
+                .divide(BigDecimal.valueOf(100 - AR_OVERDUE_PERCENT), 2, RoundingMode.HALF_UP);
     }
 
     private void allocateBucket(List<InvoiceRecord> invoices, BigDecimal target, AgingBucketCode bucket,
@@ -530,6 +568,10 @@ public final class RetailSalesHistoryPart implements DemoPart {
 
     private String orderReference(int number) {
         return String.format(Locale.ROOT, "RETAIL-WEB-%05d", number);
+    }
+
+    static String openOrderReference(int number) {
+        return String.format(Locale.ROOT, "RETAIL-OPEN-%05d", number);
     }
 
     private String reservationKey(int number) {
