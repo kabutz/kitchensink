@@ -24,6 +24,7 @@ import java.util.Map;
 import java.util.Properties;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -36,6 +37,7 @@ class ManufacturingFlywayRegistrationTest {
     private static final Set<String> MANUFACTURING_VERSIONS = Set.of(
             "14001", "14002", "14003", "14004", "14005", "14006", "14007", "14008", "14009", "14010",
             "14011", "14012", "14013");
+    private static final Pattern MANUFACTURING_VERSION_RANGE = Pattern.compile("14\\d{3}");
 
     @TempDir
     Path temporary;
@@ -119,11 +121,15 @@ class ManufacturingFlywayRegistrationTest {
                 .load();
     }
 
+    /**
+     * Selects applied migrations in Manufacturing's reserved {@code V14xxx} version range; script-name matching
+     * would also select unrelated modules' migrations such as Demo Data's V25009.
+     */
     private static Map<String, MigrationInfo> manufacturingMigrations(Flyway flyway) {
         Map<String, MigrationInfo> migrations = new TreeMap<>();
         for (MigrationInfo migration : flyway.info().applied()) {
-            if (migration.getVersion() != null && migration.getScript() != null
-                    && migration.getScript().toLowerCase(Locale.ROOT).contains("manufacturing")) {
+            if (migration.getVersion() != null
+                    && MANUFACTURING_VERSION_RANGE.matcher(migration.getVersion().getVersion()).matches()) {
                 migrations.put(migration.getVersion().getVersion(), migration);
             }
         }
