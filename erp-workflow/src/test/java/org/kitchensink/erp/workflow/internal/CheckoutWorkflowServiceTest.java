@@ -4,7 +4,6 @@ package org.kitchensink.erp.workflow.internal;
 
 import java.math.BigDecimal;
 import java.nio.file.Path;
-import java.time.Clock;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
@@ -85,7 +84,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class CheckoutWorkflowServiceTest {
     private static final Actor ADMIN = new Actor("admin", Actor.Role.ADMIN);
     private static final Actor VIEWER = new Actor("viewer", Actor.Role.VIEWER);
-    private static final LocalDate PRICED_ON = LocalDate.now(Clock.systemUTC());
+    private static final LocalDate PRICED_ON = LocalDate.of(2000, 6, 15);
     private static final String MIGRATIONS = "classpath:META-INF/kitchensink/db/migration,"
             + "classpath:META-INF/kitchensink/crm/db/migration,"
             + "classpath:META-INF/kitchensink/catalog/db/migration,"
